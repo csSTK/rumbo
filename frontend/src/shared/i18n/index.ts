@@ -1,23 +1,24 @@
 /**
- * i18n (react-i18next). Copy lives in `src/locales/<en|de>/<namespace>.json`; English is the
- * source and the fallback for any missing German key.
+ * i18n (react-i18next). Copy lives in `src/locales/<language>/<namespace>.json` for every language in
+ * LANGUAGES (`languages.ts`); English is the source and the fallback for any key missing in another language.
  *
- * Add a namespace: create `src/locales/en/<ns>.json` and `src/locales/de/<ns>.json`. Both are
- * picked up automatically (import.meta.glob below, bundled, so it works offline); there is no
- * registry or declaration file to edit. A test checks that de has the same files as en and no
- * keys en lacks. Keys are not type-checked (TypeScript cannot enumerate the files); instead the
+ * Add a namespace: create `src/locales/<language>/<ns>.json` for en and every other language. They
+ * are picked up automatically (import.meta.glob below, bundled, so it works offline); there is no
+ * registry or declaration file to edit. `catalogParity.test.ts` checks that each language in LANGUAGES
+ * has the same files and keys as en, the same `{{placeholders}}` per key and the plural suffixes of its
+ * `Intl.PluralRules` (a language dir outside LANGUAGES may be partial). Keys are not type-checked (TypeScript cannot enumerate the files); instead the
  * Vitest setup (`src/test/missingKeyGuard.ts`) makes any `t()` of a key missing in en throw, so
- * component tests catch typos and unwritten keys. A key missing only in de falls back to en.
+ * component tests catch typos and unwritten keys. A key missing only in another language falls back to en.
  *
  * Use: `const { t } = useTranslation('<ns>')`, then `t('some.key')`, `t('other:key')` for another
  * namespace, `t('x', { name })` for `{{name}}`. Plurals: `"items_one"` / `"items_other"` keys with
- * `t('items', { count })` (de and en both use _one/_other). Dates, numbers and currency: never
+ * `t('items', { count })` (suffixes per language: en/de _one/_other, es/fr also _many). Dates, numbers and currency: never
  * `toLocale*String`; use `useFormatters()` (or `createFormatters(lang)` outside React). Code that
  * is not a component uses the global `i18n.t(...)`, but the calling component must use
  * `useTranslation`/`useFormatters` so it re-renders on language change.
  *
  * Language: user setting (meQuery locale) > locale cached in Dexie meta (applies offline before
- * /auth/me) > browser language > en. `setLanguage()` applies without reload, sets <html lang> and
+ * /auth/me) > system (browser) language, first supported base tag > en. `setLanguage()` applies without reload, sets <html lang> and
  * caches it. Tests: `await renderWithI18n(ui, { language: 'de' })` from `src/test/renderWithI18n`;
  * the test setup resets to en after each test.
  */
@@ -26,7 +27,7 @@ import { initReactI18next, useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { db } from '../offline/db'
 import { createFormatters } from './formatters'
-import { isLanguage, type Language } from './languages'
+import { LANGUAGES, isLanguage, type Language } from './languages'
 
 export { createFormatters, type Formatters } from './formatters'
 export { LANGUAGES, isLanguage, type Language } from './languages'
@@ -44,15 +45,26 @@ for (const [path, catalog] of Object.entries(files)) {
   if (match) (resources[match[1]] ??= {})[match[2]] = catalog
 }
 
-/** user setting > cached > browser (first de/en match) > en. */
+/**
+ * The first browser language tag whose base language (`fr-CA` -> `fr`) is one of `languages`
+ * (default: LANGUAGES), else en. `languages` is injectable for tests.
+ */
+export function resolveSystemLanguage(
+  tags: readonly string[],
+  languages: readonly string[] = LANGUAGES,
+): Language {
+  for (const tag of tags) {
+    const base = tag.toLowerCase().split('-')[0]
+    if (languages.includes(base)) return base as Language
+  }
+  return 'en'
+}
+
+/** user setting > cached > browser (first supported language, see resolveSystemLanguage) > en. */
 export function resolveLanguage(opts: { user?: unknown; cached?: unknown; browser?: readonly string[] }): Language {
   if (isLanguage(opts.user)) return opts.user
   if (isLanguage(opts.cached)) return opts.cached
-  for (const tag of opts.browser ?? []) {
-    const base = tag.toLowerCase().split('-')[0]
-    if (isLanguage(base)) return base
-  }
-  return 'en'
+  return resolveSystemLanguage(opts.browser ?? [])
 }
 
 function browserLanguages(): readonly string[] {

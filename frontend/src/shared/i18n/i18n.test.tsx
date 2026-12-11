@@ -1,6 +1,4 @@
 import { act, screen } from '@testing-library/react'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTranslation } from 'react-i18next'
 import { db } from '../offline/db'
@@ -12,6 +10,7 @@ import {
   restoreCachedLanguage,
   restoreCachedLanguageWithin,
   resolveLanguage,
+  resolveSystemLanguage,
   setLanguage,
   useFormatters,
 } from '.'
@@ -40,6 +39,20 @@ describe('resolveLanguage', () => {
     expect(resolveLanguage({ browser: ['fr-FR', 'de-AT'] })).toBe('de')
     expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('en')
     expect(resolveLanguage({})).toBe('en')
+  })
+})
+
+describe('resolveSystemLanguage', () => {
+  it('picks the first tag whose base language is supported', () => {
+    expect(resolveSystemLanguage(['pt', 'fr-CA'], ['en', 'de', 'fr'])).toBe('fr')
+    expect(resolveSystemLanguage(['es-MX'], ['en', 'de', 'es'])).toBe('es')
+    expect(resolveSystemLanguage(['DE-at'])).toBe('de')
+  })
+
+  it('falls back to en when no tag is supported', () => {
+    expect(resolveSystemLanguage(['it'], ['en', 'de', 'es', 'fr'])).toBe('en')
+    expect(resolveSystemLanguage([])).toBe('en')
+    expect(resolveSystemLanguage(['it', 'ja'])).toBe('en')
   })
 })
 
@@ -232,23 +245,5 @@ describe('formatters', () => {
     expect(createFormatters('de').formatDateRange('2027-05-01', '2027-05-08')).toBe('1. Mai – 8. Mai 2027')
     expect(createFormatters('en').formatWeekday('2026-12-01')).toBe('Tue')
     expect(createFormatters('de').formatWeekday('2026-12-01')).toBe('Di')
-  })
-})
-
-describe('catalogs', () => {
-  const root = join(__dirname, '../../locales')
-  const keys = (obj: unknown, prefix = ''): string[] =>
-    Object.entries(obj as Record<string, unknown>).flatMap(([k, v]) =>
-      typeof v === 'object' && v !== null ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`],
-    )
-
-  it('de has the same namespaces as en and no keys that en lacks', () => {
-    const en = readdirSync(join(root, 'en')).sort()
-    expect(readdirSync(join(root, 'de')).sort()).toEqual(en)
-    for (const file of en) {
-      const enKeys = new Set(keys(JSON.parse(readFileSync(join(root, 'en', file), 'utf8'))))
-      const deKeys = keys(JSON.parse(readFileSync(join(root, 'de', file), 'utf8')))
-      expect(deKeys.filter((k) => !enKeys.has(k)), file).toEqual([])
-    }
   })
 })

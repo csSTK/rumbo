@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
+import type { Language } from '../../shared/i18n/languages'
 import { USER_KEY } from '../../shared/offline/userKey'
 import { applyTheme, isTheme, type Theme } from '../settings/theme'
 
@@ -10,7 +11,7 @@ export interface CurrentUser {
   email: string
   display_name: string
   home_currency: string
-  locale: 'de' | 'en'
+  locale: Language
   theme: Theme
 }
 
