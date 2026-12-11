@@ -127,7 +127,7 @@ def test_magic_link_templates_en_and_de() -> None:
 
 def test_magic_link_unknown_language_falls_back_to_english() -> None:
     assert (
-        render_magic_link("https://x.test/t", "fr").subject
+        render_magic_link("https://x.test/t", "xx").subject
         == render_magic_link("https://x.test/t", "en").subject
     )
 
@@ -159,7 +159,7 @@ def test_document_expiry_unknown_language_and_kind_fall_back() -> None:
 
     d = date(2027, 1, 31)
     assert (
-        render_document_expiry("passport", d, 7, "fr").subject
+        render_document_expiry("passport", d, 7, "xx").subject
         == render_document_expiry("passport", d, 7, "en").subject
     )
     assert render_document_expiry("weird", d, 7, "en").text

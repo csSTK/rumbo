@@ -135,7 +135,7 @@ async def test_locale_is_respected_with_english_fallback(
     maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
 ) -> None:
     await _doc(maker, TODAY + 7 * DAY, locale="de")
-    await _doc(maker, TODAY + 7 * DAY, locale="fr")
+    await _doc(maker, TODAY + 7 * DAY, locale="xx")
     await send_document_reminders(maker, NOW)
     subjects = sorted(m["subject"] for m in mailer.sent)
     assert any("läuft" in s or "Dokument" in s for s in subjects)
@@ -300,3 +300,14 @@ async def test_persist_failure_on_second_document_keeps_first_mark(
     monkeypatch.setattr("rumbo.jobs.document_reminders.get_mailer", lambda: mailer)
     assert await send_document_reminders(maker, NOW) == 1
     assert len(mailer.sent) == 3
+
+
+async def test_french_user_gets_french_mail(
+    maker: async_sessionmaker[AsyncSession], mailer: FakeMailer
+) -> None:
+    await _doc(maker, TODAY + 7 * DAY, locale="fr")
+    await send_document_reminders(maker, NOW)
+    mail = mailer.sent[0]
+    assert "passeport" in mail["text"]
+    assert "expire" in mail["subject"]
+    assert (TODAY + 7 * DAY).strftime("%d/%m/%Y") in mail["text"]
