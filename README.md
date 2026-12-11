@@ -76,6 +76,16 @@ in CI (the container is linux/amd64, so it is slower on Apple Silicon); Docker m
 diff under `frontend/test-results/`; if the change is intended, run `pnpm e2e:visual:update` and commit
 the new PNGs. The map canvas is hidden, dates and animations are fixed.
 
+To regenerate the baselines on a branch without a local Docker setup, run the manual workflow
+**Visual baselines** (`.github/workflows/visual-baselines.yml`, Actions tab, `workflow_dispatch`) with
+the `branch` input. It runs `pnpm e2e:visual:update` in the same Playwright image as the `visual` job in
+`tests.yml`, then commits only the changed PNGs under `frontend/e2e/__screenshots__/` to that branch
+(nothing is committed when no baseline changed). It refuses `prd` and branches that do not exist. The
+job that runs the branch's code has a read-only token and no git credentials; a separate job with
+write access commits only the PNG files from the uploaded artifact, without force. The commit is pushed
+with the workflow token, which does not start new workflow runs, so start the CI of that branch yourself
+(or open a pull request) afterwards.
+
 ## Repository layout
 
 - `backend/`: Python + FastAPI API, feature packages under `backend/src/rumbo/`

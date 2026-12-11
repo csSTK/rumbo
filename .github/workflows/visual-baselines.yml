@@ -1,0 +1,155 @@
+name: Visual baselines
+
+# Manual only. Regenerates the screenshot baselines with the same script as the visual job in tests.yml
+# (`pnpm e2e:visual:update`, which runs the Playwright image matching @playwright/test), then commits the
+# changed PNGs under frontend/e2e/__screenshots__ to the given branch. Nothing is committed when no
+# baseline changed. Refuses prd (a release branch only moves by fast-forward from dev).
+#
+# Three jobs keep the write token away from the branch code:
+#   check     reads the branch input (env only) and refuses prd and unknown branches; read-only token.
+#   generate  checks out the branch without credentials and runs the branch's install and tests; read-only
+#             token, uploads the PNGs as an artifact.
+#   commit    never runs branch code: a fresh checkout of the branch (for git), the artifact copied as data,
+#             only PNG files staged, pushed without force. It has the write token.
+# A commit pushed with GITHUB_TOKEN does not start new workflow runs: run the CI of the branch yourself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to commit the regenerated baselines to (never prd)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-baselines-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check the branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse prd, invalid names and missing branches
+        env:
+          BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$BRANCH" in
+            prd|refs/heads/prd|origin/prd)
+              echo "::error::Refusing to regenerate the visual baselines on prd" >&2
+              exit 1 ;;
+          esac
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' || printf '%s' "$BRANCH" | grep -q '\.\.'; then
+            echo "::error::Invalid branch name" >&2
+            exit 1
+          fi
+          if ! gh api "repos/${REPO}/branches/${BRANCH}" >/dev/null; then
+            echo "::error::Branch does not exist on the remote" >&2
+            exit 1
+          fi
+
+  generate:
+    name: generate baselines
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      # No credentials are kept in .git/config: the install and the visual run execute the branch's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      # Runs the visual projects with --update-snapshots inside the Playwright image of the installed
+      # @playwright/test version (frontend/e2e-config/visual-docker.sh).
+      - run: pnpm e2e:visual:update
+        working-directory: frontend
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines
+          path: frontend/e2e/__screenshots__
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: visual-test-results
+          path: frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  commit:
+    name: commit baselines
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Lets `gh run download` fetch the artifact of this run.
+      actions: read
+    steps:
+      # Fresh checkout of the branch, with credentials for the push. No branch code runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+      - name: Commit changed baselines
+        env:
+          BRANCH: ${{ inputs.branch }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GENERATED_SHA: ${{ needs.generate.outputs.sha }}
+          SRC: ${{ runner.temp }}/visual-baselines
+        run: |
+          set -eu
+          if [ "$(git rev-parse HEAD)" != "$GENERATED_SHA" ]; then
+            echo "::error::The branch moved after the baselines were generated; rerun the workflow" >&2
+            exit 1
+          fi
+          rm -rf "$SRC"
+          mkdir -p "$SRC"
+          gh run download "$RUN_ID" --name visual-baselines --dir "$SRC"
+          dest=frontend/e2e/__screenshots__
+          mkdir -p "$dest"
+          # Only the PNGs of the two visual projects are copied; anything else in the artifact is ignored.
+          find "$SRC" -type f -name '*.png' | while IFS= read -r f; do
+            rel=${f#"$SRC"/}
+            case "$rel" in
+              visual-phone/*.png|visual-desktop/*.png) ;;
+              *) echo "::error::Unexpected artifact path: $rel" >&2; exit 1 ;;
+            esac
+            mkdir -p "$dest/$(dirname "$rel")"
+            cp "$f" "$dest/$rel"
+          done
+          git add -- 'frontend/e2e/__screenshots__/*.png'
+          if git diff --cached --quiet -- 'frontend/e2e/__screenshots__/*.png'; then
+            echo "No visual baseline changed, nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update visual baselines"
+          git push origin "HEAD:refs/heads/${BRANCH}"
+          git log -1 --stat
