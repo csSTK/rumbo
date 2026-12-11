@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/apiFetch'
 import { queryClient } from '../../shared/api/queryClient'
@@ -108,6 +108,27 @@ describe('indoorIdeasQuery', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry, retryDelay: 1 } } })
     await expect(client.fetchQuery(indoorIdeasQuery('t1', 'd1'))).rejects.toThrow()
     expect(apiFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('refetches a device copy as soon as the device reconnects and then returns live data', async () => {
+    apiFetch.mockResolvedValueOnce(IDEAS)
+    await run()
+    apiFetch.mockClear()
+    setOnline(false)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    onlineManager.setOnline(false)
+    client.mount()
+    const observer = new QueryObserver(client, indoorIdeasQuery('t1', 'd1', true))
+    const unsubscribe = observer.subscribe(() => undefined)
+    await vi.waitFor(() => expect(observer.getCurrentResult().data?.asOf).toEqual(expect.any(String)))
+    expect(apiFetch).not.toHaveBeenCalled()
+    setOnline(true)
+    apiFetch.mockResolvedValue(IDEAS)
+    onlineManager.setOnline(true)
+    await vi.waitFor(() => expect(observer.getCurrentResult().data?.asOf).toBeNull())
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    client.unmount()
   })
 
   it('is disabled until the caller says the day is rainy', () => {

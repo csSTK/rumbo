@@ -89,6 +89,9 @@ export const indoorIdeasQuery = (tripId: string, dayId: string, rainy = false) =
       }
     },
     enabled: rainy,
-    staleTime: 30 * 60 * 1000,
+    // A device copy is stale at once so a reconnect refetches it; live data stays fresh for 30 minutes.
+    staleTime: (query) => (query.state.data?.asOf ? 0 : 30 * 60 * 1000),
     networkMode: 'always',
+    // networkMode 'always' turns the reconnect refetch off by default; only a stale result (a device copy) refetches.
+    refetchOnReconnect: true,
   })
