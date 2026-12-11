@@ -4,6 +4,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.ai_settings import service as ai_service
@@ -20,10 +21,21 @@ from rumbo.integrations.geocoding import (
     get_accommodation_search,
     get_geocoder,
 )
+from rumbo.integrations.pois import PoiSource
 from rumbo.integrations.pois.overpass import OverpassClient, get_poi_source
 from rumbo.integrations.routing import Router, get_router
 from rumbo.integrations.weather import WeatherSource, get_weather_source
-from rumbo.planner import apply, file_text, fix, importer, reflow, runs, service, wording
+from rumbo.planner import (
+    apply,
+    file_text,
+    fix,
+    importer,
+    overnight_service,
+    reflow,
+    runs,
+    service,
+    wording,
+)
 from rumbo.planner.draft import (
     MAX_RUNNING_DRAFTS,
     BBox,
@@ -39,6 +51,7 @@ from rumbo.planner.schemas import (
     FixRequest,
     ImportTextRequest,
     IssueOut,
+    OvernightSuggestionsOut,
     PickPlaceRequest,
     PlannerRunApply,
     PlannerRunCreate,
@@ -47,7 +60,10 @@ from rumbo.planner.schemas import (
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.pois.accommodation import search_accommodation
 from rumbo.pois.schemas import AccommodationOut
+from rumbo.pois.service import PoiCache
+from rumbo.pois.service import new_cache as new_poi_cache
 from rumbo.trips.access import TripAccess, require_trip_role
+from rumbo.trips.models import Day
 
 router = APIRouter(prefix="/trips/{trip_id}", tags=["planner"])
 logger = logging.getLogger(__name__)
@@ -419,3 +435,35 @@ async def pick_place(
     """Re-picks a flagged place of a proposed run from its stored alternatives. Changes only
     the proposal. 409 unless the run is `proposed`, 422 for a place that is not an alternative."""
     return PlannerRunOut.model_validate(await runs.pick_place(db, access, run_id, body))
+
+
+def _poi_cache(request: Request) -> PoiCache:
+    """The POI cache shared with the places routes (same app state entry)."""
+    state = request.app.state
+    if not hasattr(state, "poi_cache"):
+        state.poi_cache = new_poi_cache()
+    cache: PoiCache = state.poi_cache
+    return cache
+
+
+@router.post("/days/{day_id}/overnight-suggestions")
+async def overnight_suggestions(
+    trip_id: uuid.UUID,
+    day_id: uuid.UUID,
+    request: Request,
+    access: Annotated[TripAccess, Depends(require_trip_role("editor"))],
+    db: Db,
+    source: Annotated[PoiSource, Depends(get_poi_source)],
+    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> OvernightSuggestionsOut:
+    """Where to cut a too-long drive day and places to sleep there (editor or higher). Reads the
+    day's stored legs; writes nothing but the shared place cache."""
+    day = await db.scalar(
+        select(Day).where(Day.id == day_id, Day.trip_id == access.trip.id, Day.deleted_at.is_(None))
+    )
+    if day is None:
+        raise HTTPException(404, "Day not found")
+    return await overnight_service.overnight_suggestions(
+        db, access, source, cache, request, settings, day
+    )

@@ -9,10 +9,14 @@ import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { InviteLinksSection } from "./InviteLinksSection";
 import {
   changeRole,
   inviteMember,
   membersQuery,
+  myMembershipKey,
+  myMembershipQuery,
+  setCountInVisited,
   tripInvitesQuery,
   removeMember,
   revokeInvite,
@@ -22,11 +26,65 @@ import {
   type Role,
   type TripInvite,
 } from "./api";
+import { visitedQueryKey } from "../../visited/useVisited";
 import { useDesktopLayout } from "../../../shared/styles/layout";
 import "./members.css";
 
 function errorText(error: unknown): string {
   return anyErrorText(error);
+}
+
+/** "Count in Where I've been": my own per-trip switch, for every role. Online only. */
+function VisitedSwitch({ tripId }: { tripId: string }) {
+  const { t } = useTranslation("members");
+  const online = useOnlineStatus();
+  const queryClient = useQueryClient();
+  const mine = useQuery(myMembershipQuery(tripId));
+  const save = useMutation({
+    mutationFn: (value: boolean) => setCountInVisited(tripId, value),
+    onSuccess: (data) => {
+      queryClient.setQueryData(myMembershipKey(tripId), data);
+      void queryClient.invalidateQueries({ queryKey: visitedQueryKey });
+    },
+  });
+  // Shown optimistically while saving; a failure falls back to the stored value.
+  const checked = save.isPending ? save.variables : (mine.data?.count_in_visited ?? true);
+  return (
+    <section className="members__mine" aria-labelledby="members-mine-title">
+      <h2 id="members-mine-title" className="members__subtitle">
+        {t("mineTitle")}
+      </h2>
+      <label className="members__switch-row">
+        <span className="members__switch-text">
+          <span id="members-visited-label" className="members__name">
+            {t("visitedLabel")}
+          </span>
+          <span id="members-visited-hint" className="members__email">
+            {t("visitedHint")}
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="members__switch"
+          aria-labelledby="members-visited-label"
+          aria-describedby="members-visited-hint"
+          checked={checked}
+          disabled={!online || !mine.data || save.isPending}
+          onChange={(e) => {
+            save.reset();
+            save.mutate(e.target.checked);
+          }}
+        />
+      </label>
+      {!online && <p className="members__hint">{t("visitedOffline")}</p>}
+      {save.isError && (
+        <p role="alert" className="members__notice">
+          {t("visitedFailed")}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function RoleOptions() {
@@ -265,6 +323,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
               </button>
             </form>
           )}
+          {isOwner && <InviteLinksSection tripId={tripId} />}
           {invited && (
             <p role="status" className="members__success">
               {t("invited", { email: invited })}
@@ -272,6 +331,7 @@ export function MembersPage({ tripId }: { tripId: string }) {
           )}
         </>
       )}
+      {trip.data && <VisitedSwitch tripId={tripId} />}
       {confirming && (
         <ConfirmDialog
           title={

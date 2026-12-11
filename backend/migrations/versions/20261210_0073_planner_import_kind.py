@@ -1,7 +1,7 @@
 """planner_runs.kind and ai_usage.feature accept 'import'
 
-Revision ID: 0071
-Revises: 0070
+Revision ID: 0073
+Revises: 0072
 Create Date: 2026-12-10
 """
 
@@ -9,8 +9,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0071"
-down_revision: str | None = "0070"
+revision: str = "0073"
+down_revision: str | None = "0072"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

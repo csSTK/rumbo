@@ -406,6 +406,47 @@
     "votes_one": "{{count}} open vote",
     "votes_other": "{{count}} open votes"
   },
+  "splitDrive": {
+    "action": "Split this drive",
+    "title": "Split this drive",
+    "loading": "Looking for places to sleep…",
+    "needsConnection": "Splitting a drive needs a connection to look for places to sleep.",
+    "intro": "This day has about {{total}} of driving, more than your limit of {{limit}}. Pick where to sleep; the drive is split into days.",
+    "approximate": "Cut points and times are approximate.",
+    "night": "Night {{n}}",
+    "drive": "about {{time}} on the road",
+    "distance": "about {{distance}} away",
+    "noCandidates": "No place to sleep found near here.",
+    "noCandidatesHint": "Add a place to sleep near here yourself, or shorten the drive.",
+    "charger": "Charger nearby",
+    "apply": "Split the drive",
+    "cancel": "Cancel",
+    "done": "Drive split into several days.",
+    "undo": "Undo",
+    "category": {
+      "hotel": "Hotel",
+      "hostel": "Hostel",
+      "guest_house": "Guest house",
+      "campsite": "Campsite",
+      "overnight_parking": "Overnight parking",
+      "other": "Place to sleep"
+    },
+    "error": {
+      "within_limit": "This day is already within your daily driving limit.",
+      "no_route": "The route of this day is not computed yet. Try again in a moment.",
+      "too_many_nights": "This drive would need too many nights to split here.",
+      "not_road_trip": "Splitting a drive is only for road trips.",
+      "rate": "Too many searches. Try again in a minute.",
+      "provider": "The place search is not available right now. Try again later."
+    },
+    "refused": {
+      "lodging_spans_previous_day": "This day's lodging also covers the day before, so the drive cannot be split here. Change the lodging first.",
+      "no_candidate": "Pick a place to sleep for every night.",
+      "day_missing": "This day no longer exists.",
+      "too_many_nights": "The stay would have too many nights.",
+      "failed": "The split could not be saved. Try again."
+    }
+  },
   "more": {
     "startVote": "Start a vote",
     "label": "More for this day",

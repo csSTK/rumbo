@@ -12,9 +12,9 @@ from rumbo.ai_settings.models import FEATURES
 from rumbo.planner.models import RUN_KINDS
 from tests.helpers.migrations import BACKEND_DIR, _run, _tables
 
-# 0071 adds 'import' to planner_runs.kind and ai_usage.feature; 0070 is the revision before it.
-BEFORE_0071 = "0070"
-AFTER_0071 = "0071"
+# 0073 adds 'import' to planner_runs.kind and ai_usage.feature; 0072 is the revision before it.
+BEFORE_0073 = "0072"
+AFTER_0073 = "0073"
 
 
 def _planner_runs_columns(url: str) -> set[str]:
@@ -115,7 +115,7 @@ def test_import_is_a_known_run_kind_and_ai_feature() -> None:
 def test_alembic_has_a_single_head() -> None:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    assert ScriptDirectory.from_config(config).get_heads() == [AFTER_0071]
+    assert ScriptDirectory.from_config(config).get_heads() == [AFTER_0073]
 
 
 def _new_db_config(database_url: str) -> tuple[str, Config]:
@@ -171,24 +171,24 @@ def _usage_count(url: str, feature: str) -> int:
     return int(asyncio.run(_run(url, sql))[0])
 
 
-def test_0071_accepts_import_runs_and_keeps_existing_rows(database_url: str) -> None:
+def test_0073_accepts_import_runs_and_keeps_existing_rows(database_url: str) -> None:
     url, config = _new_db_config(database_url)
     trip = uuid.uuid4()
-    command.upgrade(config, BEFORE_0071)
+    command.upgrade(config, BEFORE_0073)
     _insert_trip(url, trip)
     _insert_run(url, trip, "reflow")
 
-    command.upgrade(config, AFTER_0071)
+    command.upgrade(config, AFTER_0073)
 
     _insert_run(url, trip, "import")
     assert _run_count(url, "import") == 1
     assert _run_count(url, "reflow") == 1
 
 
-def test_0071_accepts_import_usage_rows(database_url: str) -> None:
+def test_0073_accepts_import_usage_rows(database_url: str) -> None:
     url, config = _new_db_config(database_url)
     user = uuid.uuid4()
-    command.upgrade(config, AFTER_0071)
+    command.upgrade(config, AFTER_0073)
     _insert_user(url, user)
 
     _insert_usage(url, user, "import")
@@ -196,11 +196,11 @@ def test_0071_accepts_import_usage_rows(database_url: str) -> None:
     assert _usage_count(url, "import") == 1
 
 
-def test_0071_downgrade_deletes_import_rows_and_refuses_new_ones(database_url: str) -> None:
+def test_0073_downgrade_deletes_import_rows_and_refuses_new_ones(database_url: str) -> None:
     url, config = _new_db_config(database_url)
     trip = uuid.uuid4()
     user = uuid.uuid4()
-    command.upgrade(config, AFTER_0071)
+    command.upgrade(config, AFTER_0073)
     _insert_trip(url, trip)
     _insert_user(url, user)
     _insert_run(url, trip, "import")
@@ -208,7 +208,7 @@ def test_0071_downgrade_deletes_import_rows_and_refuses_new_ones(database_url: s
     _insert_usage(url, user, "import")
     _insert_usage(url, user, "chat")
 
-    command.downgrade(config, BEFORE_0071)
+    command.downgrade(config, BEFORE_0073)
 
     assert _run_count(url, "import") == 0
     assert _run_count(url, "reflow") == 1

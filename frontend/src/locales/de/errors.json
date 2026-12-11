@@ -25,6 +25,7 @@
     "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
+    "invite_link_exists": "Für diese Rolle gibt es schon einen Einladungslink. Erneuere ihn, um einen neuen zu bekommen.",
     "transit_not_configured": "Fahrplanauskünfte sind auf diesem Server nicht eingerichtet.",
     "transit_daily_limit": "Das Tageslimit für Fahrplanauskünfte ist erreicht. Versuch es später noch einmal.",
     "transit_city_trip_only": "Fahrplanauskünfte gibt es nur für Städtetrips.",
@@ -47,7 +48,9 @@
     "import_pdf_invalid": "Dieses PDF ließ sich nicht lesen.",
     "import_pdf_no_text": "Dieses PDF enthält keinen lesbaren Text (ein Scan?). Rumbo liest keine gescannten Seiten.",
     "import_pdf_too_many_pages": "Dieses PDF hat zu viele Seiten. Importiere einen kürzeren Teil.",
-    "import_text_invalid": "Dieser Text lässt sich nicht importieren."
+    "import_text_invalid": "Dieser Text lässt sich nicht importieren.",
+    "trip_full": "Diese Reise hat das Limit für Mitglieder erreicht.",
+    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",

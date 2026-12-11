@@ -163,6 +163,36 @@ describe('NotificationsSheet', () => {
     })
   })
 
+  describe('member_joined', () => {
+    const joined = {
+      id: 'n9',
+      kind: 'member_joined',
+      trip_id: 't1',
+      payload: { name: 'Mia', trip: 'Italy 2026', url: '/trips/t1/members' },
+      read_at: null,
+      created_at: '2026-11-12T08:00:00Z',
+    }
+
+    it('renders in English and German', async () => {
+      stubApi({ items: [joined], unread_count: 1, has_more: false })
+      const en = renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      expect(await screen.findByText('New member')).toBeInTheDocument()
+      expect(screen.getByText('Mia joined Italy 2026 via link.')).toBeInTheDocument()
+      en.unmount()
+      stubApi({ items: [joined], unread_count: 1, has_more: false })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />, { language: 'de' })
+      expect(await screen.findByText('Neues Mitglied')).toBeInTheDocument()
+      expect(screen.getByText('Mia ist Italy 2026 per Link beigetreten.')).toBeInTheDocument()
+    })
+
+    it('opens the Members page of the trip', async () => {
+      stubApi({ items: [joined], unread_count: 1, has_more: false })
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      await userEvent.click(await screen.findByRole('button', { name: /New member/ }))
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/trips/t1/members'))
+    })
+  })
+
   it('shows the empty state', async () => {
     stubApi({ items: [], unread_count: 0, has_more: false })
     renderInApp(<NotificationsSheet onClose={() => undefined} />)

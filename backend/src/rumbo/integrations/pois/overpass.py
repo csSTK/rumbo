@@ -48,6 +48,7 @@ _SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
     PoiCategory.FUEL: ('["amenity"="fuel"]',),
     PoiCategory.CHARGING: ('["amenity"="charging_station"]',),
     PoiCategory.HOSTEL: ('["tourism"="hostel"]',),
+    PoiCategory.HOTEL: ('["tourism"~"^(hotel|motel)$"]',),
     PoiCategory.GUEST_HOUSE: ('["tourism"="guest_house"]',),
     PoiCategory.SIGHT: (
         '["tourism"~"^(attraction|viewpoint)$"]',
@@ -422,6 +423,8 @@ def _category(tags: dict[str, Any]) -> PoiCategory | None:
         amenity == "drinking_water" and "yes" in (tags.get("caravans"), tags.get("motorhome"))
     ):
         return PoiCategory.DUMP_STATION
+    if tourism in ("hotel", "motel"):
+        return PoiCategory.HOTEL
     if tourism == "hostel":
         return PoiCategory.HOSTEL
     if tourism == "guest_house":

@@ -25,6 +25,7 @@ import { dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint, isPinned } from "./optimiseOrder";
+import { SplitDriveSheet, SplitUndoNotice } from "./SplitDriveSheet";
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
@@ -193,6 +194,9 @@ export function DaySheet({
   }, [ideasRequest]);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [optimising, setOptimising] = useState(false);
+  // The day whose Split this drive preview is open.
+  const [splittingDay, setSplittingDay] = useState<string | null>(null);
+  const canSplit = (dayId: string | null | undefined) => canEdit && travelStyle === "road_trip" && !!dayId && issues.some((i) => i.code === "drive_time_exceeded" && i.day_id === dayId);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
 
@@ -205,6 +209,13 @@ export function DaySheet({
 
   /** "Suggest chargers" for an EV range warning on a routed leg; editors, online (the control disables itself offline). */
   function chargerAction(issue: Issue) {
+    if (issue.code === "drive_time_exceeded" && canSplit(issue.day_id)) {
+      return (
+        <button type="button" className="day-sheet__secondary" onClick={() => setSplittingDay(issue.day_id)}>
+          {t("splitDrive.action")}
+        </button>
+      );
+    }
     if (canEdit && issue.code === "no_overnight") {
       const target = days.find((d) => d.id === issue.day_id);
       if (!target) return null;
@@ -252,6 +263,7 @@ export function DaySheet({
       )}
 
       {days.length > 0 && !openStop && (
+        <>
         <DayWarningsSection
           tripId={tripId}
           days={days}
@@ -267,6 +279,8 @@ export function DaySheet({
           routingUnavailable={routingUnavailable}
           action={chargerAction}
         />
+        {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
+        </>
       )}
 
       {openStop && (
@@ -366,6 +380,7 @@ export function DaySheet({
             travelDay={isTravelDay(selected, dayRows)}
             onAddTransport={canEdit ? () => setAddingTransport(dayDefaults(stays ?? [], selected, tripData?.origin ?? null, tripData?.start_date ?? null)) : undefined}
             onOptimise={canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 ? () => setOptimising(true) : undefined}
+            onSplitDrive={canSplit(selected.id) ? () => setSplittingDay(selected.id) : undefined}
             onMoveDay={(id, position) => void edits.moveDay(id, position)}
             onRemoveDay={(id) => {
               void edits.removeDay(id);
@@ -497,6 +512,7 @@ export function DaySheet({
           onClose={() => setOptimising(false)}
         />
       )}
+      {splittingDay && canSplit(splittingDay) && <SplitDriveSheet tripId={tripId} dayId={splittingDay} onClose={() => setSplittingDay(null)} />}
       {addingTransport && canEdit && <AddTransportSheet tripId={tripId} defaults={addingTransport} onClose={() => setAddingTransport(null)} />}
 
       {picker && canEdit && (() => {

@@ -46,5 +46,26 @@
     "showOriginHint": "Jeder mit dem Link sieht diesen Ort. Lass es aus, wenn dein Start und Ende privat bleiben sollen.",
     "includeWishlist": "Merkliste mitkopieren",
     "includeWishlistHint": "Wer die Reise kopiert, bekommt die Merkliste mit Notizen. Die geteilte Seite zeigt sie nicht."
+  },
+  "join": {
+    "title": "Du bist eingeladen",
+    "invitedBy": "{{name}} hat dich zu dieser Reise eingeladen.",
+    "invitedNoName": "Du bist zu dieser Reise eingeladen.",
+    "role": "Du würdest als {{role}} beitreten.",
+    "signIn": "Anmelden und beitreten",
+    "signInHint": "Für die Anmeldung brauchst du auf diesem Server eventuell eine E-Mail-Einladung vom Reiseinhaber.",
+    "join": "Reise beitreten",
+    "joining": "Beitritt läuft…",
+    "open": "Reise öffnen",
+    "alreadyMember": "Du bist bereits Mitglied dieser Reise.",
+    "offline": "Du bist offline. Zum Beitreten brauchst du eine Verbindung.",
+    "loadFailed": "Die Einladung konnte nicht geladen werden. Prüfe deine Verbindung und versuch es noch einmal.",
+    "invalid": {
+      "title": "Dieser Einladungslink ist nicht mehr gültig",
+      "text": "Bitte die Person, die ihn geteilt hat, um einen neuen Link.",
+      "home": "Zur Startseite"
+    },
+    "retry": "Noch einmal versuchen",
+    "loading": "Einladung wird geladen…"
   }
 }

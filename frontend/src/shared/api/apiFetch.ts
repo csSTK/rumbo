@@ -64,14 +64,17 @@ function requestHeaders(init: RequestInit): Headers {
 }
 
 /**
- * The public share page /shared/<token> carries its secret in the URL, so its requests must not
+ * The public share page /shared/<token> (and the invite page /join/<token>) carries its secret in the URL, so its requests must not
  * send that URL as Referer (nginx would write it into the error log on a 502/504). nginx sends
  * Referrer-Policy no-referrer for /shared/ (direct load) and the page sets a referrer meta tag
  * while mounted, but neither covers a shell served from the service worker cache or a request
  * made before the page mounts; deciding per request from the current path covers all three cases.
  */
 function referrerOptions(): RequestInit {
-  return window.location.pathname.startsWith('/shared/') ? { referrerPolicy: 'no-referrer' } : {}
+  const { pathname } = window.location
+  return pathname.startsWith('/shared/') || pathname.startsWith('/join/')
+    ? { referrerPolicy: 'no-referrer' }
+    : {}
 }
 
 /**
