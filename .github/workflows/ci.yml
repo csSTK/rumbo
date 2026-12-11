@@ -63,6 +63,7 @@ jobs:
               - 'backend/src/rumbo/assistant/chat.py'
               - 'backend/src/rumbo/assistant/tools/*.py'
               - 'backend/src/rumbo/checklist/categories.py'
+              - 'backend/src/rumbo/integrations/zone_countries.py'
               - 'backend/src/rumbo/pois/emission_stickers.py'
               - 'backend/tests/planner/sun_reference.json'
             docker:
