@@ -1266,3 +1266,8 @@ button.participants__chip:focus-visible {
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-focus);
 }
+
+.leg-connector__cheap {
+  flex-basis: 100%;
+  padding-bottom: var(--space-3);
+}

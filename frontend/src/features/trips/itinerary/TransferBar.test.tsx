@@ -66,6 +66,44 @@ describe("TransferBar", () => {
   });
 });
 
+describe("TransferBar cheap transport", () => {
+  it("shows the four links with the stay names and the date below a booked transfer", async () => {
+    await renderWithI18n(<TransferBar items={[flight]} defaults={defaults} canEdit cheapTransport={{ date: "2027-06-02" }} />);
+    const bar = screen.getByRole("group", { name: "Transfer from Hamburg to Beijing" });
+    const links = within(bar).getByRole("group", { name: "Cheap transport from Hamburg to Beijing" });
+    expect(within(links).getAllByRole("link").map((l) => l.textContent?.replace(/\(opens in a new tab\)/, "").trim())).toEqual(["Rome2rio", "Omio", "FlixBus", "Google Maps"]);
+    expect(within(links).getByRole("link", { name: /Omio/ }).getAttribute("href")).toContain("departure=Hamburg&arrival=Beijing&departure_date=2027-06-02");
+    expect(bar.querySelector(".transfer__list")?.compareDocumentPosition(links)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows the links next to the missing-transport warning and Add button", async () => {
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit onAdd={vi.fn()} cheapTransport={{ date: null }} />);
+    expect(screen.getByRole("button", { name: "Add transport from Hamburg to Beijing" })).toBeInTheDocument();
+    const omio = screen.getByRole("link", { name: /Omio/ });
+    expect(omio.getAttribute("href")).not.toContain("departure_date");
+    expect(omio).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("encodes place names in the links", async () => {
+    const odd = { ...defaults, from: place("a", "São Paulo & Co"), to: place("b", "Zürich") };
+    await renderWithI18n(<TransferBar items={[]} defaults={odd} canEdit={false} cheapTransport={{ date: null }} />);
+    expect(screen.getByRole("link", { name: /Rome2rio/ })).toHaveAttribute("href", "https://www.rome2rio.com/map/S%C3%A3o%20Paulo%20%26%20Co/Z%C3%BCrich");
+  });
+
+  it("shows no links without the cheapTransport prop or without both places", async () => {
+    const { rerender } = await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    rerender(<TransferBar items={[]} defaults={{ ...defaults, to: null }} canEdit={false} cheapTransport={{ date: null }} />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("words the links in German", async () => {
+    await renderWithI18n(<TransferBar items={[]} defaults={defaults} canEdit={false} cheapTransport={{ date: null }} />, { language: "de" });
+    expect(screen.getByText("Günstigen Transport finden")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Günstiger Transport von Hamburg nach Beijing" })).toBeInTheDocument();
+  });
+});
+
 describe("transferItems", () => {
   const a = bookingOf("a");
   const b = bookingOf("b", "train");

@@ -95,5 +95,8 @@
       "iOwe": "You owe {{amount}}",
       "link": "Open budget"
     }
+  },
+  "transfer": {
+    "title": "Getting to {{stay}}"
   }
 }

@@ -4,6 +4,7 @@ import type { Leg, Stop } from "../api";
 import { TransitPlanPanel } from "../transit/TransitPlanPanel";
 import { useTransitAvailable } from "../transit/api";
 import { transitUrl } from "../today/pickToday";
+import { CheapTransportLinks } from "./CheapTransportLinks";
 import { formatDuration } from "./stats";
 
 interface Props {
@@ -65,6 +66,16 @@ export function LegConnector({ tripId, from, to, leg, date, zone }: Props) {
           </a>
         )}
       </span>
+      {transfer && (
+        <div className="leg-connector__cheap">
+          <CheapTransportLinks
+            from={{ name: from.place.name, lat: from.place.latitude, lon: from.place.longitude }}
+            to={{ name: to.place.name, lat: to.place.latitude, lon: to.place.longitude }}
+            date={date}
+            omit={["google_maps"]}
+          />
+        </div>
+      )}
       {canPlan && open && (
         <div id={panelId} className="leg-connector__panel">
           <TransitPlanPanel tripId={tripId} from={from} to={to} date={date} zone={zone} />

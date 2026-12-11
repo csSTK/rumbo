@@ -6,6 +6,7 @@ import type { Day } from "../api";
 import { rowLabel } from "../day/DayTransport";
 import { PlusIcon, WarningIcon } from "../day/icons";
 import type { TransportDefaults } from "../day/transportDefaults";
+import { CheapTransportLinks } from "../day/CheapTransportLinks";
 import { dateAt } from "./dayMeta";
 
 /** One booked transfer: its departure and arrival rows (local times in the places' zones) and the departure date. */
@@ -32,7 +33,14 @@ export function transferItems(rows: { day: Day; row: TransportRow }[], days: Day
 }
 
 /** A transfer between two stays or to and from the trip origin: the booked transport, or a warning with Add for editors. */
-export function TransferBar({ items, defaults, canEdit, onAdd }: { items: TransferItem[]; defaults: TransportDefaults; canEdit: boolean; onAdd?: (defaults: TransportDefaults) => void }) {
+export function TransferBar({ items, defaults, canEdit, onAdd, cheapTransport }: {
+  items: TransferItem[];
+  defaults: TransportDefaults;
+  canEdit: boolean;
+  onAdd?: (defaults: TransportDefaults) => void;
+  /** Set for a transfer between two stays of a city or backpacking trip: offers cheap-transport search links for the given date (null: no date). */
+  cheapTransport?: { date: string | null };
+}) {
   const { t } = useTranslation("day");
   const { formatDate } = useFormatters();
   const names = { from: defaults.from?.name ?? "", to: defaults.to?.name ?? "" };
@@ -76,6 +84,13 @@ export function TransferBar({ items, defaults, canEdit, onAdd }: { items: Transf
             );
           })}
         </ul>
+      )}
+      {cheapTransport && defaults.from && defaults.to && (
+        <CheapTransportLinks
+          from={{ name: defaults.from.name, lat: defaults.from.latitude, lon: defaults.from.longitude }}
+          to={{ name: defaults.to.name, lat: defaults.to.latitude, lon: defaults.to.longitude }}
+          date={cheapTransport.date}
+        />
       )}
     </div>
   );

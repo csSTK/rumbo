@@ -451,5 +451,10 @@
     "startVote": "Start a vote",
     "label": "More for this day",
     "exportGpx": "Export this day as GPX"
+  },
+  "cheap": {
+    "title": "Find cheap transport",
+    "label": "Cheap transport from {{from}} to {{to}}",
+    "newTab": "(opens in a new tab)"
   }
 }

@@ -1,6 +1,7 @@
 import type { Day } from "../api";
 
 import { TodayJournal } from "../../journal/TodayJournal";
+import { TodayTransfer } from "./TodayTransfer";
 import { TodayLodging } from "./TodayLodging";
 import { TodayBookings } from "./TodayBookings";
 import { TodaySpending } from "./TodaySpending";
@@ -22,6 +23,7 @@ export interface TodaySectionProps {
 export function TodaySections(props: TodaySectionProps) {
   return (
     <div data-today-section="extensions" className="today__sections">
+      <TodayTransfer {...props} />
       <TodayLodging {...props} />
       <TodayBookings {...props} />
       <TodaySpending {...props} />

@@ -472,3 +472,9 @@ a.today__lodging-link:focus-visible {
   padding: 0;
   list-style: none;
 }
+
+.today__transfer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

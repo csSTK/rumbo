@@ -95,5 +95,8 @@
       "iOwe": "Du schuldest {{amount}}",
       "link": "Budget öffnen"
     }
+  },
+  "transfer": {
+    "title": "Weg nach {{stay}}"
   }
 }
