@@ -1,0 +1,54 @@
+{
+  "title": "Documentos",
+  "add": "Añadir documento",
+  "intro": "Privados para ti y cifrados en el servidor. Activa «Disponible sin conexión» para guardar una copia en este dispositivo; se elimina al cerrar sesión.",
+  "offline": "Estás sin conexión. Se muestran los documentos guardados en este dispositivo.",
+  "loadError": "No se pudieron cargar tus documentos.",
+  "empty": "Aún no hay documentos.",
+  "emptyOffline": "No hay documentos guardados en este dispositivo.",
+  "kind": {
+    "passport": "Pasaporte",
+    "visa": "Visado",
+    "insurance": "Seguro",
+    "id_card": "DNI",
+    "other": "Otro"
+  },
+  "group": {
+    "passport": "Pasaportes",
+    "visa": "Visados",
+    "insurance": "Seguros",
+    "id_card": "DNI",
+    "other": "Otros"
+  },
+  "availableOffline": "Disponible sin conexión",
+  "open": "Abrir",
+  "confirmDelete": "Confirmar eliminación",
+  "cancel": "Cancelar",
+  "delete": "Eliminar",
+  "networkError": "No se pudo contactar con el servidor. Inténtalo de nuevo.",
+  "expiry": {
+    "expired": "Caducado",
+    "today": "Caduca hoy",
+    "inDays_one": "Caduca en {{count}} día",
+    "inDays_many": "Caduca en {{count}} días",
+    "inDays_other": "Caduca en {{count}} días",
+    "on": "Caduca el {{date}}"
+  },
+  "viewer": {
+    "close": "Cerrar",
+    "loading": "Cargando…",
+    "openError": "No se pudo abrir este documento. Activa «Disponible sin conexión» para guardarlo en este dispositivo.",
+    "unsupported": "Este tipo de archivo no se puede mostrar aquí. Descárgalo para verlo.",
+    "download": "Descargar"
+  },
+  "sheet": {
+    "title": "Añadir documento",
+    "file": "Archivo",
+    "hint": "PDF, JPEG, PNG o HEIC, hasta 10 MB.",
+    "name": "Título",
+    "type": "Tipo",
+    "expires": "Caduca el",
+    "upload": "Subir",
+    "cancel": "Cancelar"
+  }
+}

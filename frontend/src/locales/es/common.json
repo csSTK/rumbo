@@ -1,0 +1,30 @@
+{
+  "style": {
+    "road_trip": "Viaje por carretera",
+    "backpacking": "Mochilero",
+    "city_trip": "Viaje urbano"
+  },
+  "vehicle": {
+    "car": "Coche",
+    "camper": "Autocaravana",
+    "ev": "Coche eléctrico",
+    "motorbike": "Moto"
+  },
+  "stopKind": {
+    "sight": "Visita",
+    "food": "Comida",
+    "sleep": "Dormir",
+    "fuel": "Combustible",
+    "charging": "Carga",
+    "transport": "Transporte",
+    "other": "Otra"
+  },
+  "perDay": "{{amount}} / día",
+  "language": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "mapUnavailable": {
+    "text": "No se pudo cargar el mapa."
+  }
+}
