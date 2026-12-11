@@ -59,7 +59,7 @@ The MVP is feature-complete once PRs #75/#76 and the open findings (Taskpod batc
 - **Backpacker essentials:** entry rules per country (visa for the passport, passport validity, plugs, emergency number, tipping), price level per stay for the daily budget and drafts, cheap-transport deep links on legs between stays
 - **Group invite link:** one 'join this trip' link next to email invites
 - **Where I've been:** map of countries and places from past trips with trip stats
-- **Overnight suggestions without AI:** a multi-day drive with a daily drive limit suggests where to sleep each night
+- **Overnight suggestions without AI (built as epic `rumbo-1g4`, 2026-12-11):** a road-trip day whose drive exceeds the daily limit offers 'Split this drive': cut points from the routed legs, places to sleep per night from OSM (overnight parking first for campers), pick one per night, Apply writes the new days, sleep stops and lodgings through the outbox (offline too, with Undo); out: AI, booking, multi-day re-routing
 - **Platform work:** place names per language (`rumbo-11y.221`), more UI languages beyond de/en, a Capacitor wrapper (iOS/Android shell: no storage eviction, background sync, optional background GPS), two-way calendar sync (CalDAV / Google / Microsoft); this reverses the 'two-way sync, CalDAV, OAuth' out-of-scope note of the calendar subscription decision
 - **Order:** Smarter AI planning is planned and built first; the order of the rest is open
 - Not in v2: trip video/reel, tickets with time slots on stops, live flight status
