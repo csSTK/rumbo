@@ -42,6 +42,15 @@ describe('wipeLocalData', () => {
     expect(await db.getMeta('invite-links:t1')).toBeUndefined()
   })
 
+  it('removes the stored indoor ideas of every day', async () => {
+    const copy = { ideas: { anchor: null, radius_m: 5000, ideas: [] }, fetchedAt: '2026-12-11T10:00:00Z' }
+    await db.setMeta('indoor:t1:d1', copy)
+    await db.setMeta('indoor:t1:d2', copy)
+    await wipeLocalData()
+    expect(await db.getMeta('indoor:t1:d1')).toBeUndefined()
+    expect(await db.getMeta('indoor:t1:d2')).toBeUndefined()
+  })
+
   it('removes offline document and ticket copies, the user marker and the map tiles', async () => {
     await db.setMeta('userId', 'u1')
     await db.document_files.put({ id: 'passport', data: new ArrayBuffer(8) } as never)
