@@ -36,6 +36,7 @@ from rumbo.integrations.llm.types import (
     TextPart,
     Usage,
 )
+from rumbo.planner.prompts import LANGUAGE_NAMES
 from rumbo.trips.models import Place, Stay, Trip, TripMember
 
 logger = logging.getLogger(__name__)
@@ -405,13 +406,18 @@ def _place_line(label: str, place: TravelPlace | None) -> str | None:
     return f"{label}: {untrusted(place.name)}{where}"
 
 
+def _language_suffix(language: str) -> str:
+    name = LANGUAGE_NAMES.get(language)
+    return f" ({name})" if name else ""
+
+
 def build_request_text(
     query: TravelQuery, language: str, context: TravelContext | None, site: str | None = None
 ) -> str:
     travellers = query.travellers or (context.travellers if context else None)
     parts = [
         f"Find {query.kind} options.",
-        f"Write titles in this language: {language}.",
+        f"Write titles in this language: {language}{_language_suffix(language)}.",
         _place_line("From", query.from_),
         _place_line("To", query.to),
         _place_line("Place", query.place),

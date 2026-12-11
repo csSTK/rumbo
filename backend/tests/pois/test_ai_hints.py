@@ -244,3 +244,18 @@ async def test_hints_prompt_unchanged_for_en_user(alice, db_session, llm) -> Non
     llm.script = [_ok([])]
     await alice.post(url, {})
     assert llm.requests[0].system == SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(("locale", "name"), [("es", "Spanish"), ("fr", "French")])
+async def test_hints_prompt_names_language_for_es_fr_user(
+    alice, db_session, llm, locale, name
+) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.pois.ai_hints import SYSTEM_PROMPT
+
+    await _save_key(alice)
+    assert (await alice.patch("/api/me", {"locale": locale})).status_code == 200
+    url = await _day(alice, db_session)
+    llm.script = [_ok([])]
+    await alice.post(url, {})
+    system = llm.requests[0].system
+    assert system.startswith(SYSTEM_PROMPT) and name in system[len(SYSTEM_PROMPT) :]

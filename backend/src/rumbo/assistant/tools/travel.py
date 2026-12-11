@@ -18,6 +18,7 @@ from rumbo.assistant.models import ChatMessage
 from rumbo.assistant.prompts import MAX_WEB_SEARCHES
 from rumbo.assistant.schemas import TravelResultOut, TravelSearchOut
 from rumbo.assistant.tools.base import Output, Tool, ToolContext
+from rumbo.common.locales import SUPPORTED_LOCALES
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ TOOL_NAME = "search_travel"
 ERR_SEARCH_FAILED = "search_failed"
 ERR_SEARCH_LIMIT = "search_limit"
 CALL_SEARCHES = 1  # provider searches one search_travel call may spend
-LANGUAGES = ("en", "de")  # the only values that reach the sub-call prompt
+LANGUAGES = SUPPORTED_LOCALES  # the only values that reach the sub-call prompt
 MAX_PAST_DAYS = 1
 MAX_AHEAD_DAYS = 3 * 365
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")

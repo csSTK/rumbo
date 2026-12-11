@@ -640,3 +640,13 @@ async def test_nonexistent_local_time_is_a_tool_error(make_actor, db_session, ll
     op["arrives_at"] = "2027-03-28T20:00"
     card, result = await _propose(a, llm, sid, [op])  # the date check comes after the time
     assert card is None and "does not exist" in result
+
+
+def test_estimated_note_exists_for_every_locale_and_is_an_allowed_value() -> None:
+    from typing import get_args
+
+    from rumbo.assistant.tools.proposals import ESTIMATED_NOTES, EstimatedNote
+    from rumbo.common.locales import SUPPORTED_LOCALES
+
+    assert set(ESTIMATED_NOTES) == set(SUPPORTED_LOCALES)
+    assert set(ESTIMATED_NOTES.values()) == set(get_args(EstimatedNote))

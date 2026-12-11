@@ -27,8 +27,8 @@ ACCOMMODATION_TYPES = (
     "alpine_hut",
 )
 MAX_RESULTS = 10
-# Photon supports these languages for localized names (default, en, de, fr, it).
-_LANGS = ("en", "de")
+# Photon supports default, en, de, fr and it for localized names; we offer en, de and fr.
+_LANGS = ("en", "de", "fr")  # es (and others) fall back to "en": Photon has no Spanish names
 _OSM_TYPES = {"N": "node", "W": "way", "R": "relation"}
 
 

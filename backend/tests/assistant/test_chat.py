@@ -834,3 +834,17 @@ async def test_resend_after_an_interrupt_in_the_tool_loop_stores_the_question_on
     assert [m.role for m in sent] == ["user"]
     texts = [p.text for p in sent[0].content if getattr(p, "type", "") == "text"]  # type: ignore[union-attr]
     assert texts.count("Plan it") == 1
+
+
+@pytest.mark.parametrize(("locale", "name"), [("es", "Spanish"), ("fr", "French")])
+async def test_chat_system_prompt_names_language_for_es_fr_user(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, locale, name
+) -> None:
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+
+    a, tid, d1, d2, s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply("Hola")]
+    assert (await a.patch("/api/me", {"locale": locale})).status_code == 200
+    assert (await send_message(a, sid)).status_code == 200
+    system = llm.requests[0].system
+    assert system.startswith(SYSTEM_PROMPT) and name in system[len(SYSTEM_PROMPT) :]

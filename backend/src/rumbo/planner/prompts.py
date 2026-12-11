@@ -93,7 +93,7 @@ def _guidance_block(style: str | None, destination: bool = False) -> str:
     return f"Style guidance: {text}\n\n" if text else ""
 
 
-LANGUAGE_NAMES = {"de": "German"}
+LANGUAGE_NAMES = {"de": "German", "es": "Spanish", "fr": "French"}
 
 
 def with_language(system: str, locale: str | None) -> str:
