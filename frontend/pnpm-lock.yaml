@@ -940,20 +940,20 @@ packages:
       rollup:
         optional: true
 
-  '@rollup/plugin-node-resolve@16.0.3':
-    resolution: {integrity: sha512-lUYM3UBGuM93CnMPG1YocWu7X802BrNF3jW2zny5gQyLQgRFJhV1Sq0Zi74+dh/6NBx1DxFC4b4GXg9wUCG5Qg==}
+  '@rollup/plugin-node-resolve@16.1.0':
+    resolution: {integrity: sha512-5/xBzTRevUxt3oWxHfRHYwjBAy+vzGascjYEi0y0BfpBAKjMM2FWOf6GIvoLg5mMdtJqxgDUINAnoUv2goxxLA==}
     engines: {node: '>=14.0.0'}
     peerDependencies:
-      rollup: ^2.78.0||^3.0.0||^4.0.0
+      rollup: ^2.78.0||^3.0.0||^4.0.0||^5.0.0
     peerDependenciesMeta:
       rollup:
         optional: true
 
-  '@rollup/plugin-replace@6.0.3':
-    resolution: {integrity: sha512-J4RZarRvQAm5IF0/LwUUg+obsm+xZhYnbMXmXROyoSE1ATJe3oXSb9L5MMppdxP2ylNSjv6zFBwKYjcKMucVfA==}
+  '@rollup/plugin-replace@6.1.0':
+    resolution: {integrity: sha512-u9ZL8+PvVzmxNooC718/aVLgjfO6tNFvkeyN22WALuvhLZfjlhG98dd9adKpUkQ3mWkxzZT2g8irRwf2Mk9dhA==}
     engines: {node: '>=14.0.0'}
     peerDependencies:
-      rollup: ^1.20.0||^2.0.0||^3.0.0||^4.0.0
+      rollup: ^1.20.0||^2.0.0||^3.0.0||^4.0.0||^5.0.0
     peerDependenciesMeta:
       rollup:
         optional: true
@@ -2045,8 +2045,8 @@ packages:
   lodash.debounce@4.0.8:
     resolution: {integrity: sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==}
 
-  lru-cache@11.5.4:
-    resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
+  lru-cache@11.6.0:
+    resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
     engines: {node: 20 || >=22}
 
   lru-cache@5.1.1:
@@ -3620,7 +3620,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@rollup/plugin-node-resolve@16.0.3(rollup@4.70.2)':
+  '@rollup/plugin-node-resolve@16.1.0(rollup@4.70.2)':
     dependencies:
       '@rollup/pluginutils': 5.6.0(rollup@4.70.2)
       '@types/resolve': 1.20.2
@@ -3630,7 +3630,7 @@ snapshots:
     optionalDependencies:
       rollup: 4.70.2
 
-  '@rollup/plugin-replace@6.0.3(rollup@4.70.2)':
+  '@rollup/plugin-replace@6.1.0(rollup@4.70.2)':
     dependencies:
       '@rollup/pluginutils': 5.6.0(rollup@4.70.2)
       magic-string: 0.30.21
@@ -4518,7 +4518,7 @@ snapshots:
       decimal.js: 10.6.0
       html-encoding-sniffer: 7.0.0
       is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.5.4
+      lru-cache: 11.6.0
       parse5: 8.1.1
       parse5-parser-stream: 8.1.1
       saxes: 6.0.0
@@ -4603,7 +4603,7 @@ snapshots:
 
   lodash.debounce@4.0.8: {}
 
-  lru-cache@11.5.4: {}
+  lru-cache@11.6.0: {}
 
   lru-cache@5.1.1:
     dependencies:
@@ -5319,8 +5319,8 @@ snapshots:
       '@babel/preset-env': 7.29.17(@babel/core@7.29.17)
       '@babel/runtime': 7.29.17
       '@rollup/plugin-babel': 6.1.0(@babel/core@7.29.17)(rollup@4.70.2)
-      '@rollup/plugin-node-resolve': 16.0.3(rollup@4.70.2)
-      '@rollup/plugin-replace': 6.0.3(rollup@4.70.2)
+      '@rollup/plugin-node-resolve': 16.1.0(rollup@4.70.2)
+      '@rollup/plugin-replace': 6.1.0(rollup@4.70.2)
       '@rollup/plugin-terser': 1.1.0(rollup@4.70.2)
       '@trickfilm400/rollup-plugin-off-main-thread': 3.0.0-pre1
       ajv: 8.20.0
