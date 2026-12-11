@@ -107,6 +107,14 @@ describe('RumboDb upgrade from v5', () => {
 })
 
 describe('RumboDb attachments', () => {
+  it('clearAll removes the visited meta entry', async () => {
+    const db = new RumboDb(`wipe-${crypto.randomUUID()}`)
+    await db.setMeta('visited', { payload: {}, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    await db.clearAll()
+    expect(await db.getMeta('visited')).toBeUndefined()
+    await db.delete()
+  })
+
   it('clearAll wipes tickets and offline marks', async () => {
     const db = new RumboDb(`wipe-${crypto.randomUUID()}`)
     await db.attachments.put({ booking_id: 'b', trip_id: 't', version: 1, type: 'image/png', size: 3 })

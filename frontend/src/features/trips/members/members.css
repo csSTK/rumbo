@@ -222,10 +222,82 @@
   overflow-wrap: anywhere;
 }
 
+.members__mine,
 .members__invitelinks {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.members__switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: var(--size-touch);
+  cursor: pointer;
+}
+
+.members__switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.members__switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: var(--size-touch);
+  height: var(--space-10);
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  opacity: 0.5;
+  cursor: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.members__switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: calc(var(--space-10) - var(--space-1) * 2);
+  height: calc(var(--space-10) - var(--space-1) * 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-on-accent);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.members__switch:checked {
+  background: var(--color-accent);
+  opacity: 1;
+}
+
+.members__switch:checked::after {
+  transform: translateX(calc(var(--size-touch) - var(--space-10)));
+}
+
+.members__switch:disabled,
+.members__switch:checked:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.members__switch:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .members__switch,
+  .members__switch::after {
+    transition: none;
+  }
 }
 
 .members__linkcard .members__joined {

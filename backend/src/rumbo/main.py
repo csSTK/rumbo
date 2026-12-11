@@ -43,6 +43,7 @@ from rumbo.trips.router import router as trips_router
 from rumbo.trips.sharing_router import router as share_link_router
 from rumbo.trips.sharing_router import shared_router
 from rumbo.trips.transit_router import router as transit_router
+from rumbo.visited.router import router as visited_router
 from rumbo.wishlist.router import router as wishlist_router
 
 
@@ -117,6 +118,7 @@ def create_app() -> FastAPI:
     api.include_router(checklist_router)
     api.include_router(wishlist_router)
     api.include_router(holidays_router)
+    api.include_router(visited_router)
     api.include_router(polls_router)
     api.include_router(sync_router)
     api.include_router(assistant_router)

@@ -51,6 +51,11 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
   })
 
+  it("links to Where I've been", () => {
+    render(<HomePage trips={[]} displayName={null} onPlanTrip={() => {}} />)
+    expect(screen.getByRole('link', { name: "Where I've been" })).toHaveAttribute('href', '/visited')
+  })
+
   it('shows neither the empty state nor Next up while trips are loading', () => {
     render(<HomePage trips={undefined} displayName={null} onPlanTrip={() => {}} />)
     expect(screen.queryByText('No trips yet')).not.toBeInTheDocument()

@@ -1,0 +1,33 @@
+{
+  "title": "Where I've been",
+  "loadError": "Could not load your travels.",
+  "offline": "You're offline and nothing is saved on this device yet. Open this page once while online.",
+  "planTrip": "Plan a trip",
+  "retry": "Try again",
+  "stale": "This may be outdated. Last updated {{date}}.",
+  "emptyTitle": "Nothing here yet",
+  "emptyText": "Days of your trips that are over show up here with the countries and places you visited.",
+  "yearsLabel": "Year",
+  "allYears": "All",
+  "stats": {
+    "label": "Summary",
+    "countries": "Countries",
+    "places": "Places",
+    "trips": "Trips",
+    "nights": "Nights",
+    "kmDriven": "Driven",
+    "kmOther": "Other transport",
+    "firstTrip": "First trip",
+    "latestTrip": "Latest trip",
+    "km": "{{value}} km",
+    "tripOn": "{{name}}, {{date}}"
+  },
+  "map": {
+    "label": "World map of the countries and places you have visited"
+  },
+  "countries": {
+    "title": "Countries",
+    "tripCount_one": "{{count}} trip",
+    "tripCount_other": "{{count}} trips"
+  }
+}

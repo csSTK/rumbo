@@ -33,6 +33,9 @@ function backend(api: ApiMock) {
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/documents', { body: [] })
   api.mock('GET', '/api/templates', { body: [] })
+  api.mock('GET', '/api/me/visited', {
+    body: { years: [], stats: { countries: 0, places: 0, trips: 0, nights: 0, km_driven: 0, km_other: 0, first_trip: null, latest_trip: null }, stats_by_year: {}, countries: [], places: [], trips: [] },
+  })
   api.mock('GET', '/api/ai-settings/usage', { body: { days: 30, by_feature: [], totals: { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } } })
   api.mock('GET', '/api/ai-settings', { body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] } })
   api.mock('GET', `/api/trips/${T}/chat-sessions`, { body: [] })
@@ -53,7 +56,7 @@ test('warm up the dev server', async ({ page, api }) => {
     if (/optimized dependencies changed|new dependencies optimized|reloading/i.test(m.text())) reoptimized++
   })
   const routes = [
-    '/', '/settings', '/settings/ai', '/documents', '/templates', '/inbox', '/shared/tok',
+    '/', '/settings', '/settings/ai', '/documents', '/templates', '/visited', '/inbox', '/shared/tok',
     `/trips/${T}?overview=true`, `/trips/${T}/budget`, `/trips/${T}/bookings`, `/trips/${T}/checklist`,
     `/trips/${T}/wishlist`, `/trips/${T}/members`, `/trips/${T}/story`, `/trips/${T}/today`,
   ]

@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderPage(props: { setup?: boolean; onSetupSeen?: () => void } = {}) {
+function renderPage(props: { setup?: boolean; onSetupSeen?: () => void; openDayId?: string } = {}) {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -46,6 +46,12 @@ describe('TripPage Quick setup', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Quick setup' })).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getAllByRole('button', { name: /Day 1/ })[0]).toHaveAttribute('aria-expanded', 'true'))
+  })
+
+  it('opens the day named by openDayId (from Where I\'ve been)', async () => {
+    await seedTrip('owner')
+    renderPage({ openDayId: 'd3' })
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Day 3/ })[0]).toHaveAttribute('aria-expanded', 'true'), { timeout: LAZY_CHUNK_TIMEOUT })
   })
 
   it('opens from the overflow menu with the same stays', async () => {

@@ -104,6 +104,28 @@ export function removeMember(tripId: string, userId: string): Promise<void> {
   });
 }
 
+/** My own membership: role plus the per-trip 'Count in Where I've been' switch. */
+export interface MyMembership {
+  role: Role;
+  count_in_visited: boolean;
+}
+
+export const myMembershipKey = (tripId: string) => ["trips", tripId, "members", "me"] as const;
+
+export function myMembershipQuery(tripId: string) {
+  return queryOptions({
+    queryKey: myMembershipKey(tripId),
+    queryFn: () => apiFetch<MyMembership>(`/trips/${tripId}/members/me`),
+  });
+}
+
+export function setCountInVisited(tripId: string, countInVisited: boolean): Promise<MyMembership> {
+  return apiFetch<MyMembership>(`/trips/${tripId}/members/me`, {
+    method: "PATCH",
+    body: JSON.stringify({ count_in_visited: countInVisited }),
+  });
+}
+
 export type LinkRole = "editor" | "viewer";
 
 /** A member who joined through an invite link. */

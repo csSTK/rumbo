@@ -207,6 +207,10 @@ class TripMember(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     role: Mapped[str] = mapped_column(String(10))
+    # Whether this member's trips count in their Where I've been map (their own choice, default on).
+    count_in_visited: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
     # The invite link this member joined through (kept as NULL when the link is deleted).
     joined_via_link_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey(

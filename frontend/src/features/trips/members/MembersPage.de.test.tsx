@@ -36,6 +36,7 @@ async function renderMembers() {
             { user_id: 'u3', email: 'cy@example.com', display_name: 'Cy', role: 'owner' },
           ]),
         )
+      if (url === `/api/trips/${TRIP_ID}/members/me`) return Promise.resolve(Response.json({ role: 'owner', count_in_visited: true }))
       if (url === `/api/trips/${TRIP_ID}/invites`)
         return Promise.resolve(
           Response.json([{ id: 'i9', email: 'dee@example.com', role: 'viewer', status: 'pending', created_at: '2026-11-10T10:00:00Z' }]),
@@ -67,6 +68,8 @@ describe('MembersPage (de)', () => {
     expect(screen.getByLabelText('E-Mail')).toBeInTheDocument()
     expect(screen.getByLabelText('Rolle der Einladung')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zurück zur Reise' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Für mich' })).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'In „Wo ich war“ zählen' })).toBeInTheDocument()
   })
 })
 

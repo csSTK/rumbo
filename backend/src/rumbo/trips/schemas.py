@@ -322,3 +322,17 @@ class TransitPlanOut(BaseModel):
     transfers: int | None = None
     parts: list[TransitPartOut] | None = None
     sources_url: str
+
+
+class MyMembershipOut(BaseModel):
+    """My own membership of a trip. `count_in_visited` lives only here, never in the member list
+    or the sync payload."""
+
+    role: Role
+    count_in_visited: bool
+
+
+class MyMembershipUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count_in_visited: bool

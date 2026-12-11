@@ -29,6 +29,11 @@
   "budgetEntriesSelf": "Du hast in dieser Reise noch Ausgaben, Anteile oder Ausgleiche.",
   "budgetEntriesOther": "Diese Person hat in dieser Reise noch Ausgaben, Anteile oder Ausgleiche.",
   "budgetEntriesHint": "Gleiche sie zuerst aus oder weise sie neu zu, im <budgetLink>Budget</budgetLink>.",
+  "mineTitle": "Für mich",
+  "visitedLabel": "In „Wo ich war“ zählen",
+  "visitedHint": "Nimmt die Orte und Länder dieser Reise in deine Karte und Statistik „Wo ich war“ auf. Nur du siehst diese Einstellung.",
+  "visitedOffline": "Zum Ändern brauchst du eine Verbindung.",
+  "visitedFailed": "Die Einstellung konnte nicht gespeichert werden. Versuch es noch einmal.",
   "invitations": {
     "title": "Einladungen",
     "invitedBy": "{{name}} hat dich als {{role}} eingeladen",

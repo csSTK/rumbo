@@ -171,6 +171,12 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
   })
 
+  it("links to Where I've been", async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: "Where I've been" })).toHaveAttribute('href', '/visited')
+  })
+
   describe('offline', () => {
     function setOnline(value: boolean) {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)

@@ -166,6 +166,29 @@ describe('ai settings route', () => {
   })
 })
 
+describe('visited route', () => {
+  it('guards /visited like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/visited')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it("shows Where I've been to a signed-in user", async () => {
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: 'u1', email: 'a@b.c', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' }))
+        : url === '/api/me/visited'
+          ? Promise.resolve(Response.json({ years: [], stats: { countries: 0, places: 0, trips: 0, nights: 0, km_driven: 0, km_other: 0, first_trip: null, latest_trip: null }, stats_by_year: {}, countries: [], places: [], trips: [] }))
+          : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/visited')
+    expect(await screen.findByRole('heading', { name: "Where I've been" }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/visited')
+  })
+})
+
 describe('templates route', () => {
   it('guards /templates like the other pages', async () => {
     mockMe(unauthorized())
