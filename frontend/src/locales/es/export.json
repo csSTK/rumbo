@@ -1,0 +1,54 @@
+{
+  "gpx": {
+    "tripFallback": "Viaje",
+    "stopFallback": "Parada",
+    "lodgingFallback": "Alojamiento",
+    "originFallback": "Inicio"
+  },
+  "menu": {
+    "trigger": "Exportar",
+    "label": "Opciones de exportación"
+  },
+  "items": {
+    "gpxTrip": "GPX (viaje completo)",
+    "gpxDay": "GPX (este día)",
+    "ics": "Añadir al calendario (.ics)",
+    "calendarFeed": "Suscribirse al calendario"
+  },
+  "hint": {
+    "noCalendarEvents": "Aún no hay nada que añadir: indica una fecha de inicio o añade una reserva con hora.",
+    "calendarFeedOffline": "Suscribirse al calendario requiere conexión."
+  },
+  "file": {
+    "day": "día"
+  },
+  "ics": {
+    "lodging": "Estancia: {{place}}"
+  },
+  "feed": {
+    "title": "Suscribirse al calendario",
+    "intro": "Añade este viaje a tu aplicación de calendario como suscripción. Se mantiene al día cuando cambia el plan.",
+    "anyone": "Cualquiera con el enlace puede leer este calendario. Mantenlo privado.",
+    "refresh": "Las aplicaciones de calendario se actualizan a su ritmo; Google Calendar puede tardar hasta un día.",
+    "loadFailed": "No se pudo cargar el enlace del calendario.",
+    "inactive": "Aún no tienes un enlace de calendario para este viaje.",
+    "active": "Tu enlace de calendario está activo. Por seguridad, no se puede volver a mostrar.",
+    "activeSince": "Tu enlace de calendario está activo desde el {{date}}. Por seguridad, no se puede volver a mostrar.",
+    "create": "Crear enlace de calendario",
+    "linkLabel": "Enlace de calendario",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "open": "Abrir en el calendario",
+    "onlyOnce": "Este enlace se muestra solo una vez. Cópialo ahora.",
+    "httpsHint": "Este enlace no usa https. La mayoría de los servicios de calendario solo aceptan enlaces https.",
+    "replace": "Reemplazar enlace",
+    "revoke": "Revocar enlace",
+    "confirmReplace": "¿Reemplazar el enlace? El enlace anterior deja de funcionar y los calendarios que lo usan dejan de actualizarse.",
+    "confirmRevoke": "¿Revocar el enlace? Los calendarios que lo usan dejan de actualizarse.",
+    "confirm": "Sí, continuar",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "copiedNote": "Copiado al portapapeles.",
+    "copyFailed": "No se pudo copiar. El enlace está seleccionado: cópialo a mano."
+  }
+}

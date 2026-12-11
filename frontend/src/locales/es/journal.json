@@ -1,0 +1,76 @@
+{
+  "title": "Diario",
+  "today": {
+    "open": "Escribe sobre hoy",
+    "close": "Ocultar diario"
+  },
+  "note": {
+    "label": "Tu nota de este día",
+    "placeholder": "¿Qué ha pasado hoy?",
+    "saving": "Guardando…",
+    "saved": "Guardado en este dispositivo",
+    "othersLabel": "Notas del grupo",
+    "authorUnknown": "Alguien",
+    "empty": "Aún no hay notas para este día."
+  },
+  "photos": {
+    "title": "Fotos",
+    "add": "Añadir fotos",
+    "empty": "Aún no hay fotos.",
+    "open": "Abrir foto {{n}}",
+    "alt": "Foto {{n}}",
+    "needsConnection": "Las fotos y la importación de tracks requieren conexión.",
+    "loadFailed": "No se pudieron cargar las fotos.",
+    "uploading": "Subiendo {{name}}",
+    "dismiss": "Descartar"
+  },
+  "upload": {
+    "tooLarge": "{{name}} es demasiado grande (máximo 15 MB).",
+    "quotaExceeded": "Tu almacenamiento está lleno. Elimina primero documentos, billetes o fotos.",
+    "wrongType": "{{name}} no es una imagen JPEG, PNG o WebP.",
+    "rateLimited": "Demasiadas subidas. Inténtalo de nuevo en {{count}} segundos.",
+    "rateLimitedNow": "Demasiadas subidas. Inténtalo de nuevo en un momento.",
+    "failed": "No se pudo subir {{name}}."
+  },
+  "track": {
+    "title": "Track",
+    "import": "Importar GPX",
+    "replace": "Reemplazar GPX",
+    "imported_one": "Track importado, {{count}} punto",
+    "imported_many": "Track importado, {{count}} puntos",
+    "imported_other": "Track importado, {{count}} puntos",
+    "none": "No hay ningún track importado.",
+    "invalid": "{{name}} no es un archivo GPX válido.",
+    "tooLarge": "{{name}} es demasiado grande (máximo 2 MB).",
+    "failed": "No se pudo importar {{name}}."
+  },
+  "viewer": {
+    "label": "Visor de fotos",
+    "close": "Cerrar",
+    "previous": "Foto anterior",
+    "next": "Foto siguiente",
+    "position": "{{n}} de {{total}}",
+    "caption": "Pie de foto",
+    "captionPlaceholder": "Añade un pie de foto",
+    "captionFailed": "No se pudo guardar el pie de foto.",
+    "delete": "Eliminar foto",
+    "deleteTitle": "¿Eliminar esta foto?",
+    "deleteMessage": "La foto se elimina para todos los del viaje.",
+    "deleteConfirm": "Eliminar",
+    "deleteFailed": "No se pudo eliminar la foto."
+  },
+  "story": {
+    "back": "Volver al viaje",
+    "preparing": "Preparando…",
+    "coverAlt": "Foto de portada",
+    "print": "Guardar como PDF",
+    "loading": "Cargando la historia…",
+    "notFound": "Este viaje no está en este dispositivo.",
+    "overviewAlt": "Mapa de todo el viaje",
+    "day": "Día {{n}}",
+    "dayTitled": "Día {{n}}: {{title}}",
+    "stay": "Estancia en {{name}}",
+    "stops": "Paradas",
+    "dayMapAlt": "Mapa del día {{n}}"
+  }
+}

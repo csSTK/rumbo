@@ -1,0 +1,11 @@
+{
+  "percent": "{{percent}} % planificado",
+  "setUp": "Configura tu ruta",
+  "noRoute": "Aún no hay ruta",
+  "nightsOpen_one": "{{count}} noche sin cama",
+  "nightsOpen_many": "{{count}} noches sin cama",
+  "nightsOpen_other": "{{count}} noches sin cama",
+  "transfersOpen_one": "{{count}} traslado pendiente",
+  "transfersOpen_many": "{{count}} traslados pendientes",
+  "transfersOpen_other": "{{count}} traslados pendientes"
+}

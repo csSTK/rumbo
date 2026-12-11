@@ -1,0 +1,67 @@
+{
+  "progress": {
+    "drafting": "Preparando tu itinerario",
+    "fixing": "Arreglando este día",
+    "wait": "{{label}}. Puede tardar un minuto."
+  },
+  "error": {
+    "openSettings": "Abrir ajustes de IA"
+  },
+  "start": {
+    "keyRequired": "Añade tu clave de API en los ajustes.",
+    "dailyLimit": "Has alcanzado el límite diario de IA.",
+    "draftFailed": "No se pudo iniciar el borrador.",
+    "fixFailed": "No se pudo iniciar el arreglo."
+  },
+  "fix": {
+    "button": "Arreglar este día",
+    "needsConnection": "Arreglar un día requiere conexión.",
+    "failed": "El arreglo ha fallado.",
+    "dismiss": "Descartar",
+    "dismissFailed": "No se pudo descartar el arreglo."
+  },
+  "proposal": {
+    "problem": "Problema: ",
+    "warning": "Aviso: ",
+    "hours": "{{hours}} h",
+    "minutes": "{{count}} min",
+    "assumptions": "Suposiciones",
+    "dayTitle": "Día {{number}}",
+    "applied": "Aplicado",
+    "applyDay": "Aplicar día {{number}}",
+    "apply": "Aplicar",
+    "stay_one": "Estancia en {{name}}: {{count}} noche",
+    "stay_many": "Estancia en {{name}}: {{count}} noches",
+    "stay_other": "Estancia en {{name}}: {{count}} noches",
+    "notFound": "No encontrado en el mapa",
+    "blocked": "Los días con paradas no encontradas no se pueden aplicar.",
+    "genericError": "Algo ha salido mal. Inténtalo de nuevo.",
+    "applyAll": "Aplicar todo",
+    "discard": "Descartar borrador",
+    "lodgings": {
+      "nights_one": "Noche {{first}}",
+      "nights_many": "Noche {{first}}–{{last}}",
+      "nights_other": "Noche {{first}}–{{last}}"
+    },
+    "lodgingsLabel": "Alojamientos"
+  },
+  "sheet": {
+    "title": "Borrador de IA",
+    "closeLabel": "Cerrar borrador",
+    "proposed": "Propuesto: {{name}}",
+    "ready": "Borrador listo",
+    "failedAnnounce": "El borrador ha fallado: {{error}}",
+    "unknownError": "error desconocido",
+    "promptLabel": "¿Cómo debería ser el viaje?",
+    "promptPlaceholder": "10 días por Portugal en furgoneta, presupuesto ajustado, empezando en Lisboa",
+    "promptNeeded": "Describe primero el viaje.",
+    "submit": "Preparar borrador",
+    "needKey": "Añade tu clave de API en los ajustes para preparar borradores de viajes con IA.",
+    "intro": "Los borradores son propuestas. No cambia nada hasta que los apliques.",
+    "draftFailed": "El borrador ha fallado.",
+    "appliedToItinerary": "Aplicado al itinerario"
+  },
+  "launcher": {
+    "open": "Preparar un itinerario"
+  }
+}

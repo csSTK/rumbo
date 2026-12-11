@@ -1,0 +1,139 @@
+{
+  "title": "Notificaciones",
+  "bell": "Notificaciones",
+  "bellUnread_one": "Notificaciones, {{count}} sin leer",
+  "bellUnread_many": "Notificaciones, {{count}} sin leer",
+  "bellUnread_other": "Notificaciones, {{count}} sin leer",
+  "unread": "Sin leer",
+  "empty": "Aún no hay notificaciones.",
+  "loading": "Cargando…",
+  "loadError": "No se pudieron cargar tus notificaciones.",
+  "offline": "Estás sin conexión. Esta es la última lista cargada.",
+  "markAllRead": "Marcar todo como leído",
+  "showMore": "Mostrar más",
+  "neutral": "tu viaje",
+  "documentKind": {
+    "passport": "pasaporte",
+    "visa": "visado",
+    "insurance": "seguro",
+    "id_card": "documento de identidad",
+    "other": "documento"
+  },
+  "modes": {
+    "flight": "vuelo",
+    "train": "tren",
+    "bus": "autobús",
+    "ferry": "ferri",
+    "unknown": "salida"
+  },
+  "kinds": {
+    "transport_delay": {
+      "title": "Retraso en tu viaje",
+      "body": "{{label}} lleva unos {{minutes}} min de retraso ({{trip}})."
+    },
+    "transport_cancelled": {
+      "title": "Cancelación",
+      "body": "{{label}} se ha cancelado ({{trip}})."
+    },
+    "platform_change": {
+      "title": "Cambio de andén",
+      "body": "{{label}} tiene un nuevo andén ({{trip}})."
+    },
+    "connection_at_risk": {
+      "title": "Conexión en riesgo",
+      "body": "Puede que pierdas tu conexión con {{label}} ({{trip}})."
+    },
+    "booking_imported": {
+      "title": "Reserva lista para revisar",
+      "body": "Se ha importado una reserva en {{trip}}. Revísala."
+    },
+    "settle_up": {
+      "title": "Hora de saldar cuentas",
+      "body": "Hay saldos pendientes en {{trip}}."
+    },
+    "document_expiring": {
+      "title": "Un documento caduca pronto",
+      "body": "Tu {{kind}} caduca el {{date}}."
+    },
+    "poll_closed": {
+      "title": "Votación cerrada",
+      "body": "La votación de {{trip}} ha terminado. Mira el resultado."
+    },
+    "poll_started": {
+      "title": "Nueva votación",
+      "body": "Ha empezado una votación en {{trip}}. Emite tu voto."
+    },
+    "trip_invite": {
+      "title": "Invitación a un viaje",
+      "body": "Te han invitado a {{trip}}."
+    },
+    "member_joined": {
+      "title": "Nuevo miembro",
+      "body": "{{name}} se ha unido a {{trip}} con un enlace."
+    },
+    "check_in": {
+      "title": "Hora de hacer el check-in",
+      "body": "El check-in online de tu {{mode}} de las {{time}} suele estar abierto ya ({{trip}})."
+    },
+    "time_to_leave": {
+      "title": "Hora de salir",
+      "body": "Sal con tiempo para tu {{mode}} de las {{time}} ({{trip}})."
+    },
+    "lodging_check_out": {
+      "title": "Check-out hoy",
+      "body": "Hoy dejas {{place}} ({{trip}})."
+    },
+    "unknown": {
+      "title": "Rumbo",
+      "body": "Tienes una notificación nueva."
+    }
+  },
+  "push": {
+    "heading": "Notificaciones",
+    "toggle": "Notificaciones en este dispositivo",
+    "intro": "Recibe retrasos, reservas importadas y otras novedades del viaje como notificaciones push en este dispositivo.",
+    "unsupported": "Las notificaciones push no son compatibles con este dispositivo o navegador.",
+    "iosInstall": "En iPhone y iPad, las notificaciones push solo funcionan en la app instalada. Añade Rumbo a tu pantalla de inicio, ábrela desde ahí y activa esto.",
+    "notConfigured": "Las notificaciones push no están configuradas en este servidor. La lista de la app sigue funcionando.",
+    "denied": "Las notificaciones están bloqueadas en los ajustes de tu navegador. Permítelas para Rumbo allí, vuelve y activa esto.",
+    "offline": "Estás sin conexión. Activar o desactivar las notificaciones requiere conexión.",
+    "enableError": "No se pudieron activar las notificaciones. Inténtalo de nuevo.",
+    "disableError": "No se pudieron desactivar las notificaciones. Inténtalo de nuevo.",
+    "prefsHeading": "Qué enviar",
+    "prefsIntro": "Elige qué tipo de novedades te llegan como notificaciones push. La lista de la app siempre muestra todo.",
+    "prefsLoading": "Cargando…",
+    "prefsLoadError": "No se pudieron cargar tus preferencias de notificación.",
+    "prefsOffline": "Estás sin conexión. Cambiar esto requiere conexión.",
+    "prefsSaveError": "No se pudo guardar ese cambio. Se ha revertido.",
+    "groups": {
+      "train_status": {
+        "title": "Estado del tren",
+        "description": "Retrasos, cancelaciones, cambios de andén y conexiones perdidas."
+      },
+      "booking_import": {
+        "title": "Reservas importadas",
+        "description": "Una reserva de tu correo está lista para revisar."
+      },
+      "settle_up": {
+        "title": "Saldar cuentas",
+        "description": "Recordatorios de saldos pendientes en tus viajes."
+      },
+      "document_expiry": {
+        "title": "Caducidad de documentos",
+        "description": "Un documento, como tu pasaporte, caduca pronto."
+      },
+      "poll_closed": {
+        "title": "Votaciones",
+        "description": "Una votación empieza o termina en uno de tus viajes."
+      },
+      "trip_invite": {
+        "title": "Invitaciones a viajes",
+        "description": "Alguien te invita a un viaje o se une al tuyo con un enlace de invitación."
+      },
+      "reminders": {
+        "title": "Recordatorios",
+        "description": "Check-in, hora de salir y check-out en los días de tu viaje."
+      }
+    }
+  }
+}

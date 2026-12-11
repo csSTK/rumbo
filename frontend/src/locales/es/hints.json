@@ -1,0 +1,24 @@
+{
+  "title": "Ideas de presupuesto",
+  "offline": "Las ideas requieren conexión.",
+  "empty": "Aún no hay ideas para este día.",
+  "fallback": {
+    "no_key": "Añade tu clave de API en los ajustes.",
+    "limit": "Has alcanzado el límite diario de IA.",
+    "error": "La IA no pudo responder ahora mismo.",
+    "rate": "Demasiadas búsquedas. Inténtalo de nuevo en un minuto.",
+    "hintsFailed": "No se pudieron cargar las ideas de presupuesto."
+  },
+  "kind": {
+    "hostel": "Hostal",
+    "guest_house": "Casa de huéspedes",
+    "campsite": "Camping",
+    "overnight_parking": "Aparcamiento nocturno",
+    "generic": "Dónde dormir"
+  },
+  "addAsStop": "Añadir {{name}} como parada",
+  "getAi": "Obtener ideas con IA",
+  "thinking": "Pensando",
+  "none": "Esta vez no hay ideas.",
+  "openLink": "Abrir enlace"
+}
