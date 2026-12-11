@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import CHAR, CheckConstraint, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin
@@ -14,10 +14,13 @@ def new_inbox_token() -> str:
 
 class User(IdTimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("home_country ~ '^[A-Z]{2}$'", name="home_country"),)
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     display_name: Mapped[str] = mapped_column(String(100), default="", server_default="")
     home_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
+    # Optional ISO 3166-1 alpha-2 home country, uppercase; NULL = not set.
+    home_country: Mapped[str | None] = mapped_column(CHAR(2), default=None)
     locale: Mapped[str] = mapped_column(String(10), default="en", server_default="en")
     theme: Mapped[str] = mapped_column(String(10), default="system", server_default="system")
     inbox_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_inbox_token)
