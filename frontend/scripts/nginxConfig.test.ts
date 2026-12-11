@@ -24,6 +24,11 @@ describe('nginx access log redaction', () => {
     expect(redact('/api/calendar/abc123.ics')).toBe('/api/calendar/[redacted].ics')
   })
 
+  it('redacts group invite (join) tokens', () => {
+    expect(redact('/join/abc123')).toBe('/join/[redacted]')
+    expect(redact('/api/join/abc123')).toBe('/api/join/[redacted]')
+  })
+
   it('keeps other paths as they are', () => {
     expect(redact('/trips/1')).toBe('/trips/1')
     expect(redact('/api/trips')).toBe('/api/trips')
@@ -58,7 +63,7 @@ describe('nginx token-route error log', () => {
   it('matches the token routes before the generic /api location', () => {
     expect(token.index).toBeLessThan(generic.index)
     const re = new RegExp(tokenPattern)
-    for (const path of ['/api/shared/abc/copy', '/api/calendar/abc.ics', '/api/auth/verify']) {
+    for (const path of ['/api/shared/abc/copy', '/api/calendar/abc.ics', '/api/auth/verify', '/api/join/abc']) {
       expect(re.test(path)).toBe(true)
     }
     for (const path of ['/api/auth/me', '/api/auth/login', '/api/trips', '/api/sharedx']) {
@@ -109,8 +114,12 @@ describe('nginx security headers', () => {
     }
     expect(policy('/shared/abc123')).toBe('no-referrer')
     expect(policy('/shared/abc123?x=1')).toBe('no-referrer')
+    expect(policy('/join/abc123')).toBe('no-referrer')
+    expect(policy('/join/abc123?x=1')).toBe('no-referrer')
     expect(policy('/trips/1')).toBe('strict-origin-when-cross-origin')
     expect(policy('/api/shared/abc123')).toBe('strict-origin-when-cross-origin')
+    expect(policy('/api/join/abc123')).toBe('strict-origin-when-cross-origin')
+    expect(policy('/joined')).toBe('strict-origin-when-cross-origin')
   })
 
   it('includes the headers snippet exactly once per location and sets no Referrer-Policy elsewhere', () => {

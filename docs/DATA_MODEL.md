@@ -114,6 +114,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | --- | --- | --- |
 | trip_id, user_id | uuid | composite PK |
 | role | enum | `owner`, `editor`, `viewer` |
+| joined_via_link_id | uuid, nullable | FK `trip_invite_links`, SET NULL (migration 0071); the group invite link the member joined through. Owners see it in the link list only; never in sync membership payloads, snapshots, clones or the share page |
 
 MVP: one owner and optional editors/viewers. Per-person date ranges come later (group travel).
 
@@ -144,6 +145,23 @@ Unique pending invite per `(trip_id, email)` (partial unique index where `status
 | include_wishlist | boolean, NOT NULL, default false | owner opt-in (migration 0052, existing links off): share-link copies (`POST /api/shared/{token}/copy`) take the live wishlist items only when true; never in the public view; PATCH (`set_link_options`) toggles it and keeps the token |
 
 Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines. With `include_origin` on it also exposes the trip origin (name and coordinates) and its origin legs. The wishlist is never in the public view, whatever the flags.
+
+### TripInviteLink (`trip_invite_links`)
+Group 'join this trip' link (migration 0071). Owners only; never synced.
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade |
+| role | enum | `editor` or `viewer` (CHECK); never `owner` |
+| token_hash | string(64), unique | SHA-256 of the random token (`hash_token`); the token is shown once on create and rotate, never stored |
+| created_by_user_id | uuid, nullable | FK users, set null |
+| expires_at | timestamptz | chosen at creation: 1, 7 (default), 14 or 30 days |
+| max_uses | integer | 1..100 (CHECK); the API defaults to 20 |
+| use_count | integer | 0..max_uses (CHECK); counts joins that added a member, not repeat joins |
+| revoked_at | timestamptz, nullable | set by revoke; rotate keeps the row and replaces `token_hash` |
+| created_at / updated_at | timestamptz | |
+
+Partial unique index `uq_trip_invite_links_one_active` on `(trip_id, role)` where `revoked_at IS NULL`: one active link per trip and role. An expired or used-up link that is not revoked does not block a new one. A link is usable when it is not revoked, not expired, not used up and the trip is alive; every other token gets the same 404 `invite_link_invalid`. Joins lock the trip row, then the link row, so `use_count` never exceeds `max_uses` and the link-join cap (50 members, 409 `trip_full`) holds under concurrency. A removed member may rejoin while the link is valid.
 
 ### CalendarFeed (`calendar_feeds`)
 | Field | Type | Notes |
@@ -470,7 +488,7 @@ Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on
 | id | uuid | |
 | user_id | uuid | FK users, cascade |
 | trip_id | uuid, nullable | FK trips, cascade |
-| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up`, `document_expiring`, `poll_closed`, `trip_invite` (CHECK) |
+| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up`, `document_expiring`, `poll_closed`, `trip_invite`, `member_joined` (CHECK) |
 | payload | jsonb | ids and values needed to render it, default `{}` |
 | read_at | timestamptz, nullable | |
 | pushed_at | timestamptz, nullable | when Web Push was sent |
@@ -498,7 +516,7 @@ Online only, never synced. A user can have one subscription per device.
 | --- | --- | --- |
 | id | uuid | |
 | user_id | uuid | FK users, cascade |
-| kind_group | text | `train_status` (transport_delay, transport_cancelled, platform_change, connection_at_risk), `booking_import`, `settle_up`, `document_expiry`, `poll_closed`, `trip_invite` (CHECK); unique with `user_id` |
+| kind_group | text | `train_status` (transport_delay, transport_cancelled, platform_change, connection_at_risk), `booking_import`, `settle_up`, `document_expiry`, `poll_closed`, `trip_invite` (also `member_joined`) (CHECK); unique with `user_id` |
 | created_at / updated_at | timestamptz | |
 
 Only muted groups are stored; no row means push is on. A muted kind still creates the in-app Notification; the delivery job marks it handled (`pushed_at` set, no retry) without sending. API: `GET/PUT /api/notifications/preferences` (PUT changes only the listed groups). Online only, never synced.

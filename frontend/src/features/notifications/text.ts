@@ -16,6 +16,7 @@ const KINDS = new Set([
   'check_in',
   'time_to_leave',
   'lodging_check_out',
+  'member_joined',
 ])
 
 const DOCUMENT_KINDS = new Set(['passport', 'visa', 'insurance', 'id_card', 'other'])
@@ -38,7 +39,7 @@ export function notificationText(t: TFunction<'notifications'>, n: AppNotificati
   const kind = typeof rawKind === 'string' && DOCUMENT_KINDS.has(rawKind) ? rawKind : 'other'
   const rawMode = n.payload.mode
   const mode = typeof rawMode === 'string' && TRANSPORT_MODES.has(rawMode) ? t(`modes.${rawMode}`) : t('modes.unknown')
-  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: t(`documentKind.${kind}`), date, mode, time: param('time'), place: param('place') }
+  const params = { trip: param('trip'), label: param('label'), minutes: param('minutes'), kind: t(`documentKind.${kind}`), date, mode, time: param('time'), place: param('place'), name: param('name') }
   return { title: t(`kinds.${notificationKind}.title`, params), body: t(`kinds.${notificationKind}.body`, params) }
 }
 

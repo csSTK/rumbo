@@ -493,7 +493,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.stays.bulkDelete(stayIds)
         await db.lodgings.bulkDelete(lodgingIds)
         await db.day_absences.bulkDelete(absenceIds)
-        await db.meta.bulkDelete(goneTrips.map((id) => `members:${id}`))
+        await db.meta.bulkDelete(goneTrips.flatMap((id) => [`members:${id}`, `invite-links:${id}`]))
         await db.transport_status.bulkDelete(statusIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),

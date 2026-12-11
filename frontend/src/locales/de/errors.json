@@ -25,6 +25,7 @@
     "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
+    "invite_link_exists": "Für diese Rolle gibt es schon einen Einladungslink. Erneuere ihn, um einen neuen zu bekommen.",
     "transit_not_configured": "Fahrplanauskünfte sind auf diesem Server nicht eingerichtet.",
     "transit_daily_limit": "Das Tageslimit für Fahrplanauskünfte ist erreicht. Versuch es später noch einmal.",
     "transit_city_trip_only": "Fahrplanauskünfte gibt es nur für Städtetrips.",
@@ -38,7 +39,9 @@
     "unauthorized": "Du bist nicht angemeldet. Melde dich an und versuch es noch einmal.",
     "validation_error": "Bitte prüfe deine Eingaben.",
     "bad_request": "Die Anfrage ist ungültig.",
-    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal."
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.",
+    "trip_full": "Diese Reise hat das Limit für Mitglieder erreicht.",
+    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",

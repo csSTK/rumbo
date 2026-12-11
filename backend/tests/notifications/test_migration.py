@@ -102,3 +102,31 @@ def test_reminders_migration_upgrades_and_downgrades(database_url: str) -> None:
     assert asyncio.run(_run(url, "SELECT kind_group FROM notification_push_mutes")) == ["settle_up"]
     command.upgrade(config, "head")
     assert "reminder_ledger" in _tables(url)
+
+
+def test_member_joined_kind_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "0071")
+    user = uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            f"INSERT INTO users (id, email, inbox_token) VALUES ('{user}', 'a@example.com', 'tok')",
+        )
+    )
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO notifications (id, user_id, kind) VALUES "
+            f"('{uuid.uuid4()}', '{user}', 'member_joined'), "
+            f"('{uuid.uuid4()}', '{user}', 'trip_invite')",
+        )
+    )
+    command.downgrade(config, "0070")
+    assert asyncio.run(_run(url, "SELECT kind FROM notifications")) == ["trip_invite"]

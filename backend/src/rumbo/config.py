@@ -191,6 +191,12 @@ class Settings(BaseSettings):
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
     # Trip duplicates and template saves/uses per user per minute (each writes a whole trip).
     template_rate_limit: int = Field(default=20, gt=0, validation_alias="TEMPLATE_RATE_LIMIT")
+    # Group invite links created or rotated per user per hour.
+    invite_link_rate_limit: int = Field(default=20, gt=0, validation_alias="INVITE_LINK_RATE_LIMIT")
+    # Public join-link requests (preview and join) per client IP per minute (dead tokens count
+    # too) and per token per hour (high enough for a large group behind one link).
+    join_ip_rate_limit: int = Field(default=30, gt=0, validation_alias="JOIN_IP_RATE_LIMIT")
+    join_token_rate_limit: int = Field(default=120, gt=0, validation_alias="JOIN_TOKEN_RATE_LIMIT")
     # Public calendar-feed requests per client IP per minute (unknown tokens count too).
     calendar_feed_rate_limit: int = Field(
         default=60, gt=0, validation_alias="CALENDAR_FEED_RATE_LIMIT"

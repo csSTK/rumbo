@@ -36,6 +36,7 @@ from rumbo.sync.router import router as sync_router
 from rumbo.sync.tables import new_place_quota
 from rumbo.templates.router import router as templates_router
 from rumbo.trips.itinerary_router import router as itinerary_router
+from rumbo.trips.join_router import router as join_router
 from rumbo.trips.matrix_router import router as matrix_router
 from rumbo.trips.router import invitations_router
 from rumbo.trips.router import router as trips_router
@@ -103,6 +104,7 @@ def create_app() -> FastAPI:
     api.include_router(transit_router)
     api.include_router(matrix_router)
     api.include_router(share_link_router)
+    api.include_router(join_router)
     api.include_router(calendar_feed_router)
     api.include_router(calendar_public_router)
     api.include_router(shared_router)
