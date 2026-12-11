@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from rumbo.common.currency import ISO_4217_ACTIVE_CODES
+from rumbo.integrations.zone_countries import ZONE_COUNTRY
 
 
 def _check_currency(value: str) -> str:
@@ -22,6 +23,18 @@ def _check_currency(value: str) -> str:
 
 CurrencyCode = Annotated[
     str, StringConstraints(min_length=3, max_length=3), AfterValidator(_check_currency)
+]
+
+
+def _check_country(value: str) -> str:
+    # Uppercase ISO alpha-2 only: lowercase is rejected, not normalised.
+    if value == "ZZ" or value not in set(ZONE_COUNTRY.values()):
+        raise ValueError("unknown ISO 3166-1 country code")
+    return value
+
+
+CountryCode = Annotated[
+    str, StringConstraints(min_length=2, max_length=2), AfterValidator(_check_country)
 ]
 Locale = Literal["de", "en"]
 Theme = Literal["system", "light", "dark"]
@@ -72,11 +85,13 @@ class UserOut(BaseModel):
     home_currency: str
     locale: str
     theme: str
+    home_country: str | None
 
 
 class SettingsUpdate(BaseModel):
     """PATCH /api/me body. Only the fields that are sent are changed (see exclude_unset); null is
-    rejected. The defaults are never written, they match the column defaults only for readability.
+    rejected, except for home_country (null clears it). The defaults are never written, they
+    match the column defaults only for readability.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -85,3 +100,4 @@ class SettingsUpdate(BaseModel):
     home_currency: CurrencyCode = "EUR"
     locale: Locale = "en"
     theme: Theme = "system"
+    home_country: CountryCode | None = None

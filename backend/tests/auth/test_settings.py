@@ -161,3 +161,53 @@ async def test_current_user_has_one_read_endpoint(
     # GET /api/auth/me is the only read; /api/me only accepts PATCH.
     await sign_in(auth_client, mailer)
     assert (await auth_client.get("/api/me")).status_code == 405
+
+
+async def test_home_country_defaults_to_null_and_can_be_set_and_cleared(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] is None
+    headers = await _csrf_headers(auth_client)
+    r = await auth_client.patch("/api/me", json={"home_country": "PT"}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["home_country"] == "PT"
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] == "PT"
+    # Other settings leave it alone.
+    r = await auth_client.patch("/api/me", json={"theme": "dark"}, headers=headers)
+    assert r.json()["home_country"] == "PT"
+    r = await auth_client.patch("/api/me", json={"home_country": None}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["home_country"] is None
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert user.home_country is None
+
+
+async def test_home_country_rejects_unknown_and_malformed_codes(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    for value in ["XX", "ZZ", "de", "DEU", "", "D", 1]:
+        r = await auth_client.patch("/api/me", json={"home_country": value}, headers=headers)
+        assert r.status_code == 422, value
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert user.home_country is None
+
+
+async def test_home_country_patch_needs_csrf_and_is_private_to_the_user(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    r = await auth_client.patch("/api/me", json={"home_country": "DE"})
+    assert r.status_code == 403
+    await auth_client.patch(
+        "/api/me", json={"home_country": "DE"}, headers=await _csrf_headers(auth_client)
+    )
+    auth_client.cookies.clear()
+    await sign_in(auth_client, mailer, "b@example.com")
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] is None

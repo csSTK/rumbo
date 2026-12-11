@@ -335,7 +335,7 @@ async def delete_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
     await db.commit()
 
 
-async def update_settings(db: AsyncSession, user: User, changes: dict[str, str]) -> User:
+async def update_settings(db: AsyncSession, user: User, changes: dict[str, str | None]) -> User:
     """Apply the given setting values to one user. Callers pass only validated fields."""
     for field, value in changes.items():
         setattr(user, field, value)
