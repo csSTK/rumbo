@@ -406,6 +406,45 @@
     "votes_one": "{{count}} offene Abstimmung",
     "votes_other": "{{count}} offene Abstimmungen"
   },
+  "splitDrive": {
+    "action": "Fahrt aufteilen",
+    "title": "Fahrt aufteilen",
+    "loading": "Suche Schlafplätze…",
+    "needsConnection": "Zum Aufteilen einer Fahrt brauchst du eine Verbindung, um Schlafplätze zu suchen.",
+    "intro": "Dieser Tag hat etwa {{total}} Fahrt, mehr als dein Limit von {{limit}}. Wähle, wo du schläfst; die Fahrt wird auf mehrere Tage verteilt.",
+    "approximate": "Teilungspunkte und Zeiten sind ungefähr.",
+    "night": "Nacht {{n}}",
+    "drive": "etwa {{time}} unterwegs",
+    "distance": "ca. {{distance}} entfernt",
+    "noCandidates": "Hier in der Nähe wurde kein Schlafplatz gefunden.",
+    "charger": "Ladesäule in der Nähe",
+    "apply": "Fahrt aufteilen",
+    "cancel": "Abbrechen",
+    "done": "Fahrt auf mehrere Tage aufgeteilt.",
+    "undo": "Rückgängig",
+    "category": {
+      "hostel": "Hostel",
+      "guest_house": "Pension",
+      "campsite": "Campingplatz",
+      "overnight_parking": "Übernachtungsstellplatz",
+      "other": "Schlafplatz"
+    },
+    "error": {
+      "within_limit": "Dieser Tag liegt schon innerhalb deines Fahrtlimits.",
+      "no_route": "Die Route für diesen Tag ist noch nicht berechnet. Versuche es gleich noch einmal.",
+      "too_many_nights": "Diese Fahrt bräuchte zu viele Nächte, um sie hier aufzuteilen.",
+      "not_road_trip": "Eine Fahrt aufteilen geht nur bei Roadtrips.",
+      "rate": "Zu viele Suchen. Versuche es in einer Minute noch einmal.",
+      "provider": "Die Ortssuche ist gerade nicht verfügbar. Versuche es später noch einmal."
+    },
+    "refused": {
+      "lodging_spans_previous_day": "Die Unterkunft dieses Tages gilt auch für den Tag davor, deshalb lässt sich die Fahrt hier nicht aufteilen. Ändere zuerst die Unterkunft.",
+      "no_candidate": "Wähle für jede Nacht einen Schlafplatz.",
+      "day_missing": "Dieser Tag existiert nicht mehr.",
+      "too_many_nights": "Der Aufenthalt hätte zu viele Nächte.",
+      "failed": "Die Aufteilung konnte nicht gespeichert werden. Versuche es noch einmal."
+    }
+  },
   "more": {
     "startVote": "Abstimmung starten",
     "label": "Mehr zu diesem Tag",
