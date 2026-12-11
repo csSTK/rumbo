@@ -114,7 +114,7 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | --- | --- | --- |
 | trip_id, user_id | uuid | composite PK |
 | role | enum | `owner`, `editor`, `viewer` |
-| count_in_visited | boolean | NOT NULL, default true (migration 0071). The member's own Where I've been switch: when false, this trip's places, countries, days and stats are left out of their `/me/visited` result. Read and written only through `GET`/`PATCH /trips/{id}/members/me` (any role, own row only); never in the member list or in the sync memberships, so other members never see it |
+| count_in_visited | boolean | NOT NULL, default true (migration 0072). The member's own Where I've been switch: when false, this trip's places, countries, days and stats are left out of their `/me/visited` result. Read and written only through `GET`/`PATCH /trips/{id}/members/me` (any role, own row only); never in the member list or in the sync memberships, so other members never see it |
 
 MVP: one owner and optional editors/viewers. Per-person date ranges come later (group travel).
 
@@ -669,7 +669,7 @@ Low-emission zones and limited-traffic zones from OSM, cached per 1-degree cell 
 
 ### Visited cache (`visited_cache`)
 
-One computed Where I've been result per user (migration 0071; model in `visited/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI.
+One computed Where I've been result per user (migration 0072; model in `visited/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI.
 
 | Field | Type | Notes |
 | --- | --- | --- |

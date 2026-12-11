@@ -27,7 +27,7 @@ def test_visited_migration_upgrades_and_downgrades(database_url: str) -> None:
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0070")
+    command.upgrade(config, "0071")
     assert VISITED_CACHE not in _tables(url)
     assert "count_in_visited" not in _columns(url, "trip_members")
 
@@ -60,7 +60,7 @@ def test_visited_migration_upgrades_and_downgrades(database_url: str) -> None:
     flags = asyncio.run(_run(url, "SELECT count_in_visited FROM trip_members"))
     assert flags == ["True"]
 
-    command.downgrade(config, "0070")
+    command.downgrade(config, "0071")
     assert VISITED_CACHE not in _tables(url)
     assert "count_in_visited" not in _columns(url, "trip_members")
     assert asyncio.run(_run(url, "SELECT role FROM trip_members")) == ["owner"]
