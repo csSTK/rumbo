@@ -1,0 +1,30 @@
+{
+  "style": {
+    "road_trip": "Road trip",
+    "backpacking": "Voyage en sac à dos",
+    "city_trip": "City trip"
+  },
+  "vehicle": {
+    "car": "Voiture",
+    "camper": "Camping-car",
+    "ev": "Voiture électrique",
+    "motorbike": "Moto"
+  },
+  "stopKind": {
+    "sight": "Visite",
+    "food": "Repas",
+    "sleep": "Nuit",
+    "fuel": "Carburant",
+    "charging": "Recharge",
+    "transport": "Transport",
+    "other": "Autre"
+  },
+  "perDay": "{{amount}} / jour",
+  "language": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "mapUnavailable": {
+    "text": "Impossible de charger la carte."
+  }
+}
