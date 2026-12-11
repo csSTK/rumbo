@@ -6,6 +6,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import quote
 
 from sqlalchemy import ColumnElement, delete, select, update
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import MagicLinkToken, Session, User, new_inbox_token
 from rumbo.common.auth import SESSION_TTL, hash_token
+from rumbo.common.locales import resolve_locale
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings
 from rumbo.integrations.email import MailError, get_mailer, render_magic_link
@@ -129,6 +131,7 @@ async def request_magic_link(
     mail_cap: RateLimiter | None = None,
     nonce: str | None = None,
     user_agent: str | None = None,
+    locale: str | None = None,
 ) -> None:
     """Mail a single-use login link. A new address gets no user row yet: the account is created
     when the link is used. Never raises for mail problems and does the same (and answers the
@@ -143,7 +146,7 @@ async def request_magic_link(
     if mail_cap is not None and not mail_cap.allow("instance"):
         logger.warning("Login link not sent: the instance-wide hourly mail cap is reached")
         return
-    locale = user.locale if user is not None else "en"
+    mail_locale = user.locale if user is not None else resolve_locale(locale)
     token = secrets.token_urlsafe(32)
     db.add(
         MagicLinkToken(
@@ -160,7 +163,7 @@ async def request_magic_link(
     # The token sits in the fragment: it never reaches a server or proxy log. The page it opens
     # shows a button, and only the button's POST uses the token (see router `confirm_link`).
     url = f"{settings.public_app_url.rstrip('/')}/login/confirm#token={quote(token)}"
-    mail = render_magic_link(url, locale)
+    mail = render_magic_link(url, mail_locale)
     try:
         await get_mailer().send(to=email, subject=mail.subject, text=mail.text, html=mail.html)
     except MailError:
@@ -335,8 +338,11 @@ async def delete_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
     await db.commit()
 
 
-async def update_settings(db: AsyncSession, user: User, changes: dict[str, str]) -> User:
-    """Apply the given setting values to one user. Callers pass only validated fields."""
+async def update_settings(db: AsyncSession, user: User, changes: dict[str, Any]) -> User:
+    """Apply the given setting values to one user. Callers pass only validated fields. A locale
+    without locale_auto is an explicit choice and turns following the device language off."""
+    if "locale" in changes and "locale_auto" not in changes:
+        changes = {**changes, "locale_auto": False}
     for field, value in changes.items():
         setattr(user, field, value)
     await db.commit()

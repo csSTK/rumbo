@@ -71,3 +71,44 @@ def test_login_code_migration_keeps_existing_tokens_and_round_trips(database_url
     assert not asyncio.run(_run(url, columns_sql))
     command.upgrade(config, "head")
     assert len(asyncio.run(_run(url, columns_sql))) == 5
+
+
+def test_locale_auto_migration_keeps_existing_users_off_and_defaults_new_on(
+    database_url: str,
+) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    col_sql = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'users' AND column_name = 'locale_auto'"
+    )
+
+    command.upgrade(config, "0072")
+    assert not asyncio.run(_run(url, col_sql))
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO users (id, email, inbox_token) "
+            "VALUES (gen_random_uuid(), 'old@example.com', 'tok-old')",
+        )
+    )
+
+    command.upgrade(config, "0073")
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO users (id, email, inbox_token) "
+            "VALUES (gen_random_uuid(), 'new@example.com', 'tok-new')",
+        )
+    )
+    rows = asyncio.run(_run(url, "SELECT locale_auto FROM users ORDER BY email"))
+    assert rows == ["True", "False"]
+
+    command.downgrade(config, "0072")
+    assert not asyncio.run(_run(url, col_sql))
+    command.upgrade(config, "head")
+    assert asyncio.run(_run(url, col_sql))

@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from rumbo.common.currency import ISO_4217_ACTIVE_CODES
+from rumbo.common.locales import Locale
 
 
 def _check_currency(value: str) -> str:
@@ -23,7 +24,6 @@ def _check_currency(value: str) -> str:
 CurrencyCode = Annotated[
     str, StringConstraints(min_length=3, max_length=3), AfterValidator(_check_currency)
 ]
-Locale = Literal["de", "en"]
 Theme = Literal["system", "light", "dark"]
 
 
@@ -36,6 +36,8 @@ class AuthConfig(BaseModel):
 
 
 class LinkRequest(BaseModel):
+    # Mail language for an address without an account; existing users keep users.locale.
+    locale: Locale | None = None
     email: EmailStr
 
     @field_validator("email", mode="after")
@@ -71,6 +73,7 @@ class UserOut(BaseModel):
     display_name: str
     home_currency: str
     locale: str
+    locale_auto: bool
     theme: str
 
 
@@ -84,4 +87,5 @@ class SettingsUpdate(BaseModel):
     display_name: Annotated[str, StringConstraints(max_length=100)] = ""
     home_currency: CurrencyCode = "EUR"
     locale: Locale = "en"
+    locale_auto: bool = True
     theme: Theme = "system"
