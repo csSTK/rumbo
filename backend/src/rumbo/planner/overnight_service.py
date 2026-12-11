@@ -55,7 +55,12 @@ _WINDOW_SECONDS = 60
 
 # Categories searched per vehicle, in the order that breaks ties between equally distant places.
 CAMPER_CATEGORIES = [PoiCategory.OVERNIGHT_PARKING, PoiCategory.CAMPSITE]
-CAR_CATEGORIES = [PoiCategory.HOSTEL, PoiCategory.GUEST_HOUSE, PoiCategory.CAMPSITE]
+CAR_CATEGORIES = [
+    PoiCategory.HOTEL,
+    PoiCategory.HOSTEL,
+    PoiCategory.GUEST_HOUSE,
+    PoiCategory.CAMPSITE,
+]
 _SERVICE_FLAGS = ("water", "dump_grey", "dump_black", "power", "toilets", "showers")
 
 

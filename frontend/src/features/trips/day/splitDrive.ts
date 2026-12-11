@@ -13,6 +13,17 @@ import type { OvernightSuggestions } from "./splitDriveTypes";
 const live = (row: SyncedRow | undefined): row is SyncedRow => !!row && !row.deleted_at;
 const DAY_MS = 86_400_000;
 
+/** The trip's live days in position order. */
+export const liveDaysInOrder = (rows: SyncedRow[]): SyncedRow[] => rows.filter(live).sort((a, b) => (a.position as number) - (b.position as number));
+
+/** True when the day's lodging also covers the day before, so the drive cannot be split there. */
+export function lodgingSpansPreviousDay(days: SyncedRow[], dayId: string): boolean {
+  const ordered = liveDaysInOrder(days);
+  const index = ordered.findIndex((d) => d.id === dayId);
+  const lodgingId = index > 0 ? ((ordered[index].lodging_id as string | null | undefined) ?? null) : null;
+  return !!lodgingId && ordered[index - 1].lodging_id === lodgingId;
+}
+
 export const splitUndoKey = (dayId: string) => `splitDriveUndo:${dayId}`;
 
 export type SplitRefusal =
@@ -107,12 +118,12 @@ export async function writeSplitDrive(
   if (count === 0) return { status: "refused", reason: "no_candidate" };
 
   return guardedTransaction(db, tripId, "editor", async (tx): Promise<SplitResult> => {
-    const days = (await db.days.where("trip_id").equals(tripId).toArray()).filter(live).sort((a, b) => (a.position as number) - (b.position as number));
+    const days = liveDaysInOrder(await db.days.where("trip_id").equals(tripId).toArray());
     const index = days.findIndex((d) => d.id === dayId);
     if (index < 0) return { status: "refused", reason: "day_missing" };
     const split = days[index];
     const lodgingId = (split.lodging_id as string | null | undefined) ?? null;
-    if (lodgingId && index > 0 && days[index - 1].lodging_id === lodgingId) return { status: "refused", reason: "lodging_spans_previous_day" };
+    if (lodgingSpansPreviousDay(days, dayId)) return { status: "refused", reason: "lodging_spans_previous_day" };
     const stayId = (split.stay_id as string | null | undefined) ?? null;
     const stay = stayId ? await db.stays.get(stayId) : undefined;
     const liveStay = live(stay) ? stay : undefined;

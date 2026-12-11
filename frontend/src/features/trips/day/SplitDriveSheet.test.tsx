@@ -147,16 +147,24 @@ describe("SplitDriveSheet", () => {
     await renderSheet(ok({ ...SUGGESTION, nights: [SUGGESTION.nights[0], { ...SUGGESTION.nights[1], candidates: [] }] }));
     const second = await screen.findByRole("group", { name: "Night 2" });
     expect(within(second).getByText("No place to sleep found near here.")).toBeInTheDocument();
+    expect(within(second).getByText("Add a place to sleep near here yourself, or shorten the drive.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Split the drive" })).toBeDisabled();
   });
 
-  it("explains why the split was refused when the day's lodging also covers the day before", async () => {
+  it("labels a hotel candidate", async () => {
+    const hotel = candidate("h1", "Hotel Sol", { category: "hotel" });
+    await renderSheet(ok({ ...SUGGESTION, nights: [{ ...SUGGESTION.nights[0], candidates: [hotel] }] }));
+    const group = await screen.findByRole("group", { name: "Night 1" });
+    expect(within(group).getByText(/^Hotel · /)).toBeInTheDocument();
+  });
+
+  it("says up front and disables Apply when the day's lodging also covers the day before", async () => {
     await db.lodgings.put({ id: "l1", trip_id: T, place_id: "p-a", booking_id: null, notes: null, version: 1, deleted_at: null } as never);
     await db.days.put({ id: "d0", trip_id: T, position: 0, title: null, notes: null, overnight_stop_id: null, version: 1, lodging_id: "l1", deleted_at: null } as never);
     await db.days.update("d1", { position: 1, lodging_id: "l1" });
     await renderSheet(ok());
-    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
     expect(await screen.findByText(/lodging also covers the day before/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Split the drive" })).toBeDisabled();
     expect(await db.days.count()).toBe(2);
   });
 

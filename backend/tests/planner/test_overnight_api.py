@@ -183,22 +183,24 @@ async def test_equally_distant_camper_places_rank_by_services(alice, source, db_
 
 
 @pytest.mark.parametrize("profile", ["car", "motorbike", None])
-async def test_car_trip_gets_hostels_guest_houses_campsites_in_category_order(  # type: ignore[no-untyped-def]
+async def test_car_trip_gets_hotels_hostels_guest_houses_campsites_in_category_order(  # type: ignore[no-untyped-def]
     alice, source, db_session, profile
 ) -> None:
     source.table = {
         C.CAMPSITE: [_row("c", 0.02, "Camp")],
         C.GUEST_HOUSE: [_row("g", 0.02, "Guest")],
         C.HOSTEL: [_row("h", 0.02, "Hostel")],
+        C.HOTEL: [_row("ho", 0.02, "Hotel")],
         C.OVERNIGHT_PARKING: [_row("p", 0.0, "Parking")],
     }
     trip_id, day, _ = await _setup(alice, db_session, profile=profile)
     r = await alice.post(_url(trip_id, day))
     assert r.status_code == 200, r.text
     cands = r.json()["nights"][0]["candidates"]
-    assert [c["category"] for c in cands] == ["hostel", "guest_house", "campsite"]
+    # equally distant: category order breaks the tie, and at most three are kept
+    assert [c["category"] for c in cands] == ["hotel", "hostel", "guest_house"]
     searched = {cat for _, _, cats in source.calls for cat in cats}
-    assert searched == {C.HOSTEL, C.GUEST_HOUSE, C.CAMPSITE}
+    assert searched == {C.HOTEL, C.HOSTEL, C.GUEST_HOUSE, C.CAMPSITE}
 
 
 async def test_ev_trip_ranks_a_candidate_with_a_charger_within_1km_first(  # type: ignore[no-untyped-def]

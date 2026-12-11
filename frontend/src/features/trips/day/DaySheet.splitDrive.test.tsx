@@ -108,6 +108,19 @@ describe("DaySheet split this drive", () => {
     await vi.waitFor(async () => expect(await readDays(db, T)).toHaveLength(1));
   });
 
+  it("keeps Undo reachable after opening a stop and going back", async () => {
+    await setup();
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Details for Place a" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Back to day" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await vi.waitFor(async () => expect(await readDays(db, T)).toHaveLength(1));
+  });
+
   it.each([
     ["a viewer", { role: "viewer" as const }],
     ["a city trip", { style: "city_trip" as const }],

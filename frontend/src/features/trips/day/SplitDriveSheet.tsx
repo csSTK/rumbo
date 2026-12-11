@@ -9,13 +9,13 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { fetchOvernightSuggestions } from "../api";
 import { formatDistance, formatDuration } from "./stats";
-import { readSplitUndoState, type SplitRefusal, writeSplitDrive, writeUndoSplitDrive } from "./splitDrive";
+import { lodgingSpansPreviousDay, readSplitUndoState, type SplitRefusal, writeSplitDrive, writeUndoSplitDrive } from "./splitDrive";
 import type { OvernightCandidate } from "./splitDriveTypes";
 import "../create-trip-sheet.css";
 import "./day.css";
 
 const SERVICE_KEYS = ["water", "dump_grey", "dump_black", "power", "toilets", "showers"] as const;
-const CATEGORIES = ["hostel", "guest_house", "campsite", "overnight_parking"];
+const CATEGORIES = ["hotel", "hostel", "guest_house", "campsite", "overnight_parking"];
 
 interface Props {
   tripId: string;
@@ -45,7 +45,9 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
   const [picks, setPicks] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<SplitRefusal | "failed" | null>(null);
-  const blocked = !data || data.nights.some((n) => n.candidates.length === 0);
+  // Checked up front from the local store, with the same rule the writer refuses by.
+  const spansPrevious = useLive(async () => lodgingSpansPreviousDay(await db.days.where("trip_id").equals(tripId).toArray(), dayId), [tripId, dayId]);
+  const blocked = !data || data.nights.some((n) => n.candidates.length === 0) || !!spansPrevious;
 
   async function apply() {
     if (!data || busy) return;
@@ -92,9 +94,10 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
               <legend className="split-drive__legend">{t("splitDrive.night", { n: night.index })}</legend>
               <p className="split-drive__drive">{t("splitDrive.drive", { time: formatDuration(night.drive_minutes * 60) })}</p>
               {night.candidates.length === 0 ? (
-                <p className="split-drive__empty" role="status">
-                  {t("splitDrive.noCandidates")}
-                </p>
+                <div className="split-drive__empty" role="status">
+                  <p>{t("splitDrive.noCandidates")}</p>
+                  <p>{t("splitDrive.noCandidatesHint")}</p>
+                </div>
               ) : (
                 night.candidates.map((c, k) => (
                   <label key={c.place.id} className="split-drive__candidate">
@@ -118,6 +121,11 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
             </fieldset>
           ))}
         </>
+      )}
+      {data && spansPrevious && !refusal && (
+        <p className="sheet__text" role="alert">
+          {t("splitDrive.refused.lodging_spans_previous_day")}
+        </p>
       )}
       {refusal && (
         <p className="sheet__text" role="alert">

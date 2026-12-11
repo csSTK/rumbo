@@ -149,3 +149,21 @@ test('apply while offline with the preview open, then the changes sync when back
   await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).map((l) => l.place_id).sort()).toEqual(['c-park-a', 'c-park-b'])
   await expect.poll(() => server.stops.filter((s) => !s.deleted_at && s.kind === 'sleep').length).toBe(2)
 })
+
+test('opening the preview while offline says a connection is needed and sends no request', async ({ page, api, context }) => {
+  const server = seed()
+  backend(api, server)
+  const suggestionRequests: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('overnight-suggestions')) suggestionRequests.push(r.url())
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Warning: Day 1 has 10 h of driving.' }).click()
+  await context.setOffline(true)
+  await sheet.getByRole('region', { name: 'Warning details' }).getByRole('button', { name: 'Split this drive' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Split this drive' })
+  await expect(dialog.getByText('Splitting a drive needs a connection to look for places to sleep.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Split the drive' })).toHaveCount(0)
+  expect(suggestionRequests).toEqual([])
+})
