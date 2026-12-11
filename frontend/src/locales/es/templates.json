@@ -1,0 +1,59 @@
+{
+  "menu": {
+    "duplicate": "Duplicar viaje",
+    "saveAsTemplate": "Guardar como plantilla",
+    "myTemplates": "Mis plantillas"
+  },
+  "duplicate": {
+    "title": "Duplicar viaje",
+    "titleLabel": "Título",
+    "startDateLabel": "Fecha de inicio",
+    "startDateHint": "Déjalo vacío para un viaje sin fechas.",
+    "submit": "Duplicar",
+    "copies": "Copia el plan, no las reservas, los gastos, las fotos ni las notas privadas."
+  },
+  "save": {
+    "title": "Guardar como plantilla",
+    "titleLabel": "Nombre de la plantilla",
+    "descriptionLabel": "Descripción",
+    "submit": "Guardar plantilla",
+    "saved": "Plantilla guardada.",
+    "copies": "Copia el plan, no las reservas, los gastos, las fotos ni las notas privadas.",
+    "copiesShared": "Copia el plan sin notas."
+  },
+  "use": {
+    "title": "Empezar un viaje con esta plantilla",
+    "titleLabel": "Título del viaje",
+    "startDateLabel": "Fecha de inicio",
+    "startDateHint": "Déjalo vacío para un viaje sin fechas.",
+    "submit": "Crear viaje"
+  },
+  "page": {
+    "title": "Mis plantillas",
+    "empty": "Aún no hay plantillas. Guarda un viaje como plantilla para reutilizar su plan.",
+    "useTemplate": "Usar plantilla",
+    "rename": "Renombrar",
+    "editDescription": "Editar descripción",
+    "delete": "Eliminar",
+    "loading": "Cargando…",
+    "save": "Guardar",
+    "counter": "{{count}} / {{max}}",
+    "deleteConfirm": "¿Eliminar esta plantilla? Los viajes creados con ella se quedan como están.",
+    "days_one": "{{count}} día",
+    "days_many": "{{count}} días",
+    "days_other": "{{count}} días"
+  },
+  "offline": {
+    "notice": "Estás sin conexión. Se muestra tu lista guardada y no puedes guardar, cambiar ni usar plantillas hasta que vuelvas a tener conexión."
+  },
+  "sheet": {
+    "offline": "Estás sin conexión. Conéctate a internet para copiar o guardar un plan.",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "working": "Trabajando…"
+  },
+  "picker": {
+    "entry": "Empezar desde una plantilla",
+    "title": "Empezar desde una plantilla"
+  }
+}

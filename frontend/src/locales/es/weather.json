@@ -1,0 +1,19 @@
+{
+  "condition": {
+    "clear": "Despejado",
+    "partly": "Parcialmente nublado",
+    "cloudy": "Nublado",
+    "fog": "Niebla",
+    "drizzle": "Llovizna",
+    "rain": "Lluvia",
+    "snow": "Nieve",
+    "showers": "Chubascos fuertes",
+    "thunder": "Tormenta",
+    "fallback": "Nuboso"
+  },
+  "in": "{{condition}} en {{place}}",
+  "forecastFor": "Previsión para {{place}}",
+  "high": "máxima de {{value}} grados",
+  "low": "mínima de {{value}} grados",
+  "asOf": "a las {{time}}"
+}

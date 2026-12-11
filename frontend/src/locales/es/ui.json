@@ -1,0 +1,19 @@
+{
+  "backToTrips": "Volver a tus viajes",
+  "notFound": {
+    "title": "Página no encontrada",
+    "text": "Esta página no existe o el enlace está desactualizado."
+  },
+  "routeError": {
+    "title": "Algo ha salido mal",
+    "text": "No se pudo mostrar esta pantalla. Puedes intentarlo de nuevo o volver.",
+    "retry": "Inténtalo de nuevo"
+  },
+  "updateAvailable": "Hay una nueva versión de Rumbo.",
+  "updateLater": "Más tarde",
+  "updateReload": "Recargar",
+  "settings": "Ajustes",
+  "back": "Atrás",
+  "loading": "Cargando…",
+  "retry": "Reintentar"
+}

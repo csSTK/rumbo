@@ -1,0 +1,34 @@
+{
+  "title": "Dónde he estado",
+  "loadError": "No se pudieron cargar tus viajes.",
+  "offline": "Estás sin conexión y aún no hay nada guardado en este dispositivo. Abre esta página una vez con conexión.",
+  "planTrip": "Planificar un viaje",
+  "retry": "Inténtalo de nuevo",
+  "stale": "Puede estar desactualizado. Última actualización: {{date}}.",
+  "emptyTitle": "Aún no hay nada",
+  "emptyText": "Los días ya pasados de tus viajes aparecen aquí con los países y lugares que visitaste.",
+  "yearsLabel": "Año",
+  "allYears": "Todos",
+  "stats": {
+    "label": "Resumen",
+    "countries": "Países",
+    "places": "Lugares",
+    "trips": "Viajes",
+    "nights": "Noches",
+    "kmDriven": "En coche",
+    "kmOther": "Otro transporte",
+    "firstTrip": "Primer viaje",
+    "latestTrip": "Último viaje",
+    "km": "{{value}} km",
+    "tripOn": "{{name}}, {{date}}"
+  },
+  "map": {
+    "label": "Mapamundi de los países y lugares que has visitado"
+  },
+  "countries": {
+    "title": "Países",
+    "tripCount_one": "{{count}} viaje",
+    "tripCount_many": "{{count}} viajes",
+    "tripCount_other": "{{count}} viajes"
+  }
+}
