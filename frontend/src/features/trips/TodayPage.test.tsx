@@ -106,6 +106,32 @@ describe('TodayPage rainy day', () => {
     expect(await screen.findByRole('region', { name: 'Rainy day? Indoor ideas' })).toBeInTheDocument()
   })
 
+  it('marks the outdoor stop of a rainy today, keeps order and writes no outbox entry', async () => {
+    await seed()
+    await db.places.update('p-b', { category: 'park' })
+    await db.places.update('p-c', { category: 'museum' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    const dayId = (await db.days.toArray()).find((d) => d.position === 1)?.id as string
+    renderToday([], true, dayId)
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    await waitFor(() => expect(within(list).getAllByText('Outdoor')).toHaveLength(1))
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Sintra')
+    expect(rows[0]).toHaveTextContent('Outdoor')
+    expect(rows[1]).toHaveTextContent('Cascais')
+    expect(rows[1]).not.toHaveTextContent('Outdoor')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('shows no outdoor hint on a dry day', async () => {
+    await seed()
+    await db.places.update('p-b', { category: 'park' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday([], true, null)
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(within(list).queryByText('Outdoor')).toBeNull()
+  })
+
   it('shows no card without a forecast', async () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))

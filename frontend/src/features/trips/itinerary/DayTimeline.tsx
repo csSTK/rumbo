@@ -4,6 +4,7 @@ import type { Day, Leg, Lodging, Stay, Stop, StopEta, Trip } from "../api";
 import { coversNight, type TransportRow } from "../../bookings/transport";
 import { DriveLegRow } from "../day/DriveLegRow";
 import { LegConnector } from "../day/LegConnector";
+import { OutdoorHint } from "../day/OutdoorHint";
 import { PlaceToSleepSection } from "../day/sections/PlaceToSleepSection";
 import { StopRow } from "../day/StopRow";
 import { dateOfPosition } from "../day/transportDefaults";
@@ -131,6 +132,7 @@ export function DayTimeline({
               onMove={(to) => onMove(s, to)}
               onRemove={() => onRemove(s)}
               onOpen={() => onOpen(s)}
+              hint={<OutdoorHint tripId={tripId} dayId={day.id} dayDate={date} stop={s} />}
             />
             {i < day.stops.length - 1 &&
               (walking ? (

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
+import { weatherQuery } from "../../weather/api";
 import { renderWithI18n } from "../../../test/renderWithI18n";
 import type { Day, Leg, Lodging, PlaceBrief, Stop } from "../api";
 import { DayTimeline } from "./DayTimeline";
@@ -45,12 +46,20 @@ interface Opts {
   onRemove?: (s: Stop) => void;
   onMove?: (s: Stop, to: number) => void;
   onIdeas?: () => void;
+  rainOn?: string;
 }
 
 async function renderTimeline(o: Opts = {}) {
   const days = o.days ?? [d1, d2];
   const open = o.open ?? d2;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (o.rainOn) {
+    client.setQueryData(weatherQuery("t").queryKey, {
+      rows: [{ day_id: o.rainOn, date: "2026-12-02", weather_code: 63, temp_max: 9, temp_min: 5, precipitation_mm: 8, precipitation_probability: 90, wind_gusts_kmh: 20, location_name: "Lisbon" }],
+      fetchedAt: "2026-12-02T08:00:00Z",
+      fromDevice: false,
+    });
+  }
   await renderWithI18n(
     <QueryClientProvider client={client}>
       <DayTimeline
@@ -193,5 +202,38 @@ describe("DayTimeline editing and empty states", () => {
     const empty = day("d2", 1, [], "L2");
     renderTimeline({ open: empty, days: [d1, empty], legs: [], canEdit: false, onIdeas: vi.fn() });
     expect(screen.queryByRole("button", { name: "Ideas" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DayTimeline outdoor hint", () => {
+  async function seedPlaces() {
+    await db.places.put({ id: "p-s2", version: 1, deleted_at: null, name: "Alfama", category: "park" } as never);
+    await db.places.put({ id: "p-s3", version: 1, deleted_at: null, name: "Chiado", category: "museum" } as never);
+  }
+
+  it("marks only the outdoor stop of a rainy day today, changes no order and writes no outbox entry", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
+    await seedPlaces();
+    const onMove = vi.fn();
+    await renderTimeline({ rainOn: "d2", onMove });
+    expect(await screen.findAllByText("Outdoor")).toHaveLength(1);
+    const names = screen.getAllByText(/^(Alfama|Chiado)$/).map((e) => e.textContent);
+    expect(names).toEqual(["Alfama", "Chiado"]);
+    expect(screen.getByText("Alfama").closest("li")).toHaveTextContent("Outdoor");
+    expect(screen.getByText("Chiado").closest("li")).not.toHaveTextContent("Outdoor");
+    expect(onMove).not.toHaveBeenCalled();
+    expect(await db.outbox.count()).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("shows no hint on a rainy day three days ahead", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-29T09:00:00Z"));
+    await seedPlaces();
+    await renderTimeline({ rainOn: "d2" });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(screen.queryByText("Outdoor")).not.toBeInTheDocument();
+    vi.useRealTimers();
   });
 });

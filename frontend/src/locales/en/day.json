@@ -55,6 +55,8 @@
     "hoursMinutes": "{{h}} h {{m}} min"
   },
   "stop": {
+    "outdoor": "Outdoor",
+    "outdoorLabel": "Outdoor stop, rain expected",
     "minutes": "{{count}} min",
     "arrives": "Arrives {{time}}",
     "arrivesNextDay": "Arrives {{time}} (next day)",

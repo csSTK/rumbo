@@ -45,6 +45,8 @@ interface Props {
   count: number;
   /** Reports a reorder to the list's single live region. */
   onAnnounce: (message: string) => void;
+  /** Small secondary label under the meta line (the rainy-day Outdoor hint). */
+  hint?: React.ReactNode;
 }
 
 const EDGE_PX = 48;
@@ -73,7 +75,7 @@ interface DragState {
   pointerY: number;
 }
 
-export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce }: Props) {
+export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce, hint }: Props) {
   const { t } = useTranslation("day");
   const item = useRef<HTMLLIElement>(null);
   const drag = useRef<DragState | null>(null);
@@ -261,6 +263,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         <span className="stop-row__text">
           <span className="stop-row__name">{stop.place.name}</span>
           <span className="stop-row__meta">{stopMeta(stop)}</span>
+          {hint}
           {etaText && (
             <span className="stop-row__eta" data-unknown={eta?.unknown ? "" : undefined}>
               {etaText}
