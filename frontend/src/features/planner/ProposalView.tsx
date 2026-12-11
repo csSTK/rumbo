@@ -6,6 +6,7 @@ import { useFormatters } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
 import { useIssueText } from '../trips/day/issueText'
 import { feasibilityQuery, scheduleKeys, STOP_KIND_LABEL, type StopKind } from '../trips/api'
+import { PlaceCheck } from './PlaceCheck'
 import { applyRun, discardRun, type DraftIssue, type PlannerRun, runsQuery } from './api'
 
 function Issues({ issues }: { issues: DraftIssue[] }) {
@@ -53,10 +54,10 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
   // Stays are applied whole (the server refuses a part of one), so only "Apply all" is offered.
   const stays = proposal.stays ?? []
   const hasStays = stays.length > 0
-  const stayStarts = new Map<number, (typeof stays)[number]>()
+  const stayStarts = new Map<number, { stay: (typeof stays)[number]; index: number }>()
   let first = 0
-  for (const stay of stays) {
-    stayStarts.set(first, stay)
+  for (const [index, stay] of stays.entries()) {
+    stayStarts.set(first, { stay, index })
     first += stay.nights
   }
   const staysBlocked = stays.some((s) => s.unresolved)
@@ -114,16 +115,34 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
             )}
           </div>
           {stayStarts.has(index) && (
-            <p className="planner__state">
-              {t('proposal.stay', { name: stayStarts.get(index)!.name, count: stayStarts.get(index)!.nights })}
-            </p>
+            <>
+              <p className="planner__state">
+                {t('proposal.stay', { name: stayStarts.get(index)!.stay.name, count: stayStarts.get(index)!.stay.nights })}
+              </p>
+              <PlaceCheck
+                tripId={tripId}
+                runId={run.id}
+                item={stayStarts.get(index)!.stay}
+                name={stayStarts.get(index)!.stay.name}
+                target={{ stay_index: stayStarts.get(index)!.index }}
+                canEdit={canEdit}
+              />
+            </>
           )}
-          {stayStarts.has(index) && (stayStarts.get(index)!.lodgings?.length ?? 0) > 0 && (
+          {stayStarts.has(index) && (stayStarts.get(index)!.stay.lodgings?.length ?? 0) > 0 && (
             <ul className="planner__lodgings" aria-label={t('proposal.lodgingsLabel')}>
-              {stayStarts.get(index)!.lodgings!.map((lodging, l) => (
+              {stayStarts.get(index)!.stay.lodgings!.map((lodging, l) => (
                 <li key={l} className="planner__lodging">
                   <span className="planner__stop-name">{lodging.name}</span>
                   <span className="planner__stop-meta">{nightsText(lodging.first_night, lodging.last_night)}</span>
+                  <PlaceCheck
+                    tripId={tripId}
+                    runId={run.id}
+                    item={lodging}
+                    name={lodging.name}
+                    target={{ stay_index: stayStarts.get(index)!.index, lodging_index: l }}
+                    canEdit={canEdit}
+                  />
                 </li>
               ))}
             </ul>
@@ -137,6 +156,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
                   {[STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind, duration(stop.duration_minutes)].filter(Boolean).join(' · ')}
                 </span>
                 {stop.unresolved && <span className="planner__issue" data-severity="warning">{t('proposal.notFound')}</span>}
+                <PlaceCheck tripId={tripId} runId={run.id} item={stop} name={stop.name} target={{ day_index: index, stop_index: s }} canEdit={canEdit} />
                 {stop.reason && <span className="planner__stop-reason">{stop.reason}</span>}
                 <Issues issues={stopIssues(index, s)} />
               </li>

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../app/router";
 import { localIsoDate } from "../home/nextUp";
 import { db } from "../../shared/offline/db";
+import { syncEngine } from "../../shared/offline/instance";
 import { LAZY_CHUNK_TIMEOUT } from "../../test/waits";
 
 vi.mock("maplibre-gl", async () => (await import("../../test/maplibre-mock")).maplibreMock);
@@ -260,6 +261,20 @@ describe("create trip opens Quick setup", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${sent[0].id}`));
     expect(await screen.findByRole("dialog", { name: "Quick setup" }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument();
     // The request is taken over once; the address no longer carries it.
+    await waitFor(() => expect(router.state.location.search).toEqual({ overview: true }));
+  });
+  it("opens the import sheet instead of Quick setup after Import a plan", async () => {
+    const { posts } = await stubApi([]);
+    vi.spyOn(syncEngine, "syncNow").mockResolvedValue("ok");
+    const user = userEvent.setup();
+    const router = renderAt();
+    await user.click(await screen.findByRole("button", { name: "Plan a new trip" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where to?" });
+    await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+    const sent = await posts();
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${sent[0].id}`));
+    expect(await screen.findByRole("region", { name: "Import a plan" }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Quick setup" })).not.toBeInTheDocument();
     await waitFor(() => expect(router.state.location.search).toEqual({ overview: true }));
   });
 });

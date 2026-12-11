@@ -130,3 +130,12 @@ async def test_web_search_defaults_to_off_and_zero_searches(db_session: AsyncSes
     await db_session.refresh(usage)
     assert settings.web_search_enabled is False
     assert usage.web_searches == 0
+
+
+def test_feature_literal_covers_every_stored_feature() -> None:
+    from typing import get_args
+
+    from rumbo.ai_settings.models import FEATURES
+    from rumbo.ai_settings.schemas import Feature
+
+    assert set(get_args(Feature)) == set(FEATURES)

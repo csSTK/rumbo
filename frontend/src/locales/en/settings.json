@@ -50,7 +50,10 @@
       "repair": "Draft repairs",
       "feasibility_text": "Feasibility explanations",
       "extraction": "Email import",
-      "chat": "Assistant chat"
+      "chat": "Assistant chat",
+      "reflow": "Day reflows",
+      "hints": "Hints",
+      "import": "Itinerary import"
     },
     "settingsSaved": "Settings saved and checked",
     "keySaved": "Key saved and checked",

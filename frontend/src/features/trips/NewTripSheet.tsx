@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
+import { syncEngine } from "../../shared/offline/instance";
 import { meQuery } from "../auth/api";
 import { templatesQuery, type TripTemplate } from "../templates/api";
 import { NewTripFromSourceSheet } from "../templates/NewTripFromSourceSheet";
@@ -51,7 +52,7 @@ export function NewTripSheet({
   onCreated,
 }: {
   onClose: () => void;
-  onCreated: (tripId: string) => void;
+  onCreated: (tripId: string, options?: { importPlan: true }) => void;
 }) {
   const { t } = useTranslation("trips");
   const { t: tt } = useTranslation("templates");
@@ -78,6 +79,7 @@ export function NewTripSheet({
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [importSyncFailed, setImportSyncFailed] = useState(false);
   /** Created once, so a retry after a failed write reuses it. */
   const [tripId] = useState(() => crypto.randomUUID());
 
@@ -148,12 +150,18 @@ export function NewTripSheet({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    create(false);
+  }
+
+  /** Creates the trip; with `importPlan` the trip page then opens the import sheet instead of Quick setup. */
+  function create(importPlan: boolean) {
     if (start && end && end < start)
       return setProblem(t("form.endBeforeStart"));
     if (saving) return;
     if (originUnresolved(origin)) return setProblem(t("origin.pickPlace"));
     setProblem(null);
     setFailed(false);
+    setImportSyncFailed(false);
     setSaving(true);
     const id = tripId;
     const body = {
@@ -174,7 +182,18 @@ export function NewTripSheet({
       ? writeCreateTripWithStays(db, body, cities, origin.place)
       : writeCreateTripWithDestination(db, body, place, origin.place)
     ).then(
-      () => onCreated(id),
+      async () => {
+        if (!importPlan) return onCreated(id);
+        // The import runs on the server, so the new trip has to be there first; a failed sync
+        // leaves the trip on this device and the import sheet reports what it gets.
+        const outcome = await syncEngine.syncNow().catch(() => "retry" as const);
+        if (outcome !== "ok") {
+          setImportSyncFailed(true);
+          setSaving(false);
+          return;
+        }
+        onCreated(id, { importPlan: true });
+      },
       () => {
         setFailed(true);
         setSaving(false);
@@ -211,6 +230,20 @@ export function NewTripSheet({
           <button type="button" className="sheet__button sheet__button--quiet" onClick={() => setPicking(true)}>
             {tt("picker.entry")}
           </button>
+        )}
+        <button
+          type="button"
+          className="sheet__button sheet__button--quiet"
+          disabled={!online || saving}
+          onClick={() => create(true)}
+        >
+          {t("new.importPlan")}
+        </button>
+        {!online && <p className="sheet__text">{t("page.importPlanOffline")}</p>}
+        {importSyncFailed && (
+          <p role="alert" className="sheet__notice">
+            {t("new.importSyncFailed")}
+          </p>
         )}
 
         <div className="new-trip__search">

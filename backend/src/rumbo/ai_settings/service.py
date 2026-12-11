@@ -313,6 +313,7 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "feasibility_text": settings.ai_daily_limit_feasibility_text,
         "reflow": settings.ai_daily_limit_reflow,
         "hints": settings.ai_daily_limit_hints,
+        "import": settings.ai_daily_limit_import,
     }.get(feature)
 
 

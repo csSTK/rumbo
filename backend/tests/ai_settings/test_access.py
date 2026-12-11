@@ -157,6 +157,7 @@ def test_default_limits() -> None:
         100,
         200,
     )
+    assert s.ai_daily_limit_import == 20
 
 
 async def _stored(db: AsyncSession, email: str, provider: str) -> UserAiProviderConfig:

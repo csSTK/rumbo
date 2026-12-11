@@ -27,7 +27,7 @@ function createError(err: unknown): string {
 }
 
 /** Markers for the days of a proposal that are not applied yet, from places already on this device. */
-function previewMarkers(run: PlannerRun | undefined, places: Map<string, [number, number]>): MapMarker[] {
+export function previewMarkers(run: PlannerRun | undefined, places: Map<string, [number, number]>): MapMarker[] {
   if (!run?.proposal) return []
   return run.proposal.days.flatMap((day, d) => {
     if (run.applied_days.includes(d)) return []

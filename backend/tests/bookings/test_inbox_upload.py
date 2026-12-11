@@ -86,7 +86,7 @@ def assert_all_closed(created: list[UploadFile], expected: int = 1) -> None:
 async def test_closes_files_after_413_while_streaming(  # type: ignore[no-untyped-def]
     make_actor, db_session, storage, inbound, created, monkeypatch
 ) -> None:
-    monkeypatch.setattr("rumbo.bookings.inbox_router._MULTIPART_SLACK", 1000)
+    monkeypatch.setattr("rumbo.common.uploads._MULTIPART_SLACK", 1000)
     a = await make(make_actor, db_session, storage, inbound, document_max_bytes=100)
     r = await post(a, file_part(b"x" * 5000) + END, chunked=True)
     assert r.status_code == 413

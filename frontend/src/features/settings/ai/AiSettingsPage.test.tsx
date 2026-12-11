@@ -323,6 +323,22 @@ describe('AiSettingsPage', () => {
     expect(within(section).getAllByText('1,200')).toHaveLength(2)
   })
 
+  it('labels every stored feature in the usage table', async () => {
+    const row = (feature: string) => ({ feature, calls: 1, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0 })
+    stubApi({
+      usage: {
+        days: 30,
+        by_feature: [row('reflow'), row('hints'), row('import')],
+        totals: { calls: 3, input_tokens: 3, output_tokens: 3, cache_read_tokens: 0 },
+      },
+    })
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    expect(await within(section).findByText('Itinerary import')).toBeInTheDocument()
+    expect(within(section).getByText('Day reflows')).toBeInTheDocument()
+    expect(within(section).getByText('Hints')).toBeInTheDocument()
+  })
+
   it('shows a message in the usage card when usage fails to load', async () => {
     stubApi({ usageStatus: 500 })
     renderPage()

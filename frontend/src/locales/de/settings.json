@@ -50,7 +50,10 @@
       "repair": "Entwurfskorrekturen",
       "feasibility_text": "Machbarkeitserklärungen",
       "extraction": "E-Mail-Import",
-      "chat": "Assistenten-Chat"
+      "chat": "Assistenten-Chat",
+      "reflow": "Tagesneuplanung",
+      "hints": "Hinweise",
+      "import": "Reiseplan-Import"
     },
     "settingsSaved": "Einstellungen gespeichert und geprüft",
     "keySaved": "Schlüssel gespeichert und geprüft",

@@ -178,3 +178,16 @@ describe('FixDay', () => {
     expect(screen.queryByRole('button', { name: 'Fix this day' })).toBeNull()
   })
 })
+
+describe('FixDay place check', () => {
+  it('shows the badge in a reflow review', async () => {
+    const flagged = reflowRun()
+    const stop = flagged.proposal!.days[0].stops[0]
+    stop.check_place = 'name_mismatch'
+    stop.alternatives = [{ place_id: 'alt-1', name: 'Sintra Palace', longitude: -9.39, latitude: 38.79, country: 'PT' }]
+    setup({ [RUNS]: () => Response.json([flagged]) })
+    expect(await screen.findByText('Check this place: name differs')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Sintra Palace/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply all' })).toBeEnabled()
+  })
+})

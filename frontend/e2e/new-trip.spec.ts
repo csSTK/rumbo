@@ -215,3 +215,62 @@ test('Start and end: picked at creation, pinned as home and pushed with the trip
     .poll(() => server.pushes.flat().find((c) => c.table === 'trips')?.data?.origin_place_id)
     .toBe('p-porto')
 })
+
+test('Where to?: Import a plan creates the trip, syncs it first and opens the import sheet', async ({ page, api }) => {
+  const server = await setup(page, api)
+  api.mock('GET', '/api/ai-settings', {
+    body: { active_provider: 'anthropic', providers: [{ provider: 'anthropic', status: 'valid', hint: null, base_url: null, model: null }] },
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await dialog.getByRole('searchbox', { name: 'Where to?' }).fill('Por')
+  await dialog.getByRole('button', { name: /Porto/ }).click()
+  await dialog.getByRole('button', { name: 'Import a plan' }).click()
+
+  // The sheet opens on the new trip; its id is only known once the trip page is up.
+  const sheet = page.getByRole('region', { name: 'Import a plan' })
+  await expect(sheet).toBeVisible()
+  const tripId = new URL(page.url()).pathname.split('/')[2]
+  expect(tripId).toMatch(/^[0-9a-f-]{36}$/)
+  const runs = `/api/trips/${tripId}/planner-runs`
+  let imported: unknown = null
+  let pushedBeforeImport: string[] = []
+  let runList: Record<string, unknown>[] = []
+  api.mock('GET', runs, { respond: () => runList })
+  api.mock('POST', `${runs}/import`, {
+    status: 201,
+    respond: (request) => {
+      imported = request.postDataJSON()
+      pushedBeforeImport = server.pushes.flat().map((c) => c.table)
+      runList = [
+        {
+          id: 'imp-1', trip_id: tripId, kind: 'import', day_id: null, status: 'proposed', prompt: 'Day 1: Porto',
+          proposal: {
+            days: [{ title: 'Porto', notes: null, stops: [{ name: 'Porto', place_id: 'p-porto', unresolved: false, longitude: -8.61, latitude: 41.15, kind: 'sight', duration_minutes: null, reason: 'Old town' }] }],
+            assumptions: [], issues: [],
+          },
+          model: 'm', error: null, error_code: null, applied_days: [], created_by_user_id: null,
+          created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+        },
+      ]
+      return runList[0]
+    },
+  })
+
+  await sheet.getByRole('textbox', { name: 'Your plan' }).fill('Day 1: Porto')
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Apply all' })).toBeVisible({ timeout: 15_000 })
+  expect(imported).toEqual({ text: 'Day 1: Porto' })
+  expect(pushedBeforeImport).toEqual(expect.arrayContaining(['trips', 'days']))
+})
+
+test('Where to?: Import a plan is unavailable offline', async ({ page, api, context }) => {
+  await setup(page, api)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  await context.setOffline(true)
+  await expect(dialog.getByRole('button', { name: 'Import a plan' })).toBeDisabled()
+  await expect(dialog.getByText('Importing a plan needs a connection.')).toBeVisible()
+})

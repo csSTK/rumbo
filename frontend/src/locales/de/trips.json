@@ -42,7 +42,9 @@
     "deleteMessage": "Die Reise mit allen Tagen und Stopps wird für alle Beteiligten entfernt.",
     "deleteConfirm": "Löschen",
     "story": "Reisegeschichte",
-    "viewOnly": "Nur Ansicht"
+    "viewOnly": "Nur Ansicht",
+    "importPlan": "Plan importieren",
+    "importPlanOffline": "Zum Importieren eines Plans brauchst du eine Verbindung."
   },
   "form": {
     "searchPlaceholder": "Ort suchen",
@@ -77,7 +79,9 @@
     "moreNights": "Mehr Nächte in {{place}}",
     "removeCity": "{{place}} entfernen",
     "totalNights_one": "Insgesamt {{count}} Nacht. Das Enddatum ergibt sich aus den Nächten.",
-    "totalNights_other": "Insgesamt {{count}} Nächte. Das Enddatum ergibt sich aus den Nächten."
+    "totalNights_other": "Insgesamt {{count}} Nächte. Das Enddatum ergibt sich aus den Nächten.",
+    "importPlan": "Plan importieren",
+    "importSyncFailed": "Die Reise ist auf diesem Gerät gespeichert, konnte aber noch nicht synchronisiert werden. Versuche es gleich noch einmal oder lege die Reise an und importiere über ihr Menü."
   },
   "edit": {
     "title": "Reise bearbeiten",

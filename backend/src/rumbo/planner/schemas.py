@@ -53,13 +53,66 @@ class DayScheduleOut(BaseModel):
 
 # --- Planner runs -----------------------------------------------------------------------------
 
-RunKind = Literal["draft", "feasibility", "reflow"]
+RunKind = Literal["draft", "feasibility", "reflow", "import"]
 RunStatus = Literal["running", "proposed", "applied", "discarded", "failed"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Text = Annotated[str, StringConstraints(max_length=2_000)]
 
 
-class DraftStop(BaseModel):
+PlaceCheckReason = Literal["too_far", "name_mismatch"]
+MAX_PLACE_ALTERNATIVES = 5
+
+
+class PlaceAlternative(BaseModel):
+    """Another geocoder result for a flagged place (`place_id` is its stored place row)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_id: uuid.UUID
+    name: Name
+    longitude: Annotated[float, Field(ge=-180, le=180)]
+    latitude: Annotated[float, Field(ge=-90, le=90)]
+    country: Annotated[str, StringConstraints(max_length=10)] = ""
+
+
+class PlaceCheckFields(BaseModel):
+    """Shared by draft stops, stays and lodgings (and so by reflow and fix proposals): a place
+    the plausibility check flagged, with the alternatives to re-pick from. Both optional, so
+    proposals stored before they existed still validate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    check_place: PlaceCheckReason | None = None
+    alternatives: Annotated[list[PlaceAlternative], Field(max_length=MAX_PLACE_ALTERNATIVES)] = []
+
+
+class PickPlaceRequest(BaseModel):
+    """Re-pick a flagged place of a proposed run: the item (a stop: `day_index` + `stop_index`; a
+    stay: `stay_index`; a lodging: `stay_index` + `lodging_index`) and one of its stored
+    alternatives."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    stop_index: Annotated[int, Field(ge=0, le=99)] | None = None
+    stay_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    lodging_index: Annotated[int, Field(ge=0, le=59)] | None = None
+    place_id: uuid.UUID
+
+    @model_validator(mode="after")
+    def _one_item(self) -> PickPlaceRequest:
+        stop = (self.day_index is not None, self.stop_index is not None)
+        if stop == (True, True):
+            if self.stay_index is not None or self.lodging_index is not None:
+                raise ValueError("name a stop, a stay or a lodging, not several")
+        elif stop != (False, False):
+            raise ValueError("a stop needs day_index and stop_index")
+        elif self.stay_index is None:
+            raise ValueError("name a stop, a stay or a lodging")
+        return self
+
+
+class DraftStop(PlaceCheckFields):
     """One proposed stop. `place_id` is a place the pipeline resolved (OpenStreetMap/MapTiler
     via our geocoder), never invented by the model; without one the stop is `unresolved`."""
 
@@ -92,7 +145,7 @@ class DraftDay(BaseModel):
     stops: Annotated[list[DraftStop], Field(max_length=100)] = []
 
 
-class DraftLodging(BaseModel):
+class DraftLodging(PlaceCheckFields):
     """A proposed lodging for nights `first_night`..`last_night` (0-based, inclusive) of its stay.
     Only lodgings the pipeline resolved are kept, so `place_id` is always one the lodging search
     returned, never from the model."""
@@ -113,7 +166,7 @@ class DraftLodging(BaseModel):
         return self
 
 
-class DraftStay(BaseModel):
+class DraftStay(PlaceCheckFields):
     """A proposed stay: `nights` consecutive proposal days at one place. Days belong to stays
     in order. `place_id` comes from the pipeline's geocoding, never from the model."""
 
@@ -270,6 +323,15 @@ class PlannerRunCreate(BaseModel):
             if not self.prompt:
                 raise ValueError("prompt is required")
         return self
+
+
+class ImportTextRequest(BaseModel):
+    """JSON body of the import endpoint (pasted text). The cap here only bounds the body; the
+    importer's own limit gives the coded error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, Field(max_length=200_000)]
 
 
 class PlannerRunApply(BaseModel):
