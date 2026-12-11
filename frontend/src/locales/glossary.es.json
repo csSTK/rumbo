@@ -1,0 +1,133 @@
+{
+  "register": "Informal address (tú, never usted). UI verbs in the informal imperative (Añade, Guarda, Elimina). Neutral Spanish, no voseo. Terms like 'iniciar sesión' are the noun/infinitive form; buttons use the informal imperative ('Inicia sesión').",
+  "terms": {
+    "trip": {
+      "use": "viaje",
+      "avoid": [
+        "periplo"
+      ]
+    },
+    "stay": {
+      "use": "estancia",
+      "avoid": [
+        "permanencia"
+      ]
+    },
+    "day": {
+      "use": "día",
+      "avoid": []
+    },
+    "lodging": {
+      "use": "alojamiento",
+      "avoid": [
+        "hospedaje",
+        "hospedería"
+      ]
+    },
+    "stop": {
+      "use": "parada",
+      "avoid": [
+        "detención"
+      ]
+    },
+    "booking": {
+      "use": "reserva",
+      "avoid": [
+        "reservación"
+      ]
+    },
+    "transfer": {
+      "use": "traslado",
+      "avoid": []
+    },
+    "transport": {
+      "use": "transporte",
+      "avoid": []
+    },
+    "budget": {
+      "use": "presupuesto",
+      "avoid": []
+    },
+    "expense": {
+      "use": "gasto",
+      "avoid": [
+        "egreso",
+        "desembolso"
+      ]
+    },
+    "packing_list": {
+      "use": "lista de equipaje",
+      "avoid": [
+        "lista de empaque"
+      ]
+    },
+    "wishlist": {
+      "use": "lista de deseos",
+      "avoid": [
+        "lista de favoritos"
+      ]
+    },
+    "poll": {
+      "use": "votación",
+      "avoid": [
+        "encuesta"
+      ]
+    },
+    "vote": {
+      "use": "voto",
+      "avoid": []
+    },
+    "member": {
+      "use": "miembro",
+      "avoid": [
+        "integrante"
+      ]
+    },
+    "owner": {
+      "use": "propietario",
+      "avoid": [
+        "dueño"
+      ]
+    },
+    "editor": {
+      "use": "editor",
+      "avoid": [
+        "redactor"
+      ]
+    },
+    "viewer": {
+      "use": "lector",
+      "avoid": [
+        "espectador"
+      ]
+    },
+    "itinerary": {
+      "use": "itinerario",
+      "avoid": []
+    },
+    "draft": {
+      "use": "borrador",
+      "avoid": [
+        "boceto"
+      ]
+    },
+    "assistant": {
+      "use": "asistente",
+      "avoid": [
+        "chatbot"
+      ]
+    },
+    "sign_in": {
+      "use": "iniciar sesión",
+      "avoid": [
+        "loguearse"
+      ]
+    },
+    "offline": {
+      "use": "sin conexión",
+      "avoid": [
+        "fuera de línea"
+      ]
+    }
+  }
+}

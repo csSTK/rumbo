@@ -1,0 +1,122 @@
+{
+  "register": "Informal address (tu / ton, never vous). UI verbs in the informal imperative (Ajoute, Enregistre, Supprime). Neutral standard French. Terms like 'se connecter' are the infinitive form; buttons use the informal imperative ('Connecte-toi').",
+  "terms": {
+    "trip": {
+      "use": "voyage",
+      "avoid": [
+        "périple"
+      ]
+    },
+    "stay": {
+      "use": "séjour",
+      "avoid": []
+    },
+    "day": {
+      "use": "jour",
+      "avoid": []
+    },
+    "lodging": {
+      "use": "hébergement",
+      "avoid": []
+    },
+    "stop": {
+      "use": "étape",
+      "avoid": [
+        "halte"
+      ]
+    },
+    "booking": {
+      "use": "réservation",
+      "avoid": []
+    },
+    "transfer": {
+      "use": "transfert",
+      "avoid": []
+    },
+    "transport": {
+      "use": "transport",
+      "avoid": []
+    },
+    "budget": {
+      "use": "budget",
+      "avoid": []
+    },
+    "expense": {
+      "use": "dépense",
+      "avoid": []
+    },
+    "packing_list": {
+      "use": "liste de bagages",
+      "avoid": [
+        "liste de colisage"
+      ]
+    },
+    "wishlist": {
+      "use": "liste d'envies",
+      "avoid": [
+        "liste de souhaits"
+      ]
+    },
+    "poll": {
+      "use": "sondage",
+      "avoid": [
+        "enquête"
+      ]
+    },
+    "vote": {
+      "use": "vote",
+      "avoid": []
+    },
+    "member": {
+      "use": "membre",
+      "avoid": [
+        "adhérent"
+      ]
+    },
+    "owner": {
+      "use": "propriétaire",
+      "avoid": [
+        "patron"
+      ]
+    },
+    "editor": {
+      "use": "éditeur",
+      "avoid": [
+        "rédacteur"
+      ]
+    },
+    "viewer": {
+      "use": "lecteur",
+      "avoid": [
+        "spectateur"
+      ]
+    },
+    "itinerary": {
+      "use": "itinéraire",
+      "avoid": []
+    },
+    "draft": {
+      "use": "brouillon",
+      "avoid": [
+        "ébauche"
+      ]
+    },
+    "assistant": {
+      "use": "assistant",
+      "avoid": [
+        "chatbot"
+      ]
+    },
+    "sign_in": {
+      "use": "se connecter",
+      "avoid": [
+        "s'identifier",
+        "se loguer"
+      ]
+    },
+    "offline": {
+      "use": "hors ligne",
+      "avoid": []
+    }
+  }
+}
