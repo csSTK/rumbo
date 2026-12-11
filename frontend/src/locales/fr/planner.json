@@ -1,0 +1,67 @@
+{
+  "progress": {
+    "drafting": "Rédaction de ton itinéraire",
+    "fixing": "Correction de ce jour",
+    "wait": "{{label}}. Cela peut prendre une minute."
+  },
+  "error": {
+    "openSettings": "Ouvrir les réglages de l’IA"
+  },
+  "start": {
+    "keyRequired": "Ajoute ta clé d’API dans les réglages.",
+    "dailyLimit": "Limite quotidienne d’IA atteinte.",
+    "draftFailed": "Impossible de lancer le brouillon.",
+    "fixFailed": "Impossible de lancer la correction."
+  },
+  "fix": {
+    "button": "Corriger ce jour",
+    "needsConnection": "Corriger un jour nécessite une connexion.",
+    "failed": "La correction a échoué.",
+    "dismiss": "Fermer",
+    "dismissFailed": "Impossible de fermer la correction."
+  },
+  "proposal": {
+    "problem": "Problème : ",
+    "warning": "Avertissement : ",
+    "hours": "{{hours}} h",
+    "minutes": "{{count}} min",
+    "assumptions": "Hypothèses",
+    "dayTitle": "Jour {{number}}",
+    "applied": "Appliqué",
+    "applyDay": "Appliquer le jour {{number}}",
+    "apply": "Appliquer",
+    "stay_one": "Séjour à {{name}} : {{count}} nuit",
+    "stay_many": "Séjour à {{name}} : {{count}} nuits",
+    "stay_other": "Séjour à {{name}} : {{count}} nuits",
+    "notFound": "Introuvable sur la carte",
+    "blocked": "Les jours avec des étapes introuvables ne peuvent pas être appliqués.",
+    "genericError": "Une erreur s’est produite. Réessaie.",
+    "applyAll": "Tout appliquer",
+    "discard": "Ignorer le brouillon",
+    "lodgings": {
+      "nights_one": "Nuit {{first}}",
+      "nights_many": "Nuits {{first}}–{{last}}",
+      "nights_other": "Nuits {{first}}–{{last}}"
+    },
+    "lodgingsLabel": "Hébergements"
+  },
+  "sheet": {
+    "title": "Brouillon IA",
+    "closeLabel": "Fermer le brouillon",
+    "proposed": "Proposé : {{name}}",
+    "ready": "Brouillon prêt",
+    "failedAnnounce": "Échec du brouillon : {{error}}",
+    "unknownError": "erreur inconnue",
+    "promptLabel": "À quoi doit ressembler le voyage ?",
+    "promptPlaceholder": "10 jours au Portugal en van, petit budget, départ de Lisbonne",
+    "promptNeeded": "Décris d’abord le voyage.",
+    "submit": "Rédiger le voyage",
+    "needKey": "Ajoute ta clé d’API dans les réglages pour rédiger des voyages avec l’IA.",
+    "intro": "Les brouillons sont des propositions. Rien ne change tant que tu ne les appliques pas.",
+    "draftFailed": "Le brouillon a échoué.",
+    "appliedToItinerary": "Appliqué à l’itinéraire"
+  },
+  "launcher": {
+    "open": "Rédiger un itinéraire"
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "title": "Notifications",
+  "bell": "Notifications",
+  "bellUnread_one": "Notifications, {{count}} non lue",
+  "bellUnread_many": "Notifications, {{count}} non lues",
+  "bellUnread_other": "Notifications, {{count}} non lues",
+  "unread": "Non lues",
+  "empty": "Pas encore de notification.",
+  "loading": "Chargement…",
+  "loadError": "Impossible de charger tes notifications.",
+  "offline": "Tu es hors ligne. Voici la dernière liste chargée.",
+  "markAllRead": "Tout marquer comme lu",
+  "showMore": "Afficher plus",
+  "neutral": "ton voyage",
+  "documentKind": {
+    "passport": "passeport",
+    "visa": "visa",
+    "insurance": "assurance",
+    "id_card": "carte d’identité",
+    "other": "document"
+  },
+  "modes": {
+    "flight": "vol",
+    "train": "train",
+    "bus": "bus",
+    "ferry": "ferry",
+    "unknown": "départ"
+  },
+  "kinds": {
+    "transport_delay": {
+      "title": "Retard sur ton voyage",
+      "body": "{{label}} a environ {{minutes}} min de retard ({{trip}})."
+    },
+    "transport_cancelled": {
+      "title": "Annulation",
+      "body": "{{label}} a été annulé ({{trip}})."
+    },
+    "platform_change": {
+      "title": "Changement de quai",
+      "body": "{{label}} a un nouveau quai ({{trip}})."
+    },
+    "connection_at_risk": {
+      "title": "Correspondance en danger",
+      "body": "Tu risques de manquer ta correspondance pour {{label}} ({{trip}})."
+    },
+    "booking_imported": {
+      "title": "Réservation à vérifier",
+      "body": "Une réservation a été importée dans {{trip}}. Vérifie-la."
+    },
+    "settle_up": {
+      "title": "Moment de faire les comptes",
+      "body": "Il reste des soldes ouverts dans {{trip}}."
+    },
+    "document_expiring": {
+      "title": "Document bientôt expiré",
+      "body": "Ton {{kind}} expire le {{date}}."
+    },
+    "poll_closed": {
+      "title": "Sondage clos",
+      "body": "Le sondage de {{trip}} est clos. Consulte le résultat."
+    },
+    "poll_started": {
+      "title": "Nouveau sondage",
+      "body": "Un sondage a démarré dans {{trip}}. Vote maintenant."
+    },
+    "trip_invite": {
+      "title": "Invitation à un voyage",
+      "body": "Tu as été invité à {{trip}}."
+    },
+    "member_joined": {
+      "title": "Nouveau membre",
+      "body": "{{name}} a rejoint {{trip}} via un lien."
+    },
+    "check_in": {
+      "title": "Moment de s’enregistrer",
+      "body": "L’enregistrement en ligne pour ton {{mode}} de {{time}} est généralement ouvert ({{trip}})."
+    },
+    "time_to_leave": {
+      "title": "Moment de partir",
+      "body": "Pars à temps pour ton {{mode}} de {{time}} ({{trip}})."
+    },
+    "lodging_check_out": {
+      "title": "Départ de l’hébergement aujourd’hui",
+      "body": "Tu quittes {{place}} aujourd’hui ({{trip}})."
+    },
+    "unknown": {
+      "title": "Rumbo",
+      "body": "Tu as une nouvelle notification."
+    }
+  },
+  "push": {
+    "heading": "Notifications",
+    "toggle": "Notifications sur cet appareil",
+    "intro": "Reçois les retards, les réservations importées et d’autres nouvelles du voyage en notifications push sur cet appareil.",
+    "unsupported": "Les notifications push ne sont pas prises en charge sur cet appareil ou ce navigateur.",
+    "iosInstall": "Sur iPhone et iPad, le push ne fonctionne que dans l’app installée. Ajoute Rumbo à ton écran d’accueil, ouvre-la de là et active cette option.",
+    "notConfigured": "Le push n’est pas configuré sur ce serveur. La liste dans l’app fonctionne toujours.",
+    "denied": "Les notifications sont bloquées dans les réglages de ton navigateur. Autorise-les pour Rumbo là-bas, puis reviens activer cette option.",
+    "offline": "Tu es hors ligne. Activer ou désactiver les notifications nécessite une connexion.",
+    "enableError": "Impossible d’activer les notifications. Réessaie.",
+    "disableError": "Impossible de désactiver les notifications. Réessaie.",
+    "prefsHeading": "Quoi envoyer",
+    "prefsIntro": "Choisis les types de nouvelles que tu reçois en notifications push. La liste dans l’app affiche toujours tout.",
+    "prefsLoading": "Chargement…",
+    "prefsLoadError": "Impossible de charger tes choix de notifications.",
+    "prefsOffline": "Tu es hors ligne. Les modifier nécessite une connexion.",
+    "prefsSaveError": "Impossible d’enregistrer cette modification. Elle a été annulée.",
+    "groups": {
+      "train_status": {
+        "title": "État des trains",
+        "description": "Retards, annulations, changements de quai et correspondances manquées."
+      },
+      "booking_import": {
+        "title": "Réservations importées",
+        "description": "Une réservation de ta boîte mail est prête à être vérifiée."
+      },
+      "settle_up": {
+        "title": "Faire les comptes",
+        "description": "Rappels sur les soldes ouverts de tes voyages."
+      },
+      "document_expiry": {
+        "title": "Expiration des documents",
+        "description": "Un document, comme ton passeport, expire bientôt."
+      },
+      "poll_closed": {
+        "title": "Sondages",
+        "description": "Un vote démarre ou se termine dans l’un de tes voyages."
+      },
+      "trip_invite": {
+        "title": "Invitations à un voyage",
+        "description": "Quelqu’un t’invite à un voyage ou rejoint le tien via un lien d’invitation."
+      },
+      "reminders": {
+        "title": "Rappels",
+        "description": "Enregistrement, moment de partir et départ de l’hébergement pendant tes jours de voyage."
+      }
+    }
+  }
+}
