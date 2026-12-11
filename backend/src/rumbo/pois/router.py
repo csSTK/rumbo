@@ -262,6 +262,12 @@ class _ChargedSource:
         self._once()
         return await self._source.search_around(point, radius_m, categories, limit)
 
+    async def search_indoor(
+        self, point: LonLat, radius_m: int, limit: int | None = None
+    ) -> list[PoiResult]:
+        self._once()
+        return await self._source.search_indoor(point, radius_m, limit)
+
     async def search_bbox(
         self,
         bbox: tuple[float, float, float, float],

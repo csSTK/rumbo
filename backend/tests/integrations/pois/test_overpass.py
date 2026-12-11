@@ -810,3 +810,180 @@ async def test_hotels_and_motels_are_categorised_as_hotel(tourism: str) -> None:
     out = await _client(_ok([element])).search_around((0, 0), 1000, [PoiCategory.HOTEL])
     assert [(r.osm_id, r.name, r.category) for r in out] == [("node/6", "Casa", PoiCategory.HOTEL)]
     assert out[0].services is None
+
+
+# --- indoor set (rumbo-b1m.1) ---------------------------------------------------------------
+
+
+def _el(i: int, **tags: str) -> dict[str, object]:
+    return {"type": "node", "id": i, "lat": 1.5, "lon": 2.5, "tags": tags}
+
+
+_INDOOR_SAMPLES: list[tuple[dict[str, str], PoiCategory]] = [
+    ({"tourism": "museum"}, PoiCategory.MUSEUM),
+    ({"tourism": "gallery"}, PoiCategory.MUSEUM),
+    ({"tourism": "aquarium"}, PoiCategory.AQUARIUM),
+    ({"leisure": "swimming_pool", "indoor": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "swimming_pool", "covered": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "sports_centre", "sport": "swimming", "indoor": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "water_park", "sport": "swimming", "covered": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"amenity": "public_bath", "bath:type": "thermal"}, PoiCategory.THERMAL_BATH),
+    ({"amenity": "cinema"}, PoiCategory.CINEMA),
+    ({"leisure": "sports_centre", "sport": "climbing"}, PoiCategory.CLIMBING_HALL),
+    ({"leisure": "sports_centre", "sport": "bouldering;climbing"}, PoiCategory.CLIMBING_HALL),
+    ({"shop": "mall"}, PoiCategory.MALL),
+    ({"amenity": "marketplace", "covered": "yes"}, PoiCategory.COVERED_MARKET),
+    ({"amenity": "marketplace", "building": "yes"}, PoiCategory.COVERED_MARKET),
+    ({"amenity": "library"}, PoiCategory.LIBRARY),
+]
+
+
+@pytest.mark.parametrize(("tags", "expected"), _INDOOR_SAMPLES)
+async def test_indoor_elements_map_to_their_indoor_category(
+    tags: dict[str, str], expected: PoiCategory
+) -> None:
+    el = _el(
+        1, name="Somewhere", opening_hours="Mo-Su 10:00-18:00", **{"addr:country": "pt"}, **tags
+    )
+    out = await _client(_ok([el])).search_indoor((2.5, 1.5), 3000)
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/1", "Somewhere", expected)]
+    assert out[0].opening_hours == "Mo-Su 10:00-18:00"
+    assert out[0].country_code == "PT"
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"leisure": "swimming_pool"},  # outdoor pool: no indoor/covered tag
+        {"leisure": "swimming_pool", "indoor": "no"},
+        {"leisure": "sports_centre", "sport": "swimming"},
+        {"amenity": "marketplace"},  # uncovered market
+        {"amenity": "marketplace", "building": "no"},
+        {"amenity": "public_bath"},  # not thermal
+        {"tourism": "viewpoint"},
+        {"leisure": "park"},
+        {"tourism": "attraction"},
+    ],
+)
+async def test_indoor_drops_outdoor_and_unrelated_elements(tags: dict[str, str]) -> None:
+    out = await _client(_ok([_el(1, name="X", **tags)])).search_indoor((0, 0), 1000)
+    assert list(out) == []
+
+
+async def test_indoor_drops_unnamed_features() -> None:
+    els = [
+        _el(1, tourism="museum"),
+        _el(2, amenity="cinema", name="  "),
+        _el(3, amenity="cinema", name="Ok"),
+    ]
+    out = await _client(_ok(els)).search_indoor((0, 0), 1000)
+    assert [r.osm_id for r in out] == ["node/3"]
+
+
+async def test_indoor_search_sends_one_request_with_every_indoor_selector() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_indoor((-9.1, 38.7), 4000, limit=40)
+    assert len(seen) == 1
+    q = _query(seen[0])
+    assert "(around:4000,38.7,-9.1)" in q
+    assert q.endswith("out center 40;")
+    for needle in (
+        '"tourism"~"^(museum|gallery)$"',
+        '"tourism"="aquarium"',
+        '"leisure"="swimming_pool"',
+        '"amenity"="public_bath"',
+        '"bath:type"="thermal"',
+        '"amenity"="cinema"',
+        '"sport"~"climbing"',
+        '"shop"="mall"',
+        '"amenity"="marketplace"',
+        '"amenity"="library"',
+    ):
+        assert needle in q
+    for outdoor in ("viewpoint", "attraction", "(park|garden)", "camp_site", "fuel"):
+        assert outdoor not in q
+
+
+async def test_search_indoor_validates_radius_and_point() -> None:
+    c = _client(_ok([]))
+    with pytest.raises(ValueError):
+        await c.search_indoor((0, 0), 0)
+    with pytest.raises(ValueError):
+        await c.search_indoor((500, 0), 1000)
+
+
+async def test_indoor_cap_and_truncated_like_search_around() -> None:
+    els = [_el(i, amenity="cinema", name=f"C{i}") for i in range(1, 4)]
+    res = await _client(_ok(els)).search_indoor((0, 0), 1000, limit=3)
+    assert len(res) == 3
+    assert res.truncated is True  # type: ignore[attr-defined]
+    res = await _client(_ok(els[:2])).search_indoor((0, 0), 1000, limit=3)
+    assert res.truncated is False  # type: ignore[attr-defined]
+    many = [_el(i, amenity="cinema", name=f"C{i}") for i in range(300)]
+    assert len(await _client(_ok(many)).search_indoor((0, 0), 1000, limit=5000)) == 200
+
+
+async def test_indoor_malformed_elements_are_skipped() -> None:
+    els = [
+        {"type": "node", "id": 1},
+        {"type": "relation", "id": 2, "tags": {"amenity": "cinema", "name": "R"}},
+        _el(3, amenity="cinema", name="Ok"),
+    ]
+    out = await _client(_ok(els)).search_indoor((0, 0), 1000)  # type: ignore[arg-type]
+    assert [r.osm_id for r in out] == ["node/3"]
+
+
+async def test_indoor_errors_map_like_search_around() -> None:
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await _client(lambda r: httpx.Response(429, headers={"Retry-After": "7"})).search_indoor(
+            (0, 0), 1000
+        )
+    assert exc.value.retry_after == 7
+
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(boom).search_indoor((0, 0), 1000)
+    with pytest.raises(PoiTimeoutError):
+        await _client(lambda r: httpx.Response(504)).search_indoor((0, 0), 1000)
+    for handler in (
+        lambda r: httpx.Response(500),
+        lambda r: httpx.Response(200, text="<html>"),
+        lambda r: httpx.Response(200, json={"elements": "x"}),
+    ):
+        with pytest.raises(PoiError):
+            await _client(handler).search_indoor((0, 0), 1000)
+
+
+async def test_indoor_search_takes_the_daily_cap() -> None:
+    from rumbo.integrations.daily_cap import DailyCap
+    from rumbo.integrations.pois import PoiDailyLimitError
+
+    c = _client(_ok([]), daily_cap=DailyCap(1))
+    await c.search_indoor((0, 0), 1000)
+    with pytest.raises(PoiDailyLimitError):
+        await c.search_indoor((0, 0), 1000)
+
+
+async def test_existing_category_is_unchanged_by_the_indoor_set() -> None:
+    els = [
+        _el(1, tourism="aquarium", name="Oceanario"),
+        _el(2, tourism="museum", name="Museu"),
+        _el(3, leisure="park", name="Parque"),
+        _el(4, amenity="cinema", name="Cinema"),
+    ]
+    out = await _client(_ok(els)).search_around(
+        (0, 0), 1000, [PoiCategory.SIGHT, PoiCategory.MUSEUM, PoiCategory.PARK]
+    )
+    assert [(r.osm_id, r.category) for r in out] == [
+        ("node/1", PoiCategory.SIGHT),
+        ("node/2", PoiCategory.MUSEUM),
+        ("node/3", PoiCategory.PARK),
+    ]
+
+
+async def test_search_around_ignores_indoor_only_categories() -> None:
+    seen: list[httpx.Request] = []
+    out = await _client(_ok([], seen)).search_around((0, 0), 1000, [PoiCategory.CINEMA])
+    assert list(out) == [] and seen == []

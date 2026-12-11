@@ -17,6 +17,9 @@ class CrowdedSource:
         self.calls.append(categories[0])
         return [r for r in self.results if r.category == categories[0]]
 
+    async def search_indoor(self, point, radius_m, limit=None):  # type: ignore[no-untyped-def]
+        raise AssertionError("not used by this test")
+
     async def search_bbox(self, bbox, categories, limit=None):  # type: ignore[no-untyped-def]
         raise AssertionError("hints search around a point")
 

@@ -54,6 +54,9 @@ class FakeSource:
                 )
         return out
 
+    async def search_indoor(self, point, radius_m, limit=None):  # type: ignore[no-untyped-def]
+        raise AssertionError("not used by this test")
+
     async def search_bbox(self, bbox, categories, limit=None):  # type: ignore[no-untyped-def]
         raise AssertionError("overnight suggestions search around points")
 
