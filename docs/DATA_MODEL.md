@@ -52,8 +52,11 @@ User ─< ChatSession >── Trip
 | locale | text | `de`, `en` |
 | theme | text | `system` (default), `light`, `dark` |
 | inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
+| home_country | char(2), nullable | optional private home country (uppercase alpha-2, CHECK, migration 0073) for the price comparison on the budget page; never in member lists, sync, the share page, exports or AI |
 
 Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
+
+Price levels are not stored in the database: the bundled `planner/price_levels.json` (refreshed by hand) gives the tier per country, so stays and drafts carry no price columns.
 
 ### UserAiSettings
 | Field | Type | Notes |
