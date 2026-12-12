@@ -32,7 +32,7 @@ function lookup(places: PlaceLookup): ReadonlyMap<string, CountryPlace> {
 }
 
 /** The upper-case country code of a place, or null when it is missing, empty or the unknown marker 'ZZ'. */
-function codeOf(place: CountryPlace | undefined): string | null {
+function codeOf(place: { country_code?: string | null } | undefined): string | null {
   const code = place?.country_code?.trim().toUpperCase()
   return code && code !== 'ZZ' ? code : null
 }
@@ -60,7 +60,12 @@ export function dayCountry(
   return null
 }
 
-/** The distinct countries of a trip in trip order: stay places by position, else the days' last stops by day order. */
+/** The country of a stay's place (upper case), or null when missing, empty, malformed or 'ZZ'; the one rule shared with dayCountry. */
+export function stayCountry(place: { country_code?: string | null } | null | undefined): string | null {
+  return codeOf(place ?? undefined)
+}
+
+/** The distinct countries of a trip in trip order: each day's country (stay, else last stop), then stays that have no days yet. */
 export function tripCountries(
   days: readonly CountryDay[],
   stays: readonly CountryStay[],
@@ -68,8 +73,16 @@ export function tripCountries(
   places: PlaceLookup,
 ): string[] {
   const map = lookup(places)
-  const fromStays = [...new Set(byPosition(stays).map((s) => codeOf(map.get(s.place_id))).filter((c): c is string => !!c))]
-  if (fromStays.length > 0) return fromStays
-  const fromDays = byPosition(days).map((d) => dayCountry({ ...d, stay_id: null }, stays, stops, map))
-  return [...new Set(fromDays.filter((c): c is string => !!c))]
+  const result = new Set<string>()
+  for (const d of byPosition(days)) {
+    const code = dayCountry(d, stays, stops, map)
+    if (code) result.add(code)
+  }
+  const used = new Set(days.map((d) => d.stay_id).filter(Boolean))
+  for (const s of byPosition(stays)) {
+    if (used.has(s.id)) continue
+    const code = codeOf(map.get(s.place_id))
+    if (code) result.add(code)
+  }
+  return [...result]
 }

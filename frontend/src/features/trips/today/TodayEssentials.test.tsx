@@ -79,7 +79,7 @@ describe("TodayEssentials", () => {
     await db.stops.put(stopRow("a", "d1", "p1", 0) as never);
     await view("d1", "de");
     expect(await screen.findByRole("heading", { name: "Japan" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Reise-Basics" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Alle Basics" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reiseinfos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Alle Reiseinfos" })).toBeInTheDocument();
   });
 });

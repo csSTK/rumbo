@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { priceDataInfo } from '../../shared/priceLevel/priceLevel'
+import { TabBar } from '../trips/TabBar'
 import { useDays, useStays } from '../trips/hooks'
 import { EssentialsCard } from './EssentialsCard'
 import { tripCountries } from './tripCountries'
@@ -62,6 +63,7 @@ export function EssentialsPage({ tripId }: { tripId: string }) {
         </a>
         <p className="essentials__footer-text">{t('footer.guide')}</p>
       </footer>
+      <TabBar tripId={tripId} active={null} />
     </section>
   )
 }

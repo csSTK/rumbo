@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { percentOfHome, priceTier, tierSymbol } from '../../shared/priceLevel/priceLevel'
 import { useFormatters } from '../../shared/i18n'
+import { stayCountry } from '../essentials/tripCountries'
 import { meQuery } from '../auth/api'
 import { useStays } from '../trips/hooks'
 
@@ -22,9 +23,10 @@ export function StayPriceHints({ tripId }: { tripId: string }) {
       </h2>
       <ul className="budget__list">
         {stays.map((s) => {
-          const tier = priceTier(s.place.country_code)
+          const country = stayCountry(s.place)
+          const tier = priceTier(country)
           const symbol = tierSymbol(tier)
-          const percent = home ? percentOfHome(s.place.country_code, home) : null
+          const percent = home ? percentOfHome(country, home) : null
           return (
             <li key={s.id} className="budget__card">
               <span className="budget__name">{s.place.name}</span>

@@ -6,6 +6,7 @@ import { MAX_STAY_NIGHTS } from "../local";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "../day/icons";
 import type { LodgingPickerMode } from "../day/LodgingPicker";
 import { priceTier, tierSymbol } from "../../../shared/priceLevel/priceLevel";
+import { stayCountry } from "../../essentials/tripCountries";
 import { dateAt } from "./dayMeta";
 
 interface Props {
@@ -53,7 +54,7 @@ function lodgingNights(lodging: Lodging, stay: Stay): string {
 /** One stay: header with number, place, nights stepper and actions, its lodgings (or Add hotel), then its day rows. */
 export function StaySection({ stay, number, days, startDate, isFirst, isLast, canEdit, city, lodgings, onFewer, onMore, onMove, onDelete, onLodging, onRemoveLodging, children }: Props) {
   const { t } = useTranslation(["day", "trips"]);
-  const tier = priceTier(stay.place.country_code);
+  const tier = priceTier(stayCountry(stay.place));
   const range = rangeLabel(stay, days, startDate);
   return (
     <section className="stay" role="group" aria-label={t("stay.group", { place: stay.place.name })} data-stay-id={stay.id}>
