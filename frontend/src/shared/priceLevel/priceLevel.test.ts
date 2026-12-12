@@ -106,6 +106,7 @@ describe('priceDataInfo', () => {
     const info = priceDataInfo()
     expect(info.attribution).toBe(data.attribution)
     expect(info.sourceUrl).toBe(data.source_url)
+    expect(info.indicator).toBe(data.indicator)
     expect(info.years).toEqual({ from: Math.min(...years), to: Math.max(...years) })
   })
 })

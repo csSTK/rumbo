@@ -1,0 +1,43 @@
+{
+  "title": "Reiseinfos",
+  "back": "Zurück zur Reise",
+  "menu": "Reiseinfos",
+  "empty": "Füge einen Aufenthalt hinzu, um die Reiseinfos zu sehen",
+  "loading": "Reiseinfos werden geladen",
+  "newTab": "(öffnet in neuem Tab)",
+  "noData": "Noch keine Daten",
+  "plugs": "Steckdosen",
+  "voltage": "Spannung",
+  "voltageValue": "{{volts}} V",
+  "emergency": "Notruf",
+  "emergencyKind": {
+    "general": "Allgemein",
+    "police": "Polizei",
+    "ambulance": "Rettung",
+    "fire": "Feuerwehr"
+  },
+  "emergencyCall": "{{kind}} {{number}} anrufen",
+  "driving": "Verkehr",
+  "drivingSide": {
+    "left": "Linksverkehr",
+    "right": "Rechtsverkehr"
+  },
+  "currency": "Währung",
+  "tipping": "Trinkgeld",
+  "tippingNorm": {
+    "none": "Nicht üblich",
+    "round_up": "Rechnung aufrunden",
+    "5_10": "Etwa 5 bis 10 %",
+    "10_15": "Etwa 10 bis 15 %",
+    "15_20": "Etwa 15 bis 20 %"
+  },
+  "priceLevel": "Preisniveau",
+  "priceTier": "Preisniveau {{n}} von 4",
+  "asOf": "Stand {{date}}",
+  "advice": "Offizielle Reisehinweise",
+  "footer": {
+    "priceData": "Preisniveaus: {{attribution}}, Indikator {{indicator}} (Preisniveau-Verhältnis von Kaufkraftparität zu Marktwechselkurs), Daten aus {{years}}.",
+    "source": "Datenquelle der Weltbank",
+    "guide": "Die Angaben sind ein Anhaltspunkt, keine amtlichen Informationen. Lies vor der Reise die offiziellen Reisehinweise."
+  }
+}

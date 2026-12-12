@@ -61,6 +61,8 @@ export interface PriceDataInfo {
   years: { from: number; to: number } | null
   attribution: string
   sourceUrl: string
+  /** World Bank indicator code of the data. */
+  indicator: string
 }
 
 // Attribution and source link for the bundled data, with the year range it covers.
@@ -70,5 +72,6 @@ export function priceDataInfo(): PriceDataInfo {
     years: years.length ? { from: Math.min(...years), to: Math.max(...years) } : null,
     attribution: data.attribution,
     sourceUrl: data.source_url,
+    indicator: data.indicator,
   }
 }

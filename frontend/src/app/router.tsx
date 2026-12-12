@@ -18,6 +18,7 @@ import { BookingsPage } from '../features/bookings/BookingsPage'
 import { BudgetPage } from '../features/budget/BudgetPage'
 import { ChecklistPage } from '../features/checklist/ChecklistPage'
 import { WishlistPage } from '../features/wishlist/WishlistPage'
+import { EssentialsPage } from '../features/essentials/EssentialsPage'
 import { StoryPage } from '../features/journal/StoryPage'
 import { ImportInboxPage } from '../features/bookings/import/ImportInboxPage'
 import { NewBookingPage } from '../features/bookings/NewBookingPage'
@@ -176,6 +177,15 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
+  const essentialsRoute = createRoute({
+    getParentRoute: () => tripRoute,
+    path: 'essentials',
+    component: function Essentials() {
+      const { tripId } = essentialsRoute.useParams()
+      return <EssentialsPage tripId={tripId} />
+    },
+  })
+
   const storyRoute = createRoute({
     getParentRoute: () => tripRoute,
     path: 'story',
@@ -323,7 +333,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, essentialsRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,
