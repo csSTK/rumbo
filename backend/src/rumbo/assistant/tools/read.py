@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.integrations.geocoding import GeocodingError
 from rumbo.planner import service as planner
+from rumbo.planner.draft import known_country
+from rumbo.planner.price_level import price_tier
 from rumbo.pois import service as pois
 from rumbo.pois.accommodation import (
     AccommodationRateLimitedError,
@@ -104,24 +106,26 @@ async def stays_overview(
     """The trip's live stays in order: id, place name, nights and the numbers of its days."""
     stays = await stays_service.list_stays(db, trip_id)
     rows = (
-        await db.execute(
-            select(Place.id, Place.name, Place.timezone).where(
-                Place.id.in_([s.place_id for s in stays])
-            )
-        )
-    ).all()
-    names = {r[0]: r[1] for r in rows}
-    zones = {r[0]: r[2] for r in rows}
-    return [
-        {
+        (await db.execute(select(Place).where(Place.id.in_([s.place_id for s in stays]))))
+        .scalars()
+        .all()
+    )
+    names = {p.id: p.name for p in rows}
+    zones = {p.id: p.timezone for p in rows}
+    tiers = {p.id: price_tier(known_country(p)) for p in rows}
+    out: list[dict[str, Any]] = []
+    for s in stays:
+        item: dict[str, Any] = {
             "id": s.id,
             "place": names.get(s.place_id),
             "timezone": zones.get(s.place_id),
             "nights": s.nights,
             "day_numbers": [d.position + 1 for d in days if d.stay_id == s.id],
         }
-        for s in stays
-    ]
+        if (tier := tiers.get(s.place_id)) is not None:  # closed int 1..4, omitted when unknown
+            item["price_tier"] = tier
+        out.append(item)
+    return out
 
 
 async def lodgings_overview(

@@ -61,6 +61,56 @@ async def test_context_and_get_trip_list_stays(make_actor, db_session, llm) -> N
     assert stay["id"] in result and "nights" in result
 
 
+async def test_stay_price_tier_in_context_and_get_trip(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+    from rumbo.planner.price_level import price_tier
+
+    tier = price_tier("PT")
+    assert tier is not None
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    other.country_code = "ZZ"  # unknown: no tier
+    other.location = (-30.0, 0.0)  # open sea, so the point fallback finds no country either
+    await _stay(a, tid, other, 2)
+    llm.script = [reply("ok")]
+    await send_message(a, sid, "hi")
+    context = llm.requests[0].messages[-1].content[0].text  # type: ignore[union-attr,index]
+    assert "price_tier" not in context
+    assert "price_tier" in SYSTEM_PROMPT and "cheapest" in SYSTEM_PROMPT
+
+    other.country_code = "PT"
+    other.location = (-9.4, 38.8)
+    await _db(a).commit()
+    llm.script = [reply("ok")]
+    await send_message(a, sid, "hi again")
+    context = llm.requests[-1].messages[-1].content[0].text  # type: ignore[union-attr,index]
+    stay_line = next(line for line in context.splitlines() if "nights" in line)
+    inside = stay_line.split("<untrusted>")[1].split("</untrusted>")[0]
+    assert f"price_tier {tier}" in inside
+    llm.script = [reply(tool("get_trip", "g1")), reply("done")]
+    await send_message(a, sid, "overview")
+    result = json.dumps(llm.requests[-1].messages[-1].content[0].model_dump())  # type: ignore[union-attr,index]
+    assert f'price_tier\\":{tier}' in result
+
+
+async def test_home_country_never_in_chat_context_or_stays(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+    from rumbo.planner.price_level import price_ratio
+
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    await _stay(a, tid, other, 2)
+    user = (await db_session.execute(select(User))).scalars().one()
+    user.home_country = "CH"
+    await db_session.commit()
+    assert price_ratio("CH") is not None
+    llm.script = [reply(tool("get_trip", "g1")), reply("done")]
+    await send_message(a, sid, "overview")
+    texts = [json.dumps(m.model_dump()) for r in llm.requests for m in r.messages]
+    blob = "\n".join(texts)
+    assert "price_tier" in blob  # the stay tier is sent, the home country is not
+    assert "CH" not in blob and str(price_ratio("CH")) not in blob
+    assert "home_country" not in blob and "CH" not in SYSTEM_PROMPT
+
+
 async def test_set_stay_nights_confirm_changes_nights(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
     stay = await _stay(a, tid, other, 2)
