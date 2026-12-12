@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
@@ -136,6 +136,15 @@ describe("stays in the itinerary", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
     await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
     expect(searchUrls(fetchMock).every((u) => u.includes("scope=settlement"))).toBe(true);
+  });
+
+  it("shows the price tier badge of the stay country and none for an unknown country", async () => {
+    await setup();
+    await db.places.update("p-porto", { country_code: "ZZ" });
+    const lisbon = await header("Lisbon");
+    expect(within(lisbon).getByLabelText("Price level: 3 of 4")).toHaveTextContent("€€€");
+    const porto = await header("Porto");
+    await waitFor(() => expect(within(porto).queryByLabelText(/Price level/)).not.toBeInTheDocument());
   });
 
   it("groups days under stay headers with place, nights and date range", async () => {
