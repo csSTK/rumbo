@@ -98,5 +98,9 @@
   },
   "transfer": {
     "title": "Getting to {{stay}}"
+  },
+  "essentials": {
+    "title": "Essentials",
+    "link": "All essentials"
   }
 }

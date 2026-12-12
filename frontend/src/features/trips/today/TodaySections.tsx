@@ -5,6 +5,7 @@ import { TodayTransfer } from "./TodayTransfer";
 import { TodayLodging } from "./TodayLodging";
 import { TodayBookings } from "./TodayBookings";
 import { TodaySpending } from "./TodaySpending";
+import { TodayEssentials } from "./TodayEssentials";
 
 export interface TodaySectionProps {
   tripId: string;
@@ -27,6 +28,7 @@ export function TodaySections(props: TodaySectionProps) {
       <TodayLodging {...props} />
       <TodayBookings {...props} />
       <TodaySpending {...props} />
+      <TodayEssentials {...props} />
       <TodayJournal tripId={props.tripId} dayId={props.day?.id ?? null} />
     </div>
   );

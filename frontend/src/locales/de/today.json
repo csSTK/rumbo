@@ -98,5 +98,9 @@
   },
   "transfer": {
     "title": "Weg nach {{stay}}"
+  },
+  "essentials": {
+    "title": "Reise-Basics",
+    "link": "Alle Basics"
   }
 }
