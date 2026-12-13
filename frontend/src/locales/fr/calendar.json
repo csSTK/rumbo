@@ -1,0 +1,9 @@
+{
+  "day": "Jour {{n}} : {{title}}",
+  "dayOnly": "Jour {{n}}",
+  "booking": "{{type}} : {{provider}}",
+  "calendarName": "{{title}}",
+  "confirmation": "Confirmation : {{code}}",
+  "start": "Départ : {{place}}",
+  "back": "Retour : {{place}}"
+}

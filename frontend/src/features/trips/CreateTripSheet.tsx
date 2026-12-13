@@ -33,6 +33,15 @@ const DIMENSIONS = [
 ] as const;
 type DimensionKey = (typeof DIMENSIONS)[number]["key"];
 
+/** The decimal separator of a language's number format ("," for de, es and fr, "." for en). */
+export function decimalSeparator(language: string): string {
+  try {
+    return new Intl.NumberFormat(language).formatToParts(1.1).find((p) => p.type === "decimal")?.value ?? ".";
+  } catch {
+    return ".";
+  }
+}
+
 /** Empty -> null (not set), a number (decimal point or comma) in range -> rounded value, else NaN. */
 function parseDimension(text: string, d: (typeof DIMENSIONS)[number]): number | null {
   const trimmed = text.trim();
@@ -77,8 +86,8 @@ export function CreateTripSheet({
   const [style, setStyle] = useState<TravelStyle>(trip.travel_style ?? "road_trip");
   const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip.vehicle_profile ?? "");
   const [dims, setDims] = useState<Record<DimensionKey, string>>(() => {
-    const comma = i18n.language.startsWith("de");
-    const text = (n: number | null | undefined) => (n == null ? "" : comma ? String(n).replace(".", ",") : String(n));
+    const separator = decimalSeparator(i18n.language);
+    const text = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", separator));
     return {
       vehicle_height_m: text(trip.vehicle_height_m),
       vehicle_width_m: text(trip.vehicle_width_m),

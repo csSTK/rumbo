@@ -1,0 +1,59 @@
+{
+  "menu": {
+    "duplicate": "Dupliquer le voyage",
+    "saveAsTemplate": "Enregistrer comme modèle",
+    "myTemplates": "Mes modèles"
+  },
+  "duplicate": {
+    "title": "Dupliquer le voyage",
+    "titleLabel": "Titre",
+    "startDateLabel": "Date de début",
+    "startDateHint": "Laisse vide pour un voyage sans dates.",
+    "submit": "Dupliquer",
+    "copies": "Copie le plan, mais pas les réservations, dépenses, photos ni notes privées."
+  },
+  "save": {
+    "title": "Enregistrer comme modèle",
+    "titleLabel": "Nom du modèle",
+    "descriptionLabel": "Description",
+    "submit": "Enregistrer le modèle",
+    "saved": "Modèle enregistré.",
+    "copies": "Copie le plan, mais pas les réservations, dépenses, photos ni notes privées.",
+    "copiesShared": "Copie le plan sans les notes."
+  },
+  "use": {
+    "title": "Démarrer un voyage à partir de ce modèle",
+    "titleLabel": "Titre du voyage",
+    "startDateLabel": "Date de début",
+    "startDateHint": "Laisse vide pour un voyage sans dates.",
+    "submit": "Créer le voyage"
+  },
+  "page": {
+    "title": "Mes modèles",
+    "empty": "Aucun modèle pour l’instant. Enregistre un voyage comme modèle pour réutiliser son plan.",
+    "useTemplate": "Utiliser le modèle",
+    "rename": "Renommer",
+    "editDescription": "Modifier la description",
+    "delete": "Supprimer",
+    "loading": "Chargement…",
+    "save": "Enregistrer",
+    "counter": "{{count}} / {{max}}",
+    "deleteConfirm": "Supprimer ce modèle ? Les voyages créés à partir de lui restent tels quels.",
+    "days_one": "{{count}} jour",
+    "days_many": "{{count}} jours",
+    "days_other": "{{count}} jours"
+  },
+  "offline": {
+    "notice": "Tu es hors ligne. Ta liste enregistrée s’affiche, mais tu ne peux ni enregistrer, ni modifier, ni utiliser de modèles avant d’être de nouveau en ligne."
+  },
+  "sheet": {
+    "offline": "Tu es hors ligne. Connecte-toi à internet pour copier ou enregistrer un plan.",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "working": "En cours…"
+  },
+  "picker": {
+    "entry": "Partir d’un modèle",
+    "title": "Partir d’un modèle"
+  }
+}

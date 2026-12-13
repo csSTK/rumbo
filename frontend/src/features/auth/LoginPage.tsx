@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
+import { isLanguage } from '../../shared/i18n/languages'
 import { devLogin, fetchAuthConfig, meQuery, requestLink, submitCode } from './api'
 import { clearCodePending, isCodePending, markCodePending } from './confirmToken'
 import './login.css'
@@ -14,7 +15,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
-  const { t } = useTranslation('auth')
+  const { t, i18n } = useTranslation('auth')
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(() => {
     // A dead link in this tab ends the wait for a code: show the notice and the email form.
@@ -27,7 +28,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
   const client = useQueryClient()
   const [code, setCode] = useState('')
   const codeInput = useRef<HTMLInputElement>(null)
-  const send = useMutation({ mutationFn: (address: string) => requestLink(address) })
+  const send = useMutation({ mutationFn: (address: string) => requestLink(address, isLanguage(i18n.language) ? i18n.language : 'en') })
   const codeSignIn = useMutation({
     mutationFn: (value: string) => submitCode(value),
     // A full load, like the confirm page: fresh session, nothing stale in memory.

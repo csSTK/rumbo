@@ -76,13 +76,15 @@ def test_destination_guidance_only_for_city_trip_with_destination() -> None:
     )
 
 
-def test_with_language_adds_reply_language_for_german_only() -> None:
+def test_with_language_adds_reply_language_for_supported_non_english_locales() -> None:
     base = "SYSTEM"
     assert prompts.with_language(base, "en") == base
-    assert prompts.with_language(base, "fr") == base  # unknown locale: unchanged
+    assert prompts.with_language(base, "it") == base  # unknown locale: unchanged
     de = prompts.with_language(base, "de")
     assert de.startswith(base) and "German" in de
     assert "place names" in de.lower()  # place names stay as provided
+    for locale, name in (("es", "Spanish"), ("fr", "French")):
+        assert name in prompts.with_language(base, locale)
 
 
 def test_snapshot_prompt_names_daily_budget_per_person() -> None:

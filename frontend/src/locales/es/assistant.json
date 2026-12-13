@@ -1,0 +1,226 @@
+{
+  "title": "Asistente",
+  "send": "Enviar",
+  "messageLabel": "Mensaje",
+  "placeholder": "Pregunta al asistente",
+  "open": "Pregunta al asistente",
+  "hint": "Pide ideas, cambios o una revisión de este viaje.",
+  "loadFailed": "No se pudo cargar la conversación.",
+  "unreachable": "No se pudo contactar con el asistente.",
+  "turnBusy": "Aún está respondiendo al último mensaje",
+  "working": "Pensando…",
+  "interrupted": "La respuesta se interrumpió. Vuelve a enviar tu mensaje.",
+  "offline": "Estás sin conexión. El asistente necesita conexión.",
+  "recovering": "Aún trabajando en tu último mensaje…",
+  "genericError": "Algo salió mal.",
+  "tool": {
+    "get_trip": "Leyendo el viaje…",
+    "get_day": "Leyendo el día…",
+    "search_places": "Buscando lugares…",
+    "search_accommodation": "Buscando estancias…",
+    "search_travel": "Buscando opciones de viaje…",
+    "get_route_leg": "Comprobando tiempos de trayecto…",
+    "run_feasibility": "Comprobando el plan…",
+    "get_budget_summary": "Revisando el presupuesto…",
+    "get_weather": "Consultando el tiempo…",
+    "get_bookings": "Leyendo las reservas…",
+    "propose_changes": "Preparando cambios…",
+    "propose_expense": "Preparando un gasto…",
+    "propose_checklist_items": "Preparando artículos de equipaje…",
+    "set_lodging": "Preparando un alojamiento…",
+    "set_stay_nights": "Preparando las noches…",
+    "fallback": "Trabajando…"
+  },
+  "proposal": {
+    "label": "Cambios propuestos",
+    "selectOne": "Selecciona al menos un cambio para confirmar.",
+    "confirm": "Confirmar",
+    "reject": "Rechazar",
+    "confirmed": "Aplicado",
+    "rejected": "Rechazado",
+    "stale": "Ya no se aplica",
+    "estimated": "Horas estimadas",
+    "mode": {
+      "flight": "Vuelo",
+      "train": "Tren",
+      "bus": "Autobús",
+      "ferry": "Ferri"
+    },
+    "op": {
+      "set_stay_nights": "Cambiar {{name}} de {{old}} a {{new}} noches",
+      "set_stay_nights_shrinks": "Cambiar {{name}} de {{old}} a {{new}} noches (se eliminan los últimos días y sus paradas)",
+      "add_stop": "Añadir {{name}} al día {{day}}",
+      "move_stop": "Mover {{name}} al día {{day}}",
+      "remove_stop": "Quitar {{name}}",
+      "rename_day": "Renombrar el día {{day}} a {{title}}",
+      "add_checklist_items": "Añadir {{count}} artículos de equipaje: {{names}}",
+      "lodging_add": "Alojarse en {{name}} los días {{first}}-{{last}}",
+      "lodging_add_one": "Alojarse en {{name}} el día {{first}}",
+      "lodging_move": "Cambiar el alojamiento a {{name}} los días {{first}}-{{last}}",
+      "lodging_move_one": "Cambiar el alojamiento a {{name}} el día {{first}}",
+      "lodging_remove": "Quitar el alojamiento {{name}}",
+      "add_expense": "Añadir gasto: {{amount}} {{currency}} ($t(budget:category.{{category}})) el {{date}}, pagado por {{payer}}",
+      "add_stay_one": "Estancia en {{name}} durante {{nights}} noche (día {{first}})",
+      "add_stay_many": "Estancia en {{name}} durante {{nights}} noches (días {{first}}-{{last}})",
+      "add_stay_other": "Estancia en {{name}} durante {{nights}} noches (días {{first}}-{{last}})",
+      "add_stay_appends_one": "añade {{count}} día al viaje",
+      "add_stay_appends_many": "añade {{count}} días al viaje",
+      "add_stay_appends_other": "añade {{count}} días al viaje",
+      "add_stay_appends_ends_one": "añade {{count}} día; el viaje termina entonces el {{date}}",
+      "add_stay_appends_ends_many": "añade {{count}} días; el viaje termina entonces el {{date}}",
+      "add_stay_appends_ends_other": "añade {{count}} días; el viaje termina entonces el {{date}}",
+      "add_transport": "{{mode}} de {{from}} a {{to}}, {{date}} {{dep}}-{{arr}}",
+      "add_expense_split": "Añadir gasto: {{amount}} {{currency}} ($t(budget:category.{{category}})) el {{date}}, pagado por {{payer}}; reparto: $t(budget:split.{{split}})"
+    },
+    "summary": {
+      "add_places_one": "Añadir {{count}} lugar a un día",
+      "add_places_many": "Añadir {{count}} lugares a un día",
+      "add_places_other": "Añadir {{count}} lugares a un día"
+    },
+    "undo": "Deshacer",
+    "undone": "Deshecho",
+    "undoneOffline": "Deshecho. Se sincroniza al volver a tener conexión.",
+    "undoneSyncing": "Deshecho. Sincronizando…",
+    "undoing": "Deshaciendo…",
+    "undoCant": "Ya no se puede deshacer.",
+    "undoFailed": "No se pudo deshacer.",
+    "notApplied": "No aplicado"
+  },
+  "preview": {
+    "added": "{{name}} (sugerido)",
+    "label": "Qué cambia",
+    "time": {
+      "drive": "Tiempo en coche {{before}} → {{after}}",
+      "walk": "Tiempo a pie {{before}} → {{after}}"
+    },
+    "day": "Día {{n}}",
+    "stops_one": "{{before}} → {{after}} parada",
+    "stops_many": "{{before}} → {{after}} paradas",
+    "stops_other": "{{before}} → {{after}} paradas",
+    "warningsAdded": "Avisos nuevos",
+    "warningsCleared": "Avisos resueltos",
+    "unsimulated_one": "{{count}} cambio no forma parte de este resumen.",
+    "unsimulated_many": "{{count}} cambios no forman parte de este resumen.",
+    "unsimulated_other": "{{count}} cambios no forman parte de este resumen."
+  },
+  "ref": {
+    "openDay": "Abrir el día {{name}}",
+    "openStop": "Mostrar {{name}} en su día"
+  },
+  "travel": {
+    "kind": {
+      "flight": "Vuelo",
+      "train": "Tren",
+      "bus": "Autobús",
+      "ferry": "Ferri",
+      "accommodation": "Estancia"
+    },
+    "region": "Opciones de viaje",
+    "approx": "aprox. {{price}}",
+    "approxBasis": "aprox. {{price}} {{basis}}",
+    "basis": {
+      "total": "en total",
+      "per_night": "por noche",
+      "per_person": "por persona"
+    },
+    "estimateNote": "Los precios son estimaciones de una búsqueda web y pueden diferir en el sitio de reservas.",
+    "arrives": "llega {{time}}",
+    "stayDates": "{{checkIn}} a {{checkOut}}",
+    "newTab": "(se abre en una pestaña nueva)",
+    "searchOn": "Buscar en…",
+    "site": {
+      "google_flights": "Google Flights",
+      "booking": "Booking.com",
+      "google_hotels": "Google Hotels",
+      "trip_com": "Trip.com",
+      "rome2rio": "Rome2rio",
+      "google_maps": "Google Maps"
+    },
+    "disabled": "La búsqueda web está desactivada, así que solo verás enlaces de búsqueda. Puedes activarla en los ajustes de IA.",
+    "disabledLink": "Abrir ajustes de IA",
+    "unsupported": "Tu proveedor de IA no tiene búsqueda web, así que solo verás enlaces de búsqueda.",
+    "search_failed": "La búsqueda no funcionó esta vez. Usa los enlaces de abajo.",
+    "search_limit": "Es el máximo de búsquedas de viaje para un mensaje. Usa los enlaces de búsqueda para los demás lugares o vuelve a preguntar en un mensaje nuevo.",
+    "afterBooking": "Después de reservar, importa la confirmación en Reservas o dile al asistente cuál reservaste para que la proponga en tu plan."
+  },
+  "places": {
+    "day": "Día",
+    "dayOption": "Día {{n}}",
+    "show": "Mostrar {{name}} en el mapa",
+    "add": "Añadir al día {{n}}",
+    "addNamed": "Añadir al día {{n}}: {{name}}",
+    "addAll": "Añadir los {{count}} al día {{n}}",
+    "onWishlist": "En la lista de deseos",
+    "offline": "Añadir lugares necesita conexión."
+  },
+  "starters": {
+    "fixOverfull": "Aligerar el día {{day}}",
+    "shortenDrive": "Acortar el trayecto del día {{day}}",
+    "lodgingRoad": "Buscar un camping para esta noche",
+    "lodgingBackpacking": "Buscar un hostal para esta noche",
+    "weatherDay": "¿Qué debería hacer el día {{day}} según el tiempo?",
+    "bookingsToday": "¿Qué hay reservado para hoy?",
+    "budgetLeft": "¿Cuánto queda del presupuesto?",
+    "checkTrip": "Revisa mi viaje en busca de problemas",
+    "suggestPlaces": "Sugiere lugares que merezcan una parada",
+    "busiestDay": "¿Qué día es el más cargado?"
+  },
+  "chip": {
+    "label": "Abrir en el chat: {{name}}",
+    "remove": "Quitar {{name}} de la pregunta",
+    "day": "Día {{n}}",
+    "dayUnknown": "Este día"
+  },
+  "startersLabel": "Sugerencias",
+  "stop": "Detener la respuesta",
+  "copy": "Copiar",
+  "copyLabel": "Copiar respuesta",
+  "copied": "Copiado",
+  "retry": "Reintentar",
+  "continue": "Continuar",
+  "continuePrompt": "Por favor, continúa.",
+  "clear": {
+    "open": "Borrar chat",
+    "title": "¿Eliminar esta conversación?",
+    "confirm": "Eliminar conversación",
+    "cancel": "Cancelar",
+    "failed": "No se pudo eliminar la conversación."
+  },
+  "status": {
+    "label": "Lo que aún falta",
+    "complete": "No falta nada, el plan está completo.",
+    "noRoute": "Aún no hay ruta",
+    "routeStay_one": "{{name}} {{count}} noche",
+    "routeStay_many": "{{name}} {{count}} noches",
+    "routeStay_other": "{{name}} {{count}} noches",
+    "nightsOpen_one": "{{name}}: {{count}} noche sin lugar donde dormir",
+    "nightsOpen_many": "{{name}}: {{count}} noches sin lugar donde dormir",
+    "nightsOpen_other": "{{name}}: {{count}} noches sin lugar donde dormir",
+    "transfersOpen_one": "{{count}} traslado sin transporte",
+    "transfersOpen_many": "{{count}} traslados sin transporte",
+    "transfersOpen_other": "{{count}} traslados sin transporte",
+    "emptyDays_one": "{{count}} día sin paradas",
+    "emptyDays_many": "{{count}} días sin paradas",
+    "emptyDays_other": "{{count}} días sin paradas",
+    "holiday": "Día {{day}}: {{names}}",
+    "prompt": {
+      "route": "Ayúdame a planificar la ruta de este viaje.",
+      "transfers": "¿Qué traslados entre mis estancias aún necesitan transporte?"
+    },
+    "asksAssistant": "Envía una pregunta al asistente"
+  },
+  "back": {
+    "plan": {
+      "label": "Volver al plan",
+      "text": "Plan"
+    },
+    "map": {
+      "label": "Volver al mapa",
+      "text": "Mapa"
+    },
+    "trip": {
+      "label": "Volver al viaje",
+      "text": "Viaje"
+    }
+  }
+}

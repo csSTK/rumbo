@@ -1,0 +1,148 @@
+{
+  "register": "Informal address (tu / ton / tes, never vous/votre/vos). Button and menu labels use the infinitive, the platform convention (Annuler, Enregistrer, Ajouter, Supprimer, Se connecter). Instructions and sentences that address the user use the informal imperative (Ajoute un lieu, Réessaie, ton voyage). Neutral standard French, avoid gendered forms for the user and for people. Typography: U+202F narrow no-break space before ? ! ; and U+00A0 no-break space before : and inside « » quotes; typographic apostrophe ’ everywhere (never '), also in the terms below.",
+  "terms": {
+    "trip": {
+      "use": "voyage",
+      "avoid": [
+        "périple"
+      ]
+    },
+    "stay": {
+      "use": "séjour",
+      "avoid": []
+    },
+    "day": {
+      "use": "jour",
+      "avoid": []
+    },
+    "lodging": {
+      "use": "hébergement",
+      "avoid": []
+    },
+    "stop": {
+      "use": "étape",
+      "avoid": [
+        "halte"
+      ]
+    },
+    "booking": {
+      "use": "réservation",
+      "avoid": []
+    },
+    "transfer": {
+      "use": "transfert",
+      "avoid": []
+    },
+    "transport": {
+      "use": "transport",
+      "avoid": []
+    },
+    "budget": {
+      "use": "budget",
+      "avoid": []
+    },
+    "expense": {
+      "use": "dépense",
+      "avoid": []
+    },
+    "packing_list": {
+      "use": "liste de bagages",
+      "avoid": [
+        "liste de colisage"
+      ]
+    },
+    "wishlist": {
+      "use": "liste d’envies",
+      "avoid": [
+        "liste de souhaits"
+      ]
+    },
+    "poll": {
+      "use": "sondage",
+      "avoid": [
+        "enquête",
+        "clos",
+        "clore"
+      ]
+    },
+    "vote": {
+      "use": "vote",
+      "avoid": []
+    },
+    "member": {
+      "use": "membre",
+      "avoid": [
+        "adhérent"
+      ]
+    },
+    "owner": {
+      "use": "propriétaire",
+      "avoid": [
+        "patron"
+      ]
+    },
+    "editor": {
+      "use": "éditeur",
+      "avoid": [
+        "rédacteur"
+      ]
+    },
+    "viewer": {
+      "use": "lecteur",
+      "avoid": [
+        "spectateur"
+      ]
+    },
+    "itinerary": {
+      "use": "itinéraire",
+      "avoid": []
+    },
+    "draft": {
+      "use": "brouillon",
+      "avoid": [
+        "ébauche"
+      ]
+    },
+    "assistant": {
+      "use": "assistant",
+      "avoid": [
+        "chatbot"
+      ]
+    },
+    "sign_in": {
+      "use": "se connecter",
+      "avoid": [
+        "s’identifier",
+        "se loguer"
+      ]
+    },
+    "offline": {
+      "use": "hors ligne",
+      "avoid": []
+    },
+    "id_card": {
+      "use": "carte d’identité",
+      "avoid": []
+    },
+    "join_trip": {
+      "use": "rejoindre le voyage",
+      "avoid": []
+    },
+    "welcome_home": {
+      "use": "bon retour",
+      "avoid": []
+    },
+    "visited": {
+      "use": "Où j’ai voyagé",
+      "avoid": [
+        "je suis allé"
+      ]
+    },
+    "private_only": {
+      "use": "visible par toi uniquement",
+      "avoid": [
+        "toi seul"
+      ]
+    }
+  }
+}

@@ -118,19 +118,24 @@ export function useDayHolidayRow(tripId: string, dayId: string | null): DayHolid
   return pickDayHolidayRow(rows, dayId);
 }
 
-/** Countries where the German UI already shows the local name. */
-const GERMAN_SPEAKING = new Set(["DE", "AT", "CH", "LI", "LU"]);
+/** Countries (ISO 3166-1 alpha-2) whose local holiday names are already in this UI language. */
+const LOCAL_NAME_COUNTRIES: Record<string, ReadonlySet<string>> = {
+  de: new Set(["DE", "AT", "CH", "LI", "LU"]),
+  es: new Set(["ES", "MX", "AR", "CO", "CL", "PE", "VE", "EC", "GT", "CU", "BO", "DO", "HN", "PY", "SV", "NI", "CR", "PA", "UY", "PR", "GQ"]),
+  fr: new Set(["FR", "BE", "CH", "LU", "MC", "CA", "HT", "SN", "CI", "CM", "MG", "ML", "BF", "NE", "TG", "BJ", "GA", "CG", "CD", "DJ", "RE", "GP", "MQ", "GF", "NC", "PF"]),
+};
 
 /**
  * The names to show for one holiday: the local name, plus the English name when it differs, except
- * in the German UI for a German-speaking country (the local name is German there).
+ * in the UI language of the country (German UI in AT, Spanish UI in MX, French UI in BE: the local
+ * name is in that language there).
  */
 export function holidayNames(h: HolidayName, country: string, language: string): string[] {
   const local = h.local_name.trim();
   const english = h.name.trim();
   if (!local) return english ? [english] : [];
   if (!english || english.toLowerCase() === local.toLowerCase()) return [local];
-  if (language.startsWith("de") && GERMAN_SPEAKING.has(country.toUpperCase())) return [local];
+  if (LOCAL_NAME_COUNTRIES[language.toLowerCase().split("-")[0]]?.has(country.toUpperCase())) return [local];
   return [local, english];
 }
 

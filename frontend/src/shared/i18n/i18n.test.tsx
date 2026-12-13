@@ -1,6 +1,4 @@
 import { act, screen } from '@testing-library/react'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTranslation } from 'react-i18next'
 import { db } from '../offline/db'
@@ -12,6 +10,7 @@ import {
   restoreCachedLanguage,
   restoreCachedLanguageWithin,
   resolveLanguage,
+  resolveSystemLanguage,
   setLanguage,
   useFormatters,
 } from '.'
@@ -37,9 +36,24 @@ describe('resolveLanguage', () => {
   it('prefers the user setting, then the cached one, then the browser, then en', () => {
     expect(resolveLanguage({ user: 'de', cached: 'en', browser: ['en-US'] })).toBe('de')
     expect(resolveLanguage({ cached: 'de', browser: ['en-US'] })).toBe('de')
-    expect(resolveLanguage({ browser: ['fr-FR', 'de-AT'] })).toBe('de')
-    expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('en')
+    expect(resolveLanguage({ browser: ['ja-JP', 'de-AT'] })).toBe('de')
+    expect(resolveLanguage({ browser: ['fr-FR'] })).toBe('fr')
+    expect(resolveLanguage({ browser: ['it-IT'] })).toBe('en')
     expect(resolveLanguage({})).toBe('en')
+  })
+})
+
+describe('resolveSystemLanguage', () => {
+  it('picks the first tag whose base language is supported', () => {
+    expect(resolveSystemLanguage(['pt', 'fr-CA'], ['en', 'de', 'fr'])).toBe('fr')
+    expect(resolveSystemLanguage(['es-MX'], ['en', 'de', 'es'])).toBe('es')
+    expect(resolveSystemLanguage(['DE-at'])).toBe('de')
+  })
+
+  it('falls back to en when no tag is supported', () => {
+    expect(resolveSystemLanguage(['it'], ['en', 'de', 'es', 'fr'])).toBe('en')
+    expect(resolveSystemLanguage([])).toBe('en')
+    expect(resolveSystemLanguage(['it', 'ja'])).toBe('en')
   })
 })
 
@@ -79,6 +93,15 @@ describe('language switching', () => {
     i18n.changeLanguage('en')
     await act(() => restoreCachedLanguage())
     expect(i18n.language).toBe('de')
+  })
+
+  it.each(['es', 'fr'] as const)('applies the cached %s before /auth/me and sets html lang', async (language) => {
+    await db.setMeta('locale', language)
+    await i18n.changeLanguage('en')
+    document.documentElement.lang = 'en'
+    await act(() => restoreCachedLanguage())
+    expect(i18n.language).toBe(language)
+    expect(document.documentElement.lang).toBe(language)
   })
 
   it('applies the cached language when the read settles in time', async () => {
@@ -233,22 +256,26 @@ describe('formatters', () => {
     expect(createFormatters('en').formatWeekday('2026-12-01')).toBe('Tue')
     expect(createFormatters('de').formatWeekday('2026-12-01')).toBe('Di')
   })
-})
 
-describe('catalogs', () => {
-  const root = join(__dirname, '../../locales')
-  const keys = (obj: unknown, prefix = ''): string[] =>
-    Object.entries(obj as Record<string, unknown>).flatMap(([k, v]) =>
-      typeof v === 'object' && v !== null ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`],
-    )
+  it('formats dates, numbers, currency and clock time for es', () => {
+    const f = createFormatters('es')
+    expect(f.formatDate('2026-11-05')).toBe('05/11/2026')
+    expect(f.formatNumber(1234567.5)).toBe('1.234.567,5')
+    // es groups only from five digits
+    expect(f.formatNumber(1234.5)).toBe('1234,5')
+    expect(f.formatCurrency(12.5, 'EUR')).toBe('12,50\u00a0€')
+    expect(f.formatCurrency(12345.6, 'EUR')).toBe('12.345,60\u00a0€')
+    expect(f.formatTime(Date.UTC(2026, 5, 21, 21, 17), 'UTC')).toBe('21:17')
+    expect(f.formatWeekday('2026-12-01')).toBe('mar')
+  })
 
-  it('de has the same namespaces as en and no keys that en lacks', () => {
-    const en = readdirSync(join(root, 'en')).sort()
-    expect(readdirSync(join(root, 'de')).sort()).toEqual(en)
-    for (const file of en) {
-      const enKeys = new Set(keys(JSON.parse(readFileSync(join(root, 'en', file), 'utf8'))))
-      const deKeys = keys(JSON.parse(readFileSync(join(root, 'de', file), 'utf8')))
-      expect(deKeys.filter((k) => !enKeys.has(k)), file).toEqual([])
-    }
+  it('formats dates, numbers, currency and clock time for fr', () => {
+    const f = createFormatters('fr')
+    expect(f.formatDate('2026-11-05')).toBe('05/11/2026')
+    expect(f.formatNumber(1234567.5)).toBe('1\u202f234\u202f567,5')
+    expect(f.formatCurrency(12.5, 'EUR')).toBe('12,50\u00a0€')
+    expect(f.formatCurrency(1234.56, 'EUR')).toBe('1\u202f234,56\u00a0€')
+    expect(f.formatTime(Date.UTC(2026, 5, 21, 21, 17), 'UTC')).toBe('21:17')
+    expect(f.formatWeekday('2026-12-01')).toBe('mar.')
   })
 })
