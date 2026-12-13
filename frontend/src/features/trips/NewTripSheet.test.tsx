@@ -7,7 +7,7 @@ import { readStays, readTrip } from "./local";
 import { NewTripSheet } from "./NewTripSheet";
 
 const navigate = vi.hoisted(() => vi.fn());
-const syncNow = vi.hoisted(() => vi.fn(async () => undefined));
+const syncNow = vi.hoisted(() => vi.fn(async (): Promise<string> => "ok"));
 vi.mock("../../shared/offline/instance", () => ({ syncEngine: { syncNow } }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), useNavigate: () => navigate }));
 
@@ -504,6 +504,55 @@ describe("NewTripSheet", () => {
       const sheet = await screen.findByRole("dialog", { name: "Start a trip from this template" });
       expect(within(sheet).getByRole("button", { name: "Create trip" })).toBeDisabled();
       expect(within(sheet).getByText(/You are offline/)).toBeInTheDocument();
+    });
+  });
+  describe("import a plan", () => {
+    it("creates the trip like Create trip, syncs it, then hands over to the import sheet", async () => {
+      syncNow.mockClear();
+      const { user, onCreated } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      const trips = (await db.outbox.toArray()).filter((e) => e.table === "trips");
+      expect(trips).toHaveLength(1);
+      expect(trips[0].data).toMatchObject({ title: "Porto" });
+      expect(syncNow).toHaveBeenCalled();
+      expect(onCreated).toHaveBeenCalledWith(trips[0].id, { importPlan: true });
+    });
+
+    it("keeps the sheet and explains when the new trip could not be synced, and retries", async () => {
+      syncNow.mockResolvedValueOnce("retry");
+      const { user, onCreated } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("could not be synced yet");
+      expect(onCreated).not.toHaveBeenCalled();
+      expect(within(dialog).getByRole("button", { name: "Import a plan" })).toBeEnabled();
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.any(String), { importPlan: true }));
+    });
+
+    it("is disabled while the trip is being created", async () => {
+      let release: (v: string) => void = () => undefined;
+      syncNow.mockImplementationOnce(() => new Promise<string>((r) => (release = r)));
+      const { user } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Import a plan" })).toBeDisabled());
+      release("ok");
+    });
+
+    it("is disabled offline and says why", async () => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      setup();
+      expect(screen.getByRole("button", { name: "Import a plan" })).toBeDisabled();
+      expect(screen.getByText("Importing a plan needs a connection.")).toBeInTheDocument();
     });
   });
 });

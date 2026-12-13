@@ -33,6 +33,7 @@ from rumbo.config import Settings
 from rumbo.holidays.service import prompt_holidays, stored_holidays
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point, normalize_country
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
+from rumbo.integrations.geocoding.base import GeocodedPlace
 from rumbo.integrations.llm.types import (
     Completed,
     LlmAuthError,
@@ -52,6 +53,7 @@ from rumbo.planner import runs
 from rumbo.planner import service as planner_service
 from rumbo.planner import transport as tr
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
+from rumbo.planner.plausibility import Destination, check_place
 from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_language
 from rumbo.planner.schemas import (
     DraftDay,
@@ -60,6 +62,8 @@ from rumbo.planner.schemas import (
     DraftProposal,
     DraftStay,
     DraftStop,
+    PlaceAlternative,
+    PlaceCheckReason,
 )
 from rumbo.pois.accommodation import AccommodationUnavailableError
 from rumbo.pois.schemas import AccommodationOut
@@ -299,6 +303,8 @@ class DraftJob:
         if self.key_version is None and self.access.config is not None:
             object.__setattr__(self, "key_version", self.access.config.verified_at)
 
+    # Repair rounds after the first answer (an import has none: it states what the text says)
+    repair_rounds: int = MAX_REPAIR_ROUNDS
     # trip position of the first draft day (reflow: the real day's position, for date checks)
     day_position: int = 0
 
@@ -387,6 +393,14 @@ _FAILURE_TEXT: dict[str, dict[str, str]] = {
         "unexpected": "The day plan failed unexpectedly. Try again.",
         "failed": "The day plan failed.",
         "timeout": "The day plan took too long. Try again.",
+    },
+    "import": {
+        "refusal": "The model declined to read this text. Check the text and try again.",
+        "truncated": "The text produced a plan too long for the model to finish. Try less text.",
+        "invalid": "The model did not return a valid plan from this text. Try again.",
+        "unexpected": "The import failed unexpectedly. Try again.",
+        "failed": "The import failed.",
+        "timeout": "The import took too long. Try again.",
     },
 }
 
@@ -490,6 +504,10 @@ class Resolved:
     bbox: BBox | None = None  # area places (a stay's city): the lodging search is limited to it
     stop_id: uuid.UUID | None = None  # kept stops of a reflow only: the live stop
     timezone: str | None = None  # IANA zone of the place (sunset check)
+    # Plausibility check (see `_geocode`): why the pick looks wrong and the other results of the
+    # same geocoder answer, stored as places so each can be re-picked.
+    check_place: PlaceCheckReason | None = None
+    alternatives: tuple[PlaceAlternative, ...] = ()
 
 
 class Budget:
@@ -506,7 +524,32 @@ class Budget:
         self.routing_down = False
         self.lodging_calls = 0
         self.lodging_down = False
-        self.lodgings: dict[tuple[str, LonLat], AccommodationOut | None] = {}
+        self.lodgings: dict[tuple[str, LonLat], LodgingFound | None] = {}
+
+
+@dataclass(frozen=True)
+class LodgingFound:
+    hit: AccommodationOut
+    check_place: PlaceCheckReason | None = None
+    alternatives: tuple[PlaceAlternative, ...] = ()
+
+
+def _destination(job: DraftJob) -> Destination | None:
+    dest = job.trip.destination
+    if dest is None:
+        return None
+    return Destination(longitude=dest["longitude"], latitude=dest["latitude"])
+
+
+def _alternative(place: Place) -> PlaceAlternative:
+    lon, lat = place.location
+    return PlaceAlternative(
+        place_id=place.id,
+        name=place.name[:200],
+        longitude=lon,
+        latitude=lat,
+        country=place.country_code[:10],
+    )
 
 
 def _query(hint: str, region: str) -> str:
@@ -525,6 +568,7 @@ async def _resolve(
     dest = job.trip.destination
     if dest is not None:  # bias the first search to the destination until a stop is known
         near = (dest["longitude"], dest["latitude"])
+    previous: LonLat | None = None  # last accepted place: the plausibility check measures from it
     out: list[list[Resolved | None]] = []
     for day in draft.days:
         row: list[Resolved | None] = []
@@ -534,7 +578,7 @@ async def _resolve(
             if isinstance(keep, int) and keep in job.pinned and keep not in used:
                 used.add(keep)  # an existing stop of the day: no geocoding, each kept once
                 kept = job.pinned[keep]
-                near = kept.location
+                near = previous = kept.location
                 row.append(kept)
                 continue
             query = _query(stop.location_hint, draft.region)
@@ -544,10 +588,10 @@ async def _resolve(
                 found = None
             else:
                 budget.geocode_calls += 1
-                found = await _geocode(db, job, query, near)
+                found = await _geocode(db, job, query, near, stop.location_hint, previous)
                 budget.places[query] = found
             if found is not None:
-                near = found.location
+                near = previous = found.location
             row.append(found)
         out.append(row)
     return out
@@ -562,6 +606,7 @@ async def _resolve_stays(
     near: LonLat | None = None
     if job.trip.destination is not None:
         near = (job.trip.destination["longitude"], job.trip.destination["latitude"])
+    previous: LonLat | None = None
     out: list[Resolved | None] = []
     for stay in stays:
         query = _query(stay.location_hint, draft.region)
@@ -571,17 +616,25 @@ async def _resolve_stays(
             found = None
         else:
             budget.geocode_calls += 1
-            found = await _geocode(db, job, query, near)
+            found = await _geocode(db, job, query, near, stay.location_hint, previous)
             budget.places[query] = found
         if found is not None:
-            near = found.location
+            near = previous = found.location
         out.append(found)
     return out
 
 
 async def _geocode(
-    db: AsyncSession, job: DraftJob, query: str, near: LonLat | None
+    db: AsyncSession,
+    job: DraftJob,
+    query: str,
+    near: LonLat | None,
+    hint: str,
+    previous: LonLat | None = None,
 ) -> Resolved | None:
+    """The top geocoder result as a place. When the plausibility check flags it (far from the
+    destination or the previous accepted place, or its name shares no word with the hint), up to
+    5 other results of the same answer are stored as places too, so the user can re-pick one."""
     try:
         results = await job.geocoder.search(query, near, lang=job.locale[:2])
     except GeocodingError:
@@ -589,6 +642,18 @@ async def _geocode(
     if not results:
         return None
     (place,) = await upsert_places(db, results[:1])
+    check = check_place(
+        hint,
+        results[0],
+        results[1:],
+        travel_style=job.trip.travel_style,
+        destination=_destination(job),
+        previous=previous,
+    )
+    alternatives: tuple[PlaceAlternative, ...] = ()
+    if check.needs_check and check.alternatives:
+        rows = await upsert_places(db, check.alternatives)
+        alternatives = tuple(_alternative(r) for r in rows)
     lon, lat = place.location
     return Resolved(
         place_id=place.id,
@@ -599,12 +664,14 @@ async def _geocode(
         price_hint_currency=place.price_hint_currency,
         bbox=place.bbox,
         timezone=place.timezone,
+        check_place=check.reason if check.needs_check else None,
+        alternatives=alternatives,
     )
 
 
 async def _find_lodging(
     db: AsyncSession, job: DraftJob, budget: Budget, hint: str, stay: Resolved
-) -> AccommodationOut | None:
+) -> LodgingFound | None:
     """The first real lodging hit (never a plain address) for a hint near the stay's place, or
     None (nothing found, cap reached, provider busy or down). A provider failure stops further
     searches."""
@@ -623,9 +690,51 @@ async def _find_lodging(
     except AccommodationUnavailableError:  # includes a provider rate limit
         budget.lodging_down = True
         return None
-    found = next((h for h in hits if h.kind != "address"), None)
+    real = [h for h in hits if h.kind != "address"]
+    found = _check_lodging(hint, real, stay) if real else None
     budget.lodgings[key] = found
     return found
+
+
+def _lodging_candidate(hit: AccommodationOut) -> GeocodedPlace:
+    return GeocodedPlace(
+        name=hit.name,
+        longitude=hit.longitude,
+        latitude=hit.latitude,
+        address=hit.address,
+        country_code=hit.country_code,
+        timezone=hit.timezone,
+        category=hit.category,
+        external_ref=str(hit.id),
+    )
+
+
+def _check_lodging(hint: str, hits: list[AccommodationOut], stay: Resolved) -> LodgingFound:
+    """The first hit plus its plausibility check: a lodging should lie in (or within 30 km of)
+    the stay's area, and its name should share a word with the hint. The other hits of the same
+    search are the alternatives (they are already stored places)."""
+    first = hits[0]
+    check = check_place(
+        hint,
+        _lodging_candidate(first),
+        [_lodging_candidate(h) for h in hits[1:]],
+        travel_style="city_trip",
+        destination=Destination(stay.location[0], stay.location[1], stay.bbox),
+    )
+    if not check.needs_check:
+        return LodgingFound(first)
+    by_id = {str(h.id): h for h in hits}
+    alternatives = tuple(
+        PlaceAlternative(
+            place_id=by_id[a.external_ref].id,
+            name=a.name[:200],
+            longitude=a.longitude,
+            latitude=a.latitude,
+            country=a.country_code[:10],
+        )
+        for a in check.alternatives
+    )
+    return LodgingFound(first, check.reason, alternatives)
 
 
 async def _resolve_lodgings(
@@ -642,17 +751,18 @@ async def _resolve_lodgings(
     for stay, place in zip(getattr(draft, "stays", []), stay_places, strict=False):
         kept: list[DraftLodging] = []
         for lodging in stay.lodgings:
-            hit = (
+            found = (
                 await _find_lodging(db, job, budget, lodging.location_hint, place)
                 if place is not None
                 else None
             )
-            if hit is None:
+            if found is None:
                 notes.append(
                     f"Lodging '{lodging.name}' in {stay.name} could not be found, "
                     "so it is not part of the plan."
                 )
                 continue
+            hit = found.hit
             kept.append(
                 DraftLodging(
                     name=hit.name,  # what apply saves, not the model's hint name
@@ -661,6 +771,8 @@ async def _resolve_lodgings(
                     latitude=hit.latitude,
                     first_night=lodging.first_night,
                     last_night=lodging.last_night,
+                    check_place=found.check_place,
+                    alternatives=list(found.alternatives),
                 )
             )
         out.append(kept)
@@ -818,6 +930,8 @@ def _assess(
                         duration_minutes=s.duration_minutes,
                         reason=s.reason,
                         kept_stop_id=(r.stop_id if (r := resolved[i][j]) else None),
+                        check_place=(r.check_place if r else None),
+                        alternatives=list(r.alternatives) if r else [],
                     )
                     for j, s in enumerate(d.stops)
                 ],
@@ -833,6 +947,8 @@ def _assess(
                 latitude=(r.location[1] if r else None),
                 nights=stay.nights,
                 lodgings=(stay_lodgings[k] if stay_lodgings else []),
+                check_place=(r.check_place if r else None),
+                alternatives=list(r.alternatives) if r else [],
             )
             for k, (stay, r) in enumerate(zip(stays, stay_places or [], strict=True))
         ],
@@ -1015,7 +1131,7 @@ async def _pipeline(
     messages = [Message(role="user", content=first)]
     draft, model = await _ask(db, client, job, messages)
     proposal, blocking = await _assess_draft(db, job, budget, draft)
-    for _ in range(MAX_REPAIR_ROUNDS if blocking else 0):
+    for _ in range(job.repair_rounds if blocking else 0):
         messages = [
             *messages,
             Message(role="assistant", content=[TextPart(text=draft.model_dump_json())]),

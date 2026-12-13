@@ -87,7 +87,7 @@ def test_locale_auto_migration_keeps_existing_users_off_and_defaults_new_on(
         "WHERE table_name = 'users' AND column_name = 'locale_auto'"
     )
 
-    command.upgrade(config, "0072")
+    command.upgrade(config, "0073")
     assert not asyncio.run(_run(url, col_sql))
     asyncio.run(
         _run(
@@ -97,7 +97,7 @@ def test_locale_auto_migration_keeps_existing_users_off_and_defaults_new_on(
         )
     )
 
-    command.upgrade(config, "0073")
+    command.upgrade(config, "0074")
     asyncio.run(
         _run(
             url,
@@ -108,7 +108,7 @@ def test_locale_auto_migration_keeps_existing_users_off_and_defaults_new_on(
     rows = asyncio.run(_run(url, "SELECT locale_auto FROM users ORDER BY email"))
     assert rows == ["True", "False"]
 
-    command.downgrade(config, "0072")
+    command.downgrade(config, "0073")
     assert not asyncio.run(_run(url, col_sql))
     command.upgrade(config, "head")
     assert asyncio.run(_run(url, col_sql))

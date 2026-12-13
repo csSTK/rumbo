@@ -28,10 +28,10 @@
     "confirmTitle": "¿Cerrar sesión en todos los dispositivos?",
     "confirmText": "Esto cierra tu sesión en todos los dispositivos, incluido este. Necesitarás un nuevo enlace de acceso en cada uno.",
     "unsynced_one": "Se perderá {{count}} cambio aún sin sincronizar.",
-    "unsynced_many": "Se perderán {{count}} cambios aún sin sincronizar.",
     "unsynced_other": "Se perderán {{count}} cambios aún sin sincronizar.",
     "cancel": "Cancelar",
-    "confirm": "Cerrar sesión en todas partes"
+    "confirm": "Cerrar sesión en todas partes",
+    "unsynced_many": "Se perderán {{count}} cambios aún sin sincronizar."
   },
   "saveError": "No se pudieron guardar los cambios. Revisa los valores e inténtalo de nuevo.",
   "ai": {
@@ -60,7 +60,10 @@
       "repair": "Reparaciones de borradores",
       "feasibility_text": "Explicaciones de viabilidad",
       "extraction": "Importación de correos",
-      "chat": "Chat con el asistente"
+      "chat": "Chat con el asistente",
+      "reflow": "Reajustes de días",
+      "hints": "Sugerencias",
+      "import": "Importación de itinerarios"
     },
     "settingsSaved": "Ajustes guardados y comprobados",
     "keySaved": "Clave guardada y comprobada",

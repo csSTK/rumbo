@@ -25,7 +25,13 @@ export function TripListPage() {
       {creating && (
         <NewTripSheet
           onClose={() => setCreating(false)}
-          onCreated={(tripId) => void navigate({ to: "/trips/$tripId", params: { tripId }, search: { setup: true, overview: true } })}
+          onCreated={(tripId, options) =>
+            void navigate({
+              to: "/trips/$tripId",
+              params: { tripId },
+              search: options?.importPlan ? { importPlan: true, overview: true } : { setup: true, overview: true },
+            })
+          }
         />
       )}
     </div>

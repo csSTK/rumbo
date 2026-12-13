@@ -11,7 +11,11 @@
   "language": "Langue",
   "languageSystem": "Système",
   "theme": "Thème",
-  "themes": { "system": "Système", "light": "Clair", "dark": "Sombre" },
+  "themes": {
+    "system": "Système",
+    "light": "Clair",
+    "dark": "Sombre"
+  },
   "assistant": "Assistant",
   "aiSettings": "Réglages IA",
   "documents": "Documents",
@@ -24,10 +28,10 @@
     "confirmTitle": "Se déconnecter sur tous les appareils ?",
     "confirmText": "Cela met fin à ta session sur tous les appareils, y compris celui-ci. Tu auras besoin d’un nouveau lien de connexion partout.",
     "unsynced_one": "{{count}} modification non synchronisée sera perdue.",
-    "unsynced_many": "{{count}} modifications non synchronisées seront perdues.",
     "unsynced_other": "{{count}} modifications non synchronisées seront perdues.",
     "cancel": "Annuler",
-    "confirm": "Se déconnecter partout"
+    "confirm": "Se déconnecter partout",
+    "unsynced_many": "{{count}} modifications non synchronisées seront perdues."
   },
   "saveError": "Impossible d’enregistrer tes modifications. Vérifie les valeurs et réessaie.",
   "ai": {
@@ -46,13 +50,20 @@
       "openai_compatible": "Compatible OpenAI",
       "gemini": "Google Gemini"
     },
-    "status": { "not_set": "Non défini", "valid": "Valide", "invalid": "Invalide" },
+    "status": {
+      "not_set": "Non défini",
+      "valid": "Valide",
+      "invalid": "Invalide"
+    },
     "features": {
       "draft": "Brouillons d’itinéraire",
       "repair": "Corrections de brouillons",
       "feasibility_text": "Explications de faisabilité",
       "extraction": "Import d’e-mails",
-      "chat": "Chat avec l’assistant"
+      "chat": "Chat avec l’assistant",
+      "reflow": "Réajustements de jours",
+      "hints": "Conseils",
+      "import": "Import d’itinéraires"
     },
     "settingsSaved": "Réglages enregistrés et vérifiés",
     "keySaved": "Clé enregistrée et vérifiée",

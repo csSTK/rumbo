@@ -31,7 +31,6 @@
     "applyDay": "Appliquer le jour {{number}}",
     "apply": "Appliquer",
     "stay_one": "Séjour à {{name}} : {{count}} nuit",
-    "stay_many": "Séjour à {{name}} : {{count}} nuits",
     "stay_other": "Séjour à {{name}} : {{count}} nuits",
     "notFound": "Introuvable sur la carte",
     "blocked": "Les jours avec des étapes introuvables ne peuvent pas être appliqués.",
@@ -40,10 +39,18 @@
     "discard": "Ignorer le brouillon",
     "lodgings": {
       "nights_one": "Nuit {{first}}",
-      "nights_many": "Nuits {{first}}–{{last}}",
-      "nights_other": "Nuits {{first}}–{{last}}"
+      "nights_other": "Nuits {{first}}–{{last}}",
+      "nights_many": "Nuits {{first}}–{{last}}"
     },
-    "lodgingsLabel": "Hébergements"
+    "lodgingsLabel": "Hébergements",
+    "placeCheck": {
+      "too_far": "Vérifie ce lieu : loin du plan",
+      "name_mismatch": "Vérifie ce lieu : le nom diffère",
+      "alternatives": "Autres correspondances pour {{name}}",
+      "distance": "À {{km}} km de cette correspondance",
+      "pickFailed": "Impossible de choisir ce lieu. Réessaie."
+    },
+    "stay_many": "Séjour à {{name}} : {{count}} nuits"
   },
   "sheet": {
     "title": "Brouillon IA",
@@ -63,5 +70,26 @@
   },
   "launcher": {
     "open": "Rédiger un itinéraire"
+  },
+  "import": {
+    "title": "Importer un plan",
+    "close": "Fermer l’import",
+    "intro": "Colle un itinéraire ou choisis un fichier. L’IA le transforme en jours et en étapes que tu peux vérifier avant que quoi que ce soit soit ajouté après tes jours existants.",
+    "textLabel": "Ton plan",
+    "textPlaceholder": "Colle un plan jour par jour, des notes ou le texte d’un itinéraire",
+    "fileLabel": "Ou choisis un fichier",
+    "chooseFile": "Choisir un fichier",
+    "removeFile": "Retirer le fichier",
+    "fileHint": ".txt, .md ou PDF avec du texte sélectionnable, jusqu’à 4 Mo. Les pages numérisées ne sont pas lues.",
+    "submit": "Importer",
+    "progress": "Lecture de ton plan",
+    "failed": "L’import a échoué.",
+    "applied": "Ajouté à l’itinéraire",
+    "ready": "Import prêt à être vérifié",
+    "needKey": "L’import nécessite ta propre clé IA. Ajoute-la dans les réglages IA.",
+    "openSettings": "Ouvrir les réglages IA",
+    "needsConnection": "L’import d’un plan nécessite une connexion.",
+    "startFailed": "Impossible de lancer l’import.",
+    "removeFileNamed": "Retirer le fichier {{name}}"
   }
 }

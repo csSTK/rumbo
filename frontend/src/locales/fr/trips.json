@@ -42,7 +42,9 @@
     "deleteMessage": "Le voyage, avec tous ses jours et ses étapes, est supprimé pour toutes les personnes concernées.",
     "deleteConfirm": "Supprimer",
     "story": "Récit du voyage",
-    "viewOnly": "Lecture seule"
+    "viewOnly": "Lecture seule",
+    "importPlan": "Importer un plan",
+    "importPlanOffline": "L’import d’un plan nécessite une connexion."
   },
   "form": {
     "searchPlaceholder": "Chercher un lieu",
@@ -66,21 +68,23 @@
     "defaultTitle": "Nouveau voyage",
     "cities": "Villes",
     "moreCities_one": "{{count}} de plus",
-    "moreCities_many": "{{count}} de plus",
     "moreCities_other": "{{count}} de plus",
     "addCity": "Ajouter une autre ville",
     "places": "Lieux",
     "addPlace": "Ajouter un autre lieu",
     "nights_one": "{{count}} nuit",
-    "nights_many": "{{count}} nuits",
     "nights_other": "{{count}} nuits",
     "nightsIn": "Nuits à {{place}}",
     "fewerNights": "Moins de nuits à {{place}}",
     "moreNights": "Plus de nuits à {{place}}",
     "removeCity": "Retirer {{place}}",
     "totalNights_one": "{{count}} nuit au total. La date de fin découle des nuits.",
-    "totalNights_many": "{{count}} nuits au total. La date de fin découle des nuits.",
-    "totalNights_other": "{{count}} nuits au total. La date de fin découle des nuits."
+    "totalNights_other": "{{count}} nuits au total. La date de fin découle des nuits.",
+    "importPlan": "Importer un plan",
+    "importSyncFailed": "Le voyage est enregistré sur cet appareil mais n’a pas encore pu être synchronisé. Réessaie dans un instant, ou crée le voyage et importe depuis son menu.",
+    "moreCities_many": "{{count}} de plus",
+    "nights_many": "{{count}} nuits",
+    "totalNights_many": "{{count}} nuits au total. La date de fin découle des nuits."
   },
   "edit": {
     "title": "Modifier le voyage",
@@ -116,12 +120,10 @@
     "available": "Disponible hors ligne",
     "ticketsAvailable": "Billets disponibles hors ligne",
     "ticket_one": "{{count}} billet",
-    "ticket_many": "{{count}} billets",
     "ticket_other": "{{count}} billets",
     "downloadingLabel": "Téléchargement de la carte hors ligne",
     "progress": "{{done}} sur {{total}} tuiles",
     "tiles_one": "{{n}} tuile",
-    "tiles_many": "{{n}} tuiles",
     "tiles_other": "{{n}} tuiles",
     "outdated": "Carte hors ligne périmée · des étapes ou des itinéraires ont changé depuis son téléchargement.",
     "failed": "Le téléchargement a échoué. Ta progression est conservée.",
@@ -147,7 +149,9 @@
     "keepTickets": "Garder les billets hors ligne",
     "keepTicketsHint": "Stocke les billets de réservation de ce voyage sur cet appareil, sans la carte.",
     "keepTicketsWithMap": "La carte hors ligne garde aussi les billets.",
-    "about": "environ"
+    "about": "environ",
+    "ticket_many": "{{count}} billets",
+    "tiles_many": "{{n}} tuiles"
   },
   "origin": {
     "label": "Départ et retour",
@@ -167,7 +171,6 @@
     "intro": "Ajoute les lieux où tu séjournes et le nombre de nuits pour chacun. Le reste peut attendre.",
     "empty": "Aucun lieu pour l’instant. Cherche une ville ou une région ci-dessous.",
     "nights_one": "{{count}} nuit",
-    "nights_many": "{{count}} nuits",
     "nights_other": "{{count}} nuits",
     "fewer": "Moins de nuits à {{place}}",
     "more": "Plus de nuits à {{place}}",
@@ -179,11 +182,12 @@
     "moveDown": "Descendre",
     "remove": "Retirer",
     "status_one": "{{placed}} nuit sur {{count}} placée · {{open}} sans lieu",
-    "status_many": "{{placed}} nuits sur {{count}} placées · {{open}} sans lieu",
     "status_other": "{{placed}} nuits sur {{count}} placées · {{open}} sans lieu",
     "allPlaced_one": "La nuit est placée",
-    "allPlaced_many": "Les {{count}} nuits sont placées",
-    "allPlaced_other": "Les {{count}} nuits sont placées"
+    "allPlaced_other": "Les {{count}} nuits sont placées",
+    "nights_many": "{{count}} nuits",
+    "status_many": "{{placed}} nuits sur {{count}} placées · {{open}} sans lieu",
+    "allPlaced_many": "Les {{count}} nuits sont placées"
   },
   "fuel": {
     "title": "Coût du carburant",

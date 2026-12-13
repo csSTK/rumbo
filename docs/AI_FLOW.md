@@ -109,6 +109,47 @@ class DraftProposal(BaseModel):
     assumptions: list[str]      # e.g. "assumed campsites over wild camping"
 ```
 
+## 1a. Place checks (plausibility)
+
+The model names places by a hint ("Cafe Central, Vienna"); the geocoder can return a namesake elsewhere. `planner/plausibility.py` is pure code (no DB, no I/O) and judges the one place the geocoder picked for a hint. It runs for every stop and stay of a draft, a reflow and Fix this day (`draft.py`), and for every lodging search. Nothing is blocked: a flagged place stays in the proposal, marked, and the user decides.
+
+| Rule | Threshold (named constant) | Result |
+| --- | --- | --- |
+| City trip: far from the destination | > 30 km (`CITY_TRIP_MAX_OUTSIDE_KM`) outside the destination's geocoder bbox (the point's distance when the destination has no bbox) | `too_far` |
+| Road trip or backpacking: far from the previous place | > 800 km (`JOURNEY_MAX_FROM_PREVIOUS_KM`) from the previous accepted place; the first place is measured from the destination | `too_far` |
+| Name mismatch | no hint token in the result name; tokens are NFKC-folded, casefolded, diacritics stripped, at least 3 characters (`MIN_TOKEN_LENGTH`); a hint without such a token cannot be judged and matches | `name_mismatch` |
+
+Distance wins over the name when both apply. Lodgings are judged as a city trip against their stay's area (within 30 km of its bbox), whatever the trip style.
+
+**Alternatives.** A flagged place carries up to 5 other results (`MAX_ALTERNATIVES`) of the same geocoder answer, never the chosen one; they are stored as places so the user can re-pick one. `PATCH /api/trips/{id}/planner-runs/{run}/pick-place` (editor) swaps the flagged stop, stay or lodging for one of its stored alternatives only (422 for any other place id), clears the flag and changes nothing else. It needs a `proposed` run (409 otherwise). Apply is not blocked by a flag. The UI shows a 'Check this place' badge with the reason and the alternatives (`PlaceCheck.tsx`).
+
+## 1b. Import a plan
+
+Editors can turn an itinerary they already have (a pasted text, a blog post, a note, or one .txt, .md or text PDF) into a reviewable proposal. `POST /api/trips/{id}/planner-runs/import` takes JSON `{text}` or a multipart `file`; it needs the caller's own valid key and is online only.
+
+```
+text (pasted, or a file read by planner/file_text.py)
+   │  limits: 60 000 characters; file 4 MB; PDF 40 pages; a PDF without
+   │  selectable text (scans) or encrypted is refused, no OCR
+   ▼
+[code] import_job ──► run kind 'import' (running); daily limit RUMBO_AI_LIMIT_IMPORT (default 20) reserved
+   │                  at most 2 running imports per user and trip (409 beyond)
+   ▼
+[LLM] read the text ──► LlmImport (stays with nights, days, stops, lodgings), in <untrusted> tags
+   │                    invalid output is retried once, then the run fails with a safe code
+   ▼
+[code] resolve places + plausibility checks + feasibility checks  (the draft pipeline, unchanged)
+   │
+   ▼
+PlannerRun.status = proposed ──► review as a draft; Apply appends the days after the existing ones
+```
+
+- **Untrusted input:** the text reaches the model only inside `<untrusted>` tags, and only as data. The model's output is validated against `LlmImport` (stay, day and stop caps: 30 stays, 60 days, 30 stops per day); unknown fields such as an invented `place_id` are ignored.
+- **No repair round:** unlike a draft (one repair round for blocking issues), an import says what the text says; its issues are shown, not repaired. `repair_rounds` is 0.
+- **Nothing is written** until Apply, which uses the draft apply path (atomic, legs routed after the commit).
+- **Errors** keep stable codes: `import_text_empty`, `import_text_too_long`, `import_file_unsupported` (415), `import_file_too_large` (413), `import_pdf_encrypted`, `import_pdf_invalid`, `import_pdf_no_text`, `import_pdf_too_many_pages` (422). The daily limit is returned as `AI_DAILY_LIMIT` (429). Uploads also count against the per-user `RUMBO_UPLOAD_RATE_LIMIT`.
+- **Where to?:** 'Import a plan' creates the trip first (syncing it to the server, so the import has a trip to append to) and opens the import sheet on it. The trip menu's 'Import a plan' (editors) opens the same sheet.
+
 ## 2. Feasibility checks
 
 Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after every draft, on demand, and when the user edits a day.

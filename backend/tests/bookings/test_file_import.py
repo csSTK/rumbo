@@ -419,8 +419,8 @@ async def test_413_closes_the_multipart_files(  # type: ignore[no-untyped-def]
     make_actor, db_session, storage, inbound, monkeypatch
 ) -> None:
     _SpyParser.seen = []
-    monkeypatch.setattr("rumbo.bookings.inbox_router.MultiPartParser", _SpyParser)
-    monkeypatch.setattr("rumbo.bookings.inbox_router._MULTIPART_SLACK", 200)
+    monkeypatch.setattr("rumbo.common.uploads.MultiPartParser", _SpyParser)
+    monkeypatch.setattr("rumbo.common.uploads._MULTIPART_SLACK", 200)
     a = await actor(make_actor, db_session, storage, inbound, document_max_bytes=100)
     boundary = "xbound"
     payload = (
