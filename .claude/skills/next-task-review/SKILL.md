@@ -19,7 +19,7 @@ A review is split into **lenses**: each lens is one reviewer with one checklist,
 | `ux` | branch review | changed files under `frontend/` | `implementer-sonnet` | the user flows the work set adds work end to end across its beads, online and offline: each new screen or action is reachable, navigation and wording are consistent, error and empty paths lead somewhere, no dead ends, and the e2e specs cover the main journey |
 
 - **Runs for:** per-bead lenses run in the review after each child; branch lenses run in the branch review of `next-task-finish`.
-- **Runs when:** a path condition applies when a changed file of the diff starts with one of the prefixes. A text condition is your judgement on the diff; when in doubt, run the lens. "always" lenses always run.
+- **Runs when:** a path condition applies when a changed file of the diff starts with one of the prefixes, or matches one of the patterns: `<folder>/**/*.<ext>` is any file with that extension below that folder, at any depth, and `**/*.<ext>` any file with it anywhere. A text condition is your judgement on the diff; when in doubt, run the lens. "always" lenses always run.
 - Name the lenses you start and the ones you skipped (one line, with the reason) in the run report.
 
 ## Input
@@ -30,7 +30,7 @@ A review is split into **lenses**: each lens is one reviewer with one checklist,
 
 ## Reviewer prompt
 
-Give each reviewer: the input above, its lens name and checklist (from the table; for the code lens the list under "Code lens"), and these instructions.
+Give each reviewer a prompt that starts with the line `Role: review-<lens>`, then: the input above, its lens name and checklist (from the table; for the code lens the list under "Code lens"), and these instructions.
 
 0. Check `<WT>` and branch as in `next-task-implement` step 0. Start every Bash command with `cd <WT> &&`.
 1. `bd show <id>` for the acceptance criteria. **Don't** claim or update the bead.
@@ -40,7 +40,7 @@ Give each reviewer: the input above, its lens name and checklist (from the table
 ### Code lens
 
 - every acceptance criterion is met and covered by a meaningful test
-- would it pass on the old code: use the red-green script output (you can't run it read-only). Every `GREEN-ON-OLD` test is must-fix unless the bead is a stated exception (pure refactor/docs/config) or the implementer's report justifies it as a deliberate regression guard. `RED-COMPILE` is accepted. Exit code 2 or no output: ask the orchestrator for a rerun. `UNCHANGED` rows are untouched tests, ignore them. E2E specs are not covered; judge those from the diff (e.g. asserting only on mocks with no real outcome).
+- would it pass on the old code: use the red-green script output (you can't run it read-only). Every `GREEN-ON-OLD` test is must-fix unless the bead is a stated exception (pure refactor/docs/config) or the implementer's report justifies it as a deliberate regression guard. `RED-COMPILE` is accepted. Exit code 2 or no output: ask the orchestrator for a rerun. The `UNCHANGED` count is untouched tests, ignore it. E2E specs run only where the area has a Playwright config; a `SKIP ... e2e` line or no line means: judge those specs from the diff (e.g. asserting only on mocks with no real outcome).
 - CLAUDE.md Working Rules, Security, Architecture and Testing rules (the UI lens covers the `apple-design` skill in depth)
 - Code Map entries in `docs/CODE_MAP.md` match the added, moved or removed files
 - no scope creep, no secrets in code, logs or tests
@@ -64,6 +64,7 @@ Out-of-scope:
   - `spec`: the bead itself is the problem: an acceptance criterion is wrong, missing, contradicts CLAUDE.md or another criterion, or needs a decision nobody made. The implementer can't fix that without guessing.
 - **Out-of-scope** = problems outside the child's scope. The orchestrator records them via `next-task-findings`.
 - `Verdict: PASS` only when Must-fix is empty. "None" for empty lists.
+- Nits, style preferences and "could also" suggestions are neither must-fix nor out-of-scope findings: leave them out.
 
 ## Merge (the orchestrator's side)
 
@@ -71,15 +72,15 @@ When all reviewers of a round are back, merge their outputs into **one** list be
 
 ## Branch review (always)
 
-Run by `next-task-finish` before the push, once per run. The code lens plus every branch lens that applies, in parallel, with the whole branch as input: diff `origin/dev..HEAD` in `<WT>`, checked against the epic's (or all given beads') description and acceptance criteria as a whole. The code lens looks for gaps between children, inconsistent behaviour, missing wiring or `docs/CODE_MAP.md` lines. Same checklists (including the red-green script output), same output format and the same merge. This is the biggest diff: read it as in step 2 (`git diff -U10 origin/dev..HEAD`), with targeted reads only where it isn't enough. One fix round only, no 3-round loop (see `next-task-finish`).
+Run by `next-task-finish` before the push, once per run. The code lens plus every branch lens that applies, in parallel, with the whole branch as input: diff `origin/dev..HEAD` in `<WT>`, checked against the epic's (or all given beads') description and acceptance criteria as a whole. In a partial landing, only the committed children's criteria count: tell the reviewers which children are blocked or skipped, so their missing work is not a finding. The code lens looks for gaps between children, inconsistent behaviour, missing wiring or `docs/CODE_MAP.md` lines. Same checklists (including the red-green script output), same output format and the same merge. This is the biggest diff: read it as in step 2 (`git diff -U10 origin/dev..HEAD`), with targeted reads only where it isn't enough. One fix round only, no 3-round loop (see `next-task-finish`).
 
 ## Loop (the orchestrator's side)
 
 1. After the implementer reports and you verified its result, start the applicable lenses' reviewers and merge their outputs.
 2. Out-of-scope items: `next-task-findings`.
-3. **`spec` must-fix items** go back to planning, not to the implementer: stop that child uncommitted, `bd update <child> --status blocked --append-notes "spec: <each spec item>"`, and treat it like a BLOCKED child (`next-task` step 6: dependents skipped, independent children continue). The report tells the user to fix the bead (`/text-to-task` or `bd update`) and rerun, which resumes in the worktree. `impl` items found in the same round go into the notes too.
+3. **`spec` must-fix items** go back to planning, not to the implementer: park that child uncommitted with its question (`next-task`, **Questions don't stop the run**): `bd update <child> --status blocked --append-notes "spec: <each spec item>"` and `RS child <unit> <child> --status blocked --question "<what needs deciding>"`, then treat it like a BLOCKED child (`next-task` step 6: dependents skipped, independent children continue, the committed ones land). The report tells the user to fix the bead (`/text-to-task` or `bd update`) and rerun the same command. `impl` items found in the same round go into the notes too.
 4. **`impl` must-fix items** (and no `spec` item): send the merged list to the **same implementer** (SendMessage; if it can't be reached, start a new implementer with the findings), then re-verify and review again. The next round runs the code lens and every lens that said FIX.
-5. **Max 3 review rounds** per child. If the third review still has must-fix items, stop that child: don't commit, report the open findings with the worktree path and let the user decide.
-6. Commit the child only after a PASS of every lens of the round.
+5. **Max 3 review rounds** per child. If the third review still has must-fix items, the child is blocked: don't commit it, handle it like a BLOCKED child (`next-task` step 6) with the open findings as its reason, and report them.
+6. Commit the child only after a PASS of every lens of the round. A round in which every lens says PASS **ends** the review: commit right away. Never start another round for nits, should-fix items, consistency touch-ups or your own second thoughts; a real defect outside the must-fix list goes to `next-task-findings`, nothing else does.
 
 Record: `review --bead <id> --verdict <PASS|FIX> --mustFix <n> --round <n> --lenses <name,name>` once per round after the merge (merged verdict and must-fix count; branch review: `--bead branch`, with `step-start/step-end --step review` around it).

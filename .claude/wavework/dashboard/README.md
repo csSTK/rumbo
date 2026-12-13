@@ -34,7 +34,7 @@ Every event has `ts` (ISO), `type` and `run`, plus:
 | `review` | `verdict`, `mustFix` (count), `round`, `lenses` (comma-separated review lenses that ran, merged into this one verdict) |
 | `tests` | `scope`, `passed`, `failed`, `duration` |
 | `finding` | `bead` (id of the finding bead) |
-| `agent` | `agentId`, `agentType`, `bead` (from the first user prompt, after the word "bead"; absent if none), `model`, `durationMs`, `tokensIn`, `tokensOut`, `tokensCacheRead`, `tokensCacheWrite`, `cost` (estimate); written by the SubagentStop hook |
+| `agent` | `agentId`, `agentType`, `bead` (from the first user prompt, after the word "bead"; absent if none), `role` (from a line `Role: <role>` in the first prompt: `implement`, `review-<lens>`, `fix`, `gate`; absent if none), `model`, `durationMs`, `tokensIn`, `tokensOut`, `tokensCacheRead`, `tokensCacheWrite`, `cost` (estimate); written by the SubagentStop hook |
 | `agent-step` | `skill` (the step the agent enters), `agentId`, `agentType`, `model`, `bead` (all optional); written by the PreToolUse hook, and by `next-task-implement`'s Record lines (`--bead`, `--skill` only) |
 
 Other keys passed on the command line are stored as given, except `ts`, `type` and `run`, which are always set by the recorder.
