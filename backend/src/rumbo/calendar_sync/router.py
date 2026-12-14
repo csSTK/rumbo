@@ -1,10 +1,11 @@
-"""Calendar account API: `/api/me/calendar-account`.
+"""Calendar account API: `/api/me/calendar-account`, and the per-trip link in `link_router`.
 
 Session and CSRF like the other `/me` routes. The Google callback is a plain GET the browser
 follows from Google: it carries a one-time code and state in the query string, so the route is
 excluded from access logs (`common/log_redaction.py`, nginx) and nothing here logs the request.
 """
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -12,12 +13,14 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import Session, User
-from rumbo.calendar_sync import service
+from rumbo.calendar_sync import links, service
 from rumbo.calendar_sync.accounts import CalendarProviders
 from rumbo.calendar_sync.schemas import (
     CalDavConnectIn,
     CalendarAccountOut,
     CalendarInfoOut,
+    CalendarLinkIn,
+    CalendarLinkOut,
     GoogleStartOut,
 )
 from rumbo.common.auth import current_session, current_user
@@ -26,6 +29,7 @@ from rumbo.common.db import get_session
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
+from rumbo.trips.access import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/me/calendar-account", tags=["calendar-account"])
 
@@ -125,4 +129,38 @@ async def list_calendars(
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def disconnect(user: CurrentUser, db: Db) -> Response:
     await service.disconnect(db, user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# -- Per-trip link: every member (viewer and up) manages only their own; non-members get 404 --
+
+link_router = APIRouter(prefix="/trips/{trip_id}/calendar-link", tags=["calendar-link"])
+Member = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
+
+
+@link_router.get("")
+async def get_link(
+    trip_id: uuid.UUID, response: Response, access: Member, db: Db
+) -> CalendarLinkOut:
+    response.headers.update(_NO_STORE)
+    return links.link_view(await links.get_link(db, access.trip.id, access.user.id))
+
+
+@link_router.put("")
+async def put_link(
+    trip_id: uuid.UUID,
+    body: CalendarLinkIn,
+    response: Response,
+    access: Member,
+    db: Db,
+    providers: Providers,
+) -> CalendarLinkOut:
+    response.headers.update(_NO_STORE)
+    link = await links.enable(db, access.trip.id, access.user.id, body.calendar_id, providers)
+    return links.link_view(link)
+
+
+@link_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_link(trip_id: uuid.UUID, access: Member, db: Db) -> Response:
+    await links.disable(db, access.trip.id, access.user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

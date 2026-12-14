@@ -14,6 +14,7 @@ from rumbo.bookings.service import clear_travellers
 from rumbo.budget.fx import FxError, convert
 from rumbo.budget.service import member_has_entries, trip_has_entries
 from rumbo.calendar_feeds.service import revoke_member_feed
+from rumbo.calendar_sync.links import mark_removing
 from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
@@ -308,6 +309,8 @@ async def delete_trip(db: AsyncSession, access: TripAccess) -> None:
     (AI_FLOW: chat data is deleted with the trip). The trip row itself stays."""
     access.trip.deleted_at = datetime.now(UTC)
     await assistant_service.delete_trip_chats(db, access.trip.id)
+    # The soft-deleted trip keeps its rows: every member's calendar events are removed remotely.
+    await mark_removing(db, access.trip.id)
     await db.commit()
 
 
@@ -382,6 +385,7 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     await delete_member_notes(db, access.trip.id, user_id)
     await absences.clear_member(db, access.trip.id, user_id)
     await revoke_member_feed(db, access.trip.id, user_id)
+    await mark_removing(db, access.trip.id, user_id)
     await db.delete(member)
     await db.commit()
 

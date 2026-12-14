@@ -1,5 +1,6 @@
 """Request and response models of the calendar account API. Only the hint ever leaves the server."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -36,3 +37,23 @@ class CalendarInfoOut(BaseModel):
     primary: bool
     writable: bool
     timezone: str | None
+
+
+class CalendarLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    calendar_id: str = Field(min_length=1, max_length=2048)
+
+
+class CalendarLinkOut(BaseModel):
+    """The caller's own link of one trip; everything but `enabled` is null without one.
+
+    `status` is `removing` while the push job still deletes the events of a disabled link.
+    """
+
+    enabled: bool
+    calendar_id: str | None = None
+    calendar_name: str | None = None
+    status: Literal["active", "removing"] | None = None
+    last_pushed_at: datetime | None = None
+    last_pulled_at: datetime | None = None
