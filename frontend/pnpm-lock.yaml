@@ -29,6 +29,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.171.0
         version: 1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@transistorsoft/capacitor-background-fetch':
+        specifier: 8.2.0
+        version: 8.2.0(@capacitor/core@9.2.0)
       dexie:
         specifier: ^4.4.7
         version: 4.4.7
@@ -1271,6 +1274,14 @@ packages:
     engines: {node: '>=12', npm: '>=6'}
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
+
+  '@transistorsoft/background-fetch-types@1.0.1':
+    resolution: {integrity: sha512-JfgwKccC5qYareYp+ZOtO9H0XSACjkX1iVLjcFagt8HHLSVnveoS37HMHvL4fUgWoCZZELiDqwb/HWaKj7nk4Q==}
+
+  '@transistorsoft/capacitor-background-fetch@8.2.0':
+    resolution: {integrity: sha512-Clz5XSZUTF/wjYVt/J2K7cm1lWRA7+933r+XSo73WkR2KL1+SRHI6iFMXW8AqvNdaua+UJC5C3G1XtLmJ2Jf+Q==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
 
   '@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1':
     resolution: {integrity: sha512-/67zpWDBLV+oYAEL682s1ktXL0HgqX76f6gaVGkGnVZlBbm1zd0v4Bz8MFF2GGhoX9rvfq3KSQHubFHwa6w6/Q==}
@@ -4257,6 +4268,13 @@ snapshots:
   '@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
+
+  '@transistorsoft/background-fetch-types@1.0.1': {}
+
+  '@transistorsoft/capacitor-background-fetch@8.2.0(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+      '@transistorsoft/background-fetch-types': 1.0.1
 
   '@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1':
     dependencies:

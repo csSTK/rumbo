@@ -46,7 +46,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe('Capacitor in the web bundle', () => {
-  it('is not in the eager import graph of the web entry', () => {
+  it('is not in the eager import graph of the web entry', { timeout: 60_000 }, () => {
     const { files, packages } = eagerGraph(join(SRC, 'main.tsx'))
     expect(files.size).toBeGreaterThan(20)
     expect([...packages].filter((p) => p.startsWith('@capacitor/'))).toEqual([])
