@@ -82,6 +82,16 @@ async function renderTimeline(o: Opts = {}) {
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe("DayTimeline", () => {
+  it("shows the opening hours of a stop's place offline and Hours unknown for a place without a rule", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
+    const withHours = { ...alfama, place: { ...alfama.place, opening_hours: "Mo-Su 10:00-18:00" } } as Stop;
+    const open = { ...d2, stops: [withHours, chiado] };
+    renderTimeline({ days: [d1, open], open });
+    expect(await screen.findByText("Open 10:00–18:00")).toBeInTheDocument();
+    expect(screen.getAllByText("Hours unknown")).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it("orders wake up, legs, stops, empty slot, sleep and the sun line", async () => {
     renderTimeline();
     const wake = screen.getByText("Wake up at Hotel Ana");

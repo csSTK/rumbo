@@ -279,3 +279,17 @@ describe('formatters', () => {
     expect(f.formatWeekday('2026-12-01')).toBe('mar.')
   })
 })
+
+describe('clock and list formatters', () => {
+  it('formats wall-clock times in 24 h form, the end of day as 24:00', () => {
+    const f = createFormatters('en')
+    expect(f.formatClock('09:05')).toBe('09:05')
+    expect(f.formatClock('18:00')).toBe('18:00')
+    expect(f.formatClock('24:00')).toBe('24:00')
+  })
+
+  it('joins items as a language-correct list', () => {
+    expect(createFormatters('en').formatList(['10:00', '12:00'])).toBe('10:00 and 12:00')
+    expect(createFormatters('de').formatList(['10:00', '12:00'])).toBe('10:00 und 12:00')
+  })
+})

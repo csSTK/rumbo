@@ -155,3 +155,7 @@ class StickerOut(BaseModel):
     requirement: StickerRequirement
     info_url: str  # official https page
     as_of: date  # when the entry was last checked against the linked page
+
+
+class HoursFillOut(BaseModel):
+    filled: int  # places that got opening hours
