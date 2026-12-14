@@ -97,3 +97,20 @@
     transform: none;
   }
 }
+
+.opens-later {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) 0 var(--space-5);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.opens-later__name {
+  color: var(--color-ink);
+  font-weight: 600;
+}

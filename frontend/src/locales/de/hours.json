@@ -19,5 +19,6 @@
   "unknown": "Öffnungszeiten unbekannt",
   "unknownShort": "Unbekannt",
   "week": "Öffnungszeiten diese Woche",
-  "rawRule": "Regel aus OpenStreetMap:"
+  "rawRule": "Regel aus OpenStreetMap:",
+  "opensLater": "Öffnet um {{time}}"
 }

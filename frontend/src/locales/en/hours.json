@@ -19,5 +19,6 @@
   "unknown": "Hours unknown",
   "unknownShort": "Unknown",
   "week": "Opening hours this week",
-  "rawRule": "Rule from OpenStreetMap:"
+  "rawRule": "Rule from OpenStreetMap:",
+  "opensLater": "Opens at {{time}}"
 }

@@ -19,6 +19,7 @@ import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
+import { OpensLaterHint } from "../hours/OpensLaterHint";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
 import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
@@ -279,6 +280,7 @@ export function DaySheet({
           routingUnavailable={routingUnavailable}
           action={chargerAction}
         />
+        <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
         {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
         </>
       )}
