@@ -149,6 +149,13 @@ describe('reading', () => {
     expect(stops[1].place.timezone).toBeNull()
   })
 
+  it('carries each place opening hours into the stop place (null when the place has none)', async () => {
+    await db.places.update('p-s1', { opening_hours: 'Mo-Fr 10:00-18:00' })
+    const stops = (await readDays(db, T))[0].stops
+    expect(stops[0].place.opening_hours).toBe('Mo-Fr 10:00-18:00')
+    expect(stops[1].place.opening_hours).toBeNull()
+  })
+
   it('hides deleted stops, deleted days (with their stops) and the days of deleted trips', async () => {
     await db.stops.update('s1', { deleted_at: NOW })
     await db.days.update('d2', { deleted_at: NOW })

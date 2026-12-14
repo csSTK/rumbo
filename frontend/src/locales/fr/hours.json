@@ -1,0 +1,23 @@
+{
+  "toggle": "Horaires de {{name}} : {{summary}}",
+  "range": "{{from}}–{{to}}",
+  "label": "Horaires",
+  "open": "Ouvert {{hours}}",
+  "open24": "Ouvert 24 h/24",
+  "allDay": "24 heures",
+  "closed": "Fermé",
+  "closedOnHoliday": "Fermé pour {{name}}",
+  "closedOn": {
+    "mon": "Fermé le lundi",
+    "tue": "Fermé le mardi",
+    "wed": "Fermé le mercredi",
+    "thu": "Fermé le jeudi",
+    "fri": "Fermé le vendredi",
+    "sat": "Fermé le samedi",
+    "sun": "Fermé le dimanche"
+  },
+  "unknown": "Horaires inconnus",
+  "unknownShort": "Inconnu",
+  "week": "Horaires de cette semaine",
+  "rawRule": "Règle d’OpenStreetMap :"
+}

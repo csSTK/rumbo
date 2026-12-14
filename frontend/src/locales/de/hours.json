@@ -1,0 +1,23 @@
+{
+  "toggle": "Öffnungszeiten von {{name}}: {{summary}}",
+  "range": "{{from}}–{{to}}",
+  "label": "Öffnungszeiten",
+  "open": "Geöffnet {{hours}}",
+  "open24": "Rund um die Uhr geöffnet",
+  "allDay": "24 Stunden",
+  "closed": "Geschlossen",
+  "closedOnHoliday": "Geschlossen an {{name}}",
+  "closedOn": {
+    "mon": "Montags geschlossen",
+    "tue": "Dienstags geschlossen",
+    "wed": "Mittwochs geschlossen",
+    "thu": "Donnerstags geschlossen",
+    "fri": "Freitags geschlossen",
+    "sat": "Samstags geschlossen",
+    "sun": "Sonntags geschlossen"
+  },
+  "unknown": "Öffnungszeiten unbekannt",
+  "unknownShort": "Unbekannt",
+  "week": "Öffnungszeiten diese Woche",
+  "rawRule": "Regel aus OpenStreetMap:"
+}

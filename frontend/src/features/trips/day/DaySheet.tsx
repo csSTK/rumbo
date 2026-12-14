@@ -21,7 +21,7 @@ import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint, isPinned } from "./optimiseOrder";
@@ -287,6 +287,7 @@ export function DaySheet({
         <StopDetail
           key={openStop.id}
           tripId={tripId}
+          date={dateOfPosition(tripData?.start_date ?? null, selected?.position ?? 0)}
           stop={openStop}
           canEdit={canEdit}
           onBack={() => setOpenStopId(null)}
