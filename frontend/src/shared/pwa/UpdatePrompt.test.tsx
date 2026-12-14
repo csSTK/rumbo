@@ -72,6 +72,9 @@ describe('UpdatePrompt on the native shell origin', () => {
   it('does not register a service worker inside the app shell', () => {
     const win = window as unknown as { Capacitor?: unknown }
     win.Capacitor = { isNativePlatform: () => true }
+    const location = vi
+      .spyOn(window, 'location', 'get')
+      .mockReturnValue({ protocol: 'https:', hostname: 'localhost', port: '' } as Location)
     sw.needRefresh = true
     sw.registerCalls = 0
     try {
@@ -80,6 +83,7 @@ describe('UpdatePrompt on the native shell origin', () => {
       expect(sw.registerCalls).toBe(0)
     } finally {
       delete win.Capacitor
+      location.mockRestore()
     }
   })
 })
