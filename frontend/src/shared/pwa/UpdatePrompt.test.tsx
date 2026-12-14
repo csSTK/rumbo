@@ -8,14 +8,18 @@ const sw = vi.hoisted(() => ({
   needRefresh: false,
   setNeedRefresh: vi.fn(),
   updateServiceWorker: vi.fn(),
+  registerCalls: 0,
 }))
 
 vi.mock('virtual:pwa-register/react', () => ({
-  useRegisterSW: () => ({
-    needRefresh: [sw.needRefresh, sw.setNeedRefresh],
-    offlineReady: [false, vi.fn()],
-    updateServiceWorker: sw.updateServiceWorker,
-  }),
+  useRegisterSW: () => {
+    sw.registerCalls += 1
+    return {
+      needRefresh: [sw.needRefresh, sw.setNeedRefresh],
+      offlineReady: [false, vi.fn()],
+      updateServiceWorker: sw.updateServiceWorker,
+    }
+  },
 }))
 
 import { UpdatePrompt } from './UpdatePrompt'
@@ -61,5 +65,21 @@ describe('update toast placement', () => {
     expect(css).toMatch(
       /\.update-prompt\[data-layout='desktop'\]\s*\{[^}]*bottom:\s*max\(var\(--space-7\),\s*env\(safe-area-inset-bottom\)\);/,
     )
+  })
+})
+
+describe('UpdatePrompt on the native shell origin', () => {
+  it('does not register a service worker inside the app shell', () => {
+    const win = window as unknown as { Capacitor?: unknown }
+    win.Capacitor = { isNativePlatform: () => true }
+    sw.needRefresh = true
+    sw.registerCalls = 0
+    try {
+      render(<UpdatePrompt />)
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(sw.registerCalls).toBe(0)
+    } finally {
+      delete win.Capacitor
+    }
   })
 })
