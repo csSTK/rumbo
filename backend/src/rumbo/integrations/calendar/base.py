@@ -123,7 +123,9 @@ class CalendarProvider(Protocol):
         self, calendar_id: str, remote_id: str, event: CalendarEvent, etag: str | None
     ) -> CalendarEvent:
         """Update with If-Match `etag` (None = unconditional). A stale etag raises
-        PreconditionFailed; a missing event raises NotFound. Returns the new etag."""
+        PreconditionFailed; a missing event raises NotFound (CalDAV servers may answer a missing
+        resource with PreconditionFailed too, so push handles both by re-fetching). Returns the
+        new etag."""
         ...
 
     async def delete_event(self, calendar_id: str, remote_id: str, etag: str | None = None) -> None:
