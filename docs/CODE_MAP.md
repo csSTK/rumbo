@@ -132,6 +132,10 @@ One line per file or folder: `path: what it is`.
 - backend/migrations/versions/20261111_0025_planner_runs_error_code.py: nullable `planner_runs.error_code` (0025)
 - backend/migrations/versions/20261118_0038_planner_runs_day_id.py: nullable `planner_runs.day_id` FK to days, SET NULL (0038)
 - backend/migrations/versions/20261210_0072_visited.py: adds `trip_members.count_in_visited` (Boolean NOT NULL, server default true, existing rows true) and creates `visited_cache` (user_id PK FK users CASCADE, fingerprint, payload JSONB, computed_at; see visited; test `tests/visited/test_migration_0072.py`)
+- backend/migrations/versions/20261214_0075_calendar_sync.py: creates `calendar_accounts` (one per user, provider/status CHECKs, encrypted credentials) and `calendar_oauth_states` (state hash PK, session binding, encrypted PKCE verifier); see calendar_sync; test `tests/calendar_sync/test_migration.py`
+- backend/src/rumbo/calendar_sync/__init__.py: two-way calendar sync package
+- backend/src/rumbo/calendar_sync/models.py: CalendarAccount (user cascade, unique per user, provider google|caldav, SecretCipher credentials, hint, status, backoff columns) and CalendarOAuthState (hashed state PK, session hash, encrypted code verifier, expires_at, used_at); not synced
+- backend/tests/calendar_sync/: model tests (unique per user, CHECKs, cascade, v1: tokens) and migration 0075 up/down
 - backend/migrations/versions/20261211_0074_users_locale_auto.py: adds `users.locale_auto` (Boolean NOT NULL; existing rows false, server default true for new rows; test in `tests/auth/test_migration.py`)
 - backend/src/rumbo/common/locales.py: `Locale` literal, `SUPPORTED_LOCALES` (en, de, es, fr), `resolve_locale(tag)` (base tag, unknown -> en); tests `tests/common/test_locales.py`
 - backend/migrations/versions/20261205_0059_chat_message_proposal_applied.py: nullable `chat_messages.proposal_applied` JSONB for partially applied proposals (0059, existing rows NULL)

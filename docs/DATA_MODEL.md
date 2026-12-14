@@ -698,6 +698,36 @@ One computed Where I've been result per user (migration 0072; model in `visited/
 
 `GET /api/me/visited` returns the stored payload while the fingerprint matches, and otherwise recomputes and upserts the row. The device keeps its own copy in Dexie meta (`visited`) for offline reading.
 
+### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`)
+
+Two-way calendar sync (migration 0075; models in `calendar_sync/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
+
+`calendar_accounts`: one connected calendar per user.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| user_id | uuid | FK users ON DELETE CASCADE, unique (one account per user) |
+| provider | varchar(16) | CHECK `google` or `caldav` |
+| credentials_encrypted | text | SecretCipher token: Google refresh/access token + expiry, or the CalDAV password |
+| hint | text | display only (account email or `user@host`), never secret |
+| caldav_url, caldav_username | text | null for google |
+| status | varchar(24) | CHECK `active`, `reconnect_needed`, `disconnecting`; default `active` |
+| next_allowed_at | timestamptz | rate-limit/backoff, null = allowed now |
+| failure_count | integer | default 0 |
+| created_at, updated_at | timestamptz | |
+
+`calendar_oauth_states`: one OAuth connect attempt, valid 10 minutes.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| state_hash | varchar(64) | PK; SHA-256 hex of the `state` value |
+| user_id | uuid | FK users ON DELETE CASCADE, indexed |
+| session_hash | varchar(64) | SHA-256 of the session cookie that started the flow (binding) |
+| code_verifier_encrypted | text | SecretCipher token of the PKCE verifier |
+| created_at, expires_at | timestamptz | |
+| used_at | timestamptz | set when the callback consumed the state |
+
 ## Offline and sync
 
 - The client keeps the user's trips (Trip, Day, Stop, Place, RouteLeg, Booking, Expense) in Dexie, using the same shapes.
