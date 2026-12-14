@@ -4,7 +4,7 @@ Each `check_*` takes plain dataclasses (built by `service.py` from the database)
 issues. Missing data never raises: no legs means no drive time, unknown opening hours means
 "not closed", a trip without a start date skips date-based checks.
 
-Opening hours use the `opening-hours-py` library (OSM `opening_hours` syntax, Rust parser). An
+Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). An
 expression it cannot parse is treated as unknown and skipped.
 
 Public holidays (PH): the library gets no country, so PH never matches by itself. On a day the
@@ -40,7 +40,6 @@ Choices where the data model leaves room:
   `extra_costs_minor` per day, fed by `service.planned_costs_by_day` (bookings and expenses).
 """
 
-import re
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -49,10 +48,9 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from opening_hours import OpeningHours, ParserError
-
 from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
+from rumbo.planner.opening_hours import is_open
 from rumbo.planner.sun import sun_times
 from rumbo.planner.transport import DayTransport
 
@@ -335,33 +333,6 @@ def check_stop_outside_presence(
     return issues
 
 
-_PH = re.compile(r"(?<![A-Za-z])PH(?![A-Za-z])")
-_PH_OFFSET = re.compile(r"(?<![A-Za-z])PH\s*[+-]\s*\d")
-_WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
-
-
-def _ph_to_weekday(expression: str, weekday: str) -> str | None:
-    """Replace PH selectors outside quoted comments by `weekday`; None when one has an offset."""
-    parts = expression.split('"')  # odd parts are inside quotes
-    for i in range(0, len(parts), 2):
-        if _PH_OFFSET.search(parts[i]):
-            return None
-        parts[i] = _PH.sub(weekday, parts[i])
-    return '"'.join(parts)
-
-
-def _is_open(expression: str, moment: datetime, holiday: bool = False) -> bool | None:
-    if holiday:
-        rewritten = _ph_to_weekday(expression, _WEEKDAYS[moment.weekday()])
-        if rewritten is None:
-            return None
-        expression = rewritten
-    try:
-        return bool(OpeningHours(expression).is_open(moment))
-    except ParserError, ValueError, OverflowError:
-        return None  # unsupported or invalid expression: treat as unknown
-
-
 def check_closed(
     trip: TripData,
     days: Sequence[DayData],
@@ -382,11 +353,11 @@ def check_closed(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
         holiday = (holidays or {}).get(s.day_id)
-        if _is_open(s.opening_hours, when, bool(holiday)) is False:
+        if is_open(s.opening_hours, when, bool(holiday)) is False:
             name = holiday if isinstance(holiday, str) and holiday else None
             # The holiday variant only when the closure comes from a PH rule: _ph_to_weekday
             # rewrote the expression, so a plain weekly closure on a holiday keeps the old text.
-            ph_rule = _is_open(s.opening_hours, when, False) is not False
+            ph_rule = is_open(s.opening_hours, when, False) is not False
             params: Params = {
                 "name": s.name or "",
                 "date": f"{when:%Y-%m-%d}",
