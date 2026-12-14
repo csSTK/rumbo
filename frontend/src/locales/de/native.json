@@ -1,0 +1,38 @@
+{
+  "setup": {
+    "title": "Mit deinem Rumbo-Server verbinden",
+    "text": "Rumbo läuft auf einem Server, den du oder jemand, dem du vertraust, betreibt. Gib seine Adresse ein, um fortzufahren.",
+    "label": "Serveradresse",
+    "placeholder": "rumbo.example.org",
+    "connect": "Verbinden",
+    "checking": "Wird geprüft…",
+    "allowedDomains": "Diese App verbindet sich nur mit: {{domains}}"
+  },
+  "errors": {
+    "empty": "Gib die Adresse deines Rumbo-Servers ein.",
+    "invalid": "Das ist keine gültige Serveradresse.",
+    "scheme": "Es werden nur https-Adressen unterstützt.",
+    "insecure": "Diese Adresse ist nicht sicher. Verwende https://.",
+    "credentials": "Lass Benutzername und Passwort weg.",
+    "path": "Gib nur die Serveradresse ein, ohne Pfad.",
+    "query": "Gib nur die Serveradresse ein, ohne Abfrage oder Anker.",
+    "domain_not_allowed": "Diese App-Version kann sich nicht mit diesem Server verbinden.",
+    "no_server_domains": "In diesem App-Build sind keine Serverdomains festgelegt. Frag die Person, die ihn gebaut hat, oder baue deine eigene App.",
+    "unreachable": "Der Server ist nicht erreichbar. Prüfe die Adresse und deine Verbindung.",
+    "unhealthy": "Der Server antwortet, meldet aber ein Problem. Versuche es später erneut.",
+    "not_rumbo": "Diese Adresse gehört nicht zu einem Rumbo-Server.",
+    "save": "Die Adresse konnte nicht gespeichert werden. Versuche es erneut."
+  },
+  "server": {
+    "heading": "Server",
+    "current": "Verbunden mit {{host}}",
+    "change": "Server wechseln",
+    "confirmTitle": "Server wechseln?",
+    "confirmText": "Du wirst abgemeldet und die auf diesem Gerät gespeicherten Daten werden entfernt. Danach kannst du einen anderen Server eingeben.",
+    "unsynced_one": "{{count}} Änderung ist nicht synchronisiert und geht verloren.",
+    "unsynced_other": "{{count}} Änderungen sind nicht synchronisiert und gehen verloren.",
+    "cancel": "Abbrechen",
+    "confirm": "Abmelden und wechseln",
+    "error": "Der Server konnte nicht gewechselt werden. Versuche es erneut."
+  }
+}

@@ -17,8 +17,9 @@ enum ServerOrigin {
     /// (https://good.com\@evil.com, https:\\evil.com), https://, https:///path, https://:443, any path, query
     /// or fragment (https://x/y, https://x?a=1, https://x#t), control characters and spaces, ports 0 and 99999,
     /// percent escapes in the host (https://a%2Fb.com), IPv6 literals (https://[::1]), host characters outside
-    /// [a-z0-9.-], and http on 127.0.0.1, localhost.evil.com or 10.0.2.2 (iOS: only localhost in debug).
-    static func normalize(_ value: String?, debuggable: Bool) -> String? {
+    /// [a-z0-9.-], a host outside `allowedDomains` (exact host or "*.host" for subdomains; an empty list allows no
+    /// host, so a value written behind the setup screen's back cannot bypass RUMBO_IOS_SERVER_DOMAINS), and http on 127.0.0.1, localhost.evil.com or 10.0.2.2 (iOS: only localhost in debug).
+    static func normalize(_ value: String?, debuggable: Bool, allowedDomains: [String]) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         if trimmed.unicodeScalars.contains(where: { $0 == "\\" || $0.value <= 0x20 || $0.value >= 0x7f }) { return nil }
         guard let parts = URLComponents(string: trimmed),
@@ -29,9 +30,30 @@ enum ServerOrigin {
               host.range(of: "^[a-z0-9.-]+$", options: .regularExpression) != nil
         else { return nil }
         if let port = parts.port, !(1...65535).contains(port) { return nil }
+        guard hostAllowed(host, allowedDomains) else { return nil }
         let allowed = scheme == "https" || (debuggable && scheme == "http" && host == "localhost")
         guard allowed else { return nil }
         return scheme + "://" + host + (parts.port.map { ":\($0)" } ?? "")
+    }
+}
+
+extension ServerOrigin {
+    /// Same matching rules as validateServer.ts: exact host, or "*.host" for any subdomain of host.
+    static func hostAllowed(_ host: String, _ allowed: [String]) -> Bool {
+        allowed.contains { entry in
+            entry.hasPrefix("*.") ? host.hasSuffix(String(entry.dropFirst())) : host == entry
+        }
+    }
+}
+
+/// The build-time server domains (Info.plist RumboServerDomains, from the RUMBO_IOS_SERVER_DOMAINS build setting,
+/// comma separated). Empty when unset: the app then accepts no server.
+enum ServerDomains {
+    static func configured() -> [String] {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "RumboServerDomains") as? String ?? ""
+        return raw.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && !$0.hasPrefix("$(") }
     }
 }
 
@@ -45,7 +67,8 @@ enum StoredServerURL {
         #else
         let debuggable = false
         #endif
-        return ServerOrigin.normalize(UserDefaults.standard.string(forKey: defaultsKey), debuggable: debuggable)
+        return ServerOrigin.normalize(UserDefaults.standard.string(forKey: defaultsKey), debuggable: debuggable,
+                                    allowedDomains: ServerDomains.configured())
     }
 }
 
@@ -70,7 +93,8 @@ public class RumboShellPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RumboShellPlugin"
     public let jsName = "RumboShell"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "restart", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "restart", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise)
     ]
 
     @objc func restart(_ call: CAPPluginCall) {
@@ -78,6 +102,17 @@ public class RumboShellPlugin: CAPPlugin, CAPBridgedPlugin {
             NotificationCenter.default.post(name: ShellState.restartNotification, object: nil)
         }
         call.resolve()
+    }
+
+    /// Build facts for the first-run screen: debug build, and the server domains this build may connect to
+    /// (Info.plist RumboServerDomains, filled from the RUMBO_IOS_SERVER_DOMAINS build setting, comma separated).
+    @objc func info(_ call: CAPPluginCall) {
+        #if DEBUG
+        let debuggable = true
+        #else
+        let debuggable = false
+        #endif
+        call.resolve(["debuggable": debuggable, "domains": ServerDomains.configured()])
     }
 }
 

@@ -18,3 +18,11 @@ export function isNative(): boolean {
 export function isShellOrigin(): boolean {
   return isNative() && window.location.hostname === 'localhost'
 }
+
+/** The native platform the app runs on, or null in a browser. */
+export function nativePlatform(): 'ios' | 'android' | null {
+  if (!isNative()) return null
+  const capacitor = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor
+  const platform = capacitor?.getPlatform?.()
+  return platform === 'ios' || platform === 'android' ? platform : null
+}
