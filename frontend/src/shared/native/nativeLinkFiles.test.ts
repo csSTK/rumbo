@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The app-link wiring lives in generated/native files that no native build runs here: read them as text.
@@ -43,5 +45,73 @@ describe('iOS associated domains', () => {
 
   it('references the entitlements file in the project', () => {
     expect(pbxproj).toMatch(/App\.entitlements \*\/ = \{isa = PBXFileReference;/)
+  })
+})
+
+describe('iOS app-bound domains and offline storage', () => {
+  const pbxproj = read('ios/App/App.xcodeproj/project.pbxproj')
+  const scriptPath = resolve(FRONTEND, 'ios/App/app-bound-domains.sh')
+  const capacitorConfig = read('capacitor.config.ts')
+
+  it('limits WKWebView navigations to app-bound domains so the service worker runs', () => {
+    expect(capacitorConfig).toMatch(/ios:\s*\{[^}]*limitsNavigationsToAppBoundDomains:\s*true/)
+  })
+
+  it('runs the app-bound-domains script as the last build phase of the App target, outside the user-script sandbox', () => {
+    expect(pbxproj).toMatch(/isa = PBXShellScriptBuildPhase;[\s\S]*?shellScript = "\\"\$\{SRCROOT\}\/app-bound-domains\.sh\\"/)
+    const phases = pbxproj.match(/buildPhases = \(([\s\S]*?)\);/)![1]
+    expect(phases.trim().split('\n').pop()).toContain('App-bound domains')
+    expect(pbxproj.match(/ENABLE_USER_SCRIPT_SANDBOXING = NO;/g)).toHaveLength(2)
+  })
+
+  describe('script', { timeout: 30_000 }, () => {
+    const run = (domains: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'abd-'))
+      const plist = join(dir, 'Info.plist')
+      const log = join(dir, 'calls.log')
+      const stub = join(dir, 'pb.sh')
+      writeFileSync(plist, '')
+      writeFileSync(stub, `#!/bin/sh\necho "$2" >> "${log}"\n`, { mode: 0o755 })
+      const result = spawnSync('sh', [scriptPath], {
+        env: { PATH: process.env.PATH, RUMBO_PLIST: plist, PLISTBUDDY: stub, RUMBO_IOS_SERVER_DOMAINS: domains },
+        encoding: 'utf8',
+      })
+      const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+      rmSync(dir, { recursive: true })
+      return { status: result.status, stderr: result.stderr, domains: calls.filter((c) => c.includes(':WKAppBoundDomains:')).map((c) => c.split(' ').pop()) }
+    }
+
+    it('lists only localhost when no server is allowed', () => {
+      const r = run('')
+      expect(r.status).toBe(0)
+      expect(r.domains).toEqual(['localhost'])
+    })
+
+    it('splits the list, strips wildcards, lowercases and drops duplicates', () => {
+      const r = run(' Trips.Example.com, *.example.org ,trips.example.com,,')
+      expect(r.status).toBe(0)
+      expect(r.domains).toEqual(['localhost', 'trips.example.com', 'example.org'])
+    })
+
+    it('fails on more than 10 domains including localhost', () => {
+      const ten = Array.from({ length: 10 }, (_, i) => `h${i}.example.com`).join(',')
+      const r = run(ten)
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('allows at most 10 domains')
+      expect(r.domains).toEqual([])
+      const nine = Array.from({ length: 9 }, (_, i) => `h${i}.example.com`)
+      const ok = run(nine.join(','))
+      expect(ok.status).toBe(0)
+      expect(ok.domains).toEqual(['localhost', ...nine])
+    })
+
+    it('fails on entries that are not plain domains', () => {
+      for (const bad of ['example.com:8443', 'https://example.com', 'exa mple.com', 'a/b.com', '..']) {
+        const r = run(bad)
+        expect(r.status, bad).toBe(1)
+        expect(r.stderr, bad).toContain('is not a plain domain')
+        expect(r.domains, bad).toEqual([])
+      }
+    })
   })
 })
