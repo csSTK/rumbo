@@ -67,5 +67,25 @@
     "notSyncedYet": "Pas encore synchronisé. La première synchronisation démarre bientôt.",
     "close": "Fermer",
     "loading": "Chargement de tes réglages d’agenda."
+  },
+  "day": {
+    "removed": "Supprimé dans ton agenda : {{name}}",
+    "deleteStop": "Supprimer l’étape",
+    "keep": "Garder",
+    "dismiss": "Ignorer",
+    "error": "Ça n’a pas marché. Réessaie.",
+    "deleteTitle": "Supprimer cette étape ?",
+    "deleteMessage": "Tu l’as supprimée dans ton agenda. La supprimer ici la retire du jour pour tout le monde.",
+    "note": {
+      "readonly_reverted": {
+        "booking": "Les modifications de cette réservation dans ton agenda ont été annulées. Modifie-la dans Rumbo.",
+        "lodging": "Les modifications de ce logement dans ton agenda ont été annulées. Modifie-le dans Rumbo.",
+        "day": "Les modifications de ce jour dans ton agenda ont été annulées. Modifie-le dans Rumbo.",
+        "stop": "Les modifications de cette étape dans ton agenda ont été annulées. Modifie-la dans Rumbo."
+      },
+      "other_date_reverted": "Une étape que tu as déplacée à un autre jour dans ton agenda a été remise en place. Déplace-la dans Rumbo.",
+      "viewer_reverted": "Tu peux seulement consulter ce voyage, donc une modification dans ton agenda a été annulée."
+    },
+    "regionLabel": "Modifications du calendrier"
   }
 }

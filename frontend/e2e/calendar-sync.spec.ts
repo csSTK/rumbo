@@ -80,3 +80,32 @@ test('calendar sync: turn on sync for a trip from the trip menu', async ({ page,
   await expect(dialog.getByRole('switch', { name: 'Sync this trip' })).toBeChecked()
   await expect(dialog.getByLabel('Calendar')).toBeDisabled()
 })
+
+test('calendar sync: the day view shows an undone-change note and a stop removed in the calendar', async ({ page, api, context }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Livraria Lello', -8.61, 41.14)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
+  api.mock('GET', `/api/trips/${TRIP_ID}/calendar-link`, {
+    body: { enabled: true, calendar_id: 'cal-trips', calendar_name: 'Trips', status: 'active', last_pushed_at: null, last_pulled_at: null },
+  })
+  const items = [
+    { id: 'i1', subject_kind: 'stop', state: 'pending_removal', note_code: null, note_at: null, day_id: null, stop_id: 's1', booking_id: null },
+    { id: 'i2', subject_kind: 'lodging_in', state: 'synced', note_code: 'readonly_reverted', note_at: '2027-05-01T10:30:00Z', day_id: 'd1', stop_id: null, booking_id: null },
+  ]
+  api.mock('GET', `/api/trips/${TRIP_ID}/calendar-link/items`, { body: items })
+  api.mock('POST', `/api/trips/${TRIP_ID}/calendar-link/items/i1/keep`, { status: 204 })
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await expect(sheet.getByText('Removed in your calendar: Livraria Lello')).toBeVisible()
+  await expect(sheet.getByText('Changes to this lodging in your calendar were undone. Edit it in Rumbo.')).toBeVisible()
+  const keep = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/items/i1/keep'))
+  await sheet.getByRole('button', { name: 'Keep' }).click()
+  await keep
+  await expect(sheet.getByText(/Removed in your calendar/)).toHaveCount(0)
+})

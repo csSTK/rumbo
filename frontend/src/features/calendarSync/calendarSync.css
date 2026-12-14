@@ -115,3 +115,58 @@
     transition: none;
   }
 }
+
+.calendar-notes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.calendar-notes__row {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.calendar-notes__text {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  overflow-wrap: anywhere;
+}
+
+.calendar-notes__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.calendar-notes__button {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.calendar-notes__button--danger {
+  color: var(--color-danger-ink);
+}
+
+.calendar-notes__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.calendar-notes__text--error {
+  color: var(--color-danger-ink);
+}

@@ -93,6 +93,12 @@ export const test = base.extend<{ api: ApiMock }>({
       const recompute = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/legs\/recompute$/.test(url.pathname)
       // The Members page reads my own membership (the Where I've been switch); by default it is on.
       const myMembership = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members\/me$/.test(url.pathname)
+      // The day view looks for my calendar link (rumbo-rmh.13); by default there is none.
+      const calendarLink = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/calendar-link$/.test(url.pathname)
+      if (!mocked && calendarLink) {
+        await route.fulfill({ json: { enabled: false, calendar_id: null, calendar_name: null, status: null, last_pushed_at: null, last_pulled_at: null } })
+        return
+      }
       if (!mocked && myMembership) {
         await route.fulfill({ json: { role: 'owner', count_in_visited: true } })
         return

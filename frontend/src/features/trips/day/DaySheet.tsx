@@ -31,7 +31,7 @@ import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 const ignoreMarkers = () => {};
 
@@ -280,6 +280,7 @@ export function DaySheet({
           action={chargerAction}
         />
         {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
+        <CalendarNotesSection key={`calendar-notes-${selected.id}`} tripId={tripId} day={selected} canEdit={canEdit} />
         </>
       )}
 

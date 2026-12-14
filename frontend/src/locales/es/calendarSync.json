@@ -67,5 +67,25 @@
     "notSyncedYet": "Aún sin sincronizar. La primera sincronización empieza enseguida.",
     "close": "Cerrar",
     "loading": "Cargando tu configuración del calendario."
+  },
+  "day": {
+    "removed": "Eliminado en tu calendario: {{name}}",
+    "deleteStop": "Eliminar parada",
+    "keep": "Conservar",
+    "dismiss": "Descartar",
+    "error": "No ha funcionado. Inténtalo de nuevo.",
+    "deleteTitle": "¿Eliminar esta parada?",
+    "deleteMessage": "La quitaste en tu calendario. Si la eliminas aquí, desaparece del día para todos.",
+    "note": {
+      "readonly_reverted": {
+        "booking": "Los cambios en esta reserva en tu calendario se deshicieron. Edítala en Rumbo.",
+        "lodging": "Los cambios en este alojamiento en tu calendario se deshicieron. Edítalo en Rumbo.",
+        "day": "Los cambios en este día en tu calendario se deshicieron. Edítalo en Rumbo.",
+        "stop": "Los cambios en esta parada en tu calendario se deshicieron. Edítala en Rumbo."
+      },
+      "other_date_reverted": "Una parada que moviste a otro día en tu calendario se volvió a poner. Muévela en Rumbo.",
+      "viewer_reverted": "Solo puedes ver este viaje, así que se deshizo un cambio en tu calendario."
+    },
+    "regionLabel": "Cambios del calendario"
   }
 }

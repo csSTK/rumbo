@@ -67,5 +67,25 @@
     "notSyncedYet": "Noch nicht synchronisiert. Die erste Synchronisierung läuft gleich.",
     "close": "Schließen",
     "loading": "Deine Kalendereinstellungen werden geladen."
+  },
+  "day": {
+    "removed": "In deinem Kalender entfernt: {{name}}",
+    "deleteStop": "Stopp löschen",
+    "keep": "Behalten",
+    "dismiss": "Ausblenden",
+    "error": "Das hat nicht geklappt. Versuch es nochmal.",
+    "deleteTitle": "Diesen Stopp löschen?",
+    "deleteMessage": "Du hast ihn in deinem Kalender entfernt. Löschst du ihn hier, verschwindet er für alle aus dem Tag.",
+    "note": {
+      "readonly_reverted": {
+        "booking": "Änderungen an dieser Buchung in deinem Kalender wurden rückgängig gemacht. Ändere sie in Rumbo.",
+        "lodging": "Änderungen an dieser Unterkunft in deinem Kalender wurden rückgängig gemacht. Ändere sie in Rumbo.",
+        "day": "Änderungen an diesem Tag in deinem Kalender wurden rückgängig gemacht. Ändere ihn in Rumbo.",
+        "stop": "Änderungen an diesem Stopp in deinem Kalender wurden rückgängig gemacht. Ändere ihn in Rumbo."
+      },
+      "other_date_reverted": "Ein Stopp, den du in deinem Kalender auf einen anderen Tag verschoben hast, wurde zurückgesetzt. Verschiebe ihn in Rumbo.",
+      "viewer_reverted": "Du kannst diese Reise nur ansehen, deshalb wurde eine Änderung in deinem Kalender rückgängig gemacht."
+    },
+    "regionLabel": "Kalenderänderungen"
   }
 }

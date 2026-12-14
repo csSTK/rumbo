@@ -67,5 +67,25 @@
     "notSyncedYet": "Not synced yet. The first sync runs shortly.",
     "close": "Close",
     "loading": "Loading your calendar settings."
+  },
+  "day": {
+    "removed": "Removed in your calendar: {{name}}",
+    "deleteStop": "Delete stop",
+    "keep": "Keep",
+    "dismiss": "Dismiss",
+    "error": "That didn't work. Try again.",
+    "deleteTitle": "Delete this stop?",
+    "deleteMessage": "You removed it in your calendar. Deleting it here removes it from the day for everyone.",
+    "note": {
+      "readonly_reverted": {
+        "booking": "Changes to this booking in your calendar were undone. Edit it in Rumbo.",
+        "lodging": "Changes to this lodging in your calendar were undone. Edit it in Rumbo.",
+        "day": "Changes to this day in your calendar were undone. Edit it in Rumbo.",
+        "stop": "Changes to this stop in your calendar were undone. Edit it in Rumbo."
+      },
+      "other_date_reverted": "A stop you moved to another day in your calendar was put back. Move it in Rumbo.",
+      "viewer_reverted": "You can only view this trip, so a change in your calendar was undone."
+    },
+    "regionLabel": "Calendar changes"
   }
 }

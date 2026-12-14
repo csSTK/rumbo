@@ -80,3 +80,31 @@ export function enableCalendarLink(tripId: string, calendarId: string): Promise<
 export function disableCalendarLink(tripId: string): Promise<void> {
   return apiFetch<void>(`/trips/${tripId}/calendar-link`, { method: 'DELETE' })
 }
+
+export type CalendarNoteCode = 'readonly_reverted' | 'other_date_reverted' | 'viewer_reverted'
+
+/** `GET /api/trips/{id}/calendar-link/items`: what the pull job left for me to look at (ids only). */
+export interface CalendarItem {
+  id: string
+  subject_kind: 'day' | 'stop' | 'booking' | 'lodging_in' | 'lodging_out'
+  state: 'synced' | 'pending_removal' | 'delete_remote'
+  note_code: CalendarNoteCode | null
+  note_at: string | null
+  day_id: string | null
+  stop_id: string | null
+  booking_id: string | null
+}
+
+export const calendarItemsKey = (tripId: string) => ['calendar-link', tripId, 'items'] as const
+
+export const calendarItemsQuery = (tripId: string) =>
+  queryOptions({
+    queryKey: calendarItemsKey(tripId),
+    queryFn: () => apiFetch<CalendarItem[]>(`/trips/${tripId}/calendar-link/items`),
+  })
+
+export type CalendarItemAction = 'confirm' | 'keep' | 'dismiss-note'
+
+export function actOnCalendarItem(tripId: string, itemId: string, action: CalendarItemAction): Promise<void> {
+  return apiFetch<void>(`/trips/${tripId}/calendar-link/items/${itemId}/${action}`, { method: 'POST' })
+}
