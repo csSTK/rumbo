@@ -16,6 +16,7 @@ from rumbo.bookings.router import router as bookings_router
 from rumbo.budget.router import router as budget_router
 from rumbo.calendar_feeds.public_router import public_router as calendar_public_router
 from rumbo.calendar_feeds.router import router as calendar_feed_router
+from rumbo.calendar_sync.router import router as calendar_account_router
 from rumbo.checklist.router import router as checklist_router
 from rumbo.common.db import dispose_engine, get_session
 from rumbo.common.errors import register_error_handlers
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
 
     api.include_router(auth_router)
     api.include_router(me_router)
+    api.include_router(calendar_account_router)
     api.include_router(ai_settings_router)
     api.include_router(places_router)
     api.include_router(tolls_router)
