@@ -48,5 +48,24 @@
     "icloud": "iCloud: appleid.apple.com, Inicio de sesión y seguridad, Contraseñas para apps. Servidor: https://caldav.icloud.com",
     "nextcloud": "Nextcloud: Ajustes, Seguridad, Dispositivos y sesiones, crear una contraseña de aplicación. Servidor: https://tu-servidor/remote.php/dav",
     "fastmail": "Fastmail: Ajustes, Privacidad y seguridad, Integraciones, Nueva contraseña de aplicación (CalDAV). Servidor: https://caldav.fastmail.com"
+  },
+  "trip": {
+    "menuItem": "Sincronizar con el calendario",
+    "title": "Sincronizar con el calendario",
+    "explain": "Rumbo pone las reservas, el alojamiento, las paradas con hora y los días de este viaje en el calendario que elijas y los mantiene al día.",
+    "comesBack": "Los cambios de hora que hagas en tu calendario vuelven al viaje; antes de quitar algo te preguntamos.",
+    "viewerNote": "Puedes ver este viaje. Los cambios en tu calendario no se guardan en el viaje.",
+    "offline": "Estás sin conexión. Activa o desactiva la sincronización cuando vuelvas a tener conexión.",
+    "noAccount": "Conecta primero un calendario y vuelve aquí para activarlo en este viaje.",
+    "settingsLink": "Conectar un calendario en Ajustes",
+    "calendar": "Calendario",
+    "switch": "Sincronizar este viaje",
+    "changeHint": "Para usar otro calendario, desactiva primero la sincronización.",
+    "calendarsError": "No se pudieron cargar tus calendarios.",
+    "removing": "Quitando los eventos de Rumbo de tu calendario. Tardará un momento.",
+    "lastSynced": "Última sincronización: {{time}}",
+    "notSyncedYet": "Aún sin sincronizar. La primera sincronización empieza enseguida.",
+    "close": "Cerrar",
+    "loading": "Cargando tu configuración del calendario."
   }
 }

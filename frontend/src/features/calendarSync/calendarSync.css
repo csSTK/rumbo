@@ -46,3 +46,72 @@
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
 }
+
+.trip-calendar__link {
+  align-self: flex-start;
+  color: var(--color-accent);
+  font-size: var(--text-body-size);
+  font-weight: var(--text-label-weight);
+}
+
+.trip-calendar__switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: var(--size-touch);
+  cursor: pointer;
+}
+
+.trip-calendar__switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: var(--size-touch);
+  height: var(--space-10);
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  cursor: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.trip-calendar__switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: calc(var(--space-10) - var(--space-1) * 2);
+  height: calc(var(--space-10) - var(--space-1) * 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-on-accent);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.trip-calendar__switch:checked {
+  background: var(--color-accent);
+}
+
+.trip-calendar__switch:checked::after {
+  transform: translateX(calc(var(--size-touch) - var(--space-10)));
+}
+
+.trip-calendar__switch:disabled,
+.trip-calendar__switch:checked:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.trip-calendar__switch:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-calendar__switch,
+  .trip-calendar__switch::after {
+    transition: none;
+  }
+}

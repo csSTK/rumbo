@@ -48,5 +48,24 @@
     "icloud": "iCloud : appleid.apple.com, Connexion et sécurité, Mots de passe pour app. Serveur : https://caldav.icloud.com",
     "nextcloud": "Nextcloud : Paramètres, Sécurité, Appareils et sessions, créer un mot de passe d’application. Serveur : https://ton-serveur/remote.php/dav",
     "fastmail": "Fastmail : Réglages, Confidentialité et sécurité, Intégrations, Nouveau mot de passe d’application (CalDAV). Serveur : https://caldav.fastmail.com"
+  },
+  "trip": {
+    "menuItem": "Synchroniser avec l’agenda",
+    "title": "Synchroniser avec l’agenda",
+    "explain": "Rumbo place les réservations, l’hébergement, les étapes horaires et les jours de ce voyage dans l’agenda que tu choisis et les tient à jour.",
+    "comesBack": "Les changements d’heure que tu fais dans ton agenda reviennent dans le voyage ; pour une suppression, on te demande d’abord.",
+    "viewerNote": "Tu peux consulter ce voyage. Les modifications faites dans ton agenda ne sont pas enregistrées dans le voyage.",
+    "offline": "Tu es hors ligne. Active ou désactive la synchronisation quand tu es de nouveau en ligne.",
+    "noAccount": "Connecte d’abord un agenda, puis reviens ici pour l’activer pour ce voyage.",
+    "settingsLink": "Connecter un agenda dans les Réglages",
+    "calendar": "Agenda",
+    "switch": "Synchroniser ce voyage",
+    "changeHint": "Pour utiliser un autre agenda, désactive d’abord la synchronisation.",
+    "calendarsError": "Impossible de charger tes agendas.",
+    "removing": "Suppression des événements Rumbo de ton agenda. Cela prend un instant.",
+    "lastSynced": "Dernière synchronisation : {{time}}",
+    "notSyncedYet": "Pas encore synchronisé. La première synchronisation démarre bientôt.",
+    "close": "Fermer",
+    "loading": "Chargement de tes réglages d’agenda."
   }
 }

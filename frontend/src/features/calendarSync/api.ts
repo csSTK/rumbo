@@ -36,3 +36,47 @@ export async function startGoogle(): Promise<string> {
 export function disconnectCalendar(): Promise<void> {
   return apiFetch<void>('/me/calendar-account', { method: 'DELETE' })
 }
+
+/** One calendar of the connected account (`GET /api/me/calendar-account/calendars`). */
+export interface CalendarInfo {
+  id: string
+  name: string
+  primary: boolean
+  writable: boolean
+  timezone: string | null
+}
+
+export const calendarListQuery = queryOptions({
+  queryKey: ['calendar-account', 'calendars'],
+  queryFn: () => apiFetch<CalendarInfo[]>('/me/calendar-account/calendars'),
+})
+
+/** `GET /api/trips/{id}/calendar-link`: the caller's own link; the rest is null without one. */
+export interface CalendarLink {
+  enabled: boolean
+  calendar_id: string | null
+  calendar_name: string | null
+  /** `removing` while the push job still deletes the events of a disabled link. */
+  status: 'active' | 'removing' | null
+  last_pushed_at: string | null
+  last_pulled_at: string | null
+}
+
+export const calendarLinkKey = (tripId: string) => ['calendar-link', tripId] as const
+
+export const calendarLinkQuery = (tripId: string) =>
+  queryOptions({
+    queryKey: calendarLinkKey(tripId),
+    queryFn: () => apiFetch<CalendarLink>(`/trips/${tripId}/calendar-link`),
+  })
+
+export function enableCalendarLink(tripId: string, calendarId: string): Promise<CalendarLink> {
+  return apiFetch<CalendarLink>(`/trips/${tripId}/calendar-link`, {
+    method: 'PUT',
+    body: JSON.stringify({ calendar_id: calendarId }),
+  })
+}
+
+export function disableCalendarLink(tripId: string): Promise<void> {
+  return apiFetch<void>(`/trips/${tripId}/calendar-link`, { method: 'DELETE' })
+}

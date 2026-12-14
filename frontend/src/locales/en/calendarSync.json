@@ -48,5 +48,24 @@
     "icloud": "iCloud: appleid.apple.com, Sign-In and Security, App-Specific Passwords. Server: https://caldav.icloud.com",
     "nextcloud": "Nextcloud: Settings, Security, Devices and sessions, create an app password. Server: https://your-server/remote.php/dav",
     "fastmail": "Fastmail: Settings, Privacy and Security, Integrations, New app password (CalDAV). Server: https://caldav.fastmail.com"
+  },
+  "trip": {
+    "menuItem": "Sync to calendar",
+    "title": "Sync to calendar",
+    "explain": "Rumbo puts this trip's bookings, lodging, timed stops and days into the calendar you pick, and keeps them up to date.",
+    "comesBack": "Time changes you make in your calendar come back to the trip; removals ask you first.",
+    "viewerNote": "You can view this trip. Changes in your calendar are not saved to the trip.",
+    "offline": "You're offline. Turn calendar sync on or off when you're back online.",
+    "noAccount": "Connect a calendar first, then come back here to switch it on for this trip.",
+    "settingsLink": "Connect a calendar in Settings",
+    "calendar": "Calendar",
+    "switch": "Sync this trip",
+    "changeHint": "To use another calendar, turn sync off first.",
+    "calendarsError": "Could not load your calendars.",
+    "removing": "Removing Rumbo's events from your calendar. This takes a moment.",
+    "lastSynced": "Last synced {{time}}",
+    "notSyncedYet": "Not synced yet. The first sync runs shortly.",
+    "close": "Close",
+    "loading": "Loading your calendar settings."
   }
 }

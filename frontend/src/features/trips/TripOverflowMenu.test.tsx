@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -150,9 +151,11 @@ describe('TripOverflowMenu', () => {
     await userEvent.keyboard('{ArrowDown}') // the disabled calendar item is skipped
     expect(screen.getByRole('menuitem', { name: 'Subscribe to calendar' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Sync to calendar' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
     expect(members).toHaveFocus()
     await userEvent.keyboard('{ArrowUp}')
-    expect(screen.getByRole('menuitem', { name: 'Subscribe to calendar' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Sync to calendar' })).toHaveFocus()
   })
 
   it('closes on Escape and returns focus to the trigger', async () => {
@@ -275,4 +278,23 @@ describe('TripOverflowMenu Import a plan', () => {
     await userEvent.click(await renderMenu({ onImportPlan: () => {}, language: 'de' }))
     expect(screen.getByRole('menuitem', { name: 'Plan importieren' })).toBeInTheDocument()
   })
+})
+
+describe('TripOverflowMenu calendar sync', () => {
+  for (const [role, sections] of [['owner', false], ['editor', true], ['viewer', false], ['viewer', true]] as const) {
+    it(`offers Sync to calendar to a ${role} (${sections ? 'phone' : 'desktop'}) and opens the sheet`, async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+      await seedItinerary({ ...trip, role }, role, [])
+      await renderWithI18n(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <TripOverflowMenu tripId={TRIP_ID} selectedDayId={null} isOwner={role === 'owner'} online onShare={() => {}} sections={sections} />
+        </QueryClientProvider>,
+        { language: 'en' },
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Sync to calendar' }))
+      expect(await screen.findByRole('dialog', { name: 'Sync to calendar' })).toBeInTheDocument()
+      vi.unstubAllGlobals()
+    })
+  }
 })
