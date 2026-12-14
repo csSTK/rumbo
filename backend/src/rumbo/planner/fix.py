@@ -27,7 +27,7 @@ from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, Message
 from rumbo.planner import runs, service
 from rumbo.planner.models import PlannerRun
-from rumbo.planner.prompts import untrusted
+from rumbo.planner.prompts import opening_hours_hint, untrusted
 from rumbo.planner.schemas import MAX_FIX_OPS, FeasibilityProposal, FixRequest
 from rumbo.planner.wording import ask
 from rumbo.trips.absences import absent_names_by_day
@@ -162,6 +162,7 @@ def _user_turn(
     days: list[_DayRow],
     stops: list[_StopRow],
     holidays: dict[int, list[dict[str, str]]] | None = None,
+    code: str = "",
 ) -> str:
     data = {
         "issue": issue_message,
@@ -185,7 +186,9 @@ def _user_turn(
             for i, d in enumerate(days)
         ],
     }
-    return f"Issue and trip (data):\n{untrusted(json.dumps(data, ensure_ascii=False))}"
+    hint = opening_hours_hint([code])
+    out = f"Issue and trip (data):\n{untrusted(json.dumps(data, ensure_ascii=False))}"
+    return f"{out}\n\n{hint}" if hint else out
 
 
 def build_proposal(
@@ -248,7 +251,11 @@ async def propose_fix(
     holidays = await _day_holidays(db, access.trip, days)
     request = LlmRequest(
         system=SYSTEM_PROMPT,
-        messages=[Message(role="user", content=_user_turn(issue.message, days, stops, holidays))],
+        messages=[
+            Message(
+                role="user", content=_user_turn(issue.message, days, stops, holidays, issue.code)
+            )
+        ],
         response_schema=LlmFix,
         max_tokens=MAX_TOKENS,
         effort="low",

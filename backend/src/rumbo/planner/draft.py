@@ -54,7 +54,13 @@ from rumbo.planner import service as planner_service
 from rumbo.planner import transport as tr
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
 from rumbo.planner.plausibility import Destination, check_place
-from rumbo.planner.prompts import SYSTEM_PROMPT, repair_turn, user_turn, with_language
+from rumbo.planner.prompts import (
+    OPENING_HOURS_CODES,
+    SYSTEM_PROMPT,
+    repair_turn,
+    user_turn,
+    with_language,
+)
 from rumbo.planner.schemas import (
     DraftDay,
     DraftIssue,
@@ -79,7 +85,7 @@ MAX_GEOCODE_CALLS = 80
 MAX_ROUTE_CALLS = 120
 MAX_LODGING_SEARCHES = 20  # lodging name searches per draft (the repair round shares them)
 MAX_REPAIR_ROUNDS = 1
-REPAIR_CODES = frozenset({"stop_outside_presence"})  # warnings that still trigger the repair
+REPAIR_CODES = frozenset({"stop_outside_presence"}) | OPENING_HOURS_CODES  # trigger the repair
 MAX_ISSUES = 200  # DraftProposal.issues limit
 MAX_ASSUMPTIONS = 50  # DraftProposal.assumptions limit
 MAX_RUNNING_DRAFTS = 2  # per user and trip

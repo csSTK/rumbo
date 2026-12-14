@@ -964,3 +964,40 @@ async def test_unknown_destination_country_is_omitted_from_the_prompt(  # type: 
     assert isinstance(user, str)
     assert "country_code" not in user.split("User request")[0].split("destination", 1)[1][:200]
     assert "ZZ" not in user
+
+
+class _ShortHoursGeocoder(FakeGeocoder):
+    """Every hit is open daily 09:00-17:00."""
+
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+        found = await super().search(query, near, bbox, scope, lang)
+        return [dataclasses.replace(p, opening_hours="Mo-Su 09:00-17:00") for p in found]
+
+
+def test_repair_codes_include_the_opening_hours_warnings_but_not_opens_later() -> None:
+    assert {"closes_during_visit", "closed_all_day"} <= draft_mod.REPAIR_CODES
+    assert "opens_later" not in draft_mod.REPAIR_CODES
+
+
+async def test_closes_during_visit_runs_one_repair_round_naming_stop_and_closing_time(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm, extra=DATES)
+    # arrives 16:30, visit 60 min: the stop closes at 17:00 in the middle of it
+    same = reply(draft_json(days=2, arrival_time="16:30"))
+    llm.script = [same, same]
+    run = await _run(db_session, job, _ShortHoursGeocoder(), FakeRouter(), rid)
+    assert [i.code for i in _proposal(run).issues if i.code == "closes_during_visit"]
+    assert len(llm.requests) == 2  # exactly one repair round
+    turn = str(llm.requests[1].messages[2].content)
+    assert "closes_during_visit" in turn and "Sight a0" in turn and "17:00" in turn
+    assert "move the visit earlier" in turn
+
+
+async def test_no_opening_hours_hint_in_the_repair_turn_without_such_an_issue(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.repeat = reply(draft_json())
+    await _run(db_session, job, FakeGeocoder(missing=("Sight a1",)), FakeRouter(), rid)
+    assert "move the visit earlier" not in str(llm.requests[1].messages[2].content)
