@@ -1,8 +1,9 @@
-"""Calendar sync tables: one connected calendar account per user and short-lived OAuth states.
+"""Calendar sync tables: one connected calendar account per user, short-lived OAuth states and
+one calendar link per member and trip.
 
-Neither table is trip data: no sync columns, never synced, exported or sent to AI. Secrets
-(Google tokens, the CalDAV password, the PKCE code verifier) are stored only as `SecretCipher`
-tokens; `hint` is display-only and never secret.
+None of them is synced, exported or sent to AI. Secrets (Google tokens, the CalDAV password, the
+PKCE code verifier) are stored only as `SecretCipher` tokens; `hint` is display-only and never
+secret. A link names the external calendar a trip is pushed to; it holds no event content.
 """
 
 import uuid
@@ -24,6 +25,7 @@ from rumbo.common.db import Base, IdTimestampMixin
 
 PROVIDERS = ("google", "caldav")
 ACCOUNT_STATUSES = ("active", "reconnect_needed", "disconnecting")
+LINK_STATUSES = ("active", "removing")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -72,3 +74,38 @@ class CalendarOAuthState(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class TripCalendarLink(IdTimestampMixin, Base):
+    """A member's external calendar that one trip is pushed to (one per member and trip)."""
+
+    __tablename__ = "trip_calendar_links"
+    __table_args__ = (
+        UniqueConstraint("trip_id", "user_id", name="uq_trip_calendar_links_trip_id_user_id"),
+        CheckConstraint(_in("status", LINK_STATUSES), name="status"),
+    )
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE", name="fk_trip_calendar_links_trip_id_trips")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_trip_calendar_links_user_id_users"),
+        index=True,
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(
+            "calendar_accounts.id",
+            ondelete="CASCADE",
+            name="fk_trip_calendar_links_account_id_calendar_accounts",
+        ),
+        index=True,
+    )
+    # Provider calendar id (Google) or CalDAV calendar URL.
+    calendar_id: Mapped[str] = mapped_column(Text)
+    # Display only.
+    calendar_name: Mapped[str | None] = mapped_column(Text, default=None)
+    status: Mapped[str] = mapped_column(String(24), default="active", server_default="active")
+    # Google syncToken or CalDAV ctag; null = no change feed yet.
+    sync_token: Mapped[str | None] = mapped_column(Text, default=None)
+    last_pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    last_pulled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

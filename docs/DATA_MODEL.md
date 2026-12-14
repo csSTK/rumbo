@@ -698,9 +698,9 @@ One computed Where I've been result per user (migration 0072; model in `visited/
 
 `GET /api/me/visited` returns the stored payload while the fingerprint matches, and otherwise recomputes and upserts the row. The device keeps its own copy in Dexie meta (`visited`) for offline reading.
 
-### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`)
+### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`, `trip_calendar_links`)
 
-Two-way calendar sync (migration 0075; models in `calendar_sync/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
+Two-way calendar sync (migrations 0075 and 0076; models in `calendar_sync/models.py`). None of these tables has sync columns; they are never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
 
 `calendar_accounts`: one connected calendar per user.
 
@@ -727,6 +727,21 @@ Two-way calendar sync (migration 0075; models in `calendar_sync/models.py`). Not
 | code_verifier_encrypted | text | SecretCipher token of the PKCE verifier |
 | created_at, expires_at | timestamptz | |
 | used_at | timestamptz | set when the callback consumed the state |
+
+`trip_calendar_links`: the external calendar one member pushes one trip to (migration 0076; models in `calendar_sync/models.py`). Not synced, online only, never exported or sent to AI; it holds no event content.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| trip_id | uuid | FK trips ON DELETE CASCADE; unique together with `user_id` (one link per member and trip) |
+| user_id | uuid | FK users ON DELETE CASCADE, indexed |
+| account_id | uuid | FK calendar_accounts ON DELETE CASCADE, indexed |
+| calendar_id | text | provider calendar id (Google) or CalDAV calendar URL |
+| calendar_name | text | display only, nullable |
+| status | varchar(24) | CHECK `active` or `removing`; default `active` |
+| sync_token | text | Google syncToken or CalDAV ctag; null = no change feed yet |
+| last_pushed_at, last_pulled_at | timestamptz | null = never |
+| created_at, updated_at | timestamptz | |
 
 ## Offline and sync
 
