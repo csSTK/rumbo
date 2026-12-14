@@ -129,6 +129,20 @@ class Settings(BaseSettings):
     # opentransportdata.swiss (OJP 2.0, Switzerland): Bearer token.
     swiss_api_key: SecretStr | None = Field(default=None, validation_alias="RUMBO_SWISS_API_KEY")
 
+    # Calendar sync (rumbo-rmh). Google Calendar needs all three; CalDAV needs nothing here.
+    google_calendar_client_id: str | None = Field(
+        default=None, validation_alias="GOOGLE_CALENDAR_CLIENT_ID"
+    )
+    google_calendar_client_secret: SecretStr | None = Field(
+        default=None, validation_alias="GOOGLE_CALENDAR_CLIENT_SECRET"
+    )
+    calendar_oauth_redirect_url: str | None = Field(
+        default=None, validation_alias="CALENDAR_OAUTH_REDIRECT_URL"
+    )
+    # Calendar provider requests per minute per connected account (push and pull share it).
+    calendar_sync_account_rate_limit: int = Field(
+        default=30, gt=0, validation_alias="CALENDAR_SYNC_ACCOUNT_RATE_LIMIT"
+    )
     # Overpass API (OpenStreetMap) for POI search; public data, no key. Self-hosters can
     # point this at their own instance.
     overpass_url: str = Field(
@@ -409,6 +423,17 @@ class Settings(BaseSettings):
             return True
         address = email.strip().lower()
         return address in entries or f"@{address.rpartition('@')[2]}" in entries
+
+    @property
+    def google_calendar_enabled(self) -> bool:
+        """Google Calendar sync is offered only when client id, secret and redirect URL are set."""
+        secret = self.google_calendar_client_secret
+        return bool(
+            self.google_calendar_client_id
+            and self.calendar_oauth_redirect_url
+            and secret is not None
+            and secret.get_secret_value()
+        )
 
     @property
     def user_storage_quota_bytes(self) -> int:
