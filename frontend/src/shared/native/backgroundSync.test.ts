@@ -43,7 +43,7 @@ async function queueChange() {
 function nativeWindow(on: boolean, origin = 'localhost') {
   vi.stubGlobal('Capacitor', undefined)
   ;(window as unknown as { Capacitor?: unknown }).Capacitor = on ? { isNativePlatform: () => true, getPlatform: () => 'android' } : undefined
-  vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, hostname: origin } as Location)
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, protocol: 'https:', port: '', hostname: origin } as Location)
 }
 
 async function register(): Promise<{ wake: Event; timeout: Event; stop: () => Promise<void> }> {

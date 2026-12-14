@@ -13,10 +13,11 @@ export function isNative(): boolean {
 /**
  * True on the bundled local origin (https://localhost on Android, capacitor://localhost on iOS), where no Rumbo
  * server is involved: the first-run screen runs here and no service worker is registered. False in browsers and on
- * the server origin.
+ * the server origin, including a debug server such as http://localhost:8080.
  */
 export function isShellOrigin(): boolean {
-  return isNative() && window.location.hostname === 'localhost'
+  const { hostname, protocol, port } = window.location
+  return isNative() && hostname === 'localhost' && port === '' && (protocol === 'https:' || protocol === 'capacitor:')
 }
 
 /** The native platform the app runs on, or null in a browser. */

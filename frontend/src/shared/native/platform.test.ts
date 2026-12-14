@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isNative, isShellOrigin } from './platform'
 
 type Win = { Capacitor?: { isNativePlatform: () => boolean } }
@@ -8,8 +8,13 @@ function mockCapacitor(native: boolean) {
   win.Capacitor = { isNativePlatform: () => native }
 }
 
+function at(protocol: string, hostname: string, port = '') {
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ protocol, hostname, port } as Location)
+}
+
 afterEach(() => {
   delete win.Capacitor
+  vi.restoreAllMocks()
 })
 
 describe('isNative', () => {
@@ -34,8 +39,21 @@ describe('isShellOrigin', () => {
     expect(isShellOrigin()).toBe(false)
   })
 
-  it('is true on the bundled local origin inside the app', () => {
+  it('is true on the bundled Android origin https://localhost', () => {
     mockCapacitor(true)
+    at('https:', 'localhost')
     expect(isShellOrigin()).toBe(true)
+  })
+
+  it('is true on the bundled iOS origin capacitor://localhost', () => {
+    mockCapacitor(true)
+    at('capacitor:', 'localhost')
+    expect(isShellOrigin()).toBe(true)
+  })
+
+  it('is false on a debug server at http://localhost:8080 inside the app', () => {
+    mockCapacitor(true)
+    at('http:', 'localhost', '8080')
+    expect(isShellOrigin()).toBe(false)
   })
 })

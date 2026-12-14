@@ -16,6 +16,7 @@ import { App } from './App'
 const win = window as unknown as { Capacitor?: { isNativePlatform: () => boolean } }
 afterEach(() => {
   delete win.Capacitor
+  vi.restoreAllMocks()
 })
 
 describe('App', () => {
@@ -27,7 +28,7 @@ describe('App', () => {
 
   it('shows only the server screen on the bundled origin of the native app', () => {
     win.Capacitor = { isNativePlatform: () => true }
-    // jsdom's origin is http://localhost:3000, so the hostname is localhost like the shell origin.
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ protocol: 'https:', hostname: 'localhost', port: '' } as Location)
     render(<App />)
     expect(screen.getByText('server setup')).toBeInTheDocument()
     expect(screen.queryByText('router')).not.toBeInTheDocument()

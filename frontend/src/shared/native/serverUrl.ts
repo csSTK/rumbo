@@ -14,7 +14,9 @@ function normalize(value: string): string | null {
     return null
   }
   const ok = url.protocol === 'https:' || (url.protocol === 'http:' && CLEARTEXT_HOSTS.has(url.hostname))
-  return ok && url.hostname ? url.origin : null
+  // https://localhost (no port) is the bundled app's own origin, never a server.
+  const bundled = url.protocol === 'https:' && url.hostname === 'localhost' && url.port === ''
+  return ok && url.hostname && !bundled ? url.origin : null
 }
 
 async function preferences() {

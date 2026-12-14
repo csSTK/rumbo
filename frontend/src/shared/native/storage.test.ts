@@ -4,7 +4,7 @@ import { PERSIST_ASKED_KEY, requestPersistentStorage } from './storage'
 type Cap = { isNativePlatform: () => boolean }
 const setNative = (native: boolean, host = 'rumbo.example.com') => {
   ;(window as unknown as { Capacitor?: Cap }).Capacitor = native ? { isNativePlatform: () => true } : undefined
-  vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname: host } as Location)
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname: host, protocol: 'https:', port: '' } as Location)
 }
 const setStorage = (persist: () => Promise<boolean>, persisted: () => Promise<boolean> = async () => false) => {
   Object.defineProperty(navigator, 'storage', { value: { persist, persisted }, configurable: true })

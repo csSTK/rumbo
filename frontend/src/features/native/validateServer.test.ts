@@ -75,6 +75,10 @@ describe('validateServer', () => {
     expect(await validateServer('http://10.0.2.2')).toEqual({ ok: false, error: 'insecure' })
   })
 
+  it('rejects https://localhost without a port: it is the bundled origin', async () => {
+    expect(await validateServer('https://localhost')).toEqual({ ok: false, error: 'invalid' })
+  })
+
   it('rejects http to 127.0.0.1 and localhost.evil.com even in a debug build', async () => {
     info.value = { platform: 'android', debuggable: true, allowedDomains: [] }
     expect(await validateServer('http://127.0.0.1')).toEqual({ ok: false, error: 'insecure' })

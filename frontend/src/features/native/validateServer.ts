@@ -46,6 +46,8 @@ export function parseServerInput(input: string, info: ShellInfo): ServerCheck {
   const host = url.hostname
   if (!host || !/^[a-z0-9.-]+$/.test(host)) return { ok: false, error: 'invalid' }
   if (url.port === '0') return { ok: false, error: 'invalid' }
+  // https://localhost without a port is the bundled app's own origin, not a server.
+  if (url.protocol === 'https:' && host === 'localhost' && url.port === '') return { ok: false, error: 'invalid' }
   if (url.protocol === 'http:') {
     const cleartextHosts = info.platform === 'ios' ? ['localhost'] : ['localhost', '10.0.2.2']
     if (!info.debuggable || !cleartextHosts.includes(host)) return { ok: false, error: 'insecure' }
