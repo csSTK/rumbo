@@ -86,7 +86,7 @@ the new PNGs. The map canvas is hidden, dates and animations are fixed.
 
 ## Secrets
 
-Never commit `.env`; it is git-ignored. Users' AI API keys , document vault files and booking attachments are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded files unreadable. Vault files and booking attachments live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
+Never commit `.env`; it is git-ignored. Users' AI API keys, calendar account credentials (OAuth tokens, CalDAV app passwords), document vault files and booking attachments are encrypted with `RUMBO_SECRET_KEY`, so losing that key makes stored keys and uploaded files unreadable. Vault files and booking attachments live in `RUMBO_STORAGE_DIR` (default `backend/storage`, git-ignored; uploads up to `RUMBO_DOCUMENT_MAX_BYTES`, default 10 MB): back it up together with the database and the secret key.
 
 ## Behind a reverse proxy
 
@@ -161,6 +161,37 @@ The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-com
 ## Public transport (optional Transitous)
 
 City trips can plan public-transport legs through a MOTIS 2 API. It is off until you set `TRANSIT_CONTACT` to an email address or an http(s) URL where the operator can be reached; it is sent in the `User-Agent` (`Rumbo/<version> (<contact>)`). `TRANSIT_URL` defaults to the public Transitous instance (`https://api.transitous.org`), a community service for non-commercial open-source use and light load: check its terms before enabling, or point `TRANSIT_URL` at your own MOTIS. `TRANSIT_TIMEOUT` (default 10 s) caps each request, and `TRANSIT_SOURCES_URL` (default `https://transitous.org/sources`) is the data-source page for attribution. To keep the load light, plans are loaded only when a user asks for one, cached on the server per leg and 5-minute slot for 15 minutes, limited per user (`TRANSIT_RATE_LIMIT`, default 10 per minute) and capped for the whole instance (`TRANSIT_DAILY_LIMIT`, default 600 upstream requests per 24 h, below Transitous' 720 guidance). Without `TRANSIT_CONTACT` the app still offers the 'Take transit' Google Maps link on every city-trip leg.
+
+## Calendar sync (optional Google Calendar and CalDAV)
+
+Each user can connect one calendar account in Settings and turn on 'Sync to calendar' per trip: transport bookings, lodging check-in and check-out, timed stops and one all-day event per day appear in that calendar, and a moved timed stop event moves the stop back in Rumbo. Nothing is needed for CalDAV: any CalDAV server works with an app password. Google needs an OAuth client of your own (the instance does not share one). Without the Google settings the Google option is hidden and CalDAV still works.
+
+**Google Calendar setup (once per instance):**
+
+1. In the [Google Cloud Console](https://console.cloud.google.com) pick or create a project and enable the **Google Calendar API** (APIs & Services → Library).
+2. Configure the **OAuth consent screen** and add the scopes `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/calendar.calendarlist.readonly`. While the app is in **Testing** mode only the test users you list can connect, and Google expires their refresh tokens after 7 days, so they reconnect weekly. Publishing the app beyond your test users is your decision as operator and needs Google's verification for these scopes.
+3. Under Credentials create an **OAuth client ID** of type **Web application**. Under **Authorized redirect URIs** add exactly the value of `CALENDAR_OAUTH_REDIRECT_URL`, which must point at the backend callback of your public URL:
+
+   ```
+   https://rumbo.example.com/api/me/calendar-account/google/callback
+   ```
+
+   For local development use `http://localhost:5173/api/me/calendar-account/google/callback` (the Vite dev server forwards `/api`).
+4. In `.env` set the three values and restart the API and the worker (both read them):
+
+   ```bash
+   GOOGLE_CALENDAR_CLIENT_ID=<client id>.apps.googleusercontent.com
+   GOOGLE_CALENDAR_CLIENT_SECRET=<client secret>
+   CALENDAR_OAUTH_REDIRECT_URL=https://rumbo.example.com/api/me/calendar-account/google/callback
+   ```
+
+   Google is offered only when all three are set. The redirect URL must match the Google console character for character, and it must be `https://` on any public instance (sign-in cookies are `Secure`).
+
+The Google callback carries a one-time authorization code and a state value in its query string, so give it the same proxy treatment as the magic-link URLs (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+
+**CalDAV (iCloud, Nextcloud, Fastmail and others):** create an app password in your provider's account security settings (iCloud calls them app-specific passwords, Nextcloud and Fastmail list them under security or integrations) and connect with the CalDAV server or calendar URL the provider documents, your username and that app password. Use an app password, never your main password. Rumbo checks the login by listing the account's calendars before it saves anything. The password is encrypted with `RUMBO_SECRET_KEY` like the AI keys; only the host appears in the app.
+
+`CALENDAR_SYNC_ACCOUNT_RATE_LIMIT` (default 30) caps provider requests per minute for each connected account, shared by the push and the pull jobs. Both jobs run in the worker, so it must be running for sync to happen.
 
 ## Production deployment
 
