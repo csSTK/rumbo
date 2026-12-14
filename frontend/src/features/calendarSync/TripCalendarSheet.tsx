@@ -18,6 +18,8 @@ import {
 } from './api'
 import './calendarSync.css'
 
+const POLL_MS = 4000
+
 /**
  * Trip menu → Sync to calendar: pick one of my calendars and switch this trip's events on or off.
  * Every member manages only their own link. Online only. Rendered in a portal so a glass ancestor
@@ -33,7 +35,12 @@ export function TripCalendarSheet({ tripId, viewer, onClose }: { tripId: string;
   const account = useQuery(calendarAccountQuery)
   const connected = account.data?.status === 'active'
   const calendars = useQuery({ ...calendarListQuery, enabled: connected && online })
-  const link = useQuery({ ...calendarLinkQuery(tripId), enabled: account.data !== undefined })
+  const link = useQuery({
+    ...calendarLinkQuery(tripId),
+    enabled: account.data !== undefined,
+    // Turning sync off finishes in the worker: look again until the link is gone.
+    refetchInterval: (q) => (online && q.state.data?.status === 'removing' ? POLL_MS : false),
+  })
   const [picked, setPicked] = useState<string | null>(null)
 
   const writable = (calendars.data ?? []).filter((c) => c.writable)

@@ -11,11 +11,14 @@ import '../settings/settings.css'
 import '../auth/sign-out.css'
 import './calendarSync.css'
 
-const RESULTS = ['connected', 'denied', 'error'] as const
+const RESULTS = ['connected', 'denied', 'scope_missing', 'already_connected', 'failed'] as const
+const POLL_MS = 4000
 type Result = (typeof RESULTS)[number]
 
 function asResult(value: unknown): Result | null {
-  return RESULTS.find((r) => r === value) ?? null
+  if (typeof value !== 'string' || value === '') return null
+  // Any code this page does not know shows the generic failure.
+  return RESULTS.find((r) => r === value) ?? 'failed'
 }
 
 /** Settings → Calendar sync: connect Google or CalDAV, see the hint and status, disconnect. Online only. */
@@ -30,7 +33,11 @@ export function CalendarAccountPage() {
     if (search.result !== undefined) void navigate({ to: '/settings/calendar', search: {}, replace: true })
   }, [search.result, navigate])
 
-  const { data, isPending, isError, refetch } = useQuery(calendarAccountQuery)
+  const { data, isPending, isError, refetch } = useQuery({
+    ...calendarAccountQuery,
+    // A disconnect finishes in the worker: look again until the account is gone.
+    refetchInterval: (q) => (online && q.state.data?.status === 'disconnecting' ? POLL_MS : false),
+  })
 
   return (
     <section className="settings" aria-busy={isPending && online}>

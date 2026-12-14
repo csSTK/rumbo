@@ -9,7 +9,9 @@
   "result": {
     "connected": "Dein Kalender ist verbunden.",
     "denied": "Du hast den Zugriff nicht erlaubt, deshalb wurde nichts verbunden.",
-    "error": "Der Kalender konnte nicht verbunden werden. Versuche es erneut."
+    "scope_missing": "Erlaube beim Verbinden den Kalenderzugriff, damit Rumbo Termine hinzufügen kann.",
+    "already_connected": "Es ist bereits ein Kalender verbunden. Trenne ihn zuerst, um einen anderen zu verbinden.",
+    "failed": "Der Kalender konnte nicht verbunden werden. Versuche es erneut."
   },
   "connectedHeading": "Verbundener Kalender",
   "provider": {

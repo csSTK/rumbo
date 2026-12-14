@@ -180,6 +180,37 @@ describe('CalendarAccountPage', () => {
     expect(await screen.findByText(/didn't allow access/)).toBeInTheDocument()
   })
 
+  it.each([
+    ['scope_missing', /Allow calendar access/],
+    ['already_connected', /calendar is already connected/],
+    ['failed', /didn't work/],
+    ['something_new', /didn't work/],
+  ])('shows a banner for the OAuth result %s', async (code, text) => {
+    serve(NONE)
+    const router = await renderPage(`/settings/calendar?result=${code}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+  })
+
+  it('polls the account while it is disconnecting and shows the result', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let calls = 0
+      serve(CALDAV, {
+        'GET /me/calendar-account': () => (++calls < 2 ? { ...CALDAV, status: 'disconnecting' } : NONE),
+      })
+      await renderPage()
+      expect(await screen.findByText('Disconnecting')).toBeInTheDocument()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(await screen.findByLabelText('Server URL')).toBeInTheDocument()
+      expect(calls).toBeGreaterThanOrEqual(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('disables the actions and says so while offline', async () => {
     serve(NONE)
     await renderPage()

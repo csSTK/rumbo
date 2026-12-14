@@ -9,7 +9,9 @@
   "result": {
     "connected": "Tu calendario está conectado.",
     "denied": "No permitiste el acceso, así que no se conectó nada.",
-    "error": "No se pudo conectar tu calendario. Inténtalo de nuevo."
+    "scope_missing": "Permite el acceso al calendario al conectar, para que Rumbo pueda añadir eventos.",
+    "already_connected": "Ya hay un calendario conectado. Desconéctalo primero para conectar otro.",
+    "failed": "No se pudo conectar tu calendario. Inténtalo de nuevo."
   },
   "connectedHeading": "Calendario conectado",
   "provider": {

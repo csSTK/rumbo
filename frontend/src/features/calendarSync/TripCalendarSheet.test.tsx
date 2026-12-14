@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
@@ -86,6 +86,23 @@ describe('TripCalendarSheet', () => {
     await waitFor(() => expect(calls('PUT')).toHaveLength(1))
     expect(calls('PUT')[0]).toEqual([`/trips/${TRIP}/calendar-link`, { method: 'PUT', body: JSON.stringify({ calendar_id: 'cal-trips' }) }])
     expect(await screen.findByRole('switch', { name: 'Sync this trip' })).toBeChecked()
+  })
+
+  it('polls a removing link and enables the switch once it is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      serve(GOOGLE, { ...ON, status: 'removing' })
+      await renderSheet()
+      expect(await screen.findByText(/Removing Rumbo's events/)).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Sync this trip' })).toBeDisabled()
+      serve(GOOGLE, OFF)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Sync this trip' })).toBeEnabled())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('only offers writable calendars', async () => {
