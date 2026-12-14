@@ -20,6 +20,7 @@ import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
 import { OpensLaterHint } from "../hours/OpensLaterHint";
+import { useOpeningHoursFill } from "../hours/useOpeningHoursFill";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
 import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
@@ -160,6 +161,7 @@ export function DaySheet({
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const openStopKey = openStop?.id ?? null;
+  useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
