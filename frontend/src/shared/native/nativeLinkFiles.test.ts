@@ -29,6 +29,36 @@ describe('Android app link', () => {
   })
 })
 
+describe('App id', () => {
+  it('feeds the Android applicationId from RUMBO_APP_ID with the default for an empty value', () => {
+    const gradle = read('android/app/build.gradle')
+    expect(gradle).toMatch(/RUMBO_APP_ID/)
+    expect(gradle).toMatch(/applicationId rumboAppId/)
+    expect(gradle).toMatch(/\?: "app\.rumbo\.trips"/)
+    expect(gradle).toContain('namespace = "app.rumbo.trips"')
+  })
+
+  it('uses the RUMBO_APP_ID build setting as the iOS bundle id in both configurations, defaulted at project level', () => {
+    const pbxproj = read('ios/App/App.xcodeproj/project.pbxproj')
+    expect(pbxproj.match(/PRODUCT_BUNDLE_IDENTIFIER = "\$\(RUMBO_APP_ID\)";/g)).toHaveLength(2)
+    expect(pbxproj.match(/RUMBO_APP_ID = app\.rumbo\.trips;/g)).toHaveLength(2)
+  })
+
+  it('maps the iOS signing settings of the App target from RUMBO_IOS_* variables with local defaults', () => {
+    const pbxproj = read('ios/App/App.xcodeproj/project.pbxproj')
+    expect(pbxproj.match(/CODE_SIGN_STYLE = "\$\(RUMBO_IOS_CODE_SIGN_STYLE\)";/g)).toHaveLength(2)
+    expect(pbxproj.match(/DEVELOPMENT_TEAM = "\$\(RUMBO_IOS_TEAM_ID\)";/g)).toHaveLength(2)
+    expect(pbxproj.match(/PROVISIONING_PROFILE_SPECIFIER = "\$\(RUMBO_IOS_PROFILE_SPECIFIER\)";/g)).toHaveLength(2)
+    expect(pbxproj.match(/RUMBO_IOS_CODE_SIGN_STYLE = Automatic;/g)).toHaveLength(2)
+    expect(pbxproj.match(/RUMBO_IOS_TEAM_ID = "";/g)).toHaveLength(2)
+    expect(pbxproj.match(/RUMBO_IOS_PROFILE_SPECIFIER = "";/g)).toHaveLength(2)
+  })
+
+  it('treats an empty RUMBO_APP_ID as the default in the Capacitor config', () => {
+    expect(read('capacitor.config.ts')).toContain("process.env.RUMBO_APP_ID || 'app.rumbo.trips'")
+  })
+})
+
 describe('iOS associated domains', () => {
   const entitlements = read('ios/App/App/App.entitlements')
   const pbxproj = read('ios/App/App.xcodeproj/project.pbxproj')

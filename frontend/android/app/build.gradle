@@ -11,11 +11,14 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 // environment variable of the same name. The default is a reserved placeholder host that never verifies.
 def rumboAppLinkHost = (project.findProperty("RUMBO_APP_LINK_HOST") ?: System.getenv("RUMBO_APP_LINK_HOST") ?: "rumbo.invalid").toString()
 
+// Application id of the app (also the Capacitor appId): -PRUMBO_APP_ID=... or the environment variable; empty means the default.
+def rumboAppId = (project.findProperty("RUMBO_APP_ID") ?: System.getenv("RUMBO_APP_ID") ?: "").toString().trim() ?: "app.rumbo.trips"
+
 android {
     namespace = "app.rumbo.trips"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.rumbo.trips"
+        applicationId rumboAppId
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"
