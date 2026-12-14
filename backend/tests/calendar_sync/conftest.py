@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import pytest
 from pydantic import SecretStr
@@ -7,10 +8,19 @@ from rumbo.calendar_sync.router import get_providers
 from rumbo.integrations.calendar.base import CalendarError, CalendarInfo, CalendarProvider
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
 from rumbo.integrations.calendar.google import SCOPES, GoogleTokens
+from tests.bookings.conftest import maker
 from tests.trips.conftest import Actor, mailer, make_actor, settings
 
 # Re-exported so pytest finds the trip fixtures (signed-in actors, fake mailer, settings) here.
-__all__ = ["Actor", "FakeGoogleOAuth", "FakeProviders", "mailer", "make_actor", "settings"]
+__all__ = [
+    "Actor",
+    "FakeGoogleOAuth",
+    "FakeProviders",
+    "maker",
+    "mailer",
+    "make_actor",
+    "settings",
+]
 
 
 class FakeGoogleOAuth:
@@ -37,11 +47,13 @@ class FakeGoogleOAuth:
 class FakeProviders:
     """Stands in for `CalendarProviders`: no network, one shared fake calendar per provider."""
 
-    def __init__(self, *, google: bool = True) -> None:
+    def __init__(
+        self, *, google: bool = True, flavor: Literal["google", "caldav"] = "google"
+    ) -> None:
         self.google_enabled = google
         self.oauth = FakeGoogleOAuth()
         self.calendar = FakeCalendarProvider(
-            [CalendarInfo(id="me@example.com", name="Me", primary=True)]
+            [CalendarInfo(id="me@example.com", name="Me", primary=True)], flavor=flavor
         )
         self.caldav_calls: list[tuple[str, str]] = []
 
