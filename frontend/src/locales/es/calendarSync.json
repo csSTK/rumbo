@@ -1,0 +1,52 @@
+{
+  "title": "Sincronizar calendario",
+  "rowHint": "Eventos del viaje en tu calendario",
+  "intro": "Conecta tu calendario y Rumbo podrá añadir allí los eventos de tu viaje y leer los cambios de hora.",
+  "loading": "Cargando la conexión de tu calendario.",
+  "loadError": "No se pudo cargar la conexión de tu calendario.",
+  "retry": "Reintentar",
+  "offline": "Estás sin conexión. Conecta o desconecta un calendario cuando vuelvas a tener conexión.",
+  "result": {
+    "connected": "Tu calendario está conectado.",
+    "denied": "No permitiste el acceso, así que no se conectó nada.",
+    "error": "No se pudo conectar tu calendario. Inténtalo de nuevo."
+  },
+  "connectedHeading": "Calendario conectado",
+  "provider": {
+    "google": "Google Calendar",
+    "caldav": "CalDAV"
+  },
+  "statusLabel": "Estado",
+  "status": {
+    "active": "Activo",
+    "reconnect_needed": "Hay que volver a conectarlo",
+    "disconnecting": "Desconectando"
+  },
+  "reconnectText": "Rumbo perdió el acceso a este calendario. Vuelve a conectarlo para seguir sincronizando.",
+  "reconnect": "Volver a conectar",
+  "reconnectCaldav": "Volver a conectar con una contraseña de aplicación nueva",
+  "disconnect": "Desconectar",
+  "disconnectTitle": "¿Desconectar este calendario?",
+  "disconnectText": "Rumbo elimina los eventos que creó en tu calendario. Tus propios eventos no se tocan.",
+  "cancel": "Cancelar",
+  "disconnectConfirm": "Desconectar y eliminar eventos",
+  "disconnectError": "No se pudo desconectar. Inténtalo de nuevo.",
+  "googleHeading": "Google Calendar",
+  "googleText": "Inicias sesión en la página de Google. Rumbo nunca ve tu contraseña de Google.",
+  "connectGoogle": "Conectar Google",
+  "googleError": "No se pudo iniciar la conexión con Google. Inténtalo de nuevo.",
+  "caldavHeading": "Otro calendario (CalDAV)",
+  "caldavText": "Usa una contraseña de aplicación, no la contraseña de tu cuenta.",
+  "url": "URL del servidor",
+  "urlPlaceholder": "https://caldav.example.com/",
+  "username": "Nombre de usuario",
+  "password": "Contraseña de aplicación",
+  "connectCaldav": "Conectar CalDAV",
+  "connecting": "Conectando",
+  "help": {
+    "heading": "Dónde conseguir una contraseña de aplicación",
+    "icloud": "iCloud: appleid.apple.com, Inicio de sesión y seguridad, Contraseñas para apps. Servidor: https://caldav.icloud.com",
+    "nextcloud": "Nextcloud: Ajustes, Seguridad, Dispositivos y sesiones, crear una contraseña de aplicación. Servidor: https://tu-servidor/remote.php/dav",
+    "fastmail": "Fastmail: Ajustes, Privacidad y seguridad, Integraciones, Nueva contraseña de aplicación (CalDAV). Servidor: https://caldav.fastmail.com"
+  }
+}

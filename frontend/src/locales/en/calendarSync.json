@@ -1,0 +1,52 @@
+{
+  "title": "Calendar sync",
+  "rowHint": "Trip events in your calendar",
+  "intro": "Connect your calendar and Rumbo can put your trip events there and read time changes back.",
+  "loading": "Loading your calendar connection.",
+  "loadError": "Could not load your calendar connection.",
+  "retry": "Try again",
+  "offline": "You're offline. Connect or disconnect a calendar when you're back online.",
+  "result": {
+    "connected": "Your calendar is connected.",
+    "denied": "You didn't allow access, so nothing was connected.",
+    "error": "Connecting your calendar didn't work. Try again."
+  },
+  "connectedHeading": "Connected calendar",
+  "provider": {
+    "google": "Google Calendar",
+    "caldav": "CalDAV"
+  },
+  "statusLabel": "Status",
+  "status": {
+    "active": "Active",
+    "reconnect_needed": "Needs to be reconnected",
+    "disconnecting": "Disconnecting"
+  },
+  "reconnectText": "Rumbo lost access to this calendar. Connect it again to keep syncing.",
+  "reconnect": "Reconnect",
+  "reconnectCaldav": "Reconnect with a new app password",
+  "disconnect": "Disconnect",
+  "disconnectTitle": "Disconnect this calendar?",
+  "disconnectText": "Rumbo removes the events it created in your calendar. Your own events are not touched.",
+  "cancel": "Cancel",
+  "disconnectConfirm": "Disconnect and remove events",
+  "disconnectError": "Could not disconnect. Try again.",
+  "googleHeading": "Google Calendar",
+  "googleText": "You sign in on Google's page. Rumbo never sees your Google password.",
+  "connectGoogle": "Connect Google",
+  "googleError": "Could not start the Google connection. Try again.",
+  "caldavHeading": "Other calendar (CalDAV)",
+  "caldavText": "Use an app password, not your account password.",
+  "url": "Server URL",
+  "urlPlaceholder": "https://caldav.example.com/",
+  "username": "Username",
+  "password": "App password",
+  "connectCaldav": "Connect CalDAV",
+  "connecting": "Connecting",
+  "help": {
+    "heading": "Where to get an app password",
+    "icloud": "iCloud: appleid.apple.com, Sign-In and Security, App-Specific Passwords. Server: https://caldav.icloud.com",
+    "nextcloud": "Nextcloud: Settings, Security, Devices and sessions, create an app password. Server: https://your-server/remote.php/dav",
+    "fastmail": "Fastmail: Settings, Privacy and Security, Integrations, New app password (CalDAV). Server: https://caldav.fastmail.com"
+  }
+}

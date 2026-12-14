@@ -170,6 +170,9 @@ function SettingsForm({ user }: { user: CurrentUser }) {
         <Link to="/settings/ai" className="settings__row">
           <span>{t('aiSettings')}</span>
         </Link>
+        <Link to="/settings/calendar" className="settings__row">
+          <span>{t('calendarSync:title')}</span>
+        </Link>
         <Link to="/documents" className="settings__row">
           <span>{t('documents')}</span>
         </Link>
