@@ -1,6 +1,6 @@
 {
   "source": "Hand-written OSM opening_hours rules; backend values generated with opening-hours-py (the backend evaluator) and reviewed by hand; frontend values are what the hand-written TypeScript evaluator must return.",
-  "subset": "Supported by the frontend: weekday ranges and lists (Mo-Fr, Mo,We), comma-separated time ranges, 'off'/'closed', '24/7', a time range over midnight (22:00-02:00, the part after midnight belongs to the next date), 'PH off' and 'PH hh:mm-hh:mm' (PH applies only when the case's holiday flag is true; the date is then treated as that weekday), later-rule-wins with ';' and the ',' additional rule. Anything else (sunrise/sunset, month or date ranges, week numbers, 'PH' with a day offset, comments-only states like 'unknown', garbage) must give frontend 'unknown': kind 'unknown' with no intervals, or null for is_open.",
+  "subset": "Supported by the frontend: weekday ranges, also wrapping ones (Mo-Fr, Fr-Mo), and lists (Mo,We); time-only rules (10:00-18:00, every day); comma-separated time ranges; 'off'/'closed'; '24/7'; a time range over midnight (22:00-02:00, the part after midnight belongs to the next date); 'PH off' and 'PH hh:mm-hh:mm' (PH applies only when the case's holiday flag is true; the date is then treated as that weekday); later-rule-wins with ';' (a later rule that matches a date replaces everything before it for that date, including the part spilling over from the previous date's midnight wrap); the ',' additional rule (adds to the rules before it in the same ';' group, e.g. 'Mo-Fr 09:00-12:00, We 14:00-16:00'); quoted comments (\"by appointment\"), which are ignored. Anything else (sunrise/sunset, month or date ranges, week numbers, 'PH' with a day offset, comments-only states like 'unknown', an empty rule or an empty ';' part, garbage) must give frontend 'unknown': kind 'unknown' with no intervals, or null for is_open.",
   "format": "type 'is_open': evaluate at the naive local 'moment' (ISO, no zone); backend and frontend are true, false or null (null = unknown). type 'day_hours': evaluate the local 'date'; backend and frontend are {kind, intervals}: kind is 'open' (intervals = open spans clipped to the date, ascending, as [HH:MM, HH:MM] pairs, end of the date written 24:00), 'closed' (no intervals), 'always' (open the whole date, intervals [['00:00','24:00']]) or 'unknown' (no intervals). A span crossing midnight is clipped to each date. Frontend differs from backend only where the rule is unsupported.",
   "cases": [
     {
@@ -887,6 +887,482 @@
       "type": "day_hours",
       "date": "2026-12-14",
       "holiday": true,
+      "backend": {
+        "kind": "unknown",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "unknown",
+        "intervals": []
+      }
+    },
+    {
+      "name": "additional rule on a day both rules match",
+      "rule": "Mo-Fr 09:00-12:00, We 14:00-16:00",
+      "type": "day_hours",
+      "date": "2026-12-16",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "additional rule open at its own time",
+      "rule": "Mo-Fr 09:00-12:00, We 14:00-16:00",
+      "type": "is_open",
+      "moment": "2026-12-16T15:00",
+      "holiday": false,
+      "backend": true,
+      "frontend": true
+    },
+    {
+      "name": "additional rule closed between the two",
+      "rule": "Mo-Fr 09:00-12:00, We 14:00-16:00",
+      "type": "is_open",
+      "moment": "2026-12-16T13:00",
+      "holiday": false,
+      "backend": false,
+      "frontend": false
+    },
+    {
+      "name": "additional rule does not apply on another day",
+      "rule": "Mo-Fr 09:00-12:00, We 14:00-16:00",
+      "type": "is_open",
+      "moment": "2026-12-14T15:00",
+      "holiday": false,
+      "backend": false,
+      "frontend": false
+    },
+    {
+      "name": "extra time range after a comma",
+      "rule": "Mo-Fr 09:00-12:00, 14:00-16:00",
+      "type": "day_hours",
+      "date": "2026-12-16",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "wrapping weekday range inside",
+      "rule": "Fr-Mo 10:00-18:00",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "wrapping weekday range outside",
+      "rule": "Fr-Mo 10:00-18:00",
+      "type": "day_hours",
+      "date": "2026-12-16",
+      "holiday": false,
+      "backend": {
+        "kind": "closed",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "closed",
+        "intervals": []
+      }
+    },
+    {
+      "name": "wrapping weekday range on its first day",
+      "rule": "Fr-Mo 10:00-18:00",
+      "type": "day_hours",
+      "date": "2026-12-19",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "time-only rule applies to every day",
+      "rule": "10:00-18:00",
+      "type": "day_hours",
+      "date": "2026-12-19",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "18:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "time-only rule closed before opening",
+      "rule": "10:00-18:00",
+      "type": "is_open",
+      "moment": "2026-12-14T09:59",
+      "holiday": false,
+      "backend": false,
+      "frontend": false
+    },
+    {
+      "name": "midnight wrap on a holiday that PH closes",
+      "rule": "Mo-Su 22:00-02:00; PH off",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": true,
+      "backend": {
+        "kind": "closed",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "closed",
+        "intervals": []
+      }
+    },
+    {
+      "name": "midnight wrap on a day that is not a holiday",
+      "rule": "Mo-Su 22:00-02:00; PH off",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "22:00",
+            "24:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "22:00",
+            "24:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "midnight wrap replaced by PH hours",
+      "rule": "Mo-Su 22:00-02:00; PH 10:00-12:00",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": true,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "midnight wrap closed after PH off",
+      "rule": "Mo-Su 22:00-02:00; PH off",
+      "type": "is_open",
+      "moment": "2026-12-15T01:00",
+      "holiday": true,
+      "backend": false,
+      "frontend": false
+    },
+    {
+      "name": "later rule for the next day drops the midnight spill",
+      "rule": "Mo 22:00-02:00; Tu off",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": false,
+      "backend": {
+        "kind": "closed",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "closed",
+        "intervals": []
+      }
+    },
+    {
+      "name": "later rule with hours replaces the midnight spill",
+      "rule": "Mo 22:00-02:00; Tu 10:00-12:00",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "additional rule keeps the midnight spill",
+      "rule": "Mo 22:00-02:00, Tu 10:00-12:00",
+      "type": "day_hours",
+      "date": "2026-12-15",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "10:00",
+            "12:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "later rule replaces the earlier hours",
+      "rule": "Mo-Fr 09:00-12:00; Mo-Fr 14:00-16:00",
+      "type": "day_hours",
+      "date": "2026-12-16",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "14:00",
+            "16:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "quoted comment is ignored",
+      "rule": "Mo-Fr 09:00-12:00 \"by appointment\"",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "single-digit hour",
+      "rule": "Mo-Fr 9:00-12:00",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "09:00",
+            "12:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "empty rule is unknown",
+      "rule": "",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "unknown",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "unknown",
+        "intervals": []
+      }
+    },
+    {
+      "name": "empty rule is unknown at a moment",
+      "rule": "",
+      "type": "is_open",
+      "moment": "2026-12-14T11:00",
+      "holiday": false,
+      "backend": null,
+      "frontend": null
+    },
+    {
+      "name": "trailing semicolon is unknown",
+      "rule": "Mo-Fr 09:00-12:00;",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "unknown",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "unknown",
+        "intervals": []
+      }
+    },
+    {
+      "name": "weekday list after a time rule is unknown",
+      "rule": "Mo-Fr 09:00-12:00,Sa,Su 10:00-11:00",
+      "type": "day_hours",
+      "date": "2026-12-19",
+      "holiday": false,
       "backend": {
         "kind": "unknown",
         "intervals": []

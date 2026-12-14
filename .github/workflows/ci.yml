@@ -66,6 +66,7 @@ jobs:
               - 'backend/tests/checklist/category_labels.json'
               - 'backend/src/rumbo/pois/emission_stickers.py'
               - 'backend/tests/planner/sun_reference.json'
+              - 'backend/tests/planner/opening_hours_reference.json'
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'
