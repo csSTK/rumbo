@@ -810,3 +810,86 @@ async def test_hotels_and_motels_are_categorised_as_hotel(tourism: str) -> None:
     out = await _client(_ok([element])).search_around((0, 0), 1000, [PoiCategory.HOTEL])
     assert [(r.osm_id, r.name, r.category) for r in out] == [("node/6", "Casa", PoiCategory.HOTEL)]
     assert out[0].services is None
+
+
+async def test_hours_by_ids_is_one_union_query_for_mixed_ids() -> None:
+    seen: list[httpx.Request] = []
+    elements: list[dict[str, object]] = [
+        {"type": "node", "id": 1, "tags": {"opening_hours": "Mo-Fr 09:00-17:00"}},
+        {"type": "way", "id": 2, "tags": {"name": "x"}},
+        {"type": "relation", "id": 3, "tags": {"opening_hours": "x" * 400}},
+        {"type": "node", "id": 99, "tags": {"opening_hours": "unrequested"}},
+    ]
+    out = await _client(_ok(elements, seen)).hours_by_ids(["node/1", "way/2", "relation/3"])
+    assert len(seen) == 1
+    q = _query(seen[0])
+    assert "node(id:1);" in q and "way(id:2);" in q and "rel(id:3);" in q
+    assert out == {"node/1": "Mo-Fr 09:00-17:00", "way/2": None, "relation/3": "x" * 300}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["node/0", "node/1);out;(", "area/5", "node/-1", "node/01", "way/", "5", "node/" + "9" * 19],
+)
+async def test_hours_by_ids_rejects_bad_ids_before_any_request(bad: str) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).hours_by_ids(["node/1", bad])
+    assert seen == []
+
+
+async def test_hours_by_ids_limits_and_empty_input() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    assert await c.hours_by_ids([]) == {}
+    with pytest.raises(ValueError):
+        await c.hours_by_ids([f"node/{i}" for i in range(1, 52)])
+    assert seen == []
+    await c.hours_by_ids([f"node/{i}" for i in range(1, 51)])
+    assert len(seen) == 1
+
+
+async def test_hours_by_ids_429_and_malformed_elements() -> None:
+    limited = _client(lambda r: httpx.Response(429, headers={"Retry-After": "9"}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await limited.hours_by_ids(["node/1"])
+    assert exc.value.retry_after == 9
+    junk: list[dict[str, object]] = [{"type": "node"}, {"type": "node", "id": "x", "tags": {}}]
+    assert await _client(_ok(junk)).hours_by_ids(["node/1"]) == {}
+
+
+async def test_hours_near_escapes_name_and_returns_nearest_first() -> None:
+    seen: list[httpx.Request] = []
+    elements: list[dict[str, object]] = [
+        {"type": "node", "id": 1, "lat": 38.7003, "lon": -9.1, "tags": {"name": "Far"}},
+        {
+            "type": "way",
+            "id": 2,
+            "center": {"lat": 38.70001, "lon": -9.1},
+            "tags": {"name": "Near", "opening_hours": "24/7"},
+        },
+        {"type": "node", "id": 3, "lat": 38.7, "lon": -9.1},
+        {"type": "node", "id": 4, "lat": 38.7, "lon": -9.1, "tags": {"amenity": "x"}},
+    ]
+    out = await _client(_ok(elements, seen)).hours_near("a&o (x)", -9.1, 38.7)
+    q = _query(seen[0])
+    assert 'nwr["name"~"a&o \\\\(x\\\\)",i](around:50,38.7,-9.1);' in q
+    assert [(c.osm_id, c.name, c.opening_hours) for c in out] == [
+        ("way/2", "Near", "24/7"),
+        ("node/1", "Far", None),
+    ]
+    assert out[0].distance_m < 5 < 30 < out[1].distance_m < 40
+
+
+async def test_hours_near_rejects_bad_input_and_maps_429() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    with pytest.raises(ValueError):
+        await c.hours_near("  ", 0, 0)
+    with pytest.raises(ValueError):
+        await c.hours_near("x", 0, 0, radius_m=10**9)
+    assert seen == []
+    limited = _client(lambda r: httpx.Response(429, headers={"Retry-After": "3"}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await limited.hours_near("x", 0, 0)
+    assert exc.value.retry_after == 3
