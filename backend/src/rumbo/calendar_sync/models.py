@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -26,6 +27,9 @@ from rumbo.common.db import Base, IdTimestampMixin
 PROVIDERS = ("google", "caldav")
 ACCOUNT_STATUSES = ("active", "reconnect_needed", "disconnecting")
 LINK_STATUSES = ("active", "removing")
+SUBJECT_KINDS = ("day", "stop", "booking", "lodging_in", "lodging_out")
+EVENT_STATES = ("synced", "pending_removal", "delete_remote")
+NOTE_CODES = ("readonly_reverted", "other_date_reverted", "viewer_reverted")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -109,3 +113,47 @@ class TripCalendarLink(IdTimestampMixin, Base):
     sync_token: Mapped[str | None] = mapped_column(Text, default=None)
     last_pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_pulled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class CalendarEventMap(IdTimestampMixin, Base):
+    """One event Rumbo created in a linked calendar: echo guard, notes and pending removals.
+
+    `subject_id` has no FK so an event of a deleted day, stop, booking or lodging can still be
+    removed remotely. States: synced -> pending_removal (subject gone) -> row deleted, or back to
+    synced when the subject returns; delete_remote while the remote cleanup is queued (link
+    removal or disconnect). Holds no event content, only hashes and times.
+    """
+
+    __tablename__ = "calendar_event_map"
+    __table_args__ = (
+        UniqueConstraint("link_id", "rumbo_id", name="uq_calendar_event_map_link_id_rumbo_id"),
+        Index("ix_calendar_event_map_link_id_state", "link_id", "state"),
+        CheckConstraint(_in("subject_kind", SUBJECT_KINDS), name="subject_kind"),
+        CheckConstraint(_in("state", EVENT_STATES), name="state"),
+        CheckConstraint("note_code IS NULL OR " + _in("note_code", NOTE_CODES), name="note_code"),
+    )
+
+    link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(
+            "trip_calendar_links.id",
+            ondelete="CASCADE",
+            name="fk_calendar_event_map_link_id_trip_calendar_links",
+        )
+    )
+    subject_kind: Mapped[str] = mapped_column(String(16))
+    subject_id: Mapped[uuid.UUID] = mapped_column()
+    # Stable '<subject_kind>:<subject_id>', unique per link.
+    rumbo_id: Mapped[str] = mapped_column(Text)
+    # Google event id or CalDAV href.
+    remote_id: Mapped[str] = mapped_column(Text)
+    remote_etag: Mapped[str | None] = mapped_column(Text, default=None)
+    # Hash of the last pushed payload (echo guard).
+    content_hash: Mapped[str] = mapped_column(String(64))
+    # The subject's sync version at the last push.
+    pushed_version: Mapped[int | None] = mapped_column(Integer, default=None)
+    pushed_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    pushed_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    pushed_tz: Mapped[str | None] = mapped_column(Text, default=None)
+    state: Mapped[str] = mapped_column(String(16), default="synced", server_default="synced")
+    note_code: Mapped[str | None] = mapped_column(String(24), default=None)
+    note_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

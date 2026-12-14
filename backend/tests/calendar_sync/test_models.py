@@ -7,7 +7,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
-from rumbo.calendar_sync.models import CalendarAccount, CalendarOAuthState, TripCalendarLink
+from rumbo.calendar_sync.models import (
+    CalendarAccount,
+    CalendarEventMap,
+    CalendarOAuthState,
+    TripCalendarLink,
+)
 from rumbo.common.crypto import SecretCipher
 from rumbo.trips.models import Trip
 
@@ -249,3 +254,123 @@ async def test_deleting_account_cascades_links(db_session: AsyncSession) -> None
     db_session.expire_all()
     assert (await db_session.execute(select(TripCalendarLink))).first() is None
     assert (await db_session.execute(select(User).where(User.id == user_id))).first() is not None
+
+
+async def _linked(db: AsyncSession, trip: Trip | None = None) -> TripCalendarLink:
+    user = await _user(db)
+    account = _account(user)
+    db.add(account)
+    await db.flush()
+    trip = trip or await _trip(db)
+    link = _link(trip, user, account)
+    db.add(link)
+    await db.flush()
+    return link
+
+
+def _event(link: TripCalendarLink, **overrides: object) -> CalendarEventMap:
+    subject_id = uuid.uuid4()
+    values: dict[str, object] = {
+        "link_id": link.id,
+        "subject_kind": "stop",
+        "subject_id": subject_id,
+        "rumbo_id": f"stop:{subject_id}",
+        "remote_id": uuid.uuid4().hex,
+        "content_hash": "a" * 64,
+    }
+    values.update(overrides)
+    return CalendarEventMap(**values)
+
+
+async def test_event_map_defaults(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    row = _event(link)
+    db_session.add(row)
+    await db_session.flush()
+    await db_session.refresh(row)
+    assert row.state == "synced"
+    assert row.remote_etag is None
+    assert row.pushed_version is None
+    assert row.pushed_start is None
+    assert row.pushed_end is None
+    assert row.pushed_tz is None
+    assert row.note_code is None
+    assert row.note_at is None
+    assert row.created_at is not None
+    assert row.updated_at is not None
+
+
+async def test_rejects_duplicate_rumbo_id_in_one_link(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    first = _event(link)
+    db_session.add(first)
+    await db_session.flush()
+    db_session.add(_event(link, subject_id=first.subject_id, rumbo_id=first.rumbo_id))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_allows_same_rumbo_id_in_two_links_of_one_trip(db_session: AsyncSession) -> None:
+    first = await _linked(db_session)
+    trip = await db_session.get(Trip, first.trip_id)
+    assert trip is not None
+    second = await _linked(db_session, trip)
+    row = _event(first)
+    db_session.add(row)
+    db_session.add(_event(second, subject_id=row.subject_id, rumbo_id=row.rumbo_id))
+    await db_session.flush()
+
+
+async def test_deleting_link_removes_its_event_rows(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    db_session.add_all([_event(link), _event(link, subject_kind="day", state="pending_removal")])
+    await db_session.flush()
+    await db_session.execute(
+        text("DELETE FROM trip_calendar_links WHERE id = :id"), {"id": link.id}
+    )
+    db_session.expire_all()
+    assert (await db_session.execute(select(CalendarEventMap))).first() is None
+
+
+@pytest.mark.parametrize("kind", ["day", "stop", "booking", "lodging_in", "lodging_out"])
+async def test_accepts_known_subject_kinds(db_session: AsyncSession, kind: str) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, subject_kind=kind))
+    await db_session.flush()
+
+
+async def test_rejects_unknown_subject_kind(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, subject_kind="poll"))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+@pytest.mark.parametrize("state", ["synced", "pending_removal", "delete_remote"])
+async def test_accepts_known_event_states(db_session: AsyncSession, state: str) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, state=state))
+    await db_session.flush()
+
+
+async def test_rejects_unknown_event_state(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, state="deleted"))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+@pytest.mark.parametrize(
+    "code", [None, "readonly_reverted", "other_date_reverted", "viewer_reverted"]
+)
+async def test_accepts_known_note_codes(db_session: AsyncSession, code: str | None) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, note_code=code, note_at=datetime.now(UTC) if code else None))
+    await db_session.flush()
+
+
+async def test_rejects_unknown_note_code(db_session: AsyncSession) -> None:
+    link = await _linked(db_session)
+    db_session.add(_event(link, note_code="whatever"))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()

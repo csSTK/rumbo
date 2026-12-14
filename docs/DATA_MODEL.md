@@ -698,9 +698,9 @@ One computed Where I've been result per user (migration 0072; model in `visited/
 
 `GET /api/me/visited` returns the stored payload while the fingerprint matches, and otherwise recomputes and upserts the row. The device keeps its own copy in Dexie meta (`visited`) for offline reading.
 
-### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`, `trip_calendar_links`)
+### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`, `trip_calendar_links`, `calendar_event_map`)
 
-Two-way calendar sync (migrations 0075 and 0076; models in `calendar_sync/models.py`). None of these tables has sync columns; they are never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
+Two-way calendar sync (migrations 0075, 0076 and 0077; models in `calendar_sync/models.py`). None of these tables has sync columns; they are never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
 
 `calendar_accounts`: one connected calendar per user.
 
@@ -742,6 +742,28 @@ Two-way calendar sync (migrations 0075 and 0076; models in `calendar_sync/models
 | sync_token | text | Google syncToken or CalDAV ctag; null = no change feed yet |
 | last_pushed_at, last_pulled_at | timestamptz | null = never |
 | created_at, updated_at | timestamptz | |
+
+`calendar_event_map`: one row per event Rumbo created in a linked calendar (migration 0077; models in `calendar_sync/models.py`). It is the echo guard, the store for notes and the queue of pending removals. Not synced, never exported or sent to AI; it holds hashes and times, no event content.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| link_id | uuid | FK trip_calendar_links ON DELETE CASCADE; unique together with `rumbo_id` (two members syncing one trip each have their own rows) |
+| subject_kind | varchar(16) | CHECK `day`, `stop`, `booking`, `lodging_in` or `lodging_out` (the mapping's `SubjectKind`) |
+| subject_id | uuid | the subject's id, no FK so a deleted subject's event can still be removed remotely |
+| rumbo_id | text | stable `<subject_kind>:<subject_id>` (`DesiredEvent.rumbo_id`) |
+| remote_id | text | Google event id or CalDAV href |
+| remote_etag | text | last seen ETag, nullable |
+| content_hash | varchar(64) | hash of the last pushed payload (`DesiredEvent.content_hash`) |
+| pushed_version | integer | subject's sync version at the last push, nullable |
+| pushed_start, pushed_end | timestamptz | last pushed times, nullable |
+| pushed_tz | text | zone name of the last push, nullable |
+| state | varchar(16) | CHECK `synced`, `pending_removal` or `delete_remote`; default `synced`; index (`link_id`, `state`) |
+| note_code | varchar(24) | nullable CHECK `readonly_reverted`, `other_date_reverted` or `viewer_reverted` |
+| note_at | timestamptz | when the note was set, nullable |
+| created_at, updated_at | timestamptz | |
+
+State machine: a new event is `synced`. When its subject disappears from the desired set the row becomes `pending_removal`; the next push either deletes the remote event and then the row, or returns it to `synced` if the subject came back. `delete_remote` marks rows whose remote event must be removed while link removal or disconnect cleanup is queued; the row is deleted after the remote delete. Deleting the link cascades its rows.
 
 ## Offline and sync
 
