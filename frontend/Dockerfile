@@ -21,6 +21,7 @@ USER 101
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/security-headers.conf /etc/nginx/rumbo-security-headers.conf
 COPY nginx/api-proxy.conf /etc/nginx/rumbo-api-proxy.conf
+COPY --chmod=755 nginx/app-links.sh /docker-entrypoint.d/40-rumbo-app-links.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 # Runs as the image's non-root user (uid 101); HTTP only.
 EXPOSE 8080

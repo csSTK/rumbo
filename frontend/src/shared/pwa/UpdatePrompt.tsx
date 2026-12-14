@@ -1,10 +1,17 @@
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useTranslation } from 'react-i18next'
+import { isShellOrigin } from '../native/platform'
 import { useDesktopLayout } from '../styles/layout'
 import './update-prompt.css'
 
 /** Offers a reload when a new service worker is waiting. The user decides when to update. */
 export function UpdatePrompt() {
+  // The app shell serves the bundled files itself: no service worker is registered on its origin.
+  if (isShellOrigin()) return null
+  return <UpdatePromptBar />
+}
+
+function UpdatePromptBar() {
   const { t } = useTranslation('ui')
   const {
     needRefresh: [needRefresh, setNeedRefresh],

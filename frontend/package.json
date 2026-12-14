@@ -13,15 +13,22 @@
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview",
+    "cap:sync": "pnpm build && cap sync",
+    "cap:android": "cap sync android && cap open android",
+    "cap:ios": "cap sync ios && cap open ios",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:visual": "sh e2e-config/visual-docker.sh",
     "e2e:visual:update": "sh e2e-config/visual-docker.sh --update-snapshots"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/preferences": "^9.0.2",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
+    "@transistorsoft/capacitor-background-fetch": "8.2.0",
     "dexie": "^4.4.7",
     "i18next": "^27.2.11",
     "lucide-react": "1.89.0",
@@ -33,6 +40,9 @@
     "workbox-window": "^7.4.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

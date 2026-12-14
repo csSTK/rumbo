@@ -8,6 +8,7 @@ import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { BackLink } from '../../app/RouteLinks'
 import { NotificationsCard } from './NotificationsCard'
+import { ServerCard } from './ServerCard'
 import { SignOutEverywhereCard } from './SignOutEverywhereCard'
 import { LANGUAGES, isLanguage, resolveSystemLanguage } from '../../shared/i18n'
 import { applyTheme, type Theme } from './theme'
@@ -184,6 +185,8 @@ function SettingsForm({ user }: { user: CurrentUser }) {
       <NotificationsCard />
 
       <SignOutEverywhereCard onSignedOut={() => void navigate({ to: '/login' })} />
+
+      <ServerCard />
 
       <InboxAddressCard />
 

@@ -9,8 +9,15 @@ import { LanguageSync } from '../shared/i18n/LanguageSync'
 import { queryClient } from '../shared/api/queryClient'
 import { installSessionExpiry } from './sessionExpiry'
 import { router } from './router'
+import { ServerSetupPage } from '../features/native/ServerSetupPage'
+import { isShellOrigin } from '../shared/native/platform'
 
+/** On the bundled origin of the native app there is no server yet: only the first-run screen runs. */
 export function App() {
+  return isShellOrigin() ? <ServerSetupPage /> : <WebApp />
+}
+
+function WebApp() {
   useEffect(() => installSessionExpiry(queryClient, (opts) => void router.navigate(opts)), [])
   return (
     <QueryClientProvider client={queryClient}>
