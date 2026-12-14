@@ -23,6 +23,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Magic links of the configured Rumbo server open in the app (RUMBO_APP_LINK_HOST, see build.gradle). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${rumboAppLinkHost}" android:path="/login/confirm" />
+            </intent-filter>
+
         </activity>
 
         <provider

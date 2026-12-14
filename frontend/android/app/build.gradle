@@ -7,6 +7,10 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Host of the Rumbo server whose magic links open in the app: -PRUMBO_APP_LINK_HOST=trips.example.com or the
+// environment variable of the same name. The default is a reserved placeholder host that never verifies.
+def rumboAppLinkHost = (project.findProperty("RUMBO_APP_LINK_HOST") ?: System.getenv("RUMBO_APP_LINK_HOST") ?: "rumbo.invalid").toString()
+
 android {
     namespace = "app.rumbo.trips"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -15,6 +19,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"
+        manifestPlaceholders = [rumboAppLinkHost: rumboAppLinkHost]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
