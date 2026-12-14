@@ -6,16 +6,21 @@ event map rows to `delete_remote`, and the push job deletes the events and then 
 """
 
 import uuid
+from datetime import datetime, timedelta
 
 from fastapi import status
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.bookings.models import Booking
 from rumbo.calendar_sync import service
 from rumbo.calendar_sync.accounts import CalendarProviders
 from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
-from rumbo.calendar_sync.schemas import CalendarLinkOut
+from rumbo.calendar_sync.schemas import CalendarItemOut, CalendarLinkOut
 from rumbo.common.errors import CodedHTTPException
+from rumbo.trips import itinerary_service
+from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Day, Stop
 
 
 def link_view(link: TripCalendarLink | None) -> CalendarLinkOut:
@@ -112,4 +117,156 @@ async def mark_removing(
 
 async def disable(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
     await mark_removing(db, trip_id, user_id)
+    await db.commit()
+
+
+# -- Pending items from the pull job -----------------------------------------------------------
+
+NOTE_AGE = timedelta(days=7)
+
+
+async def own_link(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> TripCalendarLink:
+    """The caller's active link of the trip, else 404 (no link, or a link being removed)."""
+    link = await get_link(db, trip_id, user_id)
+    if link is None or link.status != "active":
+        raise CodedHTTPException(
+            status.HTTP_404_NOT_FOUND, "calendar_link_not_found", "No calendar link"
+        )
+    return link
+
+
+async def _item_row(
+    db: AsyncSession, link: TripCalendarLink, item_id: uuid.UUID
+) -> CalendarEventMap:
+    row = await db.scalar(
+        select(CalendarEventMap).where(
+            CalendarEventMap.id == item_id, CalendarEventMap.link_id == link.id
+        )
+    )
+    if row is None:
+        raise CodedHTTPException(
+            status.HTTP_404_NOT_FOUND, "calendar_item_not_found", "No such calendar item"
+        )
+    return row
+
+
+async def list_items(
+    db: AsyncSession, link: TripCalendarLink, now: datetime
+) -> list[CalendarItemOut]:
+    rows = (
+        await db.scalars(
+            select(CalendarEventMap)
+            .where(
+                CalendarEventMap.link_id == link.id,
+                or_(
+                    CalendarEventMap.state == "pending_removal",
+                    and_(
+                        CalendarEventMap.note_code.is_not(None),
+                        CalendarEventMap.note_at > now - NOTE_AGE,
+                    ),
+                ),
+            )
+            .order_by(CalendarEventMap.created_at, CalendarEventMap.id)
+        )
+    ).all()
+    stop_ids = {r.subject_id for r in rows if r.subject_kind == "stop"}
+    booking_ids = {r.subject_id for r in rows if r.subject_kind == "booking"}
+    day_ids = {r.subject_id for r in rows if r.subject_kind == "day"}
+    lodging_ids = {r.subject_id for r in rows if r.subject_kind.startswith("lodging")}
+    booking_stop = {
+        bid: sid
+        for bid, sid in await db.execute(
+            select(Booking.id, Booking.stop_id).where(
+                Booking.id.in_(booking_ids), Booking.deleted_at.is_(None)
+            )
+        )
+    }
+    all_stops = stop_ids | {sid for sid in booking_stop.values() if sid is not None}
+    stop_day = {
+        sid: did
+        for sid, did in await db.execute(
+            select(Stop.id, Stop.day_id).where(Stop.id.in_(all_stops), Stop.deleted_at.is_(None))
+        )
+    }
+    live_days = set(
+        await db.scalars(select(Day.id).where(Day.id.in_(day_ids), Day.deleted_at.is_(None)))
+    )
+    lodging_day: dict[uuid.UUID, uuid.UUID] = {}
+    for lid, did in await db.execute(
+        select(Day.lodging_id, Day.id)
+        .where(Day.lodging_id.in_(lodging_ids), Day.deleted_at.is_(None))
+        .order_by(Day.position.desc())
+    ):
+        if lid is not None:
+            lodging_day[lid] = did  # the earliest day wins
+    out: list[CalendarItemOut] = []
+    for r in rows:
+        day_id: uuid.UUID | None = None
+        stop_id = booking_id = None
+        if r.subject_kind == "stop":
+            day_id = stop_day.get(r.subject_id)
+            stop_id = r.subject_id if day_id is not None else None
+        elif r.subject_kind == "booking":
+            if r.subject_id in booking_stop:
+                booking_id = r.subject_id
+                linked = booking_stop[r.subject_id]
+                day_id = stop_day.get(linked) if linked is not None else None
+        elif r.subject_kind == "day":
+            day_id = r.subject_id if r.subject_id in live_days else None
+        else:
+            day_id = lodging_day.get(r.subject_id)
+        out.append(
+            CalendarItemOut(
+                id=r.id,
+                subject_kind=r.subject_kind,
+                state=r.state,
+                note_code=r.note_code,
+                note_at=r.note_at,
+                day_id=day_id,
+                stop_id=stop_id,
+                booking_id=booking_id,
+            )
+        )
+    return out
+
+
+async def confirm_removal(
+    db: AsyncSession,
+    access: TripAccess,
+    link: TripCalendarLink,
+    item_id: uuid.UUID,
+) -> None:
+    """Delete the stop of a pending removal through the normal delete path, as the caller."""
+    row = await _item_row(db, link, item_id)
+    if row.state != "pending_removal":
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT, "not_pending_removal", "This item is not a pending removal"
+        )
+    stop = await db.get(Stop, row.subject_id)
+    if stop is not None and stop.deleted_at is None:
+        # Nothing to route: a delete only removes legs (stale-leg cleanup runs in the write).
+        await itinerary_service.delete_stop(db, access, None, stop.id, commit=False)
+    await db.delete(row)
+    await db.commit()
+
+
+async def keep_removal(db: AsyncSession, link: TripCalendarLink, item_id: uuid.UUID) -> None:
+    """Keep the stop: the next push creates its event again."""
+    row = await _item_row(db, link, item_id)
+    if row.state != "pending_removal":
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT, "not_pending_removal", "This item is not a pending removal"
+        )
+    row.state = "synced"
+    row.remote_id = ""
+    row.remote_etag = None
+    row.content_hash = ""
+    link.last_pushed_at = None
+    await db.commit()
+
+
+async def dismiss_note(db: AsyncSession, link: TripCalendarLink, item_id: uuid.UUID) -> None:
+    row = await _item_row(db, link, item_id)
+    row.note_code = None
+    row.note_at = None
     await db.commit()

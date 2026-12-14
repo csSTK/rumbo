@@ -12,7 +12,9 @@ user's own events in the same calendar are never touched.
 Work that cannot finish (rate limit, provider error, per-account call budget) is left undone:
 the link keeps its old `last_pushed_at`, so the next run picks it up again; nothing is dropped.
 Conventions for the pull job: a map row with a `content_hash` that cannot match (e.g. '') is
-overwritten on the next push, and setting a link's `last_pushed_at` to NULL forces a re-diff.
+overwritten on the next push, a row with an empty `remote_id` (its event was deleted in the
+calendar) is created again and keeps its note, and setting a link's `last_pushed_at` to NULL
+forces a re-diff.
 `pushed_start`/`pushed_end` of an all-day event hold its dates as midnight UTC.
 
 Logs carry ids and counts only: never tokens, passwords, titles or any event content.
@@ -289,7 +291,7 @@ class _AccountPush:
         }
         for rumbo_id, gone in rows.items():
             if rumbo_id not in desired:
-                if gone.state != "pending_removal":  # that remote event is already gone
+                if gone.state != "pending_removal" and gone.remote_id:  # else already gone
                     await self._call(self.provider.delete_event(link.calendar_id, gone.remote_id))
                     self.writes += 1
                 await ls.delete(gone)
@@ -297,13 +299,23 @@ class _AccountPush:
             current = rows.get(rumbo_id)
             if current is None:
                 await self._create(ls, link, want)
+            elif not current.remote_id:  # the pull job found the event gone: recreate it
+                await self._create(ls, link, want, current)
             elif current.state == "pending_removal":
                 continue  # removed in the calendar; waits for the user's decision
             elif current.content_hash != want.content_hash:
                 await self._update(link, current, want)
         link.last_pushed_at = snapshot
 
-    async def _create(self, ls: AsyncSession, link: TripCalendarLink, want: DesiredEvent) -> None:
+    async def _create(
+        self,
+        ls: AsyncSession,
+        link: TripCalendarLink,
+        want: DesiredEvent,
+        row: CalendarEventMap | None = None,
+    ) -> None:
+        """Create the event; `row` is an existing map row whose remote event is gone (its note
+        stays)."""
         cal, event = link.calendar_id, want.event
         existing: CalendarEvent | None = None
         if self.account.provider == "google":
@@ -323,15 +335,16 @@ class _AccountPush:
                 self.provider.update_event(cal, existing.remote_id, event, None)
             )
         self.writes += 1
-        row = CalendarEventMap(
-            link_id=link.id,
-            subject_kind=want.subject_kind,
-            subject_id=want.subject_id,
-            rumbo_id=want.rumbo_id,
-            remote_id=saved.remote_id or "",
-        )
+        if row is None:
+            row = CalendarEventMap(
+                link_id=link.id,
+                subject_kind=want.subject_kind,
+                subject_id=want.subject_id,
+                rumbo_id=want.rumbo_id,
+                remote_id=saved.remote_id or "",
+            )
+            ls.add(row)
         self._record(row, want, saved)
-        ls.add(row)
 
     async def _update(
         self, link: TripCalendarLink, row: CalendarEventMap, want: DesiredEvent
@@ -377,7 +390,7 @@ class _AccountPush:
             .order_by(CalendarEventMap.id)
         )
         for row in rows.all():
-            if row.state != "pending_removal":
+            if row.state != "pending_removal" and row.remote_id:
                 await self._call(self.provider.delete_event(link.calendar_id, row.remote_id))
                 self.writes += 1
             await ls.delete(row)

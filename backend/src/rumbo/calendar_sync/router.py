@@ -6,6 +6,7 @@ excluded from access logs (`common/log_redaction.py`, nginx) and nothing here lo
 """
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -19,6 +20,7 @@ from rumbo.calendar_sync.schemas import (
     CalDavConnectIn,
     CalendarAccountOut,
     CalendarInfoOut,
+    CalendarItemOut,
     CalendarLinkIn,
     CalendarLinkOut,
     GoogleStartOut,
@@ -136,6 +138,7 @@ async def disconnect(user: CurrentUser, db: Db) -> Response:
 
 link_router = APIRouter(prefix="/trips/{trip_id}/calendar-link", tags=["calendar-link"])
 Member = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
+Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
 
 
 @link_router.get("")
@@ -163,4 +166,39 @@ async def put_link(
 @link_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_link(trip_id: uuid.UUID, access: Member, db: Db) -> Response:
     await links.disable(db, access.trip.id, access.user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# -- Items the pull job left for the caller (own link only; no link gives 404) ---------------
+
+
+@link_router.get("/items")
+async def list_items(
+    trip_id: uuid.UUID, response: Response, access: Member, db: Db
+) -> list[CalendarItemOut]:
+    response.headers.update(_NO_STORE)
+    link = await links.own_link(db, access.trip.id, access.user.id)
+    return await links.list_items(db, link, datetime.now(UTC))
+
+
+@link_router.post("/items/{item_id}/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_item(trip_id: uuid.UUID, item_id: uuid.UUID, access: Editor, db: Db) -> Response:
+    link = await links.own_link(db, access.trip.id, access.user.id)
+    await links.confirm_removal(db, access, link, item_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@link_router.post("/items/{item_id}/keep", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_item(trip_id: uuid.UUID, item_id: uuid.UUID, access: Member, db: Db) -> Response:
+    link = await links.own_link(db, access.trip.id, access.user.id)
+    await links.keep_removal(db, link, item_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@link_router.post("/items/{item_id}/dismiss-note", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_item_note(
+    trip_id: uuid.UUID, item_id: uuid.UUID, access: Member, db: Db
+) -> Response:
+    link = await links.own_link(db, access.trip.id, access.user.id)
+    await links.dismiss_note(db, link, item_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

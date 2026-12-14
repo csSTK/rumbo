@@ -1,5 +1,6 @@
 """Request and response models of the calendar account API. Only the hint ever leaves the server."""
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -57,3 +58,18 @@ class CalendarLinkOut(BaseModel):
     status: Literal["active", "removing"] | None = None
     last_pushed_at: datetime | None = None
     last_pulled_at: datetime | None = None
+
+
+class CalendarItemOut(BaseModel):
+    """One thing the pull job left for the caller to look at: a stop event removed in the
+    calendar (`state` pending_removal) or a note that a change was reverted. Ids only, no event
+    content; `day_id`, `stop_id` and `booking_id` let the day view show it where it belongs."""
+
+    id: uuid.UUID
+    subject_kind: Literal["day", "stop", "booking", "lodging_in", "lodging_out"]
+    state: Literal["synced", "pending_removal", "delete_remote"]
+    note_code: Literal["readonly_reverted", "other_date_reverted", "viewer_reverted"] | None
+    note_at: datetime | None
+    day_id: uuid.UUID | None
+    stop_id: uuid.UUID | None
+    booking_id: uuid.UUID | None
