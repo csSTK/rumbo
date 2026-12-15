@@ -166,6 +166,15 @@ describe('ai settings route', () => {
   })
 })
 
+describe('calendar sync route', () => {
+  it('guards /settings/calendar like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/settings/calendar?result=connected')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+})
+
 describe('visited route', () => {
   it('guards /visited like the other pages', async () => {
     mockMe(unauthorized())

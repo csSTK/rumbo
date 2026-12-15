@@ -70,6 +70,7 @@ function backend(api: ApiMock) {
   api.mock('GET', `/api/trips/${T}/invites`, { body: [] })
   api.mock('GET', `/api/trips/${T}/invite-links`, { body: [] })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' } })
+  api.mock('GET', '/api/me/calendar-account', { body: { provider: null, hint: null, status: null, providers_available: ['google', 'caldav'] } })
   api.mock('GET', '/api/documents', { body: [] })
   api.mock('GET', '/api/templates', { body: [] })
   api.mock('GET', '/api/me/visited', {
@@ -95,7 +96,7 @@ test('warm up the dev server', async ({ page, api }) => {
     if (/optimized dependencies changed|new dependencies optimized|reloading/i.test(m.text())) reoptimized++
   })
   const routes = [
-    '/', '/settings', '/settings/ai', '/documents', '/templates', '/visited', '/inbox', '/shared/tok', `/join/${JOIN_TOKEN}`,
+    '/', '/settings', '/settings/ai', '/settings/calendar', '/documents', '/templates', '/visited', '/inbox', '/shared/tok', `/join/${JOIN_TOKEN}`,
     `/trips/${T}?overview=true`, `/trips/${T}/budget`, `/trips/${T}/bookings`, `/trips/${T}/checklist`,
     `/trips/${T}/wishlist`, `/trips/${T}/essentials`, `/trips/${T}/members`, `/trips/${T}/story`, `/trips/${T}/today`,
   ]

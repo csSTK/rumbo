@@ -2,8 +2,10 @@ import { Link } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TripCalendarSheet } from '../calendarSync/TripCalendarSheet'
 import { CalendarFeedSheet } from '../export/CalendarFeedSheet'
 import { ExportMenu } from '../export/ExportMenu'
+import { useTrip } from './hooks'
 import './trip-overflow-menu.css'
 
 const ROUTES = {
@@ -18,8 +20,8 @@ const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
  * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner), Essentials,
- * Export, Duplicate trip, Save as template and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
- * Members, Packing, Wishlist, Essentials, Story, Export, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
+ * Export, Sync to calendar, Duplicate trip, Save as template and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
+ * Members, Packing, Wishlist, Essentials, Story, Export, Sync to calendar, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
   tripId,
@@ -59,7 +61,10 @@ export function TripOverflowMenu({
 }) {
   const { t } = useTranslation('trips')
   const { t: tt } = useTranslation('templates')
+  const { t: tc } = useTranslation('calendarSync')
   const { t: te } = useTranslation('essentials')
+  const viewer = useTrip(tripId).data?.role === 'viewer'
+  const [syncOpen, setSyncOpen] = useState(false)
   const [open, setOpen] = useState(false)
   const [feedOpen, setFeedOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -206,6 +211,9 @@ export function TripOverflowMenu({
                   embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
                 />
               </div>
+              <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(() => setSyncOpen(true))}>
+                {tc('trip.menuItem')}
+              </button>
               {onDuplicate && (
                 <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onDuplicate)}>
                   {tt('menu.duplicate')}
@@ -235,6 +243,7 @@ export function TripOverflowMenu({
           )}
         </div>
       </div>
+      {syncOpen && <TripCalendarSheet tripId={tripId} viewer={viewer} onClose={() => setSyncOpen(false)} />}
       {feedOpen && <CalendarFeedSheet tripId={tripId} onClose={() => setFeedOpen(false)} />}
     </div>
   )

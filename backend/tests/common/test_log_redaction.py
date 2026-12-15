@@ -112,3 +112,14 @@ async def test_unhandled_500_sends_referrer_policy() -> None:
         resp = await c.get("/boom")
     assert resp.status_code == 500
     assert resp.headers["referrer-policy"] == "no-referrer"
+
+
+def test_filter_removes_oauth_code_and_state_of_the_calendar_callback() -> None:
+    path = "/api/me/calendar-account/google/callback?state=STATE123&code=4%2FCODE456&scope=a+b"
+    record = _access_record(path)
+    assert AccessLogRedactor().filter(record)
+    line = record.getMessage()
+    assert "STATE123" not in line and "CODE456" not in line
+    assert "/api/me/calendar-account/google/callback?[redacted]" in line
+    assert redact_path("/p" + path).startswith("/p/api/me/calendar-account/google/callback?[red")
+    assert redact_path("/api/me/calendar-account?x=1") == "/api/me/calendar-account?x=1"

@@ -12,6 +12,7 @@ from rumbo.auth import models as _auth_models  # noqa: F401  (registers tables)
 from rumbo.bookings import models as _bookings_models  # noqa: F401  (registers tables)
 from rumbo.budget import models as _budget_models  # noqa: F401  (registers tables)
 from rumbo.calendar_feeds import models as _calendar_feeds_models  # noqa: F401  (registers tables)
+from rumbo.calendar_sync import models as _calendar_sync_models  # noqa: F401  (registers tables)
 from rumbo.checklist import models as _checklist_models  # noqa: F401  (registers tables)
 from rumbo.common.db import Base
 from rumbo.config import get_settings

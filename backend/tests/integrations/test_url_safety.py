@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from rumbo.integrations.llm.url_safety import (
+from rumbo.integrations.url_safety import (
     SafeAsyncTransport,
     UnsafeUrlError,
     create_safe_client,

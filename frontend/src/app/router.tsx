@@ -26,6 +26,7 @@ import { clearCodePending, clearConfirmToken, readConfirmToken } from '../featur
 import { ConfirmSignInPage } from '../features/auth/ConfirmSignInPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignOutButton } from '../features/auth/SignOutButton'
+import { CalendarAccountPage } from '../features/calendarSync/CalendarAccountPage'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { AiSettingsPage } from '../features/settings/ai/AiSettingsPage'
 import { NotificationBell } from '../features/notifications/NotificationBell'
@@ -229,6 +230,14 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     component: () => <AiSettingsPage />,
   })
 
+  const calendarSyncRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/calendar',
+    validateSearch: (s: Record<string, unknown>) => ({ ...(typeof s.result === 'string' ? { result: s.result } : {}) }),
+    beforeLoad: ({ location }) => requireSession(queryClient, location),
+    component: () => <CalendarAccountPage />,
+  })
+
   const documentsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/documents',
@@ -335,7 +344,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   })
 
   return createRouter({
-    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, essentialsRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
+    routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, essentialsRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, calendarSyncRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,

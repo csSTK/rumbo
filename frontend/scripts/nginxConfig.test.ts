@@ -63,10 +63,10 @@ describe('nginx token-route error log', () => {
   it('matches the token routes before the generic /api location', () => {
     expect(token.index).toBeLessThan(generic.index)
     const re = new RegExp(tokenPattern)
-    for (const path of ['/api/shared/abc/copy', '/api/calendar/abc.ics', '/api/auth/verify', '/api/join/abc']) {
+    for (const path of ['/api/shared/abc/copy', '/api/calendar/abc.ics', '/api/auth/verify', '/api/join/abc', '/api/me/calendar-account/google/callback']) {
       expect(re.test(path)).toBe(true)
     }
-    for (const path of ['/api/auth/me', '/api/auth/login', '/api/trips', '/api/sharedx']) {
+    for (const path of ['/api/auth/me', '/api/auth/login', '/api/trips', '/api/sharedx', '/api/me/calendar-account', '/api/me/calendar-account/google/start']) {
       expect(re.test(path)).toBe(false)
     }
   })

@@ -1,3 +1,4 @@
+export { CalendarNotesSection } from "./CalendarNotesSection";
 export { DayActionsSection } from "./DayActionsSection";
 export { AddStopSection, BudgetIdeasSection, ExploreSection, JournalSection, PrivateNoteSection } from "./DayExtrasSection";
 export { DayHeaderSection } from "./DayHeaderSection";

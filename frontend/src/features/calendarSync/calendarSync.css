@@ -1,0 +1,172 @@
+.calendar-sync__banner {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.calendar-sync__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3) var(--space-7);
+  margin: 0;
+}
+
+.calendar-sync__facts dt {
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+}
+
+.calendar-sync__facts dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body-size);
+  overflow-wrap: anywhere;
+}
+
+.calendar-sync__help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+}
+
+.calendar-sync__help-title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+}
+
+.trip-calendar__link {
+  align-self: flex-start;
+  color: var(--color-accent);
+  font-size: var(--text-body-size);
+  font-weight: var(--text-label-weight);
+}
+
+.trip-calendar__switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: var(--size-touch);
+  cursor: pointer;
+}
+
+.trip-calendar__switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: var(--size-touch);
+  height: var(--space-10);
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-muted);
+  cursor: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.trip-calendar__switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: calc(var(--space-10) - var(--space-1) * 2);
+  height: calc(var(--space-10) - var(--space-1) * 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-on-accent);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.trip-calendar__switch:checked {
+  background: var(--color-accent);
+}
+
+.trip-calendar__switch:checked::after {
+  transform: translateX(calc(var(--size-touch) - var(--space-10)));
+}
+
+.trip-calendar__switch:disabled,
+.trip-calendar__switch:checked:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.trip-calendar__switch:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-calendar__switch,
+  .trip-calendar__switch::after {
+    transition: none;
+  }
+}
+
+.calendar-notes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.calendar-notes__row {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.calendar-notes__text {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  overflow-wrap: anywhere;
+}
+
+.calendar-notes__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.calendar-notes__button {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.calendar-notes__button--danger {
+  color: var(--color-danger-ink);
+}
+
+.calendar-notes__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.calendar-notes__text--error {
+  color: var(--color-danger-ink);
+}

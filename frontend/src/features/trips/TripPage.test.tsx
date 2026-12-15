@@ -381,7 +381,7 @@ describe('TripPage phone header', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       'Today', 'Edit trip', 'Quick setup', 'Import a plan', 'Share', 'Members', 'Packing list', 'Wishlist', 'Essentials', 'Trip story',
       expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
-      expect.stringContaining('Subscribe'), 'Duplicate trip', 'Save as template', 'Delete trip',
+      expect.stringContaining('Subscribe'), 'Sync to calendar', 'Duplicate trip', 'Save as template', 'Delete trip',
     ])
     expect(screen.getByRole('menuitem', { name: 'Packing list' })).toHaveAttribute('href', '/trips/$tripId/checklist')
     expect(screen.getByRole('menuitem', { name: 'Wishlist' })).toHaveAttribute('href', '/trips/$tripId/wishlist')

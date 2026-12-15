@@ -1,0 +1,454 @@
+import asyncio
+import logging
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any, Literal
+
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from rumbo.auth.models import User
+from rumbo.calendar_sync import accounts, links, service
+from rumbo.calendar_sync.models import CalendarAccount, CalendarEventMap, TripCalendarLink
+from rumbo.calendar_sync.push import push_calendars
+from rumbo.integrations.calendar.base import (
+    AuthRevoked,
+    CalendarError,
+    CalendarEvent,
+    RateLimited,
+)
+from rumbo.integrations.calendar.fake import FakeCalendarProvider
+from rumbo.integrations.calendar.google import GoogleTokens
+from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
+from tests.calendar_sync.conftest import FakeProviders
+
+Maker = async_sessionmaker[AsyncSession]
+TITLE = "Calendar Push Trip"
+CAL = "me@example.com"
+PLACE_NAME = "inb-calpush-Secret Cafe"
+Flavor = Literal["google", "caldav"]
+
+
+@pytest.fixture(autouse=True)
+async def _cleanup(maker: Maker) -> AsyncIterator[None]:
+    yield
+    async with maker() as s:
+        await s.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+        await s.execute(delete(Trip).where(Trip.title == TITLE))
+        await s.execute(delete(Place).where(Place.name.like("inb-calpush-%")))
+        await s.commit()
+
+
+class SlowCreate(FakeCalendarProvider):
+    """Yields while creating, so two unlocked runs would interleave."""
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        await asyncio.sleep(0.05)
+        return await super().create_event(calendar_id, event)
+
+
+class World:
+    def __init__(self, maker: Maker, flavor: Flavor) -> None:
+        self.maker = maker
+        self.flavor = flavor
+        self.providers = FakeProviders(flavor=flavor)
+        self.now = datetime.now(UTC)
+        self.trip_id: uuid.UUID
+        self.user_id: uuid.UUID
+        self.account_id: uuid.UUID
+        self.link_id: uuid.UUID
+        self.place_id: uuid.UUID
+
+    @property
+    def cal(self) -> FakeCalendarProvider:
+        return self.providers.calendar
+
+    async def add(self, *objs: Any) -> None:
+        async with self.maker() as s:
+            s.add_all(objs)
+            await s.commit()
+
+    async def setup(self) -> None:
+        user = User(email=f"inb-calpush-{uuid.uuid4().hex[:8]}@example.com")
+        trip = Trip(title=TITLE, travel_style="city_trip", start_date=date(2026, 6, 10))
+        place = Place(
+            name=PLACE_NAME, location=(0.0, 0.0), country_code="PT", timezone="Europe/Lisbon"
+        )
+        await self.add(user, trip, place)
+        self.user_id, self.trip_id, self.place_id = user.id, trip.id, place.id
+        await self.add(TripMember(trip_id=trip.id, user_id=user.id, role="editor"))
+        if self.flavor == "google":
+            creds = accounts.encrypt_google_tokens(
+                GoogleTokens(
+                    access_token="access-secret",  # noqa: S106
+                    refresh_token="refresh-secret",  # noqa: S106
+                    expires_at=self.now + timedelta(hours=1),
+                    scope="x",
+                )
+            )
+            account = CalendarAccount(
+                user_id=user.id, provider="google", credentials_encrypted=creds, hint="h"
+            )
+        else:
+            creds = accounts.encrypt_caldav_credentials("u", SecretStr("pw-secret"))
+            account = CalendarAccount(
+                user_id=user.id,
+                provider="caldav",
+                credentials_encrypted=creds,
+                hint="h",
+                caldav_url="https://dav.example.com/",
+            )
+        await self.add(account)
+        self.account_id = account.id
+        link = TripCalendarLink(
+            trip_id=trip.id, user_id=user.id, account_id=account.id, calendar_id=CAL
+        )
+        await self.add(link)
+        self.link_id = link.id
+
+    async def day(self, position: int) -> Day:
+        d = Day(trip_id=self.trip_id, position=position)
+        await self.add(d)
+        return d
+
+    async def stop(self, day: Day, arrival: time = time(10, 0)) -> Stop:
+        s = Stop(day_id=day.id, place_id=self.place_id, position=1, planned_arrival=arrival)
+        await self.add(s)
+        return s
+
+    async def edit(self, model: type[Any], id_: uuid.UUID, **values: Any) -> None:
+        async with self.maker() as s:
+            obj = await s.get(model, id_)
+            for k, v in values.items():
+                setattr(obj, k, v)
+            await s.commit()
+
+    async def push(self, at: datetime | None = None, *, limit: int = 30) -> int:
+        return await push_calendars(self.maker, at or self.now, self.providers, limit)  # type: ignore[arg-type]
+
+    async def rows(self) -> list[CalendarEventMap]:
+        async with self.maker() as s:
+            return list(
+                (
+                    await s.scalars(
+                        select(CalendarEventMap)
+                        .where(CalendarEventMap.link_id == self.link_id)
+                        .order_by(CalendarEventMap.rumbo_id)
+                    )
+                ).all()
+            )
+
+    async def account(self) -> CalendarAccount | None:
+        async with self.maker() as s:
+            return await s.get(CalendarAccount, self.account_id)
+
+    async def link(self) -> TripCalendarLink | None:
+        async with self.maker() as s:
+            return await s.get(TripCalendarLink, self.link_id)
+
+
+@pytest.fixture(params=["google", "caldav"])
+async def world(request: pytest.FixtureRequest, maker: Maker) -> World:
+    w = World(maker, request.param)
+    await w.setup()
+    return w
+
+
+@pytest.fixture
+async def trip(world: World) -> tuple[Day, Day, Stop]:
+    d1, d2 = await world.day(1), await world.day(2)
+    return d1, d2, await world.stop(d1)
+
+
+async def test_enabling_a_link_creates_exactly_the_mapped_events(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    d1, d2, stop = trip
+    assert await world.push() == 3
+    assert world.cal.call_count("create_event") == 3
+    rows = await world.rows()
+    assert sorted(r.rumbo_id for r in rows) == sorted(
+        [f"day:{d1.id}", f"day:{d2.id}", f"stop:{stop.id}"]
+    )
+    assert len(world.cal.events(CAL)) == 3
+    assert {e.remote_id for e in world.cal.events(CAL)} == {r.remote_id for r in rows}
+    assert all(r.remote_etag and r.content_hash and r.pushed_version for r in rows)
+    stop_row = next(r for r in rows if r.subject_kind == "stop")
+    assert stop_row.pushed_start is not None and stop_row.pushed_tz == "Europe/Lisbon"
+    link = await world.link()
+    assert link is not None and link.last_pushed_at is not None
+
+
+async def test_a_second_run_makes_no_calls(world: World, trip: tuple[Day, Day, Stop]) -> None:
+    await world.push()
+    before = len(world.cal.calls)
+    assert await world.push() == 0
+    assert world.cal.calls[before:] == []
+
+
+async def test_changing_a_stop_time_updates_exactly_that_event(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    *_, stop = trip
+    await world.push()
+    remote = next(r.remote_id for r in await world.rows() if r.subject_id == stop.id)
+    before = len(world.cal.calls)
+    await world.edit(Stop, stop.id, planned_arrival=time(11, 30))
+    assert await world.push() == 1
+    assert world.cal.calls[before:] == [("update_event", CAL, remote)]
+    row = next(r for r in await world.rows() if r.subject_id == stop.id)
+    assert row.pushed_version == 2
+
+
+async def test_deleting_a_stop_deletes_its_event_and_leaves_no_pending_item(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    *_, stop = trip
+    await world.push()
+    await world.edit(Stop, stop.id, deleted_at=datetime.now(UTC))
+    await world.push()
+    assert world.cal.call_count("delete_event") == 1
+    assert len(world.cal.events(CAL)) == 2
+    rows = await world.rows()
+    assert len(rows) == 2 and all(r.state == "synced" for r in rows)
+
+
+async def test_moving_the_trip_dates_updates_events_without_duplicating(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    creates = world.cal.call_count("create_event")
+    await world.edit(Trip, world.trip_id, start_date=date(2026, 6, 12))
+    await world.push()
+    assert world.cal.call_count("create_event") == creates
+    assert world.cal.call_count("update_event") == 3
+    assert len(world.cal.events(CAL)) == 3 and len(await world.rows()) == 3
+    starts = {e.rumbo_id: e.start for e in world.cal.events(CAL)}
+    assert date(2026, 6, 12) in starts.values() or any(
+        isinstance(v, datetime) and v.date() == date(2026, 6, 12) for v in starts.values()
+    )
+
+
+async def test_a_remote_edit_is_overwritten_on_a_stale_etag(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    *_, stop = trip
+    await world.push()
+    remote = next(r.remote_id for r in await world.rows() if r.subject_id == stop.id)
+    assert remote is not None
+    world.cal.move_event(
+        CAL, remote, datetime(2026, 6, 10, 15, tzinfo=UTC), datetime(2026, 6, 10, 16, tzinfo=UTC)
+    )
+    await world.edit(Stop, stop.id, planned_arrival=time(11, 0))
+    await world.push()
+    event = await world.cal.get_event(CAL, remote)
+    assert event.start.hour == 11  # type: ignore[union-attr]
+
+
+async def test_disabling_a_link_deletes_only_rumbo_events_then_the_link(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    foreign = world.cal.add_foreign_event(
+        CAL, CalendarEvent(title="Dentist", start=date(2026, 6, 10), end=date(2026, 6, 11))
+    )
+    async with world.maker() as s:
+        await links.disable(s, world.trip_id, world.user_id)
+    await world.push()
+    assert [e.title for e in world.cal.events(CAL)] == ["Dentist"]
+    assert world.cal.events(CAL)[0].remote_id == foreign.remote_id
+    assert await world.link() is None and await world.rows() == []
+    assert await world.account() is not None
+
+
+async def test_cleanup_also_works_for_a_soft_deleted_trip(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    async with world.maker() as s:
+        await s.execute(update(Trip).where(Trip.id == world.trip_id).values(deleted_at=func.now()))
+        await links.mark_removing(s, world.trip_id)
+        await s.commit()
+    await world.push()
+    assert world.cal.events(CAL) == []
+    assert await world.link() is None
+
+
+async def test_disconnecting_the_account_deletes_events_links_and_the_account(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    foreign = world.cal.add_foreign_event(
+        CAL, CalendarEvent(title="Dentist", start=date(2026, 6, 10), end=date(2026, 6, 11))
+    )
+    async with world.maker() as s:
+        await service.disconnect(s, world.user_id)
+    acc = await world.account()
+    assert acc is not None and acc.status == "disconnecting"
+    await world.push()
+    assert [e.remote_id for e in world.cal.events(CAL)] == [foreign.remote_id]
+    assert await world.link() is None and await world.account() is None
+
+
+async def test_a_disconnecting_account_that_cannot_authenticate_is_dropped_after_a_day(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    async with world.maker() as s:
+        await service.disconnect(s, world.user_id)
+    world.cal.fail_next(AuthRevoked())
+    await world.push()
+    acc = await world.account()
+    assert acc is not None and acc.status == "disconnecting"
+    async with world.maker() as s:
+        await s.execute(
+            update(CalendarAccount)
+            .where(CalendarAccount.id == world.account_id)
+            .values(updated_at=world.now - timedelta(hours=25), next_allowed_at=None)
+        )
+        await s.commit()
+    world.cal.fail_next(AuthRevoked())
+    await world.push()
+    assert await world.account() is None and await world.link() is None
+
+
+async def test_two_concurrent_runs_create_each_event_once(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.providers.calendar = SlowCreate(world.cal.calendars, flavor=world.flavor)
+    await asyncio.gather(world.push(), world.push())
+    assert world.cal.call_count("create_event") == 3
+    assert len(world.cal.events(CAL)) == 3 and len(await world.rows()) == 3
+
+
+async def test_a_rate_limit_defers_the_link_and_the_next_allowed_run_completes(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.cal.fail_next(RateLimited(30), method="create_event")
+    await world.push()
+    acc = await world.account()
+    assert acc is not None and acc.next_allowed_at is not None
+    assert acc.next_allowed_at >= world.now + timedelta(seconds=29)
+    assert world.cal.events(CAL) == []
+    link = await world.link()
+    assert link is not None and link.last_pushed_at is None
+    before = len(world.cal.calls)
+    await world.push(world.now + timedelta(seconds=10))  # still backing off
+    assert len(world.cal.calls) == before
+    await world.push(world.now + timedelta(seconds=31))
+    assert len(world.cal.events(CAL)) == 3
+    acc = await world.account()
+    assert acc is not None and acc.next_allowed_at is None and acc.failure_count == 0
+
+
+async def test_the_per_account_limit_spreads_work_over_runs_without_dropping_any(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    assert await world.push(limit=2) < 3
+    assert len(world.cal.events(CAL)) < 3
+    for _ in range(4):  # a Google create also spends a call on the lookup
+        await world.push(limit=2)
+    assert len(world.cal.events(CAL)) == 3 and len(await world.rows()) == 3
+    assert world.cal.call_count("create_event") == 3
+
+
+async def test_auth_revoked_marks_the_account_and_stops_pushing(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.cal.fail_next(AuthRevoked())
+    await world.push()
+    acc = await world.account()
+    assert acc is not None and acc.status == "reconnect_needed"
+    before = len(world.cal.calls)
+    await world.edit(Trip, world.trip_id, start_date=date(2026, 6, 11))
+    await world.push()
+    assert len(world.cal.calls) == before
+
+
+async def test_another_provider_error_defers_the_link_and_is_retried(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.cal.fail_next(CalendarError("boom"), method="create_event")
+    await world.push()
+    await world.push()
+    assert len(world.cal.events(CAL)) == 3
+
+
+async def test_a_deleted_calendar_does_not_stop_the_other_links_of_the_account(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    """Links are pushed in id order: a gone calendar with a lower id must not starve the rest."""
+    other = Trip(title=TITLE, travel_style="city_trip", start_date=date(2026, 7, 1))
+    await world.add(other)
+    await world.add(TripMember(trip_id=other.id, user_id=world.user_id, role="editor"))
+    await world.add(Day(trip_id=other.id, position=1))
+    await world.add(
+        TripCalendarLink(
+            id=uuid.UUID(int=1),
+            trip_id=other.id,
+            user_id=world.user_id,
+            account_id=world.account_id,
+            calendar_id="deleted@example.com",
+        )
+    )
+    await world.push()
+    assert len(world.cal.events(CAL)) == 3
+    assert len(await world.rows()) == 3
+
+
+async def test_a_pending_removal_row_is_left_alone_while_its_subject_exists(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    *_, stop = trip
+    await world.push()
+    async with world.maker() as s:
+        await s.execute(
+            update(CalendarEventMap)
+            .where(CalendarEventMap.subject_id == stop.id)
+            .values(state="pending_removal")
+        )
+        await s.commit()
+    await world.edit(Stop, stop.id, planned_arrival=time(12, 0))
+    before = len(world.cal.calls)
+    await world.push()
+    assert world.cal.calls[before:] == []
+    row = next(r for r in await world.rows() if r.subject_id == stop.id)
+    assert row.state == "pending_removal"
+
+
+async def test_a_forced_overwrite_marker_rewrites_the_event(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    *_, stop = trip
+    await world.push()
+    async with world.maker() as s:
+        await s.execute(
+            update(CalendarEventMap)
+            .where(CalendarEventMap.subject_id == stop.id)
+            .values(content_hash="")
+        )
+        await s.execute(
+            update(TripCalendarLink)
+            .where(TripCalendarLink.id == world.link_id)
+            .values(last_pushed_at=None)
+        )
+        await s.commit()
+    await world.push()
+    assert world.cal.call_count("update_event") == 1
+
+
+async def test_push_logs_contain_no_secrets_or_event_text(
+    world: World, trip: tuple[Day, Day, Stop], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    world.cal.fail_next(RateLimited(5), method="create_event")
+    await world.push()
+    await world.push(world.now + timedelta(seconds=10))
+    await world.edit(Stop, trip[2].id, deleted_at=datetime.now(UTC))
+    await world.push(world.now + timedelta(seconds=20))
+    text_ = caplog.text
+    for secret in ("access-secret", "refresh-secret", "pw-secret", PLACE_NAME, "Day 1"):
+        assert secret not in text_
