@@ -1,0 +1,39 @@
+{
+  "setup": {
+    "title": "Connecte-toi à ton serveur Rumbo",
+    "text": "Rumbo tourne sur un serveur que tu gères ou qu’une personne de confiance gère. Saisis son adresse pour continuer.",
+    "label": "Adresse du serveur",
+    "placeholder": "rumbo.example.org",
+    "connect": "Se connecter",
+    "checking": "Vérification…",
+    "allowedDomains": "Cette appli se connecte uniquement à : {{domains}}"
+  },
+  "errors": {
+    "empty": "Saisis l’adresse de ton serveur Rumbo.",
+    "invalid": "Ce n’est pas une adresse de serveur valide.",
+    "scheme": "Seules les adresses https sont prises en charge.",
+    "insecure": "Cette adresse n’est pas sécurisée. Utilise https://.",
+    "credentials": "Retire le nom d’utilisateur et le mot de passe.",
+    "path": "Saisis uniquement l’adresse du serveur, sans chemin.",
+    "query": "Saisis uniquement l’adresse du serveur, sans requête ni ancre.",
+    "domain_not_allowed": "Cette version de l’appli ne peut pas se connecter à ce serveur.",
+    "no_server_domains": "Cette version de l’appli n’a aucun domaine de serveur configuré. Demande à la personne qui l’a compilée ou compile ta propre appli.",
+    "unreachable": "Le serveur est injoignable. Vérifie l’adresse et ta connexion.",
+    "unhealthy": "Le serveur répond, mais signale un problème. Réessaie plus tard.",
+    "not_rumbo": "Cette adresse n’appartient pas à un serveur Rumbo.",
+    "save": "L’adresse n’a pas pu être enregistrée. Réessaie."
+  },
+  "server": {
+    "heading": "Serveur",
+    "current": "Connecté à {{host}}",
+    "change": "Changer de serveur",
+    "confirmTitle": "Changer de serveur ?",
+    "confirmText": "Tu seras déconnecté·e et les données enregistrées sur cet appareil seront supprimées. Ensuite, tu pourras saisir un autre serveur.",
+    "unsynced_one": "{{count}} modification n’est pas synchronisée et sera perdue.",
+    "unsynced_many": "{{count}} modifications ne sont pas synchronisées et seront perdues.",
+    "unsynced_other": "{{count}} modifications ne sont pas synchronisées et seront perdues.",
+    "cancel": "Annuler",
+    "confirm": "Se déconnecter et changer",
+    "error": "Impossible de changer de serveur. Réessaie."
+  }
+}

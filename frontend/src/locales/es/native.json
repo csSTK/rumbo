@@ -1,0 +1,39 @@
+{
+  "setup": {
+    "title": "Conéctate a tu servidor de Rumbo",
+    "text": "Rumbo funciona en un servidor que gestionas tú o alguien de confianza. Introduce su dirección para continuar.",
+    "label": "Dirección del servidor",
+    "placeholder": "rumbo.example.org",
+    "connect": "Conectar",
+    "checking": "Comprobando…",
+    "allowedDomains": "Esta app solo se conecta a: {{domains}}"
+  },
+  "errors": {
+    "empty": "Introduce la dirección de tu servidor de Rumbo.",
+    "invalid": "Esa no es una dirección de servidor válida.",
+    "scheme": "Solo se admiten direcciones https.",
+    "insecure": "Esta dirección no es segura. Usa https://.",
+    "credentials": "Quita el nombre de usuario y la contraseña.",
+    "path": "Introduce solo la dirección del servidor, sin ruta.",
+    "query": "Introduce solo la dirección del servidor, sin consulta ni ancla.",
+    "domain_not_allowed": "Esta versión de la app no puede conectarse a ese servidor.",
+    "no_server_domains": "Esta versión de la app no tiene dominios de servidor configurados. Pregunta a quien la compiló o compila tu propia app.",
+    "unreachable": "No se pudo acceder al servidor. Revisa la dirección y tu conexión.",
+    "unhealthy": "El servidor responde, pero indica un problema. Inténtalo más tarde.",
+    "not_rumbo": "Esa dirección no pertenece a un servidor de Rumbo.",
+    "save": "No se pudo guardar la dirección. Inténtalo de nuevo."
+  },
+  "server": {
+    "heading": "Servidor",
+    "current": "Conectado a {{host}}",
+    "change": "Cambiar de servidor",
+    "confirmTitle": "¿Cambiar de servidor?",
+    "confirmText": "Se cerrará tu sesión y se borrarán los datos guardados en este dispositivo. Después podrás introducir otro servidor.",
+    "unsynced_one": "{{count}} cambio no se ha sincronizado y se perderá.",
+    "unsynced_many": "{{count}} cambios no se han sincronizado y se perderán.",
+    "unsynced_other": "{{count}} cambios no se han sincronizado y se perderán.",
+    "cancel": "Cancelar",
+    "confirm": "Cerrar sesión y cambiar",
+    "error": "No se pudo cambiar el servidor. Inténtalo de nuevo."
+  }
+}

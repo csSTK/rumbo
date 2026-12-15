@@ -97,6 +97,8 @@ export interface PlaceBrief {
   country_code: string;
   /** IANA zone of the place; null when unknown. Local days carry it from the stored place. */
   timezone: string | null;
+  /** OSM opening_hours rule of the place; null or absent when unknown. */
+  opening_hours?: string | null;
   /** [min_lon, min_lat, max_lon, max_lat] of an area place (a city); absent for points and older rows. */
   bbox?: Bbox;
 }
@@ -305,6 +307,8 @@ export type IssueCode =
   | "drive_time_exceeded"
   | "day_overfull"
   | "closed"
+  | "closes_during_visit"
+  | "closed_all_day"
   | "no_overnight"
   | "ev_range"
   | "budget"

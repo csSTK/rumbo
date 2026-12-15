@@ -68,6 +68,7 @@ function backend(api: ApiMock) {
     body: { trip_title: 'Lofoten', owner_name: 'Ada', role: 'editor', start_date: '2027-07-01', end_date: '2027-07-05', already_member: false },
   })
   api.mock('GET', `/api/trips/${T}/invites`, { body: [] })
+  api.mock('GET', `/api/trips/${T}/invite-links`, { body: [] })
   api.mock('GET', '/api/auth/me', { body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' } })
   api.mock('GET', '/api/documents', { body: [] })
   api.mock('GET', '/api/templates', { body: [] })

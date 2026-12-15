@@ -8,6 +8,7 @@ import { useDays, useLegs, useStays, useTrip } from "./hooks";
 import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from "./day/stats";
 import { useParticipants } from "./day/DayParticipants";
 import { etaLabel } from "./day/StopRow";
+import { StopHours } from "./hours/StopHours";
 import { meQuery } from "../auth/api";
 import { useBookings } from "../bookings/hooks";
 import { isMine, useMineFilter, useMyId } from "../bookings/mine";
@@ -255,11 +256,12 @@ export function TodayPage({ tripId }: { tripId: string }) {
           {stops.map((s, i) => (
             <li key={s.id} className="today__stop" data-next={i === next ? "" : undefined} data-done={next === null || i < next ? "" : undefined}>
               <span className="today__stop-index">{i + 1}</span>
-              <span className="today__stop-body">
+              <div className="today__stop-body">
                 <span className="today__stop-name">{s.place.name}</span>
                 <span className="today__stop-meta">{STOP_KIND_LABEL[s.kind as StopKind] ?? s.kind}</span>
                 {etaLabel(etas[i]) && <span className="today__stop-eta">{etaLabel(etas[i])}</span>}
-              </span>
+                <StopHours tripId={tripId} name={s.place.name} rule={s.place.opening_hours} date={pick.date} />
+              </div>
             </li>
           ))}
         </ol>

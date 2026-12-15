@@ -85,6 +85,11 @@ export function useIssueText(): (issue: IssueLike) => string {
       case "closed":
         if (p.holiday) return t(key("closed_holiday"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), holiday: p.holiday });
         return t(key("closed"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), time: p.time });
+      case "closes_during_visit":
+        return t(key("closes_during_visit"), { name: p.name || t(key("aStop")), time: p.time, closes: p.closes });
+      case "closed_all_day":
+        if (p.holiday) return t(key("closed_all_day_holiday"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)), holiday: p.holiday });
+        return t(key("closed_all_day"), { name: p.name || t(key("aStop")), date: formatDate(String(p.date)) });
       case "no_overnight":
         return t(key("no_overnight"), { day: p.day });
       case "ev_range":

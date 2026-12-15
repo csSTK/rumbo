@@ -1,0 +1,1030 @@
+{
+  "attribution": "World Bank, CC BY 4.0",
+  "countries": {
+    "AD": {
+      "ratio": 0.6579,
+      "tier": 4,
+      "year": 2024
+    },
+    "AE": {
+      "ratio": 0.6345,
+      "tier": 4,
+      "year": 2024
+    },
+    "AF": {
+      "ratio": 0.1879,
+      "tier": 1,
+      "year": 2023
+    },
+    "AG": {
+      "ratio": 0.7052,
+      "tier": 4,
+      "year": 2024
+    },
+    "AL": {
+      "ratio": 0.4262,
+      "tier": 2,
+      "year": 2024
+    },
+    "AM": {
+      "ratio": 0.3749,
+      "tier": 2,
+      "year": 2024
+    },
+    "AO": {
+      "ratio": 0.2635,
+      "tier": 1,
+      "year": 2024
+    },
+    "AR": {
+      "ratio": 0.4591,
+      "tier": 3,
+      "year": 2024
+    },
+    "AT": {
+      "ratio": 0.7936,
+      "tier": 4,
+      "year": 2024
+    },
+    "AU": {
+      "ratio": 0.9047,
+      "tier": 4,
+      "year": 2024
+    },
+    "AW": {
+      "ratio": 0.7798,
+      "tier": 4,
+      "year": 2024
+    },
+    "AZ": {
+      "ratio": 0.2903,
+      "tier": 1,
+      "year": 2024
+    },
+    "BA": {
+      "ratio": 0.4077,
+      "tier": 2,
+      "year": 2024
+    },
+    "BB": {
+      "ratio": 1.0694,
+      "tier": 4,
+      "year": 2024
+    },
+    "BD": {
+      "ratio": 0.2688,
+      "tier": 1,
+      "year": 2024
+    },
+    "BE": {
+      "ratio": 0.7758,
+      "tier": 4,
+      "year": 2024
+    },
+    "BF": {
+      "ratio": 0.3391,
+      "tier": 2,
+      "year": 2024
+    },
+    "BG": {
+      "ratio": 0.4238,
+      "tier": 2,
+      "year": 2024
+    },
+    "BH": {
+      "ratio": 0.443,
+      "tier": 3,
+      "year": 2024
+    },
+    "BI": {
+      "ratio": 0.1836,
+      "tier": 1,
+      "year": 2024
+    },
+    "BJ": {
+      "ratio": 0.335,
+      "tier": 2,
+      "year": 2024
+    },
+    "BM": {
+      "ratio": 1.1497,
+      "tier": 4,
+      "year": 2024
+    },
+    "BN": {
+      "ratio": 0.3689,
+      "tier": 2,
+      "year": 2024
+    },
+    "BO": {
+      "ratio": 0.3433,
+      "tier": 2,
+      "year": 2024
+    },
+    "BR": {
+      "ratio": 0.4616,
+      "tier": 3,
+      "year": 2024
+    },
+    "BS": {
+      "ratio": 0.9577,
+      "tier": 4,
+      "year": 2024
+    },
+    "BT": {
+      "ratio": 0.2363,
+      "tier": 1,
+      "year": 2023
+    },
+    "BW": {
+      "ratio": 0.3747,
+      "tier": 2,
+      "year": 2024
+    },
+    "BY": {
+      "ratio": 0.252,
+      "tier": 1,
+      "year": 2024
+    },
+    "BZ": {
+      "ratio": 0.5354,
+      "tier": 3,
+      "year": 2024
+    },
+    "CA": {
+      "ratio": 0.8292,
+      "tier": 4,
+      "year": 2024
+    },
+    "CD": {
+      "ratio": 0.3566,
+      "tier": 2,
+      "year": 2024
+    },
+    "CF": {
+      "ratio": 0.4086,
+      "tier": 2,
+      "year": 2024
+    },
+    "CG": {
+      "ratio": 0.3533,
+      "tier": 2,
+      "year": 2024
+    },
+    "CH": {
+      "ratio": 1.105,
+      "tier": 4,
+      "year": 2024
+    },
+    "CI": {
+      "ratio": 0.3557,
+      "tier": 2,
+      "year": 2024
+    },
+    "CL": {
+      "ratio": 0.4824,
+      "tier": 3,
+      "year": 2024
+    },
+    "CM": {
+      "ratio": 0.3274,
+      "tier": 1,
+      "year": 2024
+    },
+    "CN": {
+      "ratio": 0.4908,
+      "tier": 3,
+      "year": 2024
+    },
+    "CO": {
+      "ratio": 0.3682,
+      "tier": 2,
+      "year": 2024
+    },
+    "CR": {
+      "ratio": 0.6183,
+      "tier": 3,
+      "year": 2024
+    },
+    "CV": {
+      "ratio": 0.4638,
+      "tier": 3,
+      "year": 2024
+    },
+    "CW": {
+      "ratio": 0.6984,
+      "tier": 4,
+      "year": 2024
+    },
+    "CY": {
+      "ratio": 0.6312,
+      "tier": 4,
+      "year": 2024
+    },
+    "CZ": {
+      "ratio": 0.5582,
+      "tier": 3,
+      "year": 2024
+    },
+    "DE": {
+      "ratio": 0.7718,
+      "tier": 4,
+      "year": 2024
+    },
+    "DJ": {
+      "ratio": 0.4549,
+      "tier": 3,
+      "year": 2024
+    },
+    "DK": {
+      "ratio": 0.9036,
+      "tier": 4,
+      "year": 2024
+    },
+    "DM": {
+      "ratio": 0.4885,
+      "tier": 3,
+      "year": 2024
+    },
+    "DO": {
+      "ratio": 0.3949,
+      "tier": 2,
+      "year": 2024
+    },
+    "DZ": {
+      "ratio": 0.3265,
+      "tier": 1,
+      "year": 2024
+    },
+    "EC": {
+      "ratio": 0.434,
+      "tier": 2,
+      "year": 2024
+    },
+    "EE": {
+      "ratio": 0.6318,
+      "tier": 4,
+      "year": 2024
+    },
+    "EG": {
+      "ratio": 0.1748,
+      "tier": 1,
+      "year": 2024
+    },
+    "ER": {
+      "ratio": 0.3276,
+      "tier": 1,
+      "year": 2021
+    },
+    "ES": {
+      "ratio": 0.62,
+      "tier": 3,
+      "year": 2024
+    },
+    "ET": {
+      "ratio": 0.3449,
+      "tier": 2,
+      "year": 2024
+    },
+    "FI": {
+      "ratio": 0.8299,
+      "tier": 4,
+      "year": 2024
+    },
+    "FJ": {
+      "ratio": 0.4159,
+      "tier": 2,
+      "year": 2024
+    },
+    "FM": {
+      "ratio": 0.9584,
+      "tier": 4,
+      "year": 2024
+    },
+    "FO": {
+      "ratio": 0.9049,
+      "tier": 4,
+      "year": 2024
+    },
+    "FR": {
+      "ratio": 0.7526,
+      "tier": 4,
+      "year": 2024
+    },
+    "GA": {
+      "ratio": 0.3826,
+      "tier": 2,
+      "year": 2024
+    },
+    "GB": {
+      "ratio": 0.8683,
+      "tier": 4,
+      "year": 2024
+    },
+    "GD": {
+      "ratio": 0.5801,
+      "tier": 3,
+      "year": 2024
+    },
+    "GE": {
+      "ratio": 0.3267,
+      "tier": 1,
+      "year": 2024
+    },
+    "GH": {
+      "ratio": 0.2981,
+      "tier": 1,
+      "year": 2024
+    },
+    "GL": {
+      "ratio": 0.742,
+      "tier": 4,
+      "year": 2023
+    },
+    "GM": {
+      "ratio": 0.2507,
+      "tier": 1,
+      "year": 2024
+    },
+    "GN": {
+      "ratio": 0.3713,
+      "tier": 2,
+      "year": 2024
+    },
+    "GQ": {
+      "ratio": 0.384,
+      "tier": 2,
+      "year": 2024
+    },
+    "GR": {
+      "ratio": 0.5616,
+      "tier": 3,
+      "year": 2024
+    },
+    "GT": {
+      "ratio": 0.428,
+      "tier": 2,
+      "year": 2024
+    },
+    "GW": {
+      "ratio": 0.3231,
+      "tier": 1,
+      "year": 2024
+    },
+    "GY": {
+      "ratio": 0.3702,
+      "tier": 2,
+      "year": 2024
+    },
+    "HK": {
+      "ratio": 0.7191,
+      "tier": 4,
+      "year": 2024
+    },
+    "HN": {
+      "ratio": 0.4577,
+      "tier": 3,
+      "year": 2024
+    },
+    "HR": {
+      "ratio": 0.4927,
+      "tier": 3,
+      "year": 2024
+    },
+    "HT": {
+      "ratio": 0.6709,
+      "tier": 4,
+      "year": 2024
+    },
+    "HU": {
+      "ratio": 0.4894,
+      "tier": 3,
+      "year": 2024
+    },
+    "ID": {
+      "ratio": 0.2994,
+      "tier": 1,
+      "year": 2024
+    },
+    "IE": {
+      "ratio": 0.8181,
+      "tier": 4,
+      "year": 2024
+    },
+    "IL": {
+      "ratio": 0.9728,
+      "tier": 4,
+      "year": 2024
+    },
+    "IN": {
+      "ratio": 0.2415,
+      "tier": 1,
+      "year": 2024
+    },
+    "IQ": {
+      "ratio": 0.4199,
+      "tier": 2,
+      "year": 2024
+    },
+    "IR": {
+      "ratio": 0.2612,
+      "tier": 1,
+      "year": 2024
+    },
+    "IS": {
+      "ratio": 1.0568,
+      "tier": 4,
+      "year": 2024
+    },
+    "IT": {
+      "ratio": 0.6611,
+      "tier": 4,
+      "year": 2024
+    },
+    "JM": {
+      "ratio": 0.6015,
+      "tier": 3,
+      "year": 2024
+    },
+    "JO": {
+      "ratio": 0.4268,
+      "tier": 2,
+      "year": 2024
+    },
+    "JP": {
+      "ratio": 0.6283,
+      "tier": 3,
+      "year": 2024
+    },
+    "KE": {
+      "ratio": 0.321,
+      "tier": 1,
+      "year": 2024
+    },
+    "KG": {
+      "ratio": 0.3021,
+      "tier": 1,
+      "year": 2024
+    },
+    "KH": {
+      "ratio": 0.3299,
+      "tier": 1,
+      "year": 2024
+    },
+    "KI": {
+      "ratio": 0.6182,
+      "tier": 3,
+      "year": 2024
+    },
+    "KM": {
+      "ratio": 0.42,
+      "tier": 2,
+      "year": 2024
+    },
+    "KN": {
+      "ratio": 0.6876,
+      "tier": 4,
+      "year": 2024
+    },
+    "KR": {
+      "ratio": 0.6153,
+      "tier": 3,
+      "year": 2024
+    },
+    "KW": {
+      "ratio": 0.6239,
+      "tier": 3,
+      "year": 2024
+    },
+    "KY": {
+      "ratio": 1.1212,
+      "tier": 4,
+      "year": 2023
+    },
+    "KZ": {
+      "ratio": 0.3462,
+      "tier": 2,
+      "year": 2024
+    },
+    "LA": {
+      "ratio": 0.2173,
+      "tier": 1,
+      "year": 2024
+    },
+    "LB": {
+      "ratio": 0.2766,
+      "tier": 1,
+      "year": 2023
+    },
+    "LC": {
+      "ratio": 0.5144,
+      "tier": 3,
+      "year": 2024
+    },
+    "LK": {
+      "ratio": 0.2889,
+      "tier": 1,
+      "year": 2024
+    },
+    "LR": {
+      "ratio": 0.4551,
+      "tier": 3,
+      "year": 2024
+    },
+    "LS": {
+      "ratio": 0.3238,
+      "tier": 1,
+      "year": 2024
+    },
+    "LT": {
+      "ratio": 0.5401,
+      "tier": 3,
+      "year": 2024
+    },
+    "LU": {
+      "ratio": 0.9121,
+      "tier": 4,
+      "year": 2024
+    },
+    "LV": {
+      "ratio": 0.5327,
+      "tier": 3,
+      "year": 2024
+    },
+    "LY": {
+      "ratio": 0.4593,
+      "tier": 3,
+      "year": 2024
+    },
+    "MA": {
+      "ratio": 0.3988,
+      "tier": 2,
+      "year": 2024
+    },
+    "MD": {
+      "ratio": 0.407,
+      "tier": 2,
+      "year": 2024
+    },
+    "ME": {
+      "ratio": 0.3875,
+      "tier": 2,
+      "year": 2024
+    },
+    "MG": {
+      "ratio": 0.2893,
+      "tier": 1,
+      "year": 2024
+    },
+    "MH": {
+      "ratio": 0.9429,
+      "tier": 4,
+      "year": 2024
+    },
+    "MK": {
+      "ratio": 0.3502,
+      "tier": 2,
+      "year": 2024
+    },
+    "ML": {
+      "ratio": 0.3302,
+      "tier": 1,
+      "year": 2024
+    },
+    "MM": {
+      "ratio": 0.2266,
+      "tier": 1,
+      "year": 2024
+    },
+    "MN": {
+      "ratio": 0.3526,
+      "tier": 2,
+      "year": 2024
+    },
+    "MO": {
+      "ratio": 0.5671,
+      "tier": 3,
+      "year": 2024
+    },
+    "MR": {
+      "ratio": 0.2864,
+      "tier": 1,
+      "year": 2024
+    },
+    "MT": {
+      "ratio": 0.6286,
+      "tier": 3,
+      "year": 2024
+    },
+    "MU": {
+      "ratio": 0.3766,
+      "tier": 2,
+      "year": 2024
+    },
+    "MV": {
+      "ratio": 0.511,
+      "tier": 3,
+      "year": 2024
+    },
+    "MW": {
+      "ratio": 0.2813,
+      "tier": 1,
+      "year": 2024
+    },
+    "MX": {
+      "ratio": 0.5511,
+      "tier": 3,
+      "year": 2024
+    },
+    "MY": {
+      "ratio": 0.3062,
+      "tier": 1,
+      "year": 2024
+    },
+    "MZ": {
+      "ratio": 0.3851,
+      "tier": 2,
+      "year": 2024
+    },
+    "NA": {
+      "ratio": 0.3776,
+      "tier": 2,
+      "year": 2024
+    },
+    "NE": {
+      "ratio": 0.3587,
+      "tier": 2,
+      "year": 2024
+    },
+    "NG": {
+      "ratio": 0.1193,
+      "tier": 1,
+      "year": 2024
+    },
+    "NI": {
+      "ratio": 0.327,
+      "tier": 1,
+      "year": 2024
+    },
+    "NL": {
+      "ratio": 0.81,
+      "tier": 4,
+      "year": 2024
+    },
+    "NO": {
+      "ratio": 0.8592,
+      "tier": 4,
+      "year": 2024
+    },
+    "NP": {
+      "ratio": 0.2523,
+      "tier": 1,
+      "year": 2024
+    },
+    "NR": {
+      "ratio": 0.9602,
+      "tier": 4,
+      "year": 2024
+    },
+    "NZ": {
+      "ratio": 0.8848,
+      "tier": 4,
+      "year": 2024
+    },
+    "OM": {
+      "ratio": 0.486,
+      "tier": 3,
+      "year": 2024
+    },
+    "PA": {
+      "ratio": 0.4632,
+      "tier": 3,
+      "year": 2024
+    },
+    "PE": {
+      "ratio": 0.4748,
+      "tier": 3,
+      "year": 2024
+    },
+    "PG": {
+      "ratio": 0.6168,
+      "tier": 3,
+      "year": 2024
+    },
+    "PH": {
+      "ratio": 0.3379,
+      "tier": 2,
+      "year": 2024
+    },
+    "PK": {
+      "ratio": 0.2365,
+      "tier": 1,
+      "year": 2024
+    },
+    "PL": {
+      "ratio": 0.4967,
+      "tier": 3,
+      "year": 2024
+    },
+    "PR": {
+      "ratio": 0.783,
+      "tier": 4,
+      "year": 2024
+    },
+    "PS": {
+      "ratio": 0.5931,
+      "tier": 3,
+      "year": 2024
+    },
+    "PT": {
+      "ratio": 0.5699,
+      "tier": 3,
+      "year": 2024
+    },
+    "PW": {
+      "ratio": 0.8563,
+      "tier": 4,
+      "year": 2023
+    },
+    "PY": {
+      "ratio": 0.3464,
+      "tier": 2,
+      "year": 2024
+    },
+    "QA": {
+      "ratio": 0.6084,
+      "tier": 3,
+      "year": 2024
+    },
+    "RO": {
+      "ratio": 0.4121,
+      "tier": 2,
+      "year": 2024
+    },
+    "RS": {
+      "ratio": 0.4244,
+      "tier": 2,
+      "year": 2024
+    },
+    "RU": {
+      "ratio": 0.3141,
+      "tier": 1,
+      "year": 2024
+    },
+    "RW": {
+      "ratio": 0.2694,
+      "tier": 1,
+      "year": 2024
+    },
+    "SA": {
+      "ratio": 0.4921,
+      "tier": 3,
+      "year": 2024
+    },
+    "SB": {
+      "ratio": 0.7229,
+      "tier": 4,
+      "year": 2024
+    },
+    "SC": {
+      "ratio": 0.5373,
+      "tier": 3,
+      "year": 2024
+    },
+    "SD": {
+      "ratio": 0.4654,
+      "tier": 3,
+      "year": 2024
+    },
+    "SE": {
+      "ratio": 0.8127,
+      "tier": 4,
+      "year": 2024
+    },
+    "SG": {
+      "ratio": 0.6017,
+      "tier": 3,
+      "year": 2024
+    },
+    "SI": {
+      "ratio": 0.603,
+      "tier": 3,
+      "year": 2024
+    },
+    "SK": {
+      "ratio": 0.5542,
+      "tier": 3,
+      "year": 2024
+    },
+    "SL": {
+      "ratio": 0.229,
+      "tier": 1,
+      "year": 2024
+    },
+    "SM": {
+      "ratio": 0.7604,
+      "tier": 4,
+      "year": 2023
+    },
+    "SN": {
+      "ratio": 0.3497,
+      "tier": 2,
+      "year": 2024
+    },
+    "SO": {
+      "ratio": 0.393,
+      "tier": 2,
+      "year": 2024
+    },
+    "SR": {
+      "ratio": 0.3193,
+      "tier": 1,
+      "year": 2024
+    },
+    "SS": {
+      "ratio": 0.6664,
+      "tier": 4,
+      "year": 2021
+    },
+    "ST": {
+      "ratio": 0.5592,
+      "tier": 3,
+      "year": 2024
+    },
+    "SV": {
+      "ratio": 0.4207,
+      "tier": 2,
+      "year": 2024
+    },
+    "SX": {
+      "ratio": 0.7713,
+      "tier": 4,
+      "year": 2024
+    },
+    "SY": {
+      "ratio": 0.1822,
+      "tier": 1,
+      "year": 2023
+    },
+    "SZ": {
+      "ratio": 0.3313,
+      "tier": 2,
+      "year": 2024
+    },
+    "TC": {
+      "ratio": 0.9882,
+      "tier": 4,
+      "year": 2024
+    },
+    "TD": {
+      "ratio": 0.3506,
+      "tier": 2,
+      "year": 2024
+    },
+    "TG": {
+      "ratio": 0.3326,
+      "tier": 2,
+      "year": 2024
+    },
+    "TH": {
+      "ratio": 0.2973,
+      "tier": 1,
+      "year": 2024
+    },
+    "TJ": {
+      "ratio": 0.2481,
+      "tier": 1,
+      "year": 2024
+    },
+    "TL": {
+      "ratio": 0.3012,
+      "tier": 1,
+      "year": 2024
+    },
+    "TM": {
+      "ratio": 0.3232,
+      "tier": 1,
+      "year": 2024
+    },
+    "TN": {
+      "ratio": 0.2879,
+      "tier": 1,
+      "year": 2024
+    },
+    "TO": {
+      "ratio": 0.7243,
+      "tier": 4,
+      "year": 2023
+    },
+    "TR": {
+      "ratio": 0.3522,
+      "tier": 2,
+      "year": 2024
+    },
+    "TT": {
+      "ratio": 0.5157,
+      "tier": 3,
+      "year": 2024
+    },
+    "TV": {
+      "ratio": 1.0315,
+      "tier": 4,
+      "year": 2023
+    },
+    "TZ": {
+      "ratio": 0.2812,
+      "tier": 1,
+      "year": 2024
+    },
+    "UA": {
+      "ratio": 0.2905,
+      "tier": 1,
+      "year": 2024
+    },
+    "UG": {
+      "ratio": 0.3293,
+      "tier": 1,
+      "year": 2024
+    },
+    "US": {
+      "ratio": 1.0,
+      "tier": 4,
+      "year": 2024
+    },
+    "UY": {
+      "ratio": 0.6564,
+      "tier": 4,
+      "year": 2024
+    },
+    "UZ": {
+      "ratio": 0.2662,
+      "tier": 1,
+      "year": 2024
+    },
+    "VC": {
+      "ratio": 0.5407,
+      "tier": 3,
+      "year": 2024
+    },
+    "VE": {
+      "ratio": 0.625,
+      "tier": 3,
+      "year": 2011
+    },
+    "VI": {
+      "ratio": 0.8901,
+      "tier": 4,
+      "year": 2022
+    },
+    "VN": {
+      "ratio": 0.2879,
+      "tier": 1,
+      "year": 2024
+    },
+    "VU": {
+      "ratio": 0.946,
+      "tier": 4,
+      "year": 2024
+    },
+    "WS": {
+      "ratio": 0.6173,
+      "tier": 3,
+      "year": 2024
+    },
+    "XK": {
+      "ratio": 0.3931,
+      "tier": 2,
+      "year": 2024
+    },
+    "YE": {
+      "ratio": 0.4357,
+      "tier": 2,
+      "year": 2013
+    },
+    "ZA": {
+      "ratio": 0.4055,
+      "tier": 2,
+      "year": 2024
+    },
+    "ZM": {
+      "ratio": 0.2816,
+      "tier": 1,
+      "year": 2024
+    },
+    "ZW": {
+      "ratio": 0.4212,
+      "tier": 2,
+      "year": 2024
+    }
+  },
+  "generated": "2026-12-12",
+  "indicator": "PA.NUS.PPPC.RF",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "quartiles": {
+    "q1": 0.3307,
+    "q2": 0.4357,
+    "q3": 0.6299
+  },
+  "source_url": "https://data.worldbank.org/indicator/PA.NUS.PPPC.RF",
+  "source_version": "WDI Database Archives (source 57), version 202512; no longer served by the live WDI"
+}

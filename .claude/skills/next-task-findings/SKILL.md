@@ -18,7 +18,8 @@ Findings are not loose beads. Each one is a **child of a category epic**, with a
 
 - Something wrong or worth improving that is **outside the current bead's acceptance criteria**. A defect in the bead's own scope is not a finding: send it back to the implementer.
 - Concrete and verifiable: a file, a scenario, a reason. No vague "could be cleaner".
-- There is no per-run limit. The grouping into epics keeps the backlog workable.
+- **Not filed:** priority 4 (nice to have), nits and style preferences. List them in the run report under **Notes, not filed**, one line each (`file:line` and what), so the backlog holds only work someone would run.
+- There is no per-run limit otherwise. The grouping into epics keeps the backlog workable.
 
 ## Categories
 
@@ -37,7 +38,7 @@ Class "Real" = a bug, security issue, data-loss risk or CLAUDE.md rule violation
 
 ## Steps
 
-1. **Deduplicate:** `bd search "<key words>"` and `bd list --label finding --status open`. If an open bead already covers it, add a note instead: `bd update <id> --notes "Seen again in <source-id>: <one line>"`. For a failing or flaky test, also search **closed** beads for the test's name (`bd list --label finding --status closed`): if one matches, the earlier fix didn't hold, so file a new finding that says "regressed, see <closed id>", with the priority raised by one.
+1. **Deduplicate:** `bd search "<key words>"`, `bd search "<file path>"` and `bd list --label finding --status open`. If an open bead already covers it, add a note instead: `bd update <id> --append-notes "Seen again in <source-id>: <one line>"` (always `--append-notes`: `--notes` replaces what is there). For a failing or flaky test, also search **closed** beads for the test's name (`bd list --label finding --status closed`): if one matches, the earlier fix didn't hold, so file a new finding that says "regressed, see <closed id>", with the priority raised by one.
 2. **Find or create the category epic.** `bd list --type epic --status open --label fcat:<slug>`. Always use that one, even while it is being run: never create a second epic for the same category. If there is none at all, create it:
 
    ```bash
@@ -49,7 +50,7 @@ Class "Real" = a bug, security issue, data-loss risk or CLAUDE.md rule violation
 3. **File the finding under it:**
 
    ```bash
-   bd create --title="<short claim>" --type=<bug|chore> --priority=<0-4> \
+   bd create --title="<short claim>" --type=<bug|chore> --priority=<1-3> \
      --labels finding,model:<haiku|sonnet> \
      --parent <epic-id> \
      --deps discovered-from:<source-id> \
@@ -57,12 +58,13 @@ Class "Real" = a bug, security issue, data-loss risk or CLAUDE.md rule violation
      --acceptance="<testable: how we know it's fixed, including the test that proves it>"
    ```
 
-   - `bug` for wrong behaviour, `chore` for quality. Priority: 1 security or data loss, 2 user-visible bug, 3 quality, 4 nice to have.
+   - `bug` for wrong behaviour, `chore` for quality. Priority: 1 security or data loss, 2 user-visible bug, 3 quality (4 is not filed, see above).
    - `model:` by the Model Policy in CLAUDE.md. When unsure, `sonnet`:
      - `haiku`: Small, well-specified, low-risk changes: boilerplate, simple entities/DTOs, renames, config tweaks, docs, straightforward tests. Never for auth, sessions, sharing or permissions, crypto, AI keys, LLM calls, inbound email, offline sync or geo/routing logic.
      - `sonnet`: Everything else: multi-file features, non-trivial logic, debugging, refactors, streaming, and always auth, sessions, sharing or permissions, crypto, AI keys, LLM calls and prompt handling, inbound email parsing, offline sync and geo/routing logic. When unsure, use sonnet.
    - The description and criteria must be enough to run without a planning session. If a finding needs a design decision (an open question), don't file a runnable child: say so in the description and leave out the `model:` label so `next-task-plan` stops on it.
-4. **Don't fix it here** and don't widen the running task. Findings never block the run, except priority 1: report those to the user at once.
+4. **Share them at once:** after filing a batch, `timeout 120 bd dolt push` (rejected because another clone pushed first: `bd dolt pull` once and push again; still failing: report it, never force). Another clone filing findings later then sees these and doesn't create its own under the same IDs.
+5. **Don't fix it here** and don't widen the running task. Findings never block the run, except priority 1: report those to the user at once (in the report; mid-run, never ask).
 
 ## Report
 

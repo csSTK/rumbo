@@ -1,37 +1,38 @@
 {
   "lockVersion": 1,
-  "version": "0.10.0",
+  "version": "0.11.0",
   "files": {
-    "agents/implementer-haiku.md": "b179c921d6ae6b044adca3741712f890448957d2e54b245c6d3c796c2d5a93f8",
-    "agents/implementer-sonnet.md": "7fc04cef6923a8718a47549aead0929b9b5868d24bc5b51e3de0177e95a8249c",
-    "scripts/red-green-check.sh": "9d9d755fae71611330f62fabc0791d979cd5fe234353cd3957fc95d77d89519e",
-    "scripts/red-green-check.test.sh": "b82e337314218d9e9798ddccb6a1596bf8414aa25b6c059e38f7ee529e7b3f59",
+    "agents/implementer-haiku.md": "04cd9f7e616606ee03cead5638e94051a84984f41a1ae350c17db4e22c42b282",
+    "agents/implementer-sonnet.md": "79cb90d48a6f3c9bc6fe32b11b2922e75ddd3622653ee980b1762df14c03e68a",
+    "scripts/red-green-check.sh": "458c1c98bca4230ccb93d6bee932ebb5abe757a274ec2333ad3435c92cd61a87",
+    "scripts/red-green-check.test.sh": "31741e35d249ffb8d1f01cd2b361e07924491519123f874809e078bc00b35162",
     "scripts/run-lock.mjs": "c4524635c4af2f48f24925de89630a3913935d1f668ab39f518343e235dd35c8",
+    "scripts/run-state.mjs": "6ff49f3865a9479c9b6ea786f58c7e39c063397edb89c89efcb15b6c56294647",
     "skills/bug-to-task/SKILL.md": "dde1b02dced0fbc254d73e54de3d92b89fff224ef7d92c742cd8dcfd7f57ccd3",
     "skills/findings-triage/SKILL.md": "12b1fce6e2eaadaa7183644bbf5f77451a192460242685b113ae07b2a082c711",
-    "skills/next-task-batch/SKILL.md": "29060e703502129e996b3199676e04cb6714f04c8e3547d67263f405ce6a15fc",
-    "skills/next-task-beads/SKILL.md": "bc639691789c87e9c7b80d063e836cfe923671fcf0a9bb9114d3347c9e413bbc",
-    "skills/next-task-branch/SKILL.md": "23ce33c7f4e38e53729be9a8fd1c04f7d10566b520c1e9bbc665e14404053d42",
+    "skills/next-task-batch/SKILL.md": "f73350b246e565f339fb301a738ab79663b47eaa80a96662eff70b65ccc9124c",
+    "skills/next-task-beads/SKILL.md": "93a7f56fb164a8a0f61012735e92735990b83553a3312712c1db2c813ed41158",
+    "skills/next-task-branch/SKILL.md": "4b2deb5396ea3fc6b0afe52a62ec319b7cda587785839d872155e78de08dc372",
     "skills/next-task-code/SKILL.md": "c94307b3ea39a559d9d18956c0b127de9972f820c367640dcc79b0f4f403ed65",
     "skills/next-task-deps/SKILL.md": "65ceab8169ab1b3a19286439b372811dbab155c6d842faf7658d64342477981d",
     "skills/next-task-e2e/SKILL.md": "8346a6baee2cc79fcc94d6d090a950095c8b8b4c45e4182dfb72f6114fab038b",
-    "skills/next-task-findings/SKILL.md": "42c11dc1dd831cf69d6a29f70b21c2a807de39dbb9d24140f8fa967be209b898",
-    "skills/next-task-finish/SKILL.md": "2841f563fce50fbf971c120fe1619e35a0b27eb15cc22b18be590f43eabb9db6",
-    "skills/next-task-implement/SKILL.md": "7c6255ef1c5a5cafa9af048f27fb704be61614da6c2d728b8fcbe59a60e13b46",
-    "skills/next-task-plan/SKILL.md": "34ce3c839f41c05f093948878244282cacf0c8a9d65c27c7b1c32a0e447034e4",
-    "skills/next-task-review/SKILL.md": "a57986f023a7ba176ad347ca48e249461bd4939f9fa1a549ca560a5be8ab1ac3",
-    "skills/next-task-test/SKILL.md": "9bc486b8507aa6dabfec19daff1350a1d7c7e0fabbb31906247e196d9a440411",
-    "skills/next-task-write-tests/SKILL.md": "89f28e6b309d28296c2e5fb1591d9241c2f2f603f487c9b84b28537775fd5ab3",
-    "skills/next-task/SKILL.md": "c8d64a426476af3e4fea0d071e4368a5483e377f63f332cc6956b75fd389606f",
-    "skills/pr-review/SKILL.md": "c47269716bfe07bbfb2f1437ebcd3627b7429bf2129e971a0dfdae0a974f0b8f",
+    "skills/next-task-findings/SKILL.md": "8959fc4cd0c45ad459cf780387fd0046d04a2de3c34017f449b5219191baba3a",
+    "skills/next-task-finish/SKILL.md": "3d3dc0b714c0121d1926985138559eab5e9ad0491a2dd2d60e246941026ec45b",
+    "skills/next-task-implement/SKILL.md": "f9e43ddb1b00638199eb436318caf5553fa13068d98905a27410e92dfd3109ac",
+    "skills/next-task-plan/SKILL.md": "61e91b2f804cd58be1988e2c55d5ee36044ee778f4dde216b6fcf767e91d9791",
+    "skills/next-task-review/SKILL.md": "6dd3efe197fa0b59f171601669026820e5c7b141515cccdca0cb5122d31a7afa",
+    "skills/next-task-test/SKILL.md": "50c7d8947dfa8225a2bc2c474393c2cd1faa9a1cdb036eedb229630fabe5ddf2",
+    "skills/next-task-write-tests/SKILL.md": "eff014b5106135c48bb37e189d550318652091f0959c29903666a48302259648",
+    "skills/next-task/SKILL.md": "958a98d2230a906e89c24d39d6b3461e9b2119baeb8ce9f71e847426eaf215e4",
+    "skills/pr-review/SKILL.md": "2c165af792bfe0dfaa4579bc88ab5031a0db347a2b8c8e65195e7a52df1cf04a",
     "skills/retro/SKILL.md": "e9c8d9f5148cd5e9b7589db34d8220e6c2ca6b6cfd3fdb888a67a821b858454e",
-    "skills/text-to-task/SKILL.md": "eca24a9d6383bbf9fbee091c0e0f4f425a9e524b7d5b33126522337eeb49fdd9",
+    "skills/text-to-task/SKILL.md": "8cb898475ab0d8ff9f59d1272c48d0400ccf72a697fbd9f05d84a5c78bbcebcd",
     "skills/watch-ci/SKILL.md": "10a05fe25882d1ef2b270832297371fbfff78c650014de9eee3198df92729834",
-    "wavework/dashboard/README.md": "6553cb763a85baaf7f99bc9473fa3ecdf403b9c865d01633ebe8fb1859426719",
+    "wavework/dashboard/README.md": "805bec1eb2d654527ca9fc022947d5db59bfb1489b5d2ba020bbd851b4984d67",
     "wavework/dashboard/config.json": "6567107edc5263cdc85c3a2c2835cb422c9b054b2201d1ac3acb69805d3b1e6c",
     "wavework/dashboard/hooks/agent-step.mjs": "239a24cd9b966bf4352ac2e283d225dfb72b8e21bcbc8782b7a250bde649a52a",
     "wavework/dashboard/hooks/session-start.mjs": "99e3c2baa7a515c769fe0a0f3384bf3ad66794d052079776c1e70ecc8dad17c0",
-    "wavework/dashboard/hooks/subagent-stop.mjs": "b1bac507ddc15ede489fb8c65310feaa5c5d2cef5d06381e12d69678dd1ff988",
+    "wavework/dashboard/hooks/subagent-stop.mjs": "3627620459604daa545233cd504904b451e766bca1a27c189d2486891a8172ff",
     "wavework/dashboard/lib/ci.mjs": "70566fa9c296f1f76f08859af43a1e4b42e4a8036a0cc92c483aacced48fd8e2",
     "wavework/dashboard/lib/derive.mjs": "9efbb2aed079868f57dce9cbe378561f9e2b2f2e37ac2072522138437f0f531d",
     "wavework/dashboard/lib/settings.mjs": "24306c1393fe544c2ee1f82ef0ac0814b1e7e485a05af12afcf72988d6307172",
@@ -46,6 +47,18 @@
     "wavework/dashboard/server.mjs": "10247d5e997810e9291e6f01009d2ac82033482b3e667dc9c6597728cd9785c0"
   },
   "hooks": [
+    {
+      "event": "SessionStart",
+      "entry": {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/scripts/run-state.mjs\" hook",
+            "timeout": 5
+          }
+        ]
+      }
+    },
     {
       "event": "SessionStart",
       "entry": {

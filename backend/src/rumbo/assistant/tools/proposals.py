@@ -102,10 +102,14 @@ class AddStay(_Op):
 ESTIMATED_NOTES = {
     "en": "Estimated times, replace them with your booking.",
     "de": "Geschätzte Zeiten, ersetze sie durch deine Buchung.",
+    "es": "Horarios estimados, sustitúyelos por tu reserva.",
+    "fr": "Horaires estimés, remplace-les par ta réservation.",
 }
 EstimatedNote = Literal[
     "Estimated times, replace them with your booking.",
     "Geschätzte Zeiten, ersetze sie durch deine Buchung.",
+    "Horarios estimados, sustitúyelos por tu reserva.",
+    "Horaires estimés, remplace-les par ta réservation.",
 ]
 LOCAL_FORMAT = "%Y-%m-%dT%H:%M"
 

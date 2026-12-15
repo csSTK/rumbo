@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// SubagentStop hook: appends one `agent` event (duration, tokens, estimated cost) to the active pipeline run.
+// SubagentStop hook: appends one `agent` event (duration, tokens, estimated cost, bead and role from its prompt) to the
+// active pipeline run.
 // Input (stdin JSON, Claude Code hooks docs): cwd, agent_id, agent_type, agent_transcript_path.
 // Never blocks or fails the session: exit 0 always, nothing on stdout.
 import { readFileSync } from 'node:fs';
@@ -18,6 +19,9 @@ export function loadPricing(file = PRICING_FILE) {
 }
 
 export const BEAD = /\bbead\b\s*:?\s*([a-z][a-z0-9]*-[a-z0-9]+(?:\.[0-9]+)*)\b/i;
+// The pipeline step the sub-agent was started for: a line `Role: <role>` in its prompt (implement, review-<lens>,
+// fix, gate, ...), written by the skills so cost can be split by step.
+export const ROLE = /^[ \t]*Role:[ \t]*([a-z][a-z0-9-]{0,39})[ \t]*$/im;
 
 export function promptText(content) {
   if (typeof content === 'string') return content;
@@ -35,6 +39,7 @@ export function summarizeTranscript(text, pricing = loadPricing()) {
   let cwd = null;
   let anon = 0;
   let bead = null;
+  let role = null;
   let seenPrompt = false;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
@@ -49,8 +54,10 @@ export function summarizeTranscript(text, pricing = loadPricing()) {
     if (!cwd && typeof o.cwd === 'string') cwd = o.cwd;
     const m = o.message;
     if (o.type === 'user' && !seenPrompt && m) {
-      seenPrompt = true; // only the first user prompt names the bead
-      bead = BEAD.exec(promptText(m.content))?.[1] ?? null;
+      seenPrompt = true; // only the first user prompt names the bead and the role
+      const prompt = promptText(m.content);
+      bead = BEAD.exec(prompt)?.[1] ?? null;
+      role = ROLE.exec(prompt)?.[1]?.toLowerCase() ?? null;
     }
     if (o.type !== 'assistant' || !m || typeof m.usage !== 'object' || m.usage === null) continue;
     const id = typeof m.id === 'string' ? m.id : `anon-${anon++}`;
@@ -63,6 +70,7 @@ export function summarizeTranscript(text, pricing = loadPricing()) {
   const fields = {};
   if (first !== null) fields.durationMs = last - first;
   if (bead) fields.bead = bead;
+  if (role) fields.role = role;
   if (messages.size === 0) return { fields, cwd };
 
   const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

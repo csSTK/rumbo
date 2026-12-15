@@ -72,6 +72,7 @@ async def request_link(
             mail_cap=limiters.instance,
             nonce=nonce,
             user_agent=request.headers.get("user-agent"),
+            locale=body.locale,
         )
     return {"status": "accepted"}
 

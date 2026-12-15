@@ -131,6 +131,8 @@ export function DayTimeline({
               onMove={(to) => onMove(s, to)}
               onRemove={() => onRemove(s)}
               onOpen={() => onOpen(s)}
+              tripId={tripId}
+              date={date}
             />
             {i < day.stops.length - 1 &&
               (walking ? (

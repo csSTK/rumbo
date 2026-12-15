@@ -1,0 +1,76 @@
+{
+  "title": "Journal",
+  "today": {
+    "open": "Écrire sur aujourd’hui",
+    "close": "Masquer le journal"
+  },
+  "note": {
+    "label": "Ta note pour ce jour",
+    "placeholder": "Que s’est-il passé aujourd’hui ?",
+    "saving": "Enregistrement…",
+    "saved": "Enregistré sur cet appareil",
+    "othersLabel": "Notes du groupe",
+    "authorUnknown": "Quelqu’un",
+    "empty": "Pas encore de note pour ce jour."
+  },
+  "photos": {
+    "title": "Photos",
+    "add": "Ajouter des photos",
+    "empty": "Pas encore de photo.",
+    "open": "Ouvrir la photo {{n}}",
+    "alt": "Photo {{n}}",
+    "needsConnection": "Les photos et les imports de traces nécessitent une connexion.",
+    "loadFailed": "Impossible de charger les photos.",
+    "uploading": "Envoi de {{name}}",
+    "dismiss": "Fermer"
+  },
+  "upload": {
+    "tooLarge": "{{name}} est trop volumineux (15 Mo maximum).",
+    "quotaExceeded": "Ton espace de stockage est plein. Supprime d’abord des documents, des billets ou des photos.",
+    "wrongType": "{{name}} n’est pas une image JPEG, PNG ou WebP.",
+    "rateLimited": "Trop d’envois. Réessaie dans {{count}} secondes.",
+    "rateLimitedNow": "Trop d’envois. Réessaie dans un instant.",
+    "failed": "Impossible d’envoyer {{name}}."
+  },
+  "track": {
+    "title": "Trace",
+    "import": "Importer un GPX",
+    "replace": "Remplacer le GPX",
+    "imported_one": "Trace importée, {{count}} point",
+    "imported_many": "Trace importée, {{count}} points",
+    "imported_other": "Trace importée, {{count}} points",
+    "none": "Aucune trace importée.",
+    "invalid": "{{name}} n’est pas un fichier GPX valide.",
+    "tooLarge": "{{name}} est trop volumineux (2 Mo maximum).",
+    "failed": "Impossible d’importer {{name}}."
+  },
+  "viewer": {
+    "label": "Visionneuse de photos",
+    "close": "Fermer",
+    "previous": "Photo précédente",
+    "next": "Photo suivante",
+    "position": "{{n}} sur {{total}}",
+    "caption": "Légende",
+    "captionPlaceholder": "Ajouter une légende",
+    "captionFailed": "Impossible d’enregistrer la légende.",
+    "delete": "Supprimer la photo",
+    "deleteTitle": "Supprimer cette photo ?",
+    "deleteMessage": "La photo est supprimée pour tous les participants du voyage.",
+    "deleteConfirm": "Supprimer",
+    "deleteFailed": "Impossible de supprimer la photo."
+  },
+  "story": {
+    "back": "Retour au voyage",
+    "preparing": "Préparation…",
+    "coverAlt": "Photo de couverture",
+    "print": "Enregistrer en PDF",
+    "loading": "Chargement du récit…",
+    "notFound": "Ce voyage n’est pas sur cet appareil.",
+    "overviewAlt": "Carte du voyage entier",
+    "day": "Jour {{n}}",
+    "dayTitled": "Jour {{n}} : {{title}}",
+    "stay": "Séjour à {{name}}",
+    "stops": "Étapes",
+    "dayMapAlt": "Carte du jour {{n}}"
+  }
+}

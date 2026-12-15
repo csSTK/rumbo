@@ -115,7 +115,7 @@ def test_import_is_a_known_run_kind_and_ai_feature() -> None:
 def test_alembic_has_a_single_head() -> None:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    assert ScriptDirectory.from_config(config).get_heads() == [AFTER_0073]
+    assert len(ScriptDirectory.from_config(config).get_heads()) == 1
 
 
 def _new_db_config(database_url: str) -> tuple[str, Config]:

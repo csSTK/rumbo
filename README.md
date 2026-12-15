@@ -172,6 +172,94 @@ The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-com
 
 City trips can plan public-transport legs through a MOTIS 2 API. It is off until you set `TRANSIT_CONTACT` to an email address or an http(s) URL where the operator can be reached; it is sent in the `User-Agent` (`Rumbo/<version> (<contact>)`). `TRANSIT_URL` defaults to the public Transitous instance (`https://api.transitous.org`), a community service for non-commercial open-source use and light load: check its terms before enabling, or point `TRANSIT_URL` at your own MOTIS. `TRANSIT_TIMEOUT` (default 10 s) caps each request, and `TRANSIT_SOURCES_URL` (default `https://transitous.org/sources`) is the data-source page for attribution. To keep the load light, plans are loaded only when a user asks for one, cached on the server per leg and 5-minute slot for 15 minutes, limited per user (`TRANSIT_RATE_LIMIT`, default 10 per minute) and capped for the whole instance (`TRANSIT_DAILY_LIMIT`, default 600 upstream requests per 24 h, below Transitous' 720 guidance). Without `TRANSIT_CONTACT` the app still offers the 'Take transit' Google Maps link on every city-trip leg.
 
+## Native apps
+
+The same web app also runs as an Android and an iOS app, built with [Capacitor](https://capacitorjs.com/). The native shell asks for your Rumbo server on the first start (`https://` only; plain `http` only for `localhost` and, on Android, `10.0.2.2`, and only in debug builds) and then runs the app from that server. Over the installed PWA the apps add:
+
+- Magic links open in the app (universal links on iOS, app links on Android) and sign you in there. A link opened in another browser still shows the 6-digit code.
+- Offline data survives the app being killed: the storage is requested as persistent (best effort, the OS may still evict it), and the service worker runs on the server origin.
+- A background sync pushes queued offline changes about every 30 minutes, when the device is online and you are signed in, and only if the last completed sync is at least 30 minutes old. The OS schedules it. The sync uses `@transistorsoft/capacitor-background-fetch` (MIT) on the existing sync engine. It is not headless and stops when the app is swiped away or force-stopped, on both Android and iOS; it runs again after the next app start. iOS also throttles the wakes.
+- Settings has a native-only 'Change server' row. Changing it needs a connection: it syncs pending changes, signs out, wipes the local data and returns to the server screen.
+
+Not in the apps: store publishing, native push notifications (Web Push stays PWA-only; the in-app notification list works), and background GPS.
+
+### Build your own
+
+You need Node.js 24 or newer (the Capacitor CLI 9 refuses older versions), pnpm, JDK 21 and Android Studio for Android, and Xcode on a Mac for iOS. The projects are in `frontend/android/` and `frontend/ios/`, and `frontend/capacitor.config.ts` holds the Capacitor settings.
+
+```bash
+cd frontend
+pnpm install
+pnpm cap:sync        # pnpm build, then cap sync (copies dist/ into both native projects)
+pnpm cap:android     # cap sync android, then opens Android Studio
+pnpm cap:ios         # cap sync ios, then opens Xcode
+```
+
+Run `pnpm cap:sync` again after each frontend change. Build settings are read at build time:
+
+- `RUMBO_APP_ID`: the application id (Android) and bundle id (iOS), default `app.rumbo.trips`. Android reads `-PRUMBO_APP_ID=...` or the environment variable; iOS reads the Xcode build setting. `capacitor.config.ts` reads it too.
+- `RUMBO_APP_LINK_HOST`: the host of your Rumbo server for Android app links, for example `trips.example.org`. Android reads `-PRUMBO_APP_LINK_HOST=...` or the environment variable; the default `rumbo.invalid` never verifies, so magic links open in the browser.
+- `RUMBO_IOS_SERVER_DOMAINS`: an iOS build setting, a comma-separated list of the server hosts the app may load (`*.trips.example.org` also covers subdomains). Empty, the default, means the iOS app accepts no server. `localhost` is always included, and the list holds at most 10 entries including `localhost`, because it is written to `WKAppBoundDomains` in the built `Info.plist`.
+- `RUMBO_IOS_APPLINK_DOMAINS`: an iOS build setting, the single host for the Associated Domains entitlement (`applinks:`), default `rumbo.invalid`. That host must also be listed in `RUMBO_IOS_SERVER_DOMAINS`, otherwise the iOS app cannot use that server. Universal links need a signed build with the Associated Domains entitlement, installed on a device.
+- `RUMBO_IOS_CODE_SIGN_STYLE`, `RUMBO_IOS_TEAM_ID` and `RUMBO_IOS_PROFILE_SPECIFIER`: iOS signing build settings (defaults `Automatic`, empty and empty). For a command-line device or archive build use `Manual` with your team and profile:
+
+```bash
+cd frontend
+# iOS simulator build (unsigned): server access and the offline shell, but no universal links
+xcodebuild build -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO \
+  RUMBO_IOS_SERVER_DOMAINS=trips.example.org RUMBO_IOS_APPLINK_DOMAINS=trips.example.org
+
+# Android, signed with the debug key, pointed at the server for magic links
+cd frontend/android && RUMBO_APP_LINK_HOST=trips.example.org ./gradlew assembleDebug
+```
+
+The iOS build for magic links must be signed (see the signing settings above) and installed on a device: an unsigned simulator build does not carry the Associated Domains entitlement, so the app-link check cannot pass with it.
+
+On the command line, pass `RUMBO_APP_ID` the same way as `RUMBO_APP_LINK_HOST` (`-PRUMBO_APP_ID=...` or the environment variable for Android, an `xcodebuild` setting for iOS). For a signed iOS build add `RUMBO_IOS_CODE_SIGN_STYLE=Manual RUMBO_IOS_TEAM_ID=TEAMID RUMBO_IOS_PROFILE_SPECIFIER="<profile name>"`.
+
+**iOS limitation:** the iOS app can only use the server domains it was built with. The service worker and universal links run only on app-bound domains, so a different server needs a new build with a new `RUMBO_IOS_SERVER_DOMAINS`. Android accepts any `https` server chosen on the first-run screen.
+
+**Web image side:** the app-link files are served by the `web` container from three variables in `.env` (see `.env.example`): `RUMBO_IOS_APP_IDS` (`TEAMID.bundle.id`), `RUMBO_ANDROID_PACKAGE` (the application id) and `RUMBO_ANDROID_CERT_SHA256` (the fingerprints of the certificate that signed the installed Android app). Each file is written only when its own variables are valid, and otherwise `/.well-known/apple-app-site-association` or `/.well-known/assetlinks.json` returns 404. Android verifies the links only if the fingerprint matches the key that signed the app; print it with `keytool -list -v -keystore <file> -alias <alias>`.
+
+### CI builds
+
+`.github/workflows/native.yml` runs as the `native` job of `release.yml`, after the full suite passed on a push to `prd`. It has no trigger of its own. It uploads two artifacts for 14 days:
+
+- `rumbo-android-debug-apk`: `app-debug.apk`.
+- `rumbo-ios-build`: a development-signed `.ipa` when the iOS signing secrets are set, otherwise `Rumbo-simulator.app.zip`, an unsigned simulator build.
+
+Without the Android keystore secrets the APK carries the debug key. The workflow reads these repository variables: `RUMBO_APP_ID`, `RUMBO_APP_LINK_HOST`, `RUMBO_IOS_SERVER_DOMAINS` and `RUMBO_IOS_APPLINK_DOMAINS`. Signing material comes from these secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and `IOS_TEAM_ID`. The iOS build is signed only when all four iOS secrets are set.
+
+The debug APK is downloadable by anyone with read access to the repository. The Android keystore must therefore be a development or test key, never the Play Store upload or release key.
+
+### Manual checks
+
+CI does not run the apps: there is no emulator, device or Xcode there. Run these by hand on each platform before you rely on a build.
+
+Magic-link login (on iOS, use a signed device build with `RUMBO_IOS_APPLINK_DOMAINS` set to your server host and that host also in `RUMBO_IOS_SERVER_DOMAINS`; the unsigned simulator build cannot pass this check):
+
+1. Install the build and enter your server on the first-run screen.
+2. Request a sign-in link in the app.
+3. Tap the link in the mail app on the same device. The app opens and you are signed in.
+4. Open the same link in a browser on another device. It shows the 6-digit code to type on the device that asked for the link.
+
+Offline after a kill:
+
+1. Sign in, open a trip, add an offline booking and a packing item, and mark a booking attachment available offline.
+2. Swipe the app away, enable airplane mode and relaunch it.
+3. The trip list, the trip, bookings, packing and the attachment open.
+
+Background sync:
+
+1. Sign in, make a change offline (for example a packing item), then reconnect without opening the app again.
+2. Wait at least 30 minutes after the last completed sync, or use a fresh install with no completed sync yet. A forced run earlier does nothing by design, and it also does nothing while offline or signed out.
+3. Android: find the app's job with `adb shell dumpsys jobscheduler` and run it with `adb shell cmd jobscheduler run -f <applicationId> <jobId>`.
+4. iOS: enable Background App Refresh for the app and run it from Xcode, then choose Debug > Simulate Background Fetch.
+5. The change reaches the server. Background sync stops when the app is swiped away or force-stopped, on both platforms, so open the app again before relying on it; iOS also throttles the wakes.
+
+Out of scope: store publishing, native push notifications, and background GPS tracking.
+
 ## Production deployment
 
 Self-hosting runs the published images with `docker-compose.prod.yml`: `migrate` (a one-shot `alembic upgrade head`), `api`, `worker` and `web` (nginx: the PWA plus the `/api` proxy). The database is your own PostgreSQL server by default; a bundled PostGIS `db` service exists behind the compose profile `db` for setups without one. Rumbo does not bundle a TLS proxy. You put your own in front of the `web` container.

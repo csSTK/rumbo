@@ -724,3 +724,38 @@ async def test_apply_routes_the_legs_of_a_kept_stop_whose_place_changes(  # type
     )
     assert len(live) == 1
     assert len(router.calls) == 1
+
+
+async def test_reflow_prompt_lists_closes_during_visit_with_a_hint(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides.pop(draft_ai)
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    t = await _trip(a, vehicle_profile="car", start_date="2026-11-09", end_date="2026-11-12")
+    day = await _day(a, t)
+    place = await _place(db_session, "Short museum")
+    row = await db_session.get(Place, uuid.UUID(place))
+    assert row is not None
+    row.opening_hours = "Mo-Su 09:00-17:00"
+    await db_session.commit()
+    await _stop(
+        a, t, day["id"], place, kind="sight", planned_arrival="16:30:00", duration_minutes=60
+    )
+    same = reply(reflow_json([rs("Short museum", 0)]))
+    await _reflow(a, db_session, llm, t, day, [same, same])
+    first = str(llm.requests[0].messages[0].content)
+    assert "closes_during_visit" in first and "17:00" in first
+    assert "move the visit earlier" in first
+    assert len(llm.requests) == 2  # the new code triggers the repair round
+
+
+async def test_reflow_prompt_has_no_opening_hours_hint_without_such_an_issue(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, day, stops = await _setup(make_actor, db_session)
+    await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("Old one", 0)]))])
+    assert "move the visit earlier" not in str(llm.requests[0].messages[0].content)
