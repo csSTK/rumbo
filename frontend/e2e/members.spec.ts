@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/api'
+import { mockMembersPage } from './fixtures/members'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const id = '11111111-1111-4111-8111-111111111111'
@@ -24,6 +25,7 @@ const bob = { user_id: 'u2', email: 'bob@example.com', display_name: 'Bob' }
 test('owner invites a member and sees the last-owner error', async ({ page, api }) => {
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  mockMembersPage(api, id)
   api.mock('GET', `/api/trips/${id}/members`, {
     body: [{ ...ada, role: 'owner' }, { ...bob, role: 'owner' }],
   })
@@ -43,7 +45,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
 
   await page.getByLabel('Email').fill('cy@example.com')
   await page.getByLabel('Invite role').selectOption('viewer')
-  await page.getByRole('button', { name: 'Invite' }).click()
+  await page.getByRole('button', { name: 'Invite', exact: true }).click()
   await expect(page.getByText('Invited cy@example.com')).toBeVisible()
 
   await page.getByRole('button', { name: 'Leave trip' }).click()
@@ -54,6 +56,7 @@ test('owner invites a member and sees the last-owner error', async ({ page, api 
 test('viewer sees a read-only list', async ({ page, api }) => {
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'viewer' }))
+  mockMembersPage(api, id, { role: 'viewer' })
   api.mock('GET', `/api/trips/${id}/members`, {
     body: [{ ...ada, role: 'viewer' }, { ...bob, role: 'owner' }],
   })
@@ -90,6 +93,7 @@ test('invitee accepts an invitation from the trip list', async ({ page, api }) =
 test('owner revokes a pending invitation', async ({ page, api }) => {
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  mockMembersPage(api, id)
   api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }] })
   api.mock('GET', `/api/trips/${id}/invites`, {
     body: [{ id: 'i1', email: 'cy@example.com', role: 'viewer', status: 'pending', created_at: '2026-11-10T10:00:00Z' }],
@@ -107,6 +111,7 @@ test('owner revokes a pending invitation', async ({ page, api }) => {
 test('sole owner sees a hint instead of Leave', async ({ page, api }) => {
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  mockMembersPage(api, id)
   api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }, { ...bob, role: 'editor' }] })
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
 
@@ -119,6 +124,7 @@ test('sole owner sees a hint instead of Leave', async ({ page, api }) => {
 test('cancelling the Remove and Leave confirmations sends no request', async ({ page, api }) => {
   api.signedIn()
   serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  mockMembersPage(api, id)
   api.mock('GET', `/api/trips/${id}/members`, { body: [{ ...ada, role: 'owner' }, { ...bob, role: 'owner' }] })
   api.mock('GET', `/api/trips/${id}/invites`, { body: [] })
   const deletes: string[] = []
