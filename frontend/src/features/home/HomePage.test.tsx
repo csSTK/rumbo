@@ -4,6 +4,14 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { HomePage } from './HomePage'
 
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}))
+
 const SUBLINE = 'Plan road trips, backpacking and city trips together, offline-ready.'
 
 describe('HomePage', () => {
@@ -36,6 +44,16 @@ describe('HomePage', () => {
     render(<HomePage trips={[]} displayName={null} onPlanTrip={onPlanTrip} />)
     await userEvent.click(screen.getByRole('button', { name: 'Plan a new trip' }))
     expect(onPlanTrip).toHaveBeenCalledTimes(1)
+  })
+
+  it('links to My templates', () => {
+    render(<HomePage trips={[]} displayName={null} onPlanTrip={() => {}} />)
+    expect(screen.getByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
+  })
+
+  it("links to Where I've been", () => {
+    render(<HomePage trips={[]} displayName={null} onPlanTrip={() => {}} />)
+    expect(screen.getByRole('link', { name: "Where I've been" })).toHaveAttribute('href', '/visited')
   })
 
   it('shows neither the empty state nor Next up while trips are loading', () => {

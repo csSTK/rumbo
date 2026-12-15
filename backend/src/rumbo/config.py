@@ -133,6 +133,20 @@ class Settings(BaseSettings):
     # opentransportdata.swiss (OJP 2.0, Switzerland): Bearer token.
     swiss_api_key: SecretStr | None = Field(default=None, validation_alias="RUMBO_SWISS_API_KEY")
 
+    # Calendar sync (rumbo-rmh). Google Calendar needs all three; CalDAV needs nothing here.
+    google_calendar_client_id: str | None = Field(
+        default=None, validation_alias="GOOGLE_CALENDAR_CLIENT_ID"
+    )
+    google_calendar_client_secret: SecretStr | None = Field(
+        default=None, validation_alias="GOOGLE_CALENDAR_CLIENT_SECRET"
+    )
+    calendar_oauth_redirect_url: str | None = Field(
+        default=None, validation_alias="CALENDAR_OAUTH_REDIRECT_URL"
+    )
+    # Calendar provider requests per minute per connected account (push and pull share it).
+    calendar_sync_account_rate_limit: int = Field(
+        default=30, gt=0, validation_alias="CALENDAR_SYNC_ACCOUNT_RATE_LIMIT"
+    )
     # Overpass API (OpenStreetMap) for POI search; public data, no key. Self-hosters can
     # point this at their own instance.
     overpass_url: str = Field(
@@ -161,6 +175,10 @@ class Settings(BaseSettings):
     routing_matrix_rate_limit: int = Field(
         default=30, gt=0, validation_alias="ROUTING_MATRIX_RATE_LIMIT"
     )
+    # Overnight-suggestion requests per user per minute (each may search several places).
+    overnight_suggestions_rate_limit: int = Field(
+        default=10, gt=0, validation_alias="OVERNIGHT_SUGGESTIONS_RATE_LIMIT"
+    )
     # Chat proposal previews per user per hour (each one may route up to 10 new legs).
     assistant_preview_rate_limit: int = Field(
         default=30, gt=0, validation_alias="ASSISTANT_PREVIEW_RATE_LIMIT"
@@ -182,6 +200,15 @@ class Settings(BaseSettings):
     # Nager.Date public holidays (per-day holiday hints); keyless; own instance possible.
     holidays_url: str = Field(default="https://date.nager.at", validation_alias="HOLIDAYS_URL")
     holidays_daily_cap: int = Field(default=1000, gt=0, validation_alias="HOLIDAYS_DAILY_CAP")
+    # Opening-hours fill (Overpass lookups for places without hours): places per worker run,
+    # Overpass calls per 24 h (per process) and on-demand fills per user per minute.
+    opening_hours_fill_batch: int = Field(
+        default=200, gt=0, validation_alias="OPENING_HOURS_FILL_BATCH"
+    )
+    opening_hours_daily_cap: int = Field(
+        default=500, gt=0, validation_alias="OPENING_HOURS_DAILY_CAP"
+    )
+    hours_fill_rate_limit: int = Field(default=10, gt=0, validation_alias="HOURS_FILL_RATE_LIMIT")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
     # Place searches per user per minute (each reaches the shared MapTiler quota).
@@ -189,6 +216,14 @@ class Settings(BaseSettings):
         default=60, gt=0, validation_alias="PLACE_SEARCH_RATE_LIMIT"
     )
     share_rate_limit: int = Field(default=60, gt=0, validation_alias="SHARE_RATE_LIMIT")
+    # Trip duplicates and template saves/uses per user per minute (each writes a whole trip).
+    template_rate_limit: int = Field(default=20, gt=0, validation_alias="TEMPLATE_RATE_LIMIT")
+    # Group invite links created or rotated per user per hour.
+    invite_link_rate_limit: int = Field(default=20, gt=0, validation_alias="INVITE_LINK_RATE_LIMIT")
+    # Public join-link requests (preview and join) per client IP per minute (dead tokens count
+    # too) and per token per hour (high enough for a large group behind one link).
+    join_ip_rate_limit: int = Field(default=30, gt=0, validation_alias="JOIN_IP_RATE_LIMIT")
+    join_token_rate_limit: int = Field(default=120, gt=0, validation_alias="JOIN_TOKEN_RATE_LIMIT")
     # Public calendar-feed requests per client IP per minute (unknown tokens count too).
     calendar_feed_rate_limit: int = Field(
         default=60, gt=0, validation_alias="CALENDAR_FEED_RATE_LIMIT"
@@ -252,6 +287,7 @@ class Settings(BaseSettings):
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
     ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
+    ai_daily_limit_import: int = Field(default=20, ge=0, validation_alias="RUMBO_AI_LIMIT_IMPORT")
 
     # Overall time limit (seconds) for one draft/reflow pipeline run (LLM + geocoding + routing).
     draft_timeout: float = Field(default=300, gt=0, validation_alias="RUMBO_DRAFT_TIMEOUT")
@@ -408,6 +444,17 @@ class Settings(BaseSettings):
             return True
         address = email.strip().lower()
         return address in entries or f"@{address.rpartition('@')[2]}" in entries
+
+    @property
+    def google_calendar_enabled(self) -> bool:
+        """Google Calendar sync is offered only when client id, secret and redirect URL are set."""
+        secret = self.google_calendar_client_secret
+        return bool(
+            self.google_calendar_client_id
+            and self.calendar_oauth_redirect_url
+            and secret is not None
+            and secret.get_secret_value()
+        )
 
     @property
     def user_storage_quota_bytes(self) -> int:

@@ -14,6 +14,7 @@ from rumbo.bookings.service import clear_travellers
 from rumbo.budget.fx import FxError, convert
 from rumbo.budget.service import member_has_entries, trip_has_entries
 from rumbo.calendar_feeds.service import revoke_member_feed
+from rumbo.calendar_sync.links import mark_removing
 from rumbo.checklist.service import clear_assignments
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
@@ -24,7 +25,14 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Place, Trip, TripMember
 from rumbo.trips.places import usable_in_trip
-from rumbo.trips.schemas import MemberOut, OriginOut, TripCreate, TripOut, TripUpdate
+from rumbo.trips.schemas import (
+    MemberOut,
+    MyMembershipOut,
+    OriginOut,
+    TripCreate,
+    TripOut,
+    TripUpdate,
+)
 
 VEHICLE_DIMENSION_FIELDS = (
     "vehicle_height_m",
@@ -301,6 +309,8 @@ async def delete_trip(db: AsyncSession, access: TripAccess) -> None:
     (AI_FLOW: chat data is deleted with the trip). The trip row itself stays."""
     access.trip.deleted_at = datetime.now(UTC)
     await assistant_service.delete_trip_chats(db, access.trip.id)
+    # The soft-deleted trip keeps its rows: every member's calendar events are removed remotely.
+    await mark_removing(db, access.trip.id)
     await db.commit()
 
 
@@ -375,5 +385,25 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     await delete_member_notes(db, access.trip.id, user_id)
     await absences.clear_member(db, access.trip.id, user_id)
     await revoke_member_feed(db, access.trip.id, user_id)
+    await mark_removing(db, access.trip.id, user_id)
     await db.delete(member)
     await db.commit()
+
+
+async def get_my_membership(db: AsyncSession, access: TripAccess) -> MyMembershipOut:
+    membership = await db.get(TripMember, (access.trip.id, access.user.id))
+    if membership is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+    return MyMembershipOut(role=membership.role, count_in_visited=membership.count_in_visited)
+
+
+async def set_my_count_in_visited(
+    db: AsyncSession, access: TripAccess, count_in_visited: bool
+) -> MyMembershipOut:
+    """Only my own row, only this flag; any role may set it."""
+    membership = await db.get(TripMember, (access.trip.id, access.user.id))
+    if membership is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+    membership.count_in_visited = count_in_visited
+    await db.commit()
+    return MyMembershipOut(role=membership.role, count_in_visited=membership.count_in_visited)

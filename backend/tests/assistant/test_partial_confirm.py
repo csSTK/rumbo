@@ -215,3 +215,56 @@ def test_op_indexes_longer_than_200_are_refused_at_parse_time() -> None:
     assert ConfirmIn(op_indexes=list(range(200))).op_indexes is not None
     with pytest.raises(ValidationError, match="too_long"):
         ConfirmIn(op_indexes=list(range(201)))
+
+
+async def _assert_untouched(a, tid, db_session, mid: str, status: str) -> None:  # type: ignore[no-untyped-def]
+    assert (await days_of(a, tid))[1]["title"] == "Coast"  # the valid op was not applied
+    msg = await db_session.get(ChatMessage, uuid.UUID(mid))
+    await db_session.refresh(msg)
+    assert msg is not None and msg.proposal_status == status and msg.proposal_applied is None
+
+
+@pytest.mark.parametrize("body", [None, {"op_indexes": [0, 1]}, {"op_indexes": [1]}], ids=str)
+async def test_non_dict_stored_op_is_409_and_applies_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, body
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    ops = [{"op": "rename_day", "day_id": d2["id"], "title": "Beach"}, "not an op"]
+    mid = await store_proposal(db_session, sid, ops)
+    r = await (a.post(confirm_url(mid), body) if body else a.post(confirm_url(mid)))
+    assert r.status_code == 409, r.text
+    await _assert_untouched(a, tid, db_session, mid, "rejected")
+
+
+async def test_valid_op_next_to_a_non_dict_op_still_applies_alone(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    ops = [{"op": "rename_day", "day_id": d2["id"], "title": "Beach"}, "not an op"]
+    mid = await store_proposal(db_session, sid, ops)
+    r = await a.post(confirm_url(mid), {"op_indexes": [0]})
+    assert r.status_code == 200, r.text
+    assert r.json()["proposal_applied"]["op_indexes"] == [0]
+    assert (await days_of(a, tid))[1]["title"] == "Beach"
+
+
+async def test_load_ops_raises_stale_for_an_out_of_range_index(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.assistant import apply
+    from rumbo.trips.access import get_trip_access
+
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    mid = await store_proposal(
+        db_session, sid, [{"op": "rename_day", "day_id": d2["id"], "title": "Beach"}]
+    )
+    message = await db_session.get(ChatMessage, uuid.UUID(mid))
+    session = await db_session.get(ChatSession, uuid.UUID(sid))
+    user = await db_session.scalar(select(User).where(User.email == "a@example.com"))
+    assert message and session and user
+    access = await get_trip_access(db_session, user, uuid.UUID(tid), "editor")
+    for indexes in ([1], [0, 5], [-1]):
+        with pytest.raises(apply.StaleProposal):
+            await apply.load_ops(db_session, session, access, user, message, indexes)
+    ops = await apply.load_ops(db_session, session, access, user, message, [0])
+    assert len(ops) == 1

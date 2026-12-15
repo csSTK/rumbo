@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from typing import get_args
 
@@ -554,3 +555,39 @@ async def test_route_legs_pull_null_unpaved_and_ferry_for_old_legs(
     await _insert_leg(db_session, s, _id())
     leg = (await pull(a))["route_legs"][0]
     assert leg["unpaved_m"] is None and leg["has_ferry"] is None
+
+
+async def test_route_legs_pull_low_emission_zones(make_actor, db_session: AsyncSession) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    leg_id = _id()
+    await _insert_leg(db_session, s, leg_id)
+    assert (await pull(a))["route_legs"][0]["low_emission_zones"] is None
+    zone = {"osm_ref": "relation/1", "name": "Z", "country_code": "ES", "website": None}
+    await db_session.execute(
+        text("UPDATE route_legs SET low_emission_zones = CAST(:z AS jsonb) WHERE id = :id"),
+        {"z": json.dumps([zone]), "id": leg_id},
+    )
+    await db_session.commit()
+    assert (await pull(a))["route_legs"][0]["low_emission_zones"] == [zone]
+
+
+async def test_route_legs_push_cannot_set_low_emission_zones(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    leg = change(
+        "route_legs",
+        _id(),
+        {
+            "trip_id": s["trip"],
+            "from_stop_id": s["s1"],
+            "to_stop_id": s["s2"],
+            "mode": "drive",
+            "distance_m": 1,
+            "duration_s": 1,
+            "low_emission_zones": [],
+        },
+    )
+    res = (await push(a, leg)).json()["results"][0]
+    assert res["status"] == "rejected" and res["code"] == "read_only"
+    assert (await pull(a))["route_legs"] == []

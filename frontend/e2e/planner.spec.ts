@@ -158,3 +158,99 @@ test('planner: starting a second draft while two run shows the server conflict',
   await sheet.getByRole('button', { name: 'Draft trip' }).click()
   await expect(sheet.getByRole('alert')).toHaveText('Two drafts are already running for this trip. Wait for one to finish.')
 })
+
+const IMPORTS = `${RUNS}/import`
+const importedRun = {
+  id: 'imp-1', trip_id: TRIP_ID, kind: 'import', day_id: null, status: 'proposed', prompt: 'Day 2: Porto Alegre',
+  proposal: {
+    days: [
+      {
+        title: 'Porto',
+        notes: null,
+        stops: [
+          {
+            // The hint "Porto" resolved to a namesake in Brazil: far from the trip, so it is flagged.
+            name: 'Porto Alegre', place_id: 'p-alegre', unresolved: false, longitude: -51.23, latitude: -30.03,
+            kind: 'sight', duration_minutes: 90, reason: 'Old town', check_place: 'too_far',
+            alternatives: [{ place_id: 'p-porto', name: 'Porto', longitude: -8.61, latitude: 41.15, country: 'PT' }],
+          },
+        ],
+      },
+    ],
+    assumptions: [],
+    issues: [],
+  },
+  model: 'm', error: null, error_code: null, applied_days: [] as number[], created_by_user_id: null, created_at: NOW, updated_at: NOW,
+}
+
+test('import: paste a plan, re-pick the flagged place, then apply it after the existing days', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  let runs: Record<string, unknown>[] = []
+  let imported: unknown = null
+  let picked: unknown = null
+  api.mock('GET', RUNS, { respond: () => runs })
+  api.mock('POST', IMPORTS, {
+    status: 201,
+    respond: (request) => {
+      imported = request.postDataJSON()
+      runs = [{ ...importedRun, status: 'running', proposal: null }]
+      setTimeout(() => (runs = [importedRun]), 500)
+      return runs[0]
+    },
+  })
+  api.mock('PATCH', `${RUNS}/imp-1/pick-place`, {
+    respond: (request) => {
+      picked = request.postDataJSON()
+      const stop = { ...importedRun.proposal.days[0].stops[0], name: 'Porto', place_id: 'p-porto', longitude: -8.61, latitude: 41.15, check_place: null, alternatives: [] }
+      runs = [{ ...importedRun, proposal: { ...importedRun.proposal, days: [{ ...importedRun.proposal.days[0], stops: [stop] }] } }]
+      return runs[0]
+    },
+  })
+  api.mock('POST', `${RUNS}/imp-1/apply`, {
+    respond: () => {
+      server.addPlace('p-porto', 'Porto', -8.61, 41.15) // only now does the device learn the place
+      server.addDay('d2', TRIP_ID, 1)
+      server.addStop('s2', 'd2', 0, 'p-porto')
+      runs = [{ ...importedRun, status: 'applied', applied_days: [0] }]
+      return runs[0]
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Import a plan' }).click()
+  const sheet = page.getByRole('region', { name: 'Import a plan' })
+  await sheet.getByRole('textbox', { name: 'Your plan' }).fill('Day 2: Porto Alegre')
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect.poll(() => imported).toEqual({ text: 'Day 2: Porto Alegre' })
+
+  await expect(sheet.getByText('Check this place: far from the plan')).toBeVisible({ timeout: 15_000 })
+  const alternatives = sheet.getByRole('list', { name: 'Other matches for Porto Alegre' })
+  await alternatives.getByRole('button', { name: /^Porto/ }).click()
+  await expect.poll(() => picked).toEqual({ day_index: 0, stop_index: 0, place_id: 'p-porto' })
+  await expect(sheet.getByText('Check this place: far from the plan')).toBeHidden()
+
+  await sheet.getByRole('button', { name: 'Apply all' }).click()
+  await expect(sheet.getByText('Added to the itinerary')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Close import' }).click()
+  const day = page.getByRole('region', { name: 'Day plan' })
+  await day.getByRole('button', { name: 'Day 2', exact: true }).click()
+  await expect(day.getByRole('list', { name: 'Timeline of Day 2' }).locator('.stop-row')).toHaveCount(1)
+})
+
+test('import: a daily AI limit is shown in the import sheet and nothing is started', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', RUNS, { body: [] })
+  api.mock('POST', IMPORTS, { status: 429, body: { code: 'AI_DAILY_LIMIT', message: 'limit' } })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Import a plan' }).click()
+  const sheet = page.getByRole('region', { name: 'Import a plan' })
+  await sheet.getByRole('textbox', { name: 'Your plan' }).fill('Day 2: Porto Alegre')
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Daily limit for this AI feature reached. Try again tomorrow.')
+})

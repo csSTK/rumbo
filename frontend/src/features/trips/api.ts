@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { currentFormatters, i18n } from "../../shared/i18n";
+import type { OvernightSuggestions } from "./day/splitDriveTypes";
 
 export type TravelStyle = "road_trip" | "backpacking" | "city_trip";
 export type VehicleProfile = "car" | "camper" | "ev" | "motorbike";
@@ -96,6 +97,8 @@ export interface PlaceBrief {
   country_code: string;
   /** IANA zone of the place; null when unknown. Local days carry it from the stored place. */
   timezone: string | null;
+  /** OSM opening_hours rule of the place; null or absent when unknown. */
+  opening_hours?: string | null;
   /** [min_lon, min_lat, max_lon, max_lat] of an area place (a city); absent for points and older rows. */
   bbox?: Bbox;
 }
@@ -273,6 +276,16 @@ export interface Leg {
   unpaved_m?: number | null;
   /** The leg crosses a ferry; null when unknown. */
   has_ferry?: boolean | null;
+  /** Low-emission zones the route crosses (snapshot); null = unknown, [] = none. */
+  low_emission_zones?: LezZone[] | null;
+}
+
+/** A low-emission zone on a driving leg, as stored when the leg was computed. */
+export interface LezZone {
+  osm_ref: string;
+  name: string | null;
+  country_code: string;
+  website: string | null;
 }
 
 /**
@@ -288,12 +301,18 @@ export interface OriginLeg {
   duration_s: number | null;
   /** [lon, lat] pairs along the road. */
   geometry: [number, number][] | null;
+  /** Metres of unpaved road; null when unknown. */
+  unpaved_m?: number | null;
+  /** The leg crosses a ferry; null when unknown. */
+  has_ferry?: boolean | null;
 }
 
 export type IssueCode =
   | "drive_time_exceeded"
   | "day_overfull"
   | "closed"
+  | "closes_during_visit"
+  | "closed_all_day"
   | "no_overnight"
   | "ev_range"
   | "budget"
@@ -302,6 +321,7 @@ export type IssueCode =
   | "unpaved_road"
   | "ferry_on_leg"
   | "driving_after_dark"
+  | "low_emission_zone"
   | "weather";
 
 export interface Issue {
@@ -311,13 +331,36 @@ export interface Issue {
   code: IssueCode;
   message: string;
   /** Values behind `message`; the UI words the text from code + params. */
-  params?: Record<string, string | number>;
+  params?: Record<string, string | number | string[] | { name: string; country_code: string }[]>;
 }
 
+/** The warnings as the query returns them; `fromCache` is set when it is the stored copy, not a fresh answer. */
+export type CachedIssues = Issue[] & { fromCache?: boolean };
+
+const feasibilityMetaKey = (tripId: string) => `feasibility:${tripId}`;
+
+/**
+ * Server-computed warnings. Every successful fetch is kept (best effort) in the Dexie `meta` table;
+ * when the request fails because the network is unreachable, the stored list answers (flagged
+ * `fromCache`). A server answer (ApiError) is never replaced by stale data.
+ */
 export function feasibilityQuery(tripId: string) {
   return queryOptions({
     queryKey: ["trips", tripId, "feasibility"],
-    queryFn: () => apiFetch<Issue[]>(`/trips/${tripId}/feasibility`),
+    queryFn: async (): Promise<CachedIssues> => {
+      const key = feasibilityMetaKey(tripId);
+      try {
+        const data = await apiFetch<Issue[]>(`/trips/${tripId}/feasibility`);
+        await db.setMeta(key, data).catch(() => undefined); // storage unavailable: the fresh answer still counts
+        return data;
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        const stored = await db.getMeta<Issue[]>(key).catch(() => undefined);
+        if (stored) return Object.assign([...stored], { fromCache: true });
+        throw error;
+      }
+    },
+    networkMode: "always",
   });
 }
 
@@ -400,3 +443,8 @@ export const scheduleQuery = (tripId: string, dayId: string) =>
 
 /** Query key prefix of every day's schedule of a trip, to refetch them after edits synced. */
 export const scheduleKeys = (tripId: string) => ['schedule', tripId] as const
+
+/** Where to cut a too-long drive day and places to sleep there (editors, road trips; online only). */
+export function fetchOvernightSuggestions(tripId: string, dayId: string): Promise<OvernightSuggestions> {
+  return apiFetch<OvernightSuggestions>(`/trips/${tripId}/days/${dayId}/overnight-suggestions`, { method: "POST" });
+}

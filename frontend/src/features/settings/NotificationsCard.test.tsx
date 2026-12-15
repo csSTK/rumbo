@@ -17,7 +17,7 @@ interface Env {
   prefsPut?: (body: { items: { group: string; enabled: boolean }[] }) => Response | Promise<Response>
 }
 
-const GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite']
+const GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite', 'reminders']
 
 function setup(env: Env = {}) {
   const subJson = { endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } }
@@ -158,9 +158,14 @@ describe('NotificationsCard', () => {
       setup({ prefs: { settle_up: false } })
       renderInApp(<NotificationsCard />)
       expect(await screen.findByRole('switch', { name: /Train status/ })).toBeChecked()
-      expect(screen.getAllByRole('switch', { name: /^(?!Notifications on)/ })).toHaveLength(6)
+      expect(screen.getAllByRole('switch', { name: /^(?!Notifications on)/ })).toHaveLength(7)
+      expect(screen.getByRole('switch', { name: /^Reminders/ })).toBeChecked()
+      expect(screen.getByText('Check-in, time to leave and check-out on your trip days.')).toBeInTheDocument()
       expect(screen.getByRole('switch', { name: /Settle up/ })).not.toBeChecked()
       expect(screen.getByText('Reminders about open balances in your trips.')).toBeInTheDocument()
+      expect(
+        screen.getByText('Someone invites you to a trip or joins yours through an invite link.'),
+      ).toBeInTheDocument()
     })
 
     it('saves a changed group with PUT and keeps it switched off', async () => {
@@ -268,11 +273,31 @@ describe('NotificationsCard', () => {
       expect(sw).not.toBeChecked()
     })
 
+    it('turns the Reminders group off with PUT and keeps it off', async () => {
+      const { fn } = setup()
+      renderInApp(<NotificationsCard />)
+      const sw = await screen.findByRole('switch', { name: /^Reminders/ })
+      await userEvent.click(sw)
+      await waitFor(() => expect(sw).not.toBeChecked())
+      const put = fn.mock.calls.find(([url, init]) => url === '/api/notifications/preferences' && init?.method === 'PUT')
+      expect(JSON.parse(put![1]!.body as string)).toEqual({ items: [{ group: 'reminders', enabled: false }] })
+    })
+
+    it('shows the German Reminders switch and description', async () => {
+      setup()
+      renderInApp(<NotificationsCard />, { language: 'de' })
+      expect(await screen.findByRole('switch', { name: /^Erinnerungen/ })).toBeChecked()
+      expect(screen.getByText('Check-in, Abfahrt und Check-out an deinen Reisetagen.')).toBeInTheDocument()
+    })
+
     it('shows the switches in German', async () => {
       setup()
       renderInApp(<NotificationsCard />, { language: 'de' })
       expect(await screen.findByRole('switch', { name: /Zugstatus/ })).toBeChecked()
       expect(screen.getByText('Erinnerungen an offene Salden in deinen Reisen.')).toBeInTheDocument()
+      expect(
+        screen.getByText('Jemand lädt dich zu einer Reise ein oder tritt deiner Reise über einen Einladungslink bei.'),
+      ).toBeInTheDocument()
     })
   })
 })

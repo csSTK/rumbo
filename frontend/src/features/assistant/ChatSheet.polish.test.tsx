@@ -245,3 +245,18 @@ describe('ChatSheet polish', () => {
     await waitFor(() => expect(seen.filter((x) => x === 'Copied')).toHaveLength(2))
   })
 })
+
+describe('ChatSheet status region', () => {
+  it('announces the reply as rendered, without markdown markers or URLs', async () => {
+    const live = liveStream()
+    stubApi({ ...loaded, 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('go')
+    live.push('text', { delta: 'Try [de.trip.com](https://de.trip.com) for **bold** deals' })
+    live.push('done', { message_id: 'a1', limit_reached: false })
+    live.close()
+    const status = (await screen.findAllByRole('status')).find((el) => el.classList.contains('chat__sr'))!
+    await waitFor(() => expect(status).toHaveTextContent('Try de.trip.com for bold deals'))
+    expect(status.textContent).not.toMatch(/\]\(|\*\*|https:\/\//)
+  })
+})

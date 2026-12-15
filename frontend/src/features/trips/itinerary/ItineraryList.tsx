@@ -1,12 +1,13 @@
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Day, type Issue, type Lodging, type PlaceBrief, type Stay, type TravelStyle } from "../api";
+import { type Day, type Issue, type Lodging, type OriginLeg, type PlaceBrief, type Stay, type TravelStyle } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import type { TransportRow } from "../../bookings/transport";
+import { hasLegBadges, LegBadges } from "../day/DriveLegRow";
 import { rowLabel } from "../day/DayTransport";
 import { PlusIcon } from "../day/icons";
 import type { LodgingPickerMode } from "../day/LodgingPicker";
-import { gapDefaults, type TransportDefaults } from "../day/transportDefaults";
+import { dateOfPosition, gapDefaults, type TransportDefaults } from "../day/transportDefaults";
 import type { useDayEdits } from "../day/useDayEdits";
 import { computeReadiness, gapBounds, gapRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
@@ -42,6 +43,8 @@ interface Props {
   transport?: Map<string, TransportRow[]>;
   /** Where the trip starts and ends; shown as a first "Start" and a last "Back" row (none: no rows). */
   origin?: PlaceBrief | null;
+  /** The synced legs from and back to the origin; their unpaved and ferry badges show on the Start and Back rows. */
+  originLegs?: OriginLeg[];
   /** Opens Add transport with these defaults (editors only; viewers get no buttons). */
   onAddTransport?: (defaults: TransportDefaults) => void;
   /** Opens the lodging picker (editors only; viewers get no buttons). */
@@ -56,7 +59,7 @@ interface Props {
  * The whole trip as one list: the readiness line, then each stay as a section with its day rows, travel days,
  * days without a stay and the origin rows. Exactly one day is open; it shows its content in place.
  */
-export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, onStayInView, onQuickSetup }: Props) {
+export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, originLegs, onStayInView, onQuickSetup }: Props) {
   const { t } = useTranslation("day");
   const { t: tTrips } = useTranslation("trips");
   const [lowering, setLowering] = useState<Stay | null>(null);
@@ -135,8 +138,11 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     const { from, to } = gapBounds(stays, next);
     // Without an origin there is no transfer before the first stay or after the last one (as computeReadiness has no gap).
     if (!origin && (from === null || to === null)) return null;
+    // City and backpacking trips offer cheap-transport links between two stays (not to or from the origin), dated on the next stay's first day.
+    const betweenStays = from !== null && to !== null && (travelStyle === "city_trip" || travelStyle === "backpacking");
     return (
       <TransferBar
+        cheapTransport={betweenStays ? { date: dateOfPosition(startDate, to) } : undefined}
         items={transferItems(gapRows(days, transport ?? new Map(), from, to), days, startDate)}
         defaults={gapDefaults(stays, next, origin, startDate)}
         canEdit={canEdit}
@@ -145,13 +151,20 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     );
   };
 
-  const originRow = (kind: "start" | "end") =>
-    origin && (
+  const originRow = (kind: "start" | "end") => {
+    const leg = originLegs?.find((l) => l.origin_end === kind);
+    return origin && (
       <section className="stay stay--origin" role="group" aria-label={t(`origin.${kind}`, { place: origin.name })}>
         <h3 className="stay__name">{t(`origin.${kind}`, { place: origin.name })}</h3>
+        {hasLegBadges(leg) && (
+          <p className="stay__legbadges">
+            <LegBadges unpavedM={leg?.unpaved_m} hasFerry={leg?.has_ferry} />
+          </p>
+        )}
         {stays.some((s) => s.days.length > 0) && transfer(kind === "start" ? (stays.find((s) => s.days.length > 0) ?? null) : null)}
       </section>
     );
+  };
 
   const stayOfDay = (id: string) => stays.find((s) => s.days.some((d) => d.id === id));
 

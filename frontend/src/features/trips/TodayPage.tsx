@@ -7,7 +7,9 @@ import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQ
 import { useDays, useLegs, useStays, useTrip } from "./hooks";
 import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from "./day/stats";
 import { useParticipants } from "./day/DayParticipants";
+import { OutdoorHint } from "./day/OutdoorHint";
 import { etaLabel } from "./day/StopRow";
+import { StopHours } from "./hours/StopHours";
 import { meQuery } from "../auth/api";
 import { useBookings } from "../bookings/hooks";
 import { isMine, useMineFilter, useMyId } from "../bookings/mine";
@@ -175,7 +177,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   // The desktop rail's Plan link replaces the back link.
   const back = desktop ? null : (
-    <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="today__back">
+    <Link to="/trips/$tripId" params={{ tripId }} search={day ? { overview: true, day: day.id } : { overview: true }} className="today__back">
       {t("back")}
     </Link>
   );
@@ -224,6 +226,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     );
   } else {
     const stops = pick.day.stops;
+    const dayId = pick.day.id;
     const etas = stops.map((s) => etaFor(s, computed.get(s.id)));
     const nowMinutes = localClock(now, pick.timeZone);
     const next = nextStopIndex(etas, nowMinutes);
@@ -255,11 +258,13 @@ export function TodayPage({ tripId }: { tripId: string }) {
           {stops.map((s, i) => (
             <li key={s.id} className="today__stop" data-next={i === next ? "" : undefined} data-done={next === null || i < next ? "" : undefined}>
               <span className="today__stop-index">{i + 1}</span>
-              <span className="today__stop-body">
+              <div className="today__stop-body">
                 <span className="today__stop-name">{s.place.name}</span>
                 <span className="today__stop-meta">{STOP_KIND_LABEL[s.kind as StopKind] ?? s.kind}</span>
+                <OutdoorHint tripId={tripId} dayId={dayId} dayDate={pick.date} today={pick.date} stop={s} />
                 {etaLabel(etas[i]) && <span className="today__stop-eta">{etaLabel(etas[i])}</span>}
-              </span>
+                <StopHours tripId={tripId} name={s.place.name} rule={s.place.opening_hours} date={pick.date} />
+              </div>
             </li>
           ))}
         </ol>

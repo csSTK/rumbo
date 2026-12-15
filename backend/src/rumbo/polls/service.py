@@ -201,7 +201,7 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
         PollOption(poll_id=poll.id, place_id=pid, position=pos)
         for pos, pid in enumerate(body.place_ids)
     )
-    await _notify_members(db, access, "poll_started")
+    await _notify_members(db, access, "poll_started", poll.day_id)
     await db.commit()
     await db.refresh(poll)
     return await _out(db, access, poll)
@@ -291,11 +291,17 @@ async def _winner(db: AsyncSession, poll: Poll, option_id: uuid.UUID | None) -> 
     return leaders[0]
 
 
-async def _notify_members(db: AsyncSession, access: TripAccess, kind: str) -> None:
+async def _notify_members(
+    db: AsyncSession, access: TripAccess, kind: str, day_id: uuid.UUID | None
+) -> None:
     """Queue a notification of `kind` for every member but the acting user (no commit).
 
     Every role can see polls (viewers read, they just cannot vote), so viewers are notified too.
+    A day poll links to its day (`?day=`), a trip-wide poll to the trip.
     """
+    url = f"/trips/{access.trip.id}"
+    if day_id is not None:
+        url += f"?day={day_id}"
     member_ids = await db.scalars(
         select(TripMember.user_id).where(
             TripMember.trip_id == access.trip.id, TripMember.user_id != access.user.id
@@ -307,7 +313,7 @@ async def _notify_members(db: AsyncSession, access: TripAccess, kind: str) -> No
             user_id,
             kind,
             access.trip.id,
-            {"trip": access.trip.title, "url": f"/trips/{access.trip.id}"},
+            {"trip": access.trip.title, "url": url},
         )
 
 
@@ -325,7 +331,7 @@ async def close_poll(
             raise _conflict("This poll is already closed")
         if not body.add_winner_to_day:
             poll.status = "closed"
-            await _notify_members(db, access, "poll_closed")
+            await _notify_members(db, access, "poll_closed", poll.day_id)
             await db.commit()
             return await _out(db, access, poll)
 
@@ -343,7 +349,7 @@ async def close_poll(
             db, access, None, day.id, StopCreate(place_id=winner.place_id), commit=False
         )
         poll.status = "closed"
-        await _notify_members(db, access, "poll_closed")
+        await _notify_members(db, access, "poll_closed", poll.day_id)
         new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:

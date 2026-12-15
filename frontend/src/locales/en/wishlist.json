@@ -40,6 +40,7 @@
   "saveToWishlist": "Save to wishlist",
   "saveNamed": "Save {{name}} to wishlist",
   "savedToWishlist": "{{name}} saved to the wishlist.",
+  "saveFailed": "Could not save {{name}} to the wishlist.",
   "import": {
     "action": "Import from Google Maps",
     "offline": "Importing needs a connection.",

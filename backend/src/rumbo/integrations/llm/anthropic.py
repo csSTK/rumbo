@@ -56,7 +56,7 @@ from rumbo.integrations.llm.types import (
     ToolUsePart,
     Usage,
 )
-from rumbo.integrations.llm.url_safety import create_safe_client
+from rumbo.integrations.url_safety import create_safe_client
 
 redact_sdk_request_logs("anthropic._base_client")
 

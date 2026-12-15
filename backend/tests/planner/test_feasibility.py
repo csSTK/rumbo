@@ -4,6 +4,7 @@ from datetime import date, time
 import pytest
 
 from rumbo.planner import feasibility as f
+from rumbo.planner.opening_hours import opening_state
 
 D0, D1, D2 = (uuid.uuid4() for _ in range(3))
 S = [uuid.uuid4() for _ in range(8)]
@@ -413,3 +414,165 @@ def test_closed_by_a_weekly_rule_on_a_holiday_has_no_holiday_param() -> None:
     stops = _ph_stop("Tu-Su 09:00-18:00; PH off")
     out = f.check_closed(trip(), days(D0), stops, holidays={D0: "Tag der Arbeit"})
     assert codes(out) == ["closed"] and "holiday" not in out[0].params
+
+
+@pytest.mark.parametrize(
+    ("expression", "day", "holiday", "expected"),
+    [
+        ("Mo-Su 10:00-18:00", date(2026, 4, 30), False, "open"),
+        ("Mo 10:00-18:00", date(2026, 4, 30), False, "closed"),
+        ("Mo-Su 10:00-18:00; PH off", date(2026, 4, 30), False, "open"),
+        ("Mo-Su 10:00-18:00; PH off", date(2026, 5, 1), True, "closed"),
+        ("Mo-Su 10:00-18:00; PH +1 day off", date(2026, 5, 1), True, "unknown"),
+        ("Fr 10:00-12:00 unknown", date(2026, 5, 1), False, "unknown"),
+        ("not hours at all", date(2026, 5, 1), False, "unknown"),
+    ],
+)
+def test_opening_state_covers_the_whole_day(
+    expression: str, day: date, holiday: bool, expected: str
+) -> None:
+    assert opening_state(expression, day, holiday) == expected
+
+
+# closes_during_visit / closed_all_day
+HOURS = "Mo-Su 10:00-17:00"
+
+
+def _visit(expr: str | None = HOURS, **kw) -> list[f.StopData]:  # type: ignore[no-untyped-def]
+    return [stop(0, D0, 0, opening_hours=expr, **kw)]
+
+
+def test_closes_during_visit_with_planned_departure() -> None:
+    stops = _visit(planned_arrival=time(16, 30), planned_departure=time(18), name="Museum")
+    out = f.check_closes_during_visit(trip(), days(D0), stops)
+    assert codes(out) == ["closes_during_visit"] and out[0].severity == "warning"
+    assert out[0].stop_id == S[0] and out[0].day_id == D0
+    assert out[0].params == {"day": 1, "name": "Museum", "time": "16:30", "closes": "17:00"}
+    assert f.check_closed(trip(), days(D0), stops) == []
+    assert codes(f.run_checks(trip(), days(D0), stops, [])).count("closes_during_visit") == 1
+    assert "closed" not in codes(f.run_checks(trip(), days(D0), stops, []))
+
+
+def test_closes_during_visit_with_duration() -> None:
+    stops = _visit(planned_arrival=time(16, 30), duration_minutes=90)
+    out = f.check_closes_during_visit(trip(), days(D0), stops)
+    assert codes(out) == ["closes_during_visit"] and out[0].params["closes"] == "17:00"
+
+
+def test_duration_wins_over_planned_departure() -> None:
+    stops = _visit(planned_arrival=time(16), planned_departure=time(18), duration_minutes=30)
+    assert f.check_closes_during_visit(trip(), days(D0), stops) == []
+
+
+def test_visit_ending_exactly_at_closing_gives_nothing() -> None:
+    stops = _visit(planned_arrival=time(16), planned_departure=time(17))
+    assert f.check_closes_during_visit(trip(), days(D0), stops) == []
+    stops = _visit(planned_arrival=time(16), duration_minutes=60)
+    assert f.check_closes_during_visit(trip(), days(D0), stops) == []
+
+
+def test_arrival_after_closing_gives_closed_only() -> None:
+    stops = _visit(planned_arrival=time(17, 30), planned_departure=time(18, 30))
+    assert f.check_closes_during_visit(trip(), days(D0), stops) == []
+    assert codes(f.run_checks(trip(), days(D0), stops, [])) == ["closed"]
+
+
+def test_no_visit_end_or_start_date_gives_no_closes_during_visit() -> None:
+    assert f.check_closes_during_visit(trip(), days(D0), _visit(planned_arrival=time(16, 30))) == []
+    no_end = _visit(planned_arrival=time(16, 30), planned_departure=time(16, 30))
+    assert f.check_closes_during_visit(trip(), days(D0), no_end) == []
+    s = _visit(planned_arrival=time(16, 30), duration_minutes=90)
+    assert f.check_closes_during_visit(trip(start_date=None), days(D0), s) == []
+
+
+def test_closes_during_visit_uses_the_open_interval_of_the_arrival() -> None:
+    expr = "Mo-Su 09:00-12:00,14:00-18:00"
+    lunch = _visit(expr, planned_arrival=time(11), planned_departure=time(13))
+    assert [i.params["closes"] for i in f.check_closes_during_visit(trip(), days(D0), lunch)] == [
+        "12:00"
+    ]
+    fine = _visit(expr, planned_arrival=time(14, 30), planned_departure=time(17))
+    assert f.check_closes_during_visit(trip(), days(D0), fine) == []
+
+
+def test_closes_during_visit_ignores_always_open_and_past_midnight() -> None:
+    always = _visit("24/7", planned_arrival=time(22), duration_minutes=300)
+    assert f.check_closes_during_visit(trip(), days(D0), always) == []
+    late = _visit("Mo-Su 18:00-02:00", planned_arrival=time(23), duration_minutes=180)
+    assert f.check_closes_during_visit(trip(), days(D0), late) == []
+
+
+def test_closes_during_visit_on_a_holiday_uses_the_ph_rule() -> None:
+    expr = "Mo-Su 09:00-18:00; PH 10:00-14:00"
+    s = _visit(expr, planned_arrival=time(13), planned_departure=time(15))
+    assert f.check_closes_during_visit(trip(), days(D0), s) == []
+    out = f.check_closes_during_visit(trip(), days(D0), s, holidays={D0: "Neujahr"})
+    assert out[0].params["closes"] == "14:00"
+
+
+def test_closed_all_day_on_a_closed_weekday_only() -> None:
+    expr = "Mo off; Tu-Su 10:00-18:00"
+    s = _visit(expr, name="Museum")
+    out = f.check_closed_all_day(trip(), days(D0), s)  # START is a Monday
+    assert codes(out) == ["closed_all_day"] and out[0].severity == "warning"
+    assert out[0].stop_id == S[0] and out[0].day_id == D0
+    assert out[0].params == {"day": 1, "name": "Museum", "date": "2026-11-09"}
+    assert "Museum" in out[0].message
+    assert f.check_closed_all_day(trip(), days(D0, D1), [stop(0, D1, 0, opening_hours=expr)]) == []
+
+
+def test_closed_all_day_skips_timed_stops_and_missing_start_date() -> None:
+    expr = "Mo off; Tu-Su 10:00-18:00"
+    timed = _visit(expr, planned_arrival=time(11))
+    assert f.check_closed_all_day(trip(), days(D0), timed) == []
+    assert f.check_closed_all_day(trip(start_date=None), days(D0), _visit(expr)) == []
+    assert f.run_checks(trip(start_date=None), days(D0), _visit(expr), []) == []
+
+
+def test_closed_all_day_on_a_holiday_with_ph_off() -> None:
+    expr = "Mo-Su 09:00-18:00; PH off"
+    s = _visit(expr, name="Museum")
+    out = f.check_closed_all_day(trip(), days(D0), s, holidays={D0: "Neujahr"})
+    assert codes(out) == ["closed_all_day"]
+    assert out[0].params == {
+        "day": 1, "name": "Museum", "date": "2026-11-09", "holiday": "Neujahr",
+    }  # fmt: skip
+    assert "Neujahr" in out[0].message
+    assert f.check_closed_all_day(trip(), days(D0), s) == []
+    assert f.check_closed_all_day(trip(), days(D0), s, holidays={D0: False}) == []
+    nameless = f.check_closed_all_day(trip(), days(D0), s, holidays={D0: True})
+    assert codes(nameless) == ["closed_all_day"] and "holiday" not in nameless[0].params
+
+
+def test_closed_all_day_on_a_plain_closure_on_a_holiday_has_no_holiday_param() -> None:
+    s = _visit("Tu-Su 10:00-18:00")
+    out = f.check_closed_all_day(trip(), days(D0), s, holidays={D0: "Neujahr"})
+    assert codes(out) == ["closed_all_day"] and "holiday" not in out[0].params
+
+
+@pytest.mark.parametrize("expr", [None, "", "   ", "not valid ###", "Mo-Su 10:00-"])
+def test_unknown_or_unparseable_hours_never_warn(expr: str | None) -> None:
+    for kw in ({}, {"planned_arrival": time(16, 30), "planned_departure": time(18)}):
+        s = _visit(expr, **kw)
+        assert f.check_closes_during_visit(trip(), days(D0), s) == []
+        assert f.check_closed_all_day(trip(), days(D0), s) == []
+        assert f.check_closed(trip(), days(D0), s) == []
+        assert f.run_checks(trip(), days(D0), s, []) == []
+
+
+def test_run_checks_reports_the_new_codes() -> None:
+    s = [
+        stop(0, D0, 0, opening_hours=HOURS, planned_arrival=time(16, 30), duration_minutes=90),
+        stop(1, D1, 0, opening_hours="Tu-Su 10:00-18:00"),
+    ]
+    opening = {"closed", "closes_during_visit", "closed_all_day"}
+    out = f.run_checks(trip(), days(D0, D1), s, [])
+    assert [c for c in codes(out) if c in opening] == ["closes_during_visit"]
+    out = f.run_checks(trip(), days(D1, D0), s, [])  # D1 is now Monday, closed all day
+    assert {c for c in codes(out) if c in opening} == {"closes_during_visit", "closed_all_day"}
+
+
+def test_closes_during_visit_when_the_visit_runs_past_midnight() -> None:
+    s = _visit("Mo-Su 09:00-22:00", planned_arrival=time(21), duration_minutes=300)
+    out = f.check_closes_during_visit(trip(), days(D0), s)
+    assert codes(out) == ["closes_during_visit"] and out[0].params["closes"] == "22:00"

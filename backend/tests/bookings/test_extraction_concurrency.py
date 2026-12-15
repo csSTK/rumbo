@@ -22,6 +22,7 @@ from rumbo.notifications.models import Notification
 from tests.bookings.test_extraction import (  # noqa: F401  (fixtures)
     NOW,
     FakeGeocoder,
+    _cleanup_trips,
     add_trip,
     answer,
     env,

@@ -81,10 +81,18 @@ async def test_request_sends_query_bias_limit_lang_and_type_filter() -> None:
     assert {"hotel", "hostel", "guest_house", "camp_site", "alpine_hut"} <= set(ACCOMMODATION_TYPES)
 
 
-async def test_unsupported_lang_falls_back_to_english() -> None:
+async def test_french_lang_is_sent_to_photon() -> None:
     seen: list[httpx.Request] = []
     await _search(_ok([], seen)).search("x", lang="fr")
-    assert parse_qs(seen[0].url.query.decode())["lang"] == ["en"]
+    assert parse_qs(seen[0].url.query.decode())["lang"] == ["fr"]
+
+
+# Photon has no Spanish names: es (and other unsupported languages) use its English default.
+async def test_unsupported_lang_falls_back_to_english() -> None:
+    for lang in ("es", "it", None):
+        seen: list[httpx.Request] = []
+        await _search(_ok([], seen)).search("x", lang=lang)
+        assert parse_qs(seen[0].url.query.decode())["lang"] == ["en"]
 
 
 async def test_drops_features_of_other_types_and_malformed() -> None:

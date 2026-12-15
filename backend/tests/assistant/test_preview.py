@@ -335,3 +335,17 @@ async def test_other_member_cannot_preview_my_proposal(make_actor, db_session, r
     assert (await a.invite(tid, "b@example.com", role)).status_code == 201
     assert (await b.get(url(mid))).status_code == 404
     assert router.calls == []
+
+
+async def test_non_dict_stored_op_is_409_on_preview_and_stays_pending(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other, router = await setup(make_actor, db_session)
+    ops = [{"op": "rename_day", "day_id": d2["id"], "title": "Beach"}, "not an op"]
+    mid = await store_proposal(db_session, sid, ops)
+    assert (await a.get(url(mid))).status_code == 409
+    assert (await a.get(url(mid, "0,1"))).status_code == 409
+    confirm = await a.post(f"/api/chat-messages/{mid}/confirm")
+    assert confirm.status_code == 409  # same status as confirm
+    ok = await store_proposal(db_session, sid, ops)
+    assert (await a.get(url(ok, "0"))).status_code == 200  # the valid op alone still previews

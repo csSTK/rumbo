@@ -6,12 +6,10 @@ DateTimeOriginal before it is dropped. Both the photo and its thumbnail are seal
 master key like booking attachments, bound to the photo's day and their storage key.
 """
 
-import asyncio
 import io
 import logging
 import math
 import uuid
-import weakref
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -22,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
+from rumbo.common.image_slots import run_bounded
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.documents import quota
 from rumbo.journal.models import JournalPhoto
@@ -37,10 +36,6 @@ MAX_SIDE = 2560
 THUMB_SIZE = 400
 THUMB_TYPE = "image/webp"
 _FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
-# One semaphore per event loop (in production there is one loop, so it is process-wide).
-_SLOTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
-    weakref.WeakKeyDictionary()
-)
 _EXIF_IFD, _DATETIME_ORIGINAL, _OFFSET_ORIGINAL = 0x8769, 0x9003, 0x9011
 
 
@@ -110,15 +105,9 @@ def _draft(img: Image.Image) -> None:
 
 
 async def process_image_bounded(data: bytes, declared_type: str, concurrency: int) -> Processed:
-    """`process_image` in a worker thread, at most `concurrency` at a time in this process, so
-    parallel uploads cannot hold many decoded images in memory at once. The wait does not block
-    the event loop."""
-    loop = asyncio.get_running_loop()
-    slots = _SLOTS.get(loop)
-    if slots is None:
-        slots = _SLOTS[loop] = asyncio.Semaphore(concurrency)
-    async with slots:
-        return await asyncio.to_thread(process_image, data, declared_type)
+    """`process_image` in a worker thread, at most `concurrency` image decodes at a time in this
+    process (shared with file imports, see `common/image_slots.py`)."""
+    return await run_bounded(concurrency, process_image, data, declared_type)
 
 
 def process_image(data: bytes, declared_type: str) -> Processed:

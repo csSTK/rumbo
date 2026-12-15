@@ -5,6 +5,7 @@ import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { meQuery } from '../auth/api'
 import { membersQuery } from './members/api'
+import { weatherQuery } from '../weather/api'
 import { TodayPage } from './TodayPage'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
 
@@ -55,10 +56,17 @@ const MEMBERS = [
   { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' as const },
 ]
 
-function renderToday(members: typeof MEMBERS = [], viaCache = true) {
+function renderToday(members: typeof MEMBERS = [], viaCache = true, rainyDayId: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(meQuery.queryKey, ME)
   if (members.length > 0 && viaCache) client.setQueryData(membersQuery(TRIP_ID).queryKey, members)
+  if (rainyDayId) {
+    client.setQueryData(weatherQuery(TRIP_ID).queryKey, {
+      rows: [{ day_id: rainyDayId, date: '2027-06-02', weather_code: 63, temp_max: 15, temp_min: 10, precipitation_mm: 8, precipitation_probability: 90, wind_gusts_kmh: 20, location_name: 'Lisbon' }],
+      fetchedAt: '2027-06-02T08:00:00Z',
+      fromDevice: false,
+    })
+  }
   render(
     <QueryClientProvider client={client}>
       <TodayPage tripId={TRIP_ID} />
@@ -84,6 +92,55 @@ async function seed(overrides: Record<string, unknown> = {}, timezone: string | 
   await db.places.toCollection().modify({ timezone })
 }
 
+describe('TodayPage rainy day', () => {
+  it("shows the indoor ideas card for today's day on a rainy forecast and not on a dry one", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    fetchMock.mockImplementation((url: string) =>
+      String(url).includes('indoor-ideas')
+        ? Promise.resolve(Response.json({ anchor: null, radius_m: 5000, ideas: [] }))
+        : Promise.reject(new TypeError('offline')),
+    )
+    const dayId = (await db.days.toArray()).find((d) => d.position === 1)?.id as string
+    renderToday([], true, dayId)
+    expect(await screen.findByRole('region', { name: 'Rainy day? Indoor ideas' })).toBeInTheDocument()
+  })
+
+  it('marks the outdoor stop of a rainy today, keeps order and writes no outbox entry', async () => {
+    await seed()
+    await db.places.update('p-b', { category: 'park' })
+    await db.places.update('p-c', { category: 'museum' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    const dayId = (await db.days.toArray()).find((d) => d.position === 1)?.id as string
+    renderToday([], true, dayId)
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    await waitFor(() => expect(within(list).getAllByText('Outdoor')).toHaveLength(1))
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Sintra')
+    expect(rows[0]).toHaveTextContent('Outdoor')
+    expect(rows[1]).toHaveTextContent('Cascais')
+    expect(rows[1]).not.toHaveTextContent('Outdoor')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('shows no outdoor hint on a dry day', async () => {
+    await seed()
+    await db.places.update('p-b', { category: 'park' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday([], true, null)
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(within(list).queryByText('Outdoor')).toBeNull()
+  })
+
+  it('shows no card without a forecast', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(screen.queryByRole('region', { name: 'Rainy day? Indoor ideas' })).toBeNull()
+  })
+})
+
 describe('TodayPage', () => {
   it("shows today's day with its stops and planned times, read from the local store without network", async () => {
     await seed()
@@ -97,8 +154,40 @@ describe('TodayPage', () => {
     expect(rows[0]).toHaveTextContent('Sintra')
     expect(rows[0]).toHaveTextContent('Arrives 09:30')
     expect(rows[1]).toHaveTextContent('Cascais')
-    // Only best-effort lookups (home currency in the spending section, holidays with their device copy) may try the network; their failure is harmless.
-    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays`)).toEqual([])
+    // Only best-effort lookups (home currency in the spending section, holidays and the forecast with their device copy) may try the network; their failure is harmless.
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather`)).toEqual([])
+  })
+
+  it("shows the essentials of today's country from the last stop, offline", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    expect(await screen.findByRole('link', { name: 'All essentials' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Essentials' })).toBeInTheDocument()
+  })
+
+  it("shows the opening hours of today's stops from the local store while offline, Hours unknown for a stop without a rule", async () => {
+    await seed()
+    await db.places.update('p-b', { opening_hours: 'Mo-Su 10:00-18:00' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(await within(list).findByText('Open 10:00–18:00')).toBeInTheDocument()
+    expect(within(list).getAllByText('Hours unknown')).toHaveLength(1)
+  })
+
+  it('shows no opens-later hint even when the first timed stop arrives before its place opens', async () => {
+    await seed()
+    await db.places.update('p-a', { opening_hours: 'Mo-Su 10:00-18:00' }) // first timed stop at 09:00
+    vi.setSystemTime(new Date('2027-06-01T07:30:00Z')) // Lisbon 08:30, day 1
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(await within(list).findByText('Open 10:00–18:00')).toBeInTheDocument() // hours loaded, hint would be due
+    expect(screen.queryByText(/Opens at/)).toBeNull()
+    expect(screen.queryByRole('note')).toBeNull()
   })
 
   it('shows the next leg (drive time and distance) to the first stop not yet left', async () => {
@@ -373,6 +462,16 @@ describe('TodayPage', () => {
     await waitFor(() => expect(calls).toContain(`/api/trips/${TRIP_ID}/holidays`))
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
+  })
+})
+
+describe('TodayPage day link', () => {
+  it("links back to the trip with today's day open", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(screen.getByRole('link', { name: 'Trip overview' })).toHaveAttribute('data-search', '{"overview":true,"day":"d1"}')
   })
 })
 

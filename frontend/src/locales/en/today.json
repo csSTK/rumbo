@@ -95,5 +95,12 @@
       "iOwe": "You owe {{amount}}",
       "link": "Open budget"
     }
+  },
+  "transfer": {
+    "title": "Getting to {{stay}}"
+  },
+  "essentials": {
+    "title": "Essentials",
+    "link": "All essentials"
   }
 }

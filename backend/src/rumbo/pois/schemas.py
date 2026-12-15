@@ -1,10 +1,12 @@
 import math
 import uuid
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from rumbo.integrations.geocoding.base import valid_bbox
+from rumbo.pois.emission_stickers import StickerRequirement
 from rumbo.pois.tolls import TollType
 
 
@@ -143,3 +145,37 @@ class AiHintsOut(BaseModel):
     ai: bool
     fallback_reason: Literal["no_key", "limit", "error"] | None = None
     hints: list[AiHintOut]
+
+
+class StickerOut(BaseModel):
+    """Low-emission sticker or registration for one country; names are localized by the client."""
+
+    country_code: str  # ISO 3166-1 alpha-2
+    sticker: str  # stable key, the client maps it to a localized name
+    requirement: StickerRequirement
+    info_url: str  # official https page
+    as_of: date  # when the entry was last checked against the linked page
+
+
+class IndoorIdeaOut(BaseModel):
+    """One rainy-day idea: a stored place (so the client can add it as a stop), its indoor
+    category (or `cafe`), the distance from the anchor and whether it is open on the day."""
+
+    place: PlaceOut
+    category: str
+    distance_m: int
+    open_today: Literal["open", "unknown"]
+    opening_hours: str | None
+
+
+class IndoorIdeasOut(BaseModel):
+    """Indoor ideas around a day's anchor (lodging, else stay, else last stop); `anchor` is null
+    and `ideas` empty when the day has none of them."""
+
+    anchor: HintAnchorOut | None
+    radius_m: int
+    ideas: list[IndoorIdeaOut]
+
+
+class HoursFillOut(BaseModel):
+    filled: int  # places that got opening hours

@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import func, select
 from starlette.formparsers import MultiPartParser
 
+from rumbo.bookings import extraction
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
 from rumbo.documents import quota
@@ -236,8 +237,11 @@ async def test_pending_row_is_held_back_from_the_job(  # type: ignore[no-untyped
     (row,) = await rows(db_session)
     assert row.status == "pending"
     assert row.next_attempt_at is not None
-    # clearly longer than an LLM call plus one repair round with a provider retry each
-    assert row.next_attempt_at - row.received_at >= timedelta(minutes=30)
+    # longer than the inline run's hard timeout, so the job never overlaps a live run, but short
+    # enough that a lost run is recovered soon
+    assert (
+        extraction.FILE_RUN_TIMEOUT < row.next_attempt_at - row.received_at <= timedelta(minutes=10)
+    )
     assert row.extracted is None and (row.file_size, row.kind) == (len(PDF), "file")
     assert len(ran) == 1 and ran[0][4] == row.id
 
@@ -415,8 +419,8 @@ async def test_413_closes_the_multipart_files(  # type: ignore[no-untyped-def]
     make_actor, db_session, storage, inbound, monkeypatch
 ) -> None:
     _SpyParser.seen = []
-    monkeypatch.setattr("rumbo.bookings.inbox_router.MultiPartParser", _SpyParser)
-    monkeypatch.setattr("rumbo.bookings.inbox_router._MULTIPART_SLACK", 200)
+    monkeypatch.setattr("rumbo.common.uploads.MultiPartParser", _SpyParser)
+    monkeypatch.setattr("rumbo.common.uploads._MULTIPART_SLACK", 200)
     a = await actor(make_actor, db_session, storage, inbound, document_max_bytes=100)
     boundary = "xbound"
     payload = (

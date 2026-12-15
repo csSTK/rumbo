@@ -33,8 +33,9 @@ from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
 from rumbo.planner import transport as tr
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
+from rumbo.trips import legs as trip_legs
 from rumbo.trips.legs import live_leg_clause
-from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stop, Trip
+from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stay, Stop, Trip
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +54,12 @@ class DayWeather:
 
 
 def _day_places(
-    days: Sequence[Day], rows: Sequence[tuple[Stop, Place | None]]
+    days: Sequence[Day],
+    rows: Sequence[tuple[Stop, Place | None]],
+    fallbacks: dict[uuid.UUID, Place] | None = None,
 ) -> dict[uuid.UUID, Place]:
-    """The place a day's weather is for: its overnight stop, else its last stop (needs a place)."""
+    """The place a day's weather is for: its overnight stop, else its last stop (needs a place).
+    A day without any stop uses `fallbacks` (its stay place, else the trip destination)."""
     by_day: dict[uuid.UUID, list[tuple[Stop, Place | None]]] = defaultdict(list)
     for stop, place in rows:
         by_day[stop.day_id].append((stop, place))
@@ -65,8 +69,37 @@ def _day_places(
         chosen = next((p for s, p in stops if s.id == day.overnight_stop_id), None)
         if chosen is None and stops:
             chosen = stops[-1][1]
+        elif chosen is None and not stops and fallbacks:
+            chosen = fallbacks.get(day.id)
         if chosen is not None:
             out[day.id] = chosen
+    return out
+
+
+async def _fallback_places(
+    db: AsyncSession, trip: Trip, days: Sequence[Day]
+) -> dict[uuid.UUID, Place]:
+    """Per day the place for a day without stops: its stay place, else the trip destination."""
+    stay_ids = {d.stay_id for d in days if d.stay_id is not None}
+    stay_places: dict[uuid.UUID, Place] = {}
+    if stay_ids:
+        found = await db.execute(
+            select(Stay.id, Place)
+            .join(Place, Place.id == Stay.place_id)
+            .where(Stay.id.in_(stay_ids), Stay.deleted_at.is_(None), Place.deleted_at.is_(None))
+        )
+        stay_places = {sid: place for sid, place in found.all()}
+    destination = (
+        await db.get(Place, trip.destination_place_id) if trip.destination_place_id else None
+    )
+    if destination is not None and destination.deleted_at is not None:
+        destination = None
+    out: dict[uuid.UUID, Place] = {}
+    for d in days:
+        place = stay_places.get(d.stay_id) if d.stay_id else None
+        place = place or destination
+        if place is not None:
+            out[d.id] = place
     return out
 
 
@@ -76,6 +109,7 @@ async def _weather_for_days(
     rows: Sequence[tuple[Stop, Place | None]],
     source: WeatherSource | None,
     today: date | None = None,
+    fallbacks: dict[uuid.UUID, Place] | None = None,
 ) -> dict[uuid.UUID, DayWeather]:
     """Forecasts for the trip days inside the forecast window. Never raises: a provider
     failure skips that location (logged without details), so weather is simply missing."""
@@ -83,7 +117,7 @@ async def _weather_for_days(
         return {}
     first = today or datetime.now(UTC).date()
     last = first + timedelta(days=FORECAST_DAYS_AHEAD - 1)
-    places = _day_places(days, rows)
+    places = _day_places(days, rows, fallbacks)
     groups: dict[tuple[float, float], list[tuple[Day, date, Place]]] = defaultdict(list)
     for day in days:
         when = trip.start_date + timedelta(days=day.position)
@@ -125,14 +159,16 @@ async def weather_place(
     day = next((d for d in days if d.id == day_id), None)
     if day is None:
         return None, None
-    return day, _day_places(days, rows).get(day_id)
+    return day, _day_places(days, rows, await _fallback_places(db, trip, days)).get(day_id)
 
 
 async def trip_weather(
     db: AsyncSession, trip: Trip, source: WeatherSource | None
 ) -> list[DayWeatherOut]:
     days, rows = await load_days_and_stops(db, trip)
-    found = await _weather_for_days(trip, days, rows, source)
+    found = await _weather_for_days(
+        trip, days, rows, source, fallbacks=await _fallback_places(db, trip, days)
+    )
     return [
         DayWeatherOut(day_id=d.id, location_name=w.location_name, **vars(w.forecast))
         for d in days
@@ -183,6 +219,24 @@ async def holiday_flags(
     }
 
 
+ZONE_FILL_LIMIT = 5  # unchecked driving legs looked up per feasibility request
+
+
+async def fill_unchecked_zones(trip: Trip) -> int:
+    """Online fill of the low-emission zone snapshot of up to ZONE_FILL_LIMIT legs that have none
+    (old legs, or legs whose Overpass call failed). Never raises: a failure leaves them NULL."""
+    zones = trip_legs._zone_check_factory()
+    if zones is None:
+        return 0
+    try:
+        return await trip_legs.refresh_unchecked_zones(
+            zones.session_maker, zones.source, trip.id, ZONE_FILL_LIMIT
+        )
+    except Exception as exc:  # the feasibility answer never depends on the zone lookup
+        logger.warning("Low-emission zone fill failed: %s", type(exc).__name__)
+        return 0
+
+
 async def check_trip(
     db: AsyncSession, trip: Trip, weather: WeatherSource | None = None
 ) -> list[IssueOut]:
@@ -190,7 +244,11 @@ async def check_trip(
     feasibility endpoints do; assistant tools, schedule and drafts do not)."""
     days, rows = await load_days_and_stops(db, trip)
     legs = (
-        await db.scalars(select(RouteLeg).where(RouteLeg.trip_id == trip.id, live_leg_clause()))
+        await db.scalars(
+            select(RouteLeg)
+            .where(RouteLeg.trip_id == trip.id, live_leg_clause())
+            .execution_options(populate_existing=True)  # snapshots filled by another session
+        )
     ).all()
     lodging_ids = set(
         await db.scalars(
@@ -219,6 +277,7 @@ async def check_trip(
                 lg.origin_end,
                 lg.unpaved_m,
                 lg.has_ferry,
+                lg.low_emission_zones,
             )
             for lg in legs
         ],
@@ -226,7 +285,11 @@ async def check_trip(
         holidays=await holiday_flags(db, trip, days),
         forecasts={
             day_id: w.forecast
-            for day_id, w in (await _weather_for_days(trip, days, rows, weather)).items()
+            for day_id, w in (
+                await _weather_for_days(
+                    trip, days, rows, weather, fallbacks=await _fallback_places(db, trip, days)
+                )
+            ).items()
         },
     )
     return [IssueOut(**vars(i)) for i in issues]

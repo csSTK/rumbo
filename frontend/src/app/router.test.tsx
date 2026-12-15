@@ -28,7 +28,10 @@ vi.mock('../features/sharing/SharedTripPage', async (importOriginal) => {
   }
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
 
 function mockMe(response: Response | Error) {
   const fn = vi.fn((url: string) =>
@@ -95,6 +98,15 @@ describe('auth guard', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
+  it('forgets a pending login code when a signed-in visit to /login redirects away', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    mockMe(Response.json({ id: '1', email: 'a@b.c', display_name: null }))
+    const router = renderAt('/login')
+    expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
+  })
+
   it('shows the expired-link state for /login?error=invalid_link', async () => {
     mockMe(unauthorized())
     renderAt('/login?error=invalid_link')
@@ -154,7 +166,77 @@ describe('ai settings route', () => {
   })
 })
 
+describe('calendar sync route', () => {
+  it('guards /settings/calendar like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/settings/calendar?result=connected')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+})
+
+describe('visited route', () => {
+  it('guards /visited like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/visited')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it("shows Where I've been to a signed-in user", async () => {
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: 'u1', email: 'a@b.c', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' }))
+        : url === '/api/me/visited'
+          ? Promise.resolve(Response.json({ years: [], stats: { countries: 0, places: 0, trips: 0, nights: 0, km_driven: 0, km_other: 0, first_trip: null, latest_trip: null }, stats_by_year: {}, countries: [], places: [], trips: [] }))
+          : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/visited')
+    expect(await screen.findByRole('heading', { name: "Where I've been" }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/visited')
+  })
+})
+
+describe('templates route', () => {
+  it('guards /templates like the other pages', async () => {
+    mockMe(unauthorized())
+    const router = renderAt('/templates')
+    expect(await screen.findByRole('heading', { name: 'Sign in to Rumbo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('shows My templates to a signed-in user', async () => {
+    const fn = vi.fn((url: string) =>
+      url === '/api/auth/me'
+        ? Promise.resolve(Response.json({ id: 'u1', email: 'a@b.c', display_name: null, home_currency: 'EUR', locale: 'en', theme: 'system' }))
+        : url === '/api/templates'
+          ? Promise.resolve(Response.json([]))
+          : Promise.reject(new Error(`unexpected ${url}`)),
+    )
+    vi.stubGlobal('fetch', fn)
+    const router = renderAt('/templates')
+    expect(await screen.findByRole('heading', { name: 'My templates' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/templates')
+  })
+})
+
 describe('trip routes', () => {
+  it.each([
+    [{ day: 'd2' }, { day: 'd2' }],
+    [{ overview: 'true', day: 'd2' }, { overview: true, day: 'd2' }],
+    [{ day: 5 }, {}],
+    [{ day: true }, {}],
+    [{ day: '' }, {}],
+    [{ day: ['a'] }, {}],
+    [{ day: null }, {}],
+    [{}, {}],
+  ])('validateSearch of the trip route turns %j into %j', (raw, expected) => {
+    const router = createAppRouter(new QueryClient(), createMemoryHistory({ initialEntries: ['/'] }))
+    const route = router.routesById['/trips/$tripId/'] as unknown as { options: { validateSearch: (s: Record<string, unknown>) => unknown } }
+    expect(route.options.validateSearch(raw)).toEqual(expected)
+  })
+
   it('guards /trips/$tripId like the other pages', async () => {
     mockMe(unauthorized())
     const router = renderAt('/trips/abc')

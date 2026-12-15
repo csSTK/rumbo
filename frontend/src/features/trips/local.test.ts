@@ -149,6 +149,13 @@ describe('reading', () => {
     expect(stops[1].place.timezone).toBeNull()
   })
 
+  it('carries each place opening hours into the stop place (null when the place has none)', async () => {
+    await db.places.update('p-s1', { opening_hours: 'Mo-Fr 10:00-18:00' })
+    const stops = (await readDays(db, T))[0].stops
+    expect(stops[0].place.opening_hours).toBe('Mo-Fr 10:00-18:00')
+    expect(stops[1].place.opening_hours).toBeNull()
+  })
+
   it('hides deleted stops, deleted days (with their stops) and the days of deleted trips', async () => {
     await db.stops.update('s1', { deleted_at: NOW })
     await db.days.update('d2', { deleted_at: NOW })
@@ -165,7 +172,7 @@ describe('reading', () => {
       { id: 'l2', version: 1, trip_id: T, from_stop_id: 's2', to_stop_id: 's3', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: [], deleted_at: NOW },
     ])
     expect(await readLegs(db, T)).toEqual([
-      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true },
+      { id: 'l1', from_stop_id: 's1', to_stop_id: 's2', status: 'computed', mode: 'drive', distance_m: 5, duration_s: 6, geometry: [[0, 0], [1, 1]], toll_countries: ['PT'], unpaved_m: 2400, has_ferry: true, low_emission_zones: null },
     ])
   })
 })
@@ -1204,5 +1211,22 @@ describe('trip origin', () => {
     const legs = await readOriginLegs(db, T)
     expect(legs.map((l) => [l.origin_end, l.stop_id])).toEqual([['start', 's1'], ['end', 's3']])
     expect(await readLegs(db, T)).toEqual([])
+  })
+})
+
+describe('readLegs low-emission zones', () => {
+  const row = (id: string, extra: Record<string, unknown>) => ({
+    id, version: 1, trip_id: T, from_stop_id: 's1', to_stop_id: 's2', mode: 'drive', distance_m: 5, duration_s: 6,
+    geometry: null, toll_countries: [], deleted_at: null, ...extra,
+  })
+  it('passes null, an empty list and a list through', async () => {
+    const zones = [{ osm_ref: 'relation/1', name: 'Umweltzone Berlin', country_code: 'DE', website: null }]
+    await db.route_legs.bulkPut([row('a', {}), row('b', { low_emission_zones: null }), row('c', { low_emission_zones: [] }), row('d', { low_emission_zones: zones })])
+    const legs = await readLegs(db, T)
+    const by = (id: string) => legs.find((l) => l.id === id)?.low_emission_zones
+    expect(by('a')).toBeNull()
+    expect(by('b')).toBeNull()
+    expect(by('c')).toEqual([])
+    expect(by('d')).toEqual(zones)
   })
 })

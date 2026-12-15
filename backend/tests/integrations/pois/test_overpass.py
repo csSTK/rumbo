@@ -67,6 +67,7 @@ async def test_around_query_shape_per_category() -> None:
     [
         (PoiCategory.CHARGING, "charging_station"),
         (PoiCategory.HOSTEL, "hostel"),
+        (PoiCategory.HOTEL, "^(hotel|motel)$"),
         (PoiCategory.GUEST_HOUSE, "guest_house"),
     ],
 )
@@ -564,3 +565,508 @@ async def test_services_parsed_for_camper_categories_only_and_details_unchanged(
     assert p.services == PoiServices(water=True, fee=False)
     assert p.details == {}
     assert f.services is None
+
+
+# --- emission zones -------------------------------------------------------------------
+
+_BBOX = (13.0, 52.3, 13.8, 52.7)
+
+
+def _geom(*pts: tuple[float, float]) -> list[dict[str, float]]:
+    return [{"lat": lat, "lon": lon} for lon, lat in pts]
+
+
+_SQUARE = _geom((13.3, 52.4), (13.5, 52.4), (13.5, 52.6), (13.3, 52.6), (13.3, 52.4))
+_HOLE = _geom((13.38, 52.48), (13.42, 52.48), (13.42, 52.52), (13.38, 52.48))
+
+
+def _zone_way(**tags: str) -> dict[str, object]:
+    return {
+        "type": "way",
+        "id": 7,
+        "tags": {"boundary": "low_emission_zone", **tags},
+        "geometry": _SQUARE,
+    }
+
+
+def _zone_relation(**tags: str) -> dict[str, object]:
+    return {
+        "type": "relation",
+        "id": 9,
+        "tags": {"boundary": "low_emission_zone", "name": "Umweltzone Berlin", **tags},
+        "members": [
+            {"type": "way", "ref": 1, "role": "outer", "geometry": _SQUARE},
+            {"type": "way", "ref": 2, "role": "inner", "geometry": _HOLE},
+            {"type": "node", "ref": 3, "role": "admin_centre", "lat": 1, "lon": 1},
+        ],
+    }
+
+
+async def test_emission_zone_query_has_both_selectors_and_out_geom() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_emission_zones(_BBOX)
+    q = _query(seen[0])
+    assert 'relation["boundary"="low_emission_zone"](52.3,13.0,52.7,13.8);' in q
+    assert 'way["boundary"="low_emission_zone"](52.3,13.0,52.7,13.8);' in q
+    assert '"boundary"="limited_traffic"' in q
+    assert "out geom" in q
+    assert "out center" not in q
+
+
+async def test_emission_zone_way_and_relation_rings_with_roles() -> None:
+    zones = await _client(_ok([_zone_way(name="Zone A"), _zone_relation()])).search_emission_zones(
+        _BBOX
+    )
+    way, rel = zones
+    assert (way.osm_ref, way.kind, way.name) == ("way/7", "low_emission_zone", "Zone A")
+    assert [(r.role, len(r.points)) for r in way.rings] == [("outer", 5)]
+    assert way.rings[0].points[0] == (13.3, 52.4)
+    assert rel.osm_ref == "relation/9"
+    assert [(r.role, len(r.points)) for r in rel.rings] == [("outer", 5), ("inner", 4)]
+
+
+async def test_limited_traffic_needs_an_emission_tag() -> None:
+    plain = {**_zone_way(), "id": 1, "tags": {"boundary": "limited_traffic"}}
+    flagged = {
+        **_zone_way(),
+        "id": 2,
+        "tags": {"boundary": "limited_traffic", "low_emission_zone": "yes"},
+    }
+    keyed = {
+        **_zone_way(),
+        "id": 3,
+        "tags": {"boundary": "limited_traffic", "emission_class": "euro4"},
+    }
+    zones = await _client(_ok([plain, flagged, keyed])).search_emission_zones(_BBOX)
+    assert [z.osm_ref for z in zones] == ["way/2", "way/3"]
+    assert zones[0].kind == "limited_traffic"
+
+
+def test_is_emission_zone_predicate() -> None:
+    from rumbo.integrations.pois.overpass import _is_emission_zone
+
+    assert _is_emission_zone({"boundary": "low_emission_zone"})
+    assert _is_emission_zone({"boundary": "limited_traffic", "low_emission_zone": "yes"})
+    assert _is_emission_zone({"boundary": "limited_traffic", "emission_standard": "euro5"})
+    assert not _is_emission_zone({"boundary": "limited_traffic"})
+    assert not _is_emission_zone({"boundary": "administrative", "low_emission_zone": "yes"})
+    assert not _is_emission_zone({})
+
+
+@pytest.mark.parametrize(
+    "website",
+    ["javascript:alert(1)", "ftp://x.test/", "https://x.test/" + "a" * 500, "data:text/html,x"],
+)
+async def test_emission_zone_unsafe_website_becomes_none(website: str) -> None:
+    zones = await _client(_ok([_zone_way(website=website)])).search_emission_zones(_BBOX)
+    assert zones[0].website is None
+
+
+async def test_emission_zone_website_and_name_limits() -> None:
+    ok = _zone_way(website="https://umwelt.test/lez", name="n" * 300)
+    zone = (await _client(_ok([ok])).search_emission_zones(_BBOX))[0]
+    assert zone.website == "https://umwelt.test/lez"
+    assert zone.name is not None
+    assert len(zone.name) == 200
+
+
+async def test_emission_zone_malformed_and_geometry_less_elements_are_dropped() -> None:
+    no_geom = {"type": "way", "id": 1, "tags": {"boundary": "low_emission_zone"}}
+    bad_points = {**_zone_way(), "id": 2, "geometry": [{"lat": "x", "lon": 1}]}
+    one_point = {**_zone_way(), "id": 3, "geometry": _geom((1, 1))}
+    out_of_range = {**_zone_way(), "id": 4, "geometry": _geom((500, 1), (2, 2))}
+    no_outer = {**_zone_relation(), "id": 5, "members": [_zone_relation()["members"][1]]}  # type: ignore[index]
+    no_members = {"type": "relation", "id": 6, "tags": {"boundary": "low_emission_zone"}}
+    node = {"type": "node", "id": 8, "tags": {"boundary": "low_emission_zone"}, "lat": 1, "lon": 1}
+    junk: list[object] = ["x", None, 3, {"type": "way"}, {"type": "way", "id": "z", "tags": {}}]
+    elements = [no_geom, bad_points, one_point, out_of_range, no_outer, no_members, node, *junk]
+    ok = _zone_way()
+    zones = await _client(_ok([*elements, ok])).search_emission_zones(_BBOX)  # type: ignore[list-item]
+    assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+async def test_emission_zone_errors_map_like_other_searches() -> None:
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await _client(
+            lambda r: httpx.Response(429, headers={"Retry-After": "11"})
+        ).search_emission_zones(_BBOX)
+    assert exc.value.retry_after == 11
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(slow).search_emission_zones(_BBOX)
+    with pytest.raises(PoiError):
+        await _client(lambda r: httpx.Response(500)).search_emission_zones(_BBOX)
+
+
+async def test_emission_zone_invalid_bbox_rejected_without_request() -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_emission_zones((1, 1, 1, 1))
+    assert not seen
+
+
+async def test_emission_zone_oversized_ring_or_zone_is_dropped() -> None:
+    from rumbo.integrations.pois.overpass import MAX_ZONE_POINTS
+
+    big = _geom(*[(13.0 + i * 1e-6, 52.4) for i in range(MAX_ZONE_POINTS + 1)])
+    ring_too_big = {**_zone_way(), "id": 1, "geometry": big}
+    half = _geom(*[(13.0 + i * 1e-6, 52.4) for i in range(MAX_ZONE_POINTS // 2 + 1)])
+    total_too_big = {
+        "type": "relation",
+        "id": 2,
+        "tags": {"boundary": "low_emission_zone"},
+        "members": [
+            {"type": "way", "role": "outer", "geometry": half},
+            {"type": "way", "role": "inner", "geometry": half},
+        ],
+    }
+    zones = await _client(_ok([ring_too_big, total_too_big, _zone_way()])).search_emission_zones(
+        _BBOX
+    )
+    assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+async def test_emission_zones_are_capped_without_parsing_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rumbo.integrations.pois import overpass
+
+    calls = 0
+    real = overpass._parse_emission_zone
+
+    def counting(element: object) -> object:
+        nonlocal calls
+        calls += 1
+        return real(element)
+
+    monkeypatch.setattr(overpass, "_parse_emission_zone", counting)
+    elements = [{**_zone_way(), "id": i} for i in range(1, 301)]
+    zones = await _client(_ok(elements)).search_emission_zones(_BBOX)
+    assert len(zones) == 200
+    assert calls == 200
+
+
+@pytest.mark.parametrize("bbox", [(-180, -90, 180, 90), (0, 0, 2.5, 1), (0, 0, 1, 2.5)])
+async def test_emission_zone_world_sized_bbox_rejected_without_request(
+    bbox: tuple[float, float, float, float],
+) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).search_emission_zones(bbox)
+    assert not seen
+
+
+async def test_emission_zone_two_degree_bbox_is_allowed() -> None:
+    assert await _client(_ok([])).search_emission_zones((10, 50, 12, 52)) == []
+
+
+async def test_emission_zone_contact_website_fallback() -> None:
+    zone = _zone_way(**{"contact:website": "https://contact.test/lez"})
+    assert (await _client(_ok([zone])).search_emission_zones(_BBOX))[0].website == (
+        "https://contact.test/lez"
+    )
+
+
+async def test_limited_traffic_emission_tag_no_is_dropped() -> None:
+    off = {
+        **_zone_way(),
+        "id": 4,
+        "tags": {"boundary": "limited_traffic", "low_emission_zone": "no"},
+    }
+    off_key = {**off, "id": 5, "tags": {"boundary": "limited_traffic", "emission_class": "no"}}
+    assert await _client(_ok([off, off_key])).search_emission_zones(_BBOX) == []
+
+
+async def test_emission_zone_overflowing_numbers_drop_only_that_element() -> None:
+    import json
+
+    huge = "9" * 400
+    ring = json.dumps(_SQUARE)
+    body = (
+        '{"elements":['
+        '{"type":"way","id":1e999,"tags":{"boundary":"low_emission_zone"},"geometry":' + ring + "},"
+        '{"type":"way","id":2,"tags":{"boundary":"low_emission_zone"},'
+        '"geometry":[{"lat":1,"lon":' + huge + '},{"lat":2,"lon":2}]},'
+        '{"type":"way","id":7,"tags":{"boundary":"low_emission_zone"},"geometry":' + ring + "}"
+        "]}"
+    )
+    c = _client(lambda r: httpx.Response(200, content=body.encode()))
+    zones = await c.search_emission_zones(_BBOX)
+    assert [z.osm_ref for z in zones] == ["way/7"]
+
+
+@pytest.mark.parametrize("tourism", ["hotel", "motel"])
+async def test_hotels_and_motels_are_categorised_as_hotel(tourism: str) -> None:
+    element = {
+        "type": "node",
+        "id": 6,
+        "lat": 1,
+        "lon": 2,
+        "tags": {"tourism": tourism, "name": "Casa"},
+    }
+    out = await _client(_ok([element])).search_around((0, 0), 1000, [PoiCategory.HOTEL])
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/6", "Casa", PoiCategory.HOTEL)]
+    assert out[0].services is None
+
+
+# --- indoor set (rumbo-b1m.1) ---------------------------------------------------------------
+
+
+def _el(i: int, **tags: str) -> dict[str, object]:
+    return {"type": "node", "id": i, "lat": 1.5, "lon": 2.5, "tags": tags}
+
+
+_INDOOR_SAMPLES: list[tuple[dict[str, str], PoiCategory]] = [
+    ({"tourism": "museum"}, PoiCategory.MUSEUM),
+    ({"tourism": "gallery"}, PoiCategory.MUSEUM),
+    ({"tourism": "aquarium"}, PoiCategory.AQUARIUM),
+    ({"leisure": "swimming_pool", "indoor": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "swimming_pool", "covered": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "sports_centre", "sport": "swimming", "indoor": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"leisure": "water_park", "sport": "swimming", "covered": "yes"}, PoiCategory.INDOOR_POOL),
+    ({"amenity": "public_bath", "bath:type": "thermal"}, PoiCategory.THERMAL_BATH),
+    ({"amenity": "cinema"}, PoiCategory.CINEMA),
+    ({"leisure": "sports_centre", "sport": "climbing"}, PoiCategory.CLIMBING_HALL),
+    ({"leisure": "sports_centre", "sport": "bouldering;climbing"}, PoiCategory.CLIMBING_HALL),
+    ({"shop": "mall"}, PoiCategory.MALL),
+    ({"amenity": "marketplace", "covered": "yes"}, PoiCategory.COVERED_MARKET),
+    ({"amenity": "marketplace", "building": "yes"}, PoiCategory.COVERED_MARKET),
+    ({"amenity": "library"}, PoiCategory.LIBRARY),
+]
+
+
+@pytest.mark.parametrize(("tags", "expected"), _INDOOR_SAMPLES)
+async def test_indoor_elements_map_to_their_indoor_category(
+    tags: dict[str, str], expected: PoiCategory
+) -> None:
+    el = _el(
+        1, name="Somewhere", opening_hours="Mo-Su 10:00-18:00", **{"addr:country": "pt"}, **tags
+    )
+    out = await _client(_ok([el])).search_indoor((2.5, 1.5), 3000)
+    assert [(r.osm_id, r.name, r.category) for r in out] == [("node/1", "Somewhere", expected)]
+    assert out[0].opening_hours == "Mo-Su 10:00-18:00"
+    assert out[0].country_code == "PT"
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"leisure": "swimming_pool"},  # outdoor pool: no indoor/covered tag
+        {"leisure": "swimming_pool", "indoor": "no"},
+        {"leisure": "sports_centre", "sport": "swimming"},
+        {"amenity": "marketplace"},  # uncovered market
+        {"amenity": "marketplace", "building": "no"},
+        {"amenity": "public_bath"},  # not thermal
+        {"tourism": "viewpoint"},
+        {"leisure": "park"},
+        {"tourism": "attraction"},
+    ],
+)
+async def test_indoor_drops_outdoor_and_unrelated_elements(tags: dict[str, str]) -> None:
+    out = await _client(_ok([_el(1, name="X", **tags)])).search_indoor((0, 0), 1000)
+    assert list(out) == []
+
+
+async def test_indoor_drops_unnamed_features() -> None:
+    els = [
+        _el(1, tourism="museum"),
+        _el(2, amenity="cinema", name="  "),
+        _el(3, amenity="cinema", name="Ok"),
+    ]
+    out = await _client(_ok(els)).search_indoor((0, 0), 1000)
+    assert [r.osm_id for r in out] == ["node/3"]
+
+
+async def test_indoor_search_sends_one_request_with_every_indoor_selector() -> None:
+    seen: list[httpx.Request] = []
+    await _client(_ok([], seen)).search_indoor((-9.1, 38.7), 4000, limit=40)
+    assert len(seen) == 1
+    q = _query(seen[0])
+    assert "(around:4000,38.7,-9.1)" in q
+    assert q.endswith("out center 40;")
+    for needle in (
+        '"tourism"~"^(museum|gallery)$"',
+        '"tourism"="aquarium"',
+        '"leisure"="swimming_pool"',
+        '"amenity"="public_bath"',
+        '"bath:type"="thermal"',
+        '"amenity"="cinema"',
+        '"sport"~"climbing"',
+        '"shop"="mall"',
+        '"amenity"="marketplace"',
+        '"amenity"="library"',
+    ):
+        assert needle in q
+    for outdoor in ("viewpoint", "attraction", "(park|garden)", "camp_site", "fuel"):
+        assert outdoor not in q
+
+
+async def test_search_indoor_validates_radius_and_point() -> None:
+    c = _client(_ok([]))
+    with pytest.raises(ValueError):
+        await c.search_indoor((0, 0), 0)
+    with pytest.raises(ValueError):
+        await c.search_indoor((500, 0), 1000)
+
+
+async def test_indoor_cap_and_truncated_like_search_around() -> None:
+    els = [_el(i, amenity="cinema", name=f"C{i}") for i in range(1, 4)]
+    res = await _client(_ok(els)).search_indoor((0, 0), 1000, limit=3)
+    assert len(res) == 3
+    assert res.truncated is True  # type: ignore[attr-defined]
+    res = await _client(_ok(els[:2])).search_indoor((0, 0), 1000, limit=3)
+    assert res.truncated is False  # type: ignore[attr-defined]
+    many = [_el(i, amenity="cinema", name=f"C{i}") for i in range(300)]
+    assert len(await _client(_ok(many)).search_indoor((0, 0), 1000, limit=5000)) == 200
+
+
+async def test_indoor_malformed_elements_are_skipped() -> None:
+    els = [
+        {"type": "node", "id": 1},
+        {"type": "relation", "id": 2, "tags": {"amenity": "cinema", "name": "R"}},
+        _el(3, amenity="cinema", name="Ok"),
+    ]
+    out = await _client(_ok(els)).search_indoor((0, 0), 1000)  # type: ignore[arg-type]
+    assert [r.osm_id for r in out] == ["node/3"]
+
+
+async def test_indoor_errors_map_like_search_around() -> None:
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await _client(lambda r: httpx.Response(429, headers={"Retry-After": "7"})).search_indoor(
+            (0, 0), 1000
+        )
+    assert exc.value.retry_after == 7
+
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(PoiTimeoutError):
+        await _client(boom).search_indoor((0, 0), 1000)
+    with pytest.raises(PoiTimeoutError):
+        await _client(lambda r: httpx.Response(504)).search_indoor((0, 0), 1000)
+    for handler in (
+        lambda r: httpx.Response(500),
+        lambda r: httpx.Response(200, text="<html>"),
+        lambda r: httpx.Response(200, json={"elements": "x"}),
+    ):
+        with pytest.raises(PoiError):
+            await _client(handler).search_indoor((0, 0), 1000)
+
+
+async def test_indoor_search_takes_the_daily_cap() -> None:
+    from rumbo.integrations.daily_cap import DailyCap
+    from rumbo.integrations.pois import PoiDailyLimitError
+
+    c = _client(_ok([]), daily_cap=DailyCap(1))
+    await c.search_indoor((0, 0), 1000)
+    with pytest.raises(PoiDailyLimitError):
+        await c.search_indoor((0, 0), 1000)
+
+
+async def test_existing_category_is_unchanged_by_the_indoor_set() -> None:
+    els = [
+        _el(1, tourism="aquarium", name="Oceanario"),
+        _el(2, tourism="museum", name="Museu"),
+        _el(3, leisure="park", name="Parque"),
+        _el(4, amenity="cinema", name="Cinema"),
+    ]
+    out = await _client(_ok(els)).search_around(
+        (0, 0), 1000, [PoiCategory.SIGHT, PoiCategory.MUSEUM, PoiCategory.PARK]
+    )
+    assert [(r.osm_id, r.category) for r in out] == [
+        ("node/1", PoiCategory.SIGHT),
+        ("node/2", PoiCategory.MUSEUM),
+        ("node/3", PoiCategory.PARK),
+    ]
+
+
+async def test_search_around_ignores_indoor_only_categories() -> None:
+    seen: list[httpx.Request] = []
+    out = await _client(_ok([], seen)).search_around((0, 0), 1000, [PoiCategory.CINEMA])
+    assert list(out) == [] and seen == []
+
+
+async def test_hours_by_ids_is_one_union_query_for_mixed_ids() -> None:
+    seen: list[httpx.Request] = []
+    elements: list[dict[str, object]] = [
+        {"type": "node", "id": 1, "tags": {"opening_hours": "Mo-Fr 09:00-17:00"}},
+        {"type": "way", "id": 2, "tags": {"name": "x"}},
+        {"type": "relation", "id": 3, "tags": {"opening_hours": "x" * 400}},
+        {"type": "node", "id": 99, "tags": {"opening_hours": "unrequested"}},
+    ]
+    out = await _client(_ok(elements, seen)).hours_by_ids(["node/1", "way/2", "relation/3"])
+    assert len(seen) == 1
+    q = _query(seen[0])
+    assert "node(id:1);" in q and "way(id:2);" in q and "rel(id:3);" in q
+    assert out == {"node/1": "Mo-Fr 09:00-17:00", "way/2": None, "relation/3": "x" * 300}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["node/0", "node/1);out;(", "area/5", "node/-1", "node/01", "way/", "5", "node/" + "9" * 19],
+)
+async def test_hours_by_ids_rejects_bad_ids_before_any_request(bad: str) -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(ValueError):
+        await _client(_ok([], seen)).hours_by_ids(["node/1", bad])
+    assert seen == []
+
+
+async def test_hours_by_ids_limits_and_empty_input() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    assert await c.hours_by_ids([]) == {}
+    with pytest.raises(ValueError):
+        await c.hours_by_ids([f"node/{i}" for i in range(1, 52)])
+    assert seen == []
+    await c.hours_by_ids([f"node/{i}" for i in range(1, 51)])
+    assert len(seen) == 1
+
+
+async def test_hours_by_ids_429_and_malformed_elements() -> None:
+    limited = _client(lambda r: httpx.Response(429, headers={"Retry-After": "9"}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await limited.hours_by_ids(["node/1"])
+    assert exc.value.retry_after == 9
+    junk: list[dict[str, object]] = [{"type": "node"}, {"type": "node", "id": "x", "tags": {}}]
+    assert await _client(_ok(junk)).hours_by_ids(["node/1"]) == {}
+
+
+async def test_hours_near_escapes_name_and_returns_nearest_first() -> None:
+    seen: list[httpx.Request] = []
+    elements: list[dict[str, object]] = [
+        {"type": "node", "id": 1, "lat": 38.7003, "lon": -9.1, "tags": {"name": "Far"}},
+        {
+            "type": "way",
+            "id": 2,
+            "center": {"lat": 38.70001, "lon": -9.1},
+            "tags": {"name": "Near", "opening_hours": "24/7"},
+        },
+        {"type": "node", "id": 3, "lat": 38.7, "lon": -9.1},
+        {"type": "node", "id": 4, "lat": 38.7, "lon": -9.1, "tags": {"amenity": "x"}},
+    ]
+    out = await _client(_ok(elements, seen)).hours_near("a&o (x)", -9.1, 38.7)
+    q = _query(seen[0])
+    assert 'nwr["name"~"a&o \\\\(x\\\\)",i](around:50,38.7,-9.1);' in q
+    assert [(c.osm_id, c.name, c.opening_hours) for c in out] == [
+        ("way/2", "Near", "24/7"),
+        ("node/1", "Far", None),
+    ]
+    assert out[0].distance_m < 5 < 30 < out[1].distance_m < 40
+
+
+async def test_hours_near_rejects_bad_input_and_maps_429() -> None:
+    seen: list[httpx.Request] = []
+    c = _client(_ok([], seen))
+    with pytest.raises(ValueError):
+        await c.hours_near("  ", 0, 0)
+    with pytest.raises(ValueError):
+        await c.hours_near("x", 0, 0, radius_m=10**9)
+    assert seen == []
+    limited = _client(lambda r: httpx.Response(429, headers={"Retry-After": "3"}))
+    with pytest.raises(PoiRateLimitedError) as exc:
+        await limited.hours_near("x", 0, 0)
+    assert exc.value.retry_after == 3

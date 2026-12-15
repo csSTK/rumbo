@@ -139,3 +139,51 @@ export function Markdown({ text, renderText = plain }: { text: string; renderTex
     </>
   )
 }
+
+/** Same marker rules as `inline`, but as a string: link labels only, no markers, no URLs. */
+function inlinePlain(src: string): string {
+  let out = ''
+  let i = 0
+  while (i < src.length) {
+    const rest = src.slice(i)
+    if (rest.startsWith('`')) {
+      const end = src.indexOf('`', i + 1)
+      if (end > i + 1) {
+        out += src.slice(i + 1, end)
+        i = end + 1
+        continue
+      }
+    } else if (rest.startsWith('[')) {
+      const link = linkAt(src, i)
+      if (link) {
+        out += inlinePlain(link.label)
+        i = link.next
+        continue
+      }
+    } else if (rest.startsWith('**')) {
+      const end = src.indexOf('**', i + 2)
+      if (end > i + 2) {
+        out += inlinePlain(src.slice(i + 2, end))
+        i = end + 2
+        continue
+      }
+    } else if (rest.startsWith('*') && !/^\*\s/.test(rest)) {
+      const end = src.indexOf('*', i + 1)
+      if (end > i + 1 && src[end - 1] !== ' ' && src[end + 1] !== '*') {
+        out += inlinePlain(src.slice(i + 1, end))
+        i = end + 1
+        continue
+      }
+    }
+    out += src[i]
+    i++
+  }
+  return out
+}
+
+/** What `Markdown` shows as text, for screen reader announcements: no markers, no URLs, one line per paragraph line or list item. */
+export function markdownToSpeech(text: string): string {
+  return blocks(text)
+    .flatMap((block) => (block.type === 'p' ? block.lines : block.items).map(inlinePlain))
+    .join('\n')
+}

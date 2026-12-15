@@ -4,7 +4,7 @@ import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
 import { transportForDay, type TransportPlace } from "../bookings/transport";
 import { readBookings } from "../bookings/local";
 import { planStayFill } from "./stayFill";
-import type { Bbox, Day, Leg, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
+import type { Bbox, Day, Leg, LezZone, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
  * The trip data as the UI sees it: read from Dexie (what the sync engine keeps in step with the
@@ -59,6 +59,7 @@ function toPlaceBrief(p: SyncedRow): PlaceBrief {
     latitude: p.latitude as number,
     country_code: p.country_code as string,
     timezone: (p.timezone as string | null | undefined) ?? null,
+    opening_hours: (p.opening_hours as string | null | undefined) ?? null,
   };
 }
 
@@ -153,7 +154,8 @@ export async function guardedTransaction<T>(
   fn: (tx: TripTx) => Promise<T>,
 ): Promise<T> {
   if (tripId !== undefined) assertRole(await roleOf(db, tripId), needed);
-  return db.transaction("rw", [...db.tables], () =>
+  // `async` on purpose: Dexie only keeps a native async chain inside the transaction when its callback is an async function.
+  return db.transaction("rw", [...db.tables], async () =>
     fn({
       addDay: (t, stayId, at) => addDay(db, t, stayId, at),
       addStop: (d, place, kind) => addStop(db, d, place, kind),
@@ -332,6 +334,7 @@ export async function readLegs(db: RumboDb, tripId: string): Promise<Leg[]> {
       toll_countries: (l.toll_countries as string[]) ?? [],
       unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
       has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
+      low_emission_zones: (l.low_emission_zones as LezZone[] | null | undefined) ?? null,
     }));
 }
 
@@ -358,6 +361,8 @@ export async function readOriginLegs(db: RumboDb, tripId: string): Promise<Origi
           distance_m: (l.distance_m as number | null | undefined) ?? null,
           duration_s: (l.duration_s as number | null | undefined) ?? null,
           geometry: (l.geometry as [number, number][] | null | undefined) ?? null,
+          unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
+          has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
         },
       ];
     });
@@ -846,17 +851,35 @@ async function syncEndDate(db: RumboDb, tripId: string): Promise<void> {
   if (trip.end_date !== end) await enqueueChange(db, "trips", tripId, { end_date: end });
 }
 
+/**
+ * Inserts `count` new days at `index` among the trip's live days (all in `stayId` when given) and shifts the
+ * later days by `count`; returns the new ids in order. Shared by the nights stepper and the split-drive writer.
+ */
+async function insertDaysAt(db: RumboDb, tripId: string, index: number, count: number, stayId?: string): Promise<string[]> {
+  const days = await orderedDays(db, tripId);
+  const ids: string[] = [];
+  for (let k = 0; k < count; k++) ids.push(await addDay(db, tripId, stayId, index + k));
+  for (const [i, d] of days.entries()) {
+    const target = i < index ? i : i + count;
+    if (d.position !== target) await enqueueChange(db, "days", d.id, { position: target });
+  }
+  return ids;
+}
+
+/** Inserts `count` new days right after day `afterDayId` (in `stayId` when given); later days shift. Returns the new ids in order. */
+export async function insertDaysAfter(db: RumboDb, tripId: string, afterDayId: string, count: number, stayId?: string): Promise<string[]> {
+  const index = (await orderedDays(db, tripId)).findIndex((d) => d.id === afterDayId);
+  if (index < 0) throw new RangeError("The day to insert after is not a day of the trip.");
+  return insertDaysAt(db, tripId, index + 1, count, stayId);
+}
+
 /** Adds `count` new days to a stay (after its last day, else before the next stay that has days) and shifts the later days. */
 async function insertStayDays(db: RumboDb, tripId: string, stay: SyncedRow, count: number): Promise<void> {
   const days = await orderedDays(db, tripId);
   const own = days.filter((d) => d.stay_id === stay.id);
   const following = (await liveStays(db, tripId)).filter((s) => (s.position as number) > (stay.position as number));
   const index = own.length > 0 ? days.indexOf(own[own.length - 1]) + 1 : blockIndex(following, days);
-  for (let k = 0; k < count; k++) await addDay(db, tripId, stay.id, index + k);
-  for (const [i, d] of days.entries()) {
-    const target = i < index ? i : i + count;
-    if (d.position !== target) await enqueueChange(db, "days", d.id, { position: target });
-  }
+  await insertDaysAt(db, tripId, index, count, stay.id);
 }
 
 /** Ids of the trip's days that carry transport (flight, train, bus, ferry) in the local store: travel days are not filled by a new stay. */

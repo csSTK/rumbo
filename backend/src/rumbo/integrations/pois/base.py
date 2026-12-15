@@ -13,6 +13,7 @@ class PoiCategory(StrEnum):
     FUEL = "fuel"
     CHARGING = "charging"
     HOSTEL = "hostel"
+    HOTEL = "hotel"  # tourism=hotel and tourism=motel
     GUEST_HOUSE = "guest_house"
     # City sights; unnamed features are dropped by the Overpass adapter.
     SIGHT = "sight"
@@ -21,6 +22,31 @@ class PoiCategory(StrEnum):
     CAFE = "cafe"
     BAR = "bar"
     PARK = "park"
+    # Indoor set (rainy-day ideas), only returned by `search_indoor`; MUSEUM is shared. The
+    # Overpass adapter assigns these with its own classifier, so Explore categories
+    # (aquarium stays SIGHT there) keep their values.
+    AQUARIUM = "aquarium"
+    INDOOR_POOL = "indoor_pool"
+    THERMAL_BATH = "thermal_bath"
+    CINEMA = "cinema"
+    CLIMBING_HALL = "climbing_hall"
+    MALL = "mall"
+    COVERED_MARKET = "covered_market"
+    LIBRARY = "library"
+
+
+# The indoor set in display order (see `PoiSource.search_indoor`).
+INDOOR_CATEGORIES: tuple[PoiCategory, ...] = (
+    PoiCategory.MUSEUM,
+    PoiCategory.AQUARIUM,
+    PoiCategory.INDOOR_POOL,
+    PoiCategory.THERMAL_BATH,
+    PoiCategory.CINEMA,
+    PoiCategory.CLIMBING_HALL,
+    PoiCategory.MALL,
+    PoiCategory.COVERED_MARKET,
+    PoiCategory.LIBRARY,
+)
 
 
 class PoiError(Exception):
@@ -88,6 +114,16 @@ class PoiSource(Protocol):
         """POIs within `radius_m` of a (longitude, latitude) point."""
         ...
 
+    async def search_indoor(
+        self,
+        point: LonLat,
+        radius_m: int,
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        """Named indoor places (`INDOOR_CATEGORIES`) within `radius_m` of a point, from one
+        provider request."""
+        ...
+
     async def search_bbox(
         self,
         bbox: BBox,
@@ -105,4 +141,30 @@ class PoiSource(Protocol):
         limit: int | None = None,
     ) -> list[PoiResult]:
         """POIs within `radius_m` of a (longitude, latitude) polyline."""
+        ...
+
+
+@dataclass(frozen=True)
+class EmissionZoneRing:
+    """One member line of a zone boundary. Not necessarily closed: members of a relation
+    are joined into polygons later (in PostGIS)."""
+
+    role: str  # "outer" | "inner"
+    points: list[LonLat]
+
+
+@dataclass(frozen=True)
+class EmissionZoneResult:
+    osm_ref: str  # "relation/123", "way/456"
+    kind: str  # the boundary tag: "low_emission_zone" | "limited_traffic"
+    name: str | None  # capped at 200 chars
+    website: str | None  # http(s) only, at most 500 chars
+    tags_country: str | None  # ISO alpha-2 from the OSM tags, if present
+    rings: list[EmissionZoneRing]
+
+
+class EmissionZoneSource(Protocol):
+    async def search_emission_zones(self, bbox: BBox) -> list[EmissionZoneResult]:
+        """Low-emission zones (boundary geometry) inside a (min_lon, min_lat, max_lon,
+        max_lat) box."""
         ...

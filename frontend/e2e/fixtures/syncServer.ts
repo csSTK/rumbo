@@ -430,7 +430,7 @@ export class FakeSyncServer {
         id, version: 1, trip_id: this.trips[0].id, from_stop_id: from.id, to_stop_id: to.id,
         mode: 'drive', distance_m: 30000, duration_s: 1800,
         geometry: [[a.longitude, a.latitude], [b.longitude, b.latitude]],
-        toll_countries: [], computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null,
+        toll_countries: [], low_emission_zones: null, computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null,
       } as Row)
     }
   }

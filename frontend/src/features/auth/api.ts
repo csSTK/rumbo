@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
+import type { Language } from '../../shared/i18n/languages'
 import { USER_KEY } from '../../shared/offline/userKey'
 import { applyTheme, isTheme, type Theme } from '../settings/theme'
 
@@ -10,7 +11,11 @@ export interface CurrentUser {
   email: string
   display_name: string
   home_currency: string
-  locale: 'de' | 'en'
+  /** ISO alpha-2 home country (uppercase), null when not set; used only for price comparisons. */
+  home_country?: string | null
+  locale: Language
+  /** True while the language follows the system (browser) language. Absent in copies saved before it existed. */
+  locale_auto?: boolean
   theme: Theme
 }
 
@@ -75,9 +80,12 @@ export const meQuery = queryOptions({
   networkMode: 'always',
 })
 
-/** Ask the backend to mail a sign-in link (always 202, whether or not the address is known). */
-export function requestLink(email: string): Promise<void> {
-  return apiFetch<void>('/auth/link', { method: 'POST', body: JSON.stringify({ email }) })
+/**
+ * Ask the backend to mail a sign-in link (always 202, whether or not the address is known). `locale` is the
+ * current UI language (a base tag), so the mail comes in the language the user sees.
+ */
+export function requestLink(email: string, locale: Language): Promise<void> {
+  return apiFetch<void>('/auth/link', { method: 'POST', body: JSON.stringify({ email, locale }) })
 }
 
 /** The answer when the link was opened on another device than the one that asked for it. */

@@ -22,13 +22,14 @@ async function blockTiles(page: Page) {
   )
 }
 
-function backend(api: Parameters<Parameters<typeof test>[2]>[0]['api'], style: 'road_trip' | 'city_trip') {
-  const server = new FakeSyncServer({ trip: makeTrip(style), role: 'owner' })
+function backend(api: Parameters<Parameters<typeof test>[2]>[0]['api'], style: 'road_trip' | 'city_trip', tripExtra: Record<string, unknown> = {}) {
+  const server = new FakeSyncServer({ trip: { ...makeTrip(style), ...tripExtra }, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
   server.addPlace('p1', 'Porto', -8.61, 41.15)
   server.addPlace('p2', 'Lisbon', -9.14, 38.72)
   server.addStop('s1', 'd1', 0, 'p1')
   server.addStop('s2', 'd1', 1, 'p2')
+  if (tripExtra.origin_place_id) server.addPlace(tripExtra.origin_place_id as string, 'Hamburg', 10, 53.55)
   serveSync(api, server)
   return server
 }
@@ -84,4 +85,23 @@ test('a city-trip day shows neither badges nor road warnings', async ({ page, ap
   await expect(page.getByTestId('leg-badge')).toHaveCount(0)
   await expect(page.getByText(/unpaved/)).toHaveCount(0)
   await expect(page.getByText(/uses a ferry/)).toHaveCount(0)
+})
+
+test('a road trip with an origin shows unpaved and ferry badges on the Start and Back rows', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = backend(api, 'road_trip', { origin_place_id: 'p0' })
+  const origin = { version: 1, trip_id: TRIP_ID, mode: 'drive', distance_m: 90000, duration_s: 3600, geometry: null, toll_countries: [], low_emission_zones: null, computed_at: NOW, created_at: NOW, updated_at: NOW, deleted_at: null }
+  server.legs.push({ ...origin, id: 'origin-start', from_stop_id: null, to_stop_id: 's1', origin_end: 'start', unpaved_m: 2400, has_ferry: false })
+  server.legs.push({ ...origin, id: 'origin-end', from_stop_id: 's2', to_stop_id: null, origin_end: 'end', unpaved_m: null, has_ferry: true })
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible({ timeout: 30000 })
+  const start = page.getByRole('group', { name: 'Start: Hamburg' })
+  const back = page.getByRole('group', { name: 'Back to Hamburg' })
+  await expect(start.getByRole('img', { name: '2.4 km unpaved road' })).toBeVisible()
+  await expect(start.getByRole('img', { name: 'Ferry on this leg' })).toHaveCount(0)
+  await expect(back.getByRole('img', { name: 'Ferry on this leg' })).toBeVisible()
+  await expect(back.getByTestId('leg-badge')).toHaveCount(1)
 })

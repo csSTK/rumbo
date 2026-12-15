@@ -7,6 +7,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { type Bbox, type PlaceResult, placeSearchQuery } from "../api";
 import { RowMenu, type RowMenuItem } from "../../../shared/ui/RowMenu";
 import { CheckIcon, PlusIcon } from "./icons";
+import { wishlistSaveStatus, type SaveStatus } from "../../wishlist/saveStatus";
 
 interface Props {
   near: [number, number] | null;
@@ -16,7 +17,7 @@ interface Props {
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
   /** Saves a result to the trip wishlist (editors; not offered on the wishlist page itself). */
-  onSaveToWishlist?: (place: PlaceResult) => void;
+  onSaveToWishlist?: (place: PlaceResult) => Promise<"saved" | "already"> | void;
   /** Visible label of the search field; defaults to the stop wording. */
   label?: string;
   /** Accessible name of a result's add button; defaults to the stop wording. */
@@ -32,7 +33,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
   const { t } = useTranslation("day");
   const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SaveStatus | null>(null);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
   const online = useOnlineStatus();
@@ -64,7 +65,10 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
         aria-label={t("add.search")}
         placeholder={t("add.placeholder")}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setSaved(null);
+        }}
         autoComplete="off"
         disabled={!online}
         autoFocus={autoFocus}
@@ -78,8 +82,8 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}
       <div className="add-stop__results">
         {saved && (
-          <p role="status" className="day-sheet__hint">
-            {t("wishlist:savedToWishlist", { name: saved })}
+          <p role={saved.error ? "alert" : "status"} className={saved.error ? "day-sheet__notice" : "day-sheet__hint"}>
+            {saved.text}
           </p>
         )}
         {enabled &&
@@ -91,8 +95,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
                 key: "wishlist",
                 label: t("wishlist:saveToWishlist"),
                 onSelect: () => {
-                  onSaveToWishlist(p);
-                  setSaved(p.name);
+                  void wishlistSaveStatus(() => onSaveToWishlist(p), p.name, t).then(setSaved);
                 },
               });
             if (onAddToVote) menu.push({ key: "vote", label: t("add.addToVote"), onSelect: () => onAddToVote(p) });

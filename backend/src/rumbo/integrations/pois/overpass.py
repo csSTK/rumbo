@@ -1,5 +1,7 @@
 import logging
 import math
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -13,6 +15,8 @@ from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.geocoding.photon import ACCOMMODATION_TYPES
 from rumbo.integrations.pois.base import (
     BBox,
+    EmissionZoneResult,
+    EmissionZoneRing,
     LonLat,
     PoiCategory,
     PoiDailyLimitError,
@@ -46,6 +50,7 @@ _SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
     PoiCategory.FUEL: ('["amenity"="fuel"]',),
     PoiCategory.CHARGING: ('["amenity"="charging_station"]',),
     PoiCategory.HOSTEL: ('["tourism"="hostel"]',),
+    PoiCategory.HOTEL: ('["tourism"~"^(hotel|motel)$"]',),
     PoiCategory.GUEST_HOUSE: ('["tourism"="guest_house"]',),
     PoiCategory.SIGHT: (
         '["tourism"~"^(attraction|viewpoint)$"]',
@@ -58,6 +63,34 @@ _SELECTORS: dict[PoiCategory, tuple[str, ...]] = {
     PoiCategory.BAR: ('["amenity"~"^(bar|pub)$"]',),
     PoiCategory.PARK: ('["leisure"~"^(park|garden)$"]',),
 }
+# Indoor set for `search_indoor` (OSM wiki tags). One category per element, assigned by
+# `_indoor_category`; the selectors below must stay in sync with it.
+#   museum:         tourism=museum | gallery
+#   aquarium:       tourism=aquarium
+#   indoor pool:    leisure=swimming_pool + indoor=yes|covered=yes; leisure=sports_centre|
+#                   water_park + sport=swimming + indoor=yes|covered=yes (outdoor pools dropped)
+#   thermal bath:   amenity=public_bath + bath:type=thermal
+#   cinema:         amenity=cinema
+#   climbing hall:  leisure=sports_centre + sport=climbing (also in a `;` list)
+#   mall:           shop=mall
+#   covered market: amenity=marketplace + covered=yes|indoor=yes or a building=* (not "no")
+#   library:        amenity=library
+_INDOOR_SELECTORS: tuple[str, ...] = (
+    '["tourism"~"^(museum|gallery)$"]',
+    '["tourism"="aquarium"]',
+    '["leisure"="swimming_pool"]["indoor"="yes"]',
+    '["leisure"="swimming_pool"]["covered"="yes"]',
+    '["leisure"~"^(sports_centre|water_park)$"]["sport"~"swimming"]["indoor"="yes"]',
+    '["leisure"~"^(sports_centre|water_park)$"]["sport"~"swimming"]["covered"="yes"]',
+    '["amenity"="public_bath"]["bath:type"="thermal"]',
+    '["amenity"="cinema"]',
+    '["leisure"="sports_centre"]["sport"~"climbing"]',
+    '["shop"="mall"]',
+    '["amenity"="marketplace"]["covered"="yes"]',
+    '["amenity"="marketplace"]["indoor"="yes"]',
+    '["amenity"="marketplace"]["building"]',
+    '["amenity"="library"]',
+)
 # City categories are only useful with a name; the others get a generic fallback name.
 _NAME_REQUIRED = frozenset(
     {
@@ -74,6 +107,12 @@ _DETAIL_KEYS = ("capacity",)
 
 
 MAX_NAME_LENGTH = 100
+MAX_EMISSION_ZONES = 200
+MAX_ZONE_NAME_LENGTH = 200
+MAX_ZONE_WEBSITE_LENGTH = 500
+MAX_ZONE_MEMBERS = 500
+MAX_ZONE_POINTS = 20_000  # per ring, and in total per zone
+MAX_ZONE_BBOX_DEG = 2.0  # callers query small cells; bounds the `out geom` answer
 _REGEX_SPECIAL = frozenset("\\.^$|?*+()[]{}")
 
 
@@ -85,6 +124,19 @@ class LodgingResult:
     latitude: float
     tourism: str  # one of ACCOMMODATION_TYPES
     country_code: str | None = None
+
+
+MAX_HOURS_IDS = 50
+_OSM_ID = re.compile(r"(node|way|relation)/([1-9][0-9]{0,17})")
+_HOURS_MAX_LENGTH = 300
+
+
+@dataclass(frozen=True)
+class HoursCandidate:
+    osm_id: str  # "node/123", "way/456", "relation/789"
+    name: str
+    opening_hours: str | None
+    distance_m: float
 
 
 class OverpassClient:
@@ -115,6 +167,20 @@ class OverpassClient:
         radius = _radius(radius_m)
         lon, lat = _coord(point)
         return await self._run(f"around:{radius},{lat},{lon}", categories, limit)
+
+    async def search_indoor(
+        self,
+        point: LonLat,
+        radius_m: int,
+        limit: int | None = None,
+    ) -> PoiResults:
+        """Named indoor places (`INDOOR_CATEGORIES`) around a point: one Overpass request
+        for the whole set; each element gets exactly one indoor category."""
+        radius = _radius(radius_m)
+        lon, lat = _coord(point)
+        area = f"around:{radius},{lat},{lon}"
+        parts = "".join(f"nw{selector}({area});" for selector in _INDOOR_SELECTORS)
+        return await self._query_pois(parts, limit, _parse_indoor_element)
 
     async def search_bbox(
         self,
@@ -163,18 +229,102 @@ class OverpassClient:
         parsed = (_parse_lodging(e) for e in elements)
         return [r for r in parsed if r is not None][:cap]
 
+    async def hours_by_ids(self, osm_ids: list[str]) -> dict[str, str | None]:
+        """`opening_hours` of up to `MAX_HOURS_IDS` OSM objects ("node/1", "way/2",
+        "relation/3") in one union query. Objects the provider did not return are absent
+        from the result; returned objects without the tag map to None. Ids that do not
+        match the format (or too many) raise ValueError before any request."""
+        if len(osm_ids) > MAX_HOURS_IDS:
+            raise ValueError(f"at most {MAX_HOURS_IDS} ids")
+        by_kind: dict[str, list[str]] = {"node": [], "way": [], "relation": []}
+        for raw in dict.fromkeys(osm_ids):
+            match = _OSM_ID.fullmatch(raw) if isinstance(raw, str) else None
+            if match is None:
+                raise ValueError("invalid OSM id")
+            by_kind[match.group(1)].append(match.group(2))
+        parts = "".join(
+            f"{'rel' if kind == 'relation' else kind}(id:{','.join(ids)});"
+            for kind, ids in by_kind.items()
+            if ids
+        )
+        if not parts:
+            return {}
+        query = f"[out:json][timeout:{self._query_timeout}];({parts});out tags;"
+        out: dict[str, str | None] = {}
+        for element in await self._fetch(query):
+            try:
+                kind, osm_id = element["type"], str(int(element["id"]))
+                tags = element["tags"]
+                if kind not in by_kind or osm_id not in by_kind[kind]:
+                    continue
+                if not isinstance(tags, dict):
+                    continue
+            except KeyError, TypeError, ValueError, AttributeError:
+                continue
+            out[f"{kind}/{osm_id}"] = _hours(tags)
+        return out
+
+    async def hours_near(
+        self, name: str, lon: float, lat: float, radius_m: int = 50
+    ) -> list[HoursCandidate]:
+        """Named OSM objects whose name contains `name` (case-insensitive, literal)
+        within `radius_m` of a point, nearest first, with their `opening_hours`."""
+        pattern = _name_pattern(name)
+        radius = _radius(radius_m)
+        lon, lat = _coord((lon, lat))
+        query = (
+            f"[out:json][timeout:{self._query_timeout}];"
+            f'nwr["name"~"{pattern}",i](around:{radius},{lat},{lon});out center {DEFAULT_LIMIT};'
+        )
+        parsed = (_parse_candidate(e, lon, lat) for e in await self._fetch(query))
+        return sorted((c for c in parsed if c is not None), key=lambda c: c.distance_m)
+
+    async def search_emission_zones(self, bbox: BBox) -> list[EmissionZoneResult]:
+        """Low-emission zone boundaries (relations and ways) inside a box, with full
+        geometry (`out geom`). Rings are raw member lines; no polygon assembly here.
+
+        The box must be at most `MAX_ZONE_BBOX_DEG` degrees wide and tall (ValueError
+        otherwise, no request): geometry answers are large."""
+        min_lon, min_lat, max_lon, max_lat = _bbox(bbox)
+        if max_lon - min_lon > MAX_ZONE_BBOX_DEG or max_lat - min_lat > MAX_ZONE_BBOX_DEG:
+            raise ValueError("bounding box too large for emission zones")
+        area = f"{min_lat},{min_lon},{max_lat},{max_lon}"
+        parts = "".join(
+            f'{el}["boundary"="{boundary}"]({area});'
+            for boundary in ("low_emission_zone", "limited_traffic")
+            for el in ("relation", "way")
+        )
+        query = f"[out:json][timeout:{self._query_timeout}];({parts});out geom;"
+        elements = await self._fetch(query)
+        zones: list[EmissionZoneResult] = []
+        for element in elements:
+            zone = _parse_emission_zone(element)
+            if zone is not None:
+                zones.append(zone)
+                if len(zones) >= MAX_EMISSION_ZONES:
+                    break
+        return zones
+
     async def _run(self, area: str, categories: list[PoiCategory], limit: int | None) -> PoiResults:
         if not categories:
             return PoiResults()
-        cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
+        # Indoor-only categories have no Explore selectors: they are ignored here.
         parts = "".join(
             f"nw{selector}({area});"
             for c in dict.fromkeys(categories)
-            for selector in _SELECTORS[c]
+            for selector in _SELECTORS.get(c, ())
         )
+        if not parts:
+            return PoiResults()
+        return await self._query_pois(parts, limit, _parse_element)
+
+    async def _query_pois(
+        self, parts: str, limit: int | None, parse: Callable[[Any], PoiResult | None]
+    ) -> PoiResults:
+        cap = max(1, min(limit or DEFAULT_LIMIT, MAX_LIMIT))
         query = f"[out:json][timeout:{self._query_timeout}];({parts});out center {cap};"
         elements = await self._fetch(query)
-        parsed = (_parse_element(e) for e in elements)
+        parsed = (parse(e) for e in elements)
         out = PoiResults(r for r in parsed if r is not None)
         del out[cap:]
         # Judged on the raw count: malformed elements dropped above must not hide a hit cap.
@@ -245,6 +395,44 @@ def _name_pattern(name: str) -> str:
     return regex.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _hours(tags: dict[str, Any]) -> str | None:
+    hours = tags.get("opening_hours")
+    return str(hours)[:_HOURS_MAX_LENGTH] if hours else None
+
+
+def _distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (
+        math.sin((p2 - p1) / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    )
+    return 2 * 6_371_000 * math.asin(math.sqrt(a))
+
+
+def _parse_candidate(element: Any, lon: float, lat: float) -> HoursCandidate | None:
+    """Untrusted provider data: anything malformed, untagged or unnamed is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        tags = element["tags"]
+        if kind not in ("node", "way", "relation") or not isinstance(tags, dict):
+            return None
+        name = str(tags.get("name") or "").strip()
+        if not name:
+            return None
+        pos = element if kind == "node" else element["center"]
+        plat, plon = float(pos["lat"]), float(pos["lon"])
+        if not (-180 <= plon <= 180 and -90 <= plat <= 90):
+            return None
+        return HoursCandidate(
+            osm_id=f"{kind}/{osm_id}",
+            name=name[:300],
+            opening_hours=_hours(tags),
+            distance_m=_distance_m(lon, lat, plon, plat),
+        )
+    except KeyError, TypeError, ValueError, AttributeError:
+        return None
+
+
 def _parse_lodging(element: Any) -> LodgingResult | None:
     """Untrusted provider data: anything malformed or incomplete is dropped."""
     try:
@@ -269,6 +457,88 @@ def _parse_lodging(element: Any) -> LodgingResult | None:
             country_code=normalize_country(tags.get("addr:country")),
         )
     except KeyError, TypeError, ValueError, AttributeError:
+        return None
+
+
+def _is_emission_zone(tags: dict[str, Any]) -> bool:
+    """`boundary=low_emission_zone`, or `boundary=limited_traffic` that is tagged as an
+    emission zone (low_emission_zone=yes or any tag key mentioning emission)."""
+    boundary = tags.get("boundary")
+    if boundary == "low_emission_zone":
+        return True
+    if boundary != "limited_traffic":
+        return False
+    if tags.get("low_emission_zone") == "yes":
+        return True
+    return any("emission" in str(k) and tags[k] != "no" for k in tags)
+
+
+def _geom_points(geometry: Any) -> list[LonLat] | None:
+    """An Overpass `geometry` list as (lon, lat) points; None when malformed or too short."""
+    if not isinstance(geometry, list) or len(geometry) > MAX_ZONE_POINTS:
+        return None
+    try:
+        points = [(float(g["lon"]), float(g["lat"])) for g in geometry]
+    except KeyError, TypeError, ValueError, OverflowError:
+        return None
+    if len(points) < 2 or not all(
+        math.isfinite(x) and math.isfinite(y) and -180 <= x <= 180 and -90 <= y <= 90
+        for x, y in points
+    ):
+        return None
+    return points
+
+
+def _zone_website(tags: dict[str, Any]) -> str | None:
+    value = str(tags.get("website") or tags.get("contact:website") or "").strip()
+    if len(value) <= MAX_ZONE_WEBSITE_LENGTH and value.lower().startswith(("http://", "https://")):
+        return value
+    return None
+
+
+def _parse_emission_zone(element: Any) -> EmissionZoneResult | None:
+    """Untrusted provider data: anything malformed or without geometry is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        tags = element["tags"]
+        if kind not in ("relation", "way") or not isinstance(tags, dict):
+            return None
+        if not _is_emission_zone(tags):
+            return None
+        rings: list[EmissionZoneRing] = []
+        if kind == "way":
+            points = _geom_points(element.get("geometry"))
+            if points:
+                rings.append(EmissionZoneRing("outer", points))
+        else:
+            members = element.get("members")
+            if not isinstance(members, list):
+                return None
+            total = 0
+            for member in members[:MAX_ZONE_MEMBERS]:
+                if not isinstance(member, dict) or member.get("type") != "way":
+                    continue
+                role = member.get("role")
+                points = _geom_points(member.get("geometry"))
+                if role in ("outer", "inner") and points:
+                    rings.append(EmissionZoneRing(role, points))
+                    total += len(points)
+                    if total > MAX_ZONE_POINTS:
+                        return None
+            if not any(r.role == "outer" for r in rings):
+                return None
+        if not rings:
+            return None
+        name = str(tags.get("name") or "").strip()[:MAX_ZONE_NAME_LENGTH]
+        return EmissionZoneResult(
+            osm_ref=f"{kind}/{osm_id}",
+            kind=str(tags["boundary"]),
+            name=name or None,
+            website=_zone_website(tags),
+            tags_country=normalize_country(tags.get("addr:country")),
+            rings=rings,
+        )
+    except KeyError, TypeError, ValueError, AttributeError, OverflowError:
         return None
 
 
@@ -306,6 +576,8 @@ def _category(tags: dict[str, Any]) -> PoiCategory | None:
         amenity == "drinking_water" and "yes" in (tags.get("caravans"), tags.get("motorhome"))
     ):
         return PoiCategory.DUMP_STATION
+    if tourism in ("hotel", "motel"):
+        return PoiCategory.HOTEL
     if tourism == "hostel":
         return PoiCategory.HOSTEL
     if tourism == "guest_house":
@@ -335,7 +607,45 @@ def _category(tags: dict[str, Any]) -> PoiCategory | None:
     return None
 
 
-def _parse_element(element: Any) -> PoiResult | None:
+def _indoor_category(tags: dict[str, Any]) -> PoiCategory | None:
+    """The one indoor category of an element (see `_INDOOR_SELECTORS`), else None."""
+    tourism, amenity, leisure = tags.get("tourism"), tags.get("amenity"), tags.get("leisure")
+    if tourism in ("museum", "gallery"):
+        return PoiCategory.MUSEUM
+    if tourism == "aquarium":
+        return PoiCategory.AQUARIUM
+    if amenity == "cinema":
+        return PoiCategory.CINEMA
+    if amenity == "library":
+        return PoiCategory.LIBRARY
+    if tags.get("shop") == "mall":
+        return PoiCategory.MALL
+    if amenity == "public_bath" and tags.get("bath:type") == "thermal":
+        return PoiCategory.THERMAL_BATH
+    covered = "yes" in (tags.get("indoor"), tags.get("covered"))
+    sports = {s.strip() for s in str(tags.get("sport") or "").split(";")}
+    if covered and (
+        leisure == "swimming_pool"
+        or (leisure in ("sports_centre", "water_park") and "swimming" in sports)
+    ):
+        return PoiCategory.INDOOR_POOL
+    if leisure == "sports_centre" and "climbing" in sports:
+        return PoiCategory.CLIMBING_HALL
+    if amenity == "marketplace" and (covered or tags.get("building") not in (None, "no")):
+        return PoiCategory.COVERED_MARKET
+    return None
+
+
+def _parse_indoor_element(element: Any) -> PoiResult | None:
+    """Like `_parse_element`, with the indoor classifier; a name is always required."""
+    result = _parse_element(element, _indoor_category)
+    return result if result is not None and result.name else None
+
+
+def _parse_element(
+    element: Any,
+    classify: Callable[[dict[str, Any]], PoiCategory | None] = _category,
+) -> PoiResult | None:
     """Untrusted provider data: anything malformed or incomplete is dropped."""
     try:
         kind, osm_id = element["type"], int(element["id"])
@@ -344,7 +654,7 @@ def _parse_element(element: Any) -> PoiResult | None:
         tags = element["tags"]
         if not isinstance(tags, dict):
             return None
-        category = _category(tags)
+        category = classify(tags)
         if category is None:
             return None
         pos = element if kind == "node" else element["center"]

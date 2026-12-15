@@ -67,6 +67,7 @@ from rumbo.bookings.models import InboundEmail
 from rumbo.bookings.schemas import DETAILS_MODELS, BookingCreate, validate_details
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
+from rumbo.common.image_slots import run_bounded
 from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
@@ -106,6 +107,12 @@ MAX_IMAGE_PIXELS = 25_000_000  # decoded size above which an image is refused (b
 MAX_TOKENS = 4_000
 MAX_GEOCODE_CALLS = 6
 MAX_ATTEMPTS = 3
+# Hard cap on the inline run of an uploaded file (`extract_file`): without it a run is bounded only
+# by the SDK's 10 minute request timeout per LLM call (two calls with one retry each). A run that
+# hits it takes the transient path (`ai_provider_error`, backoff). The upload's in-flight window
+# (`inbox_service.FILE_INFLIGHT_WINDOW`) is this plus a margin, so the job never starts a second
+# run while the first is live.
+FILE_RUN_TIMEOUT = timedelta(minutes=4)
 BACKOFF = timedelta(minutes=5)  # attempt n waits BACKOFF * 4 ** (n - 1)
 DEFER = timedelta(hours=1)  # daily limit reached: look again later
 DEFER_MAX_AGE = timedelta(days=2)  # a mail waiting longer than this fails with ai_daily_limit
@@ -753,7 +760,7 @@ async def _extract_file(
             raise _Fail("file_unreadable")
         part = DocumentPart(data=data, name="document.pdf")
     else:
-        part = await asyncio.to_thread(prepare_image, data)
+        part = await run_bounded(settings.image_concurrency, prepare_image, data)
     content: list[ContentPart] = [TextPart(text=build_file_turn(snap)), part]
     result = await _llm_extract(db, settings, snap, content, SYSTEM_PROMPT + FILE_PROMPT_NOTE)
     if not result.is_booking or not result.bookings:
@@ -958,7 +965,15 @@ async def extract_email(
                 locale=await db.scalar(select(User.locale).where(User.id == row.user_id)) or "en",
             )
             try:
-                status, extracted = await _extract(db, storage, settings, geocoder, snap, now)
+                try:
+                    async with asyncio.timeout(
+                        FILE_RUN_TIMEOUT.total_seconds() if only_kind == "file" else None
+                    ):
+                        status, extracted = await _extract(
+                            db, storage, settings, geocoder, snap, now
+                        )
+                except TimeoutError:
+                    raise _Retry("ai_provider_error") from None
                 written = await _write(
                     db, snap.id, commit=False, status=status, extracted=extracted, error=None
                 )

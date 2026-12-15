@@ -4,6 +4,7 @@ import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { AiSettingsPage } from './ai/AiSettingsPage'
+import { SettingsPage } from './SettingsPage'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -47,5 +48,41 @@ describe('AiSettingsPage (de)', () => {
     expect(await screen.findByText('Reiseentwürfe')).toBeInTheDocument()
     expect(screen.getAllByText('1.200').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Zurück' })).toHaveAttribute('href', '/settings')
+  })
+})
+
+describe('SettingsPage (de)', () => {
+  it('shows the home country picker with German country names and hint', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            id: 'u1',
+            email: 'ada@example.com',
+            display_name: 'Ada',
+            home_currency: 'EUR',
+            home_country: 'DE',
+            locale: 'de',
+            theme: 'system',
+          }),
+        ),
+      ),
+    )
+    const root = createRootRoute()
+    const page = createRoute({ getParentRoute: () => root, path: '/', component: SettingsPage })
+    const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory({ initialEntries: ['/'] }) })
+    await renderWithI18n(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+      { language: 'de' },
+    )
+    const select = await screen.findByLabelText('Heimatland')
+    expect(select).toHaveValue('DE')
+    expect(screen.getByRole('option', { name: 'Deutschland' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Österreich' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Nicht festgelegt' })).toBeInTheDocument()
+    expect(screen.getByText(/nur für Preisvergleiche.*privat/i)).toBeInTheDocument()
   })
 })

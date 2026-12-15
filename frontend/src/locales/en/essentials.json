@@ -1,0 +1,43 @@
+{
+  "title": "Essentials",
+  "back": "Back to trip",
+  "menu": "Essentials",
+  "empty": "Add a stay to see the essentials",
+  "loading": "Loading the essentials",
+  "newTab": "(opens in a new tab)",
+  "noData": "No data yet",
+  "plugs": "Plugs",
+  "voltage": "Voltage",
+  "voltageValue": "{{volts}} V",
+  "emergency": "Emergency",
+  "emergencyKind": {
+    "general": "General",
+    "police": "Police",
+    "ambulance": "Ambulance",
+    "fire": "Fire"
+  },
+  "emergencyCall": "Call {{kind}} {{number}}",
+  "driving": "Driving",
+  "drivingSide": {
+    "left": "Left",
+    "right": "Right"
+  },
+  "currency": "Currency",
+  "tipping": "Tipping",
+  "tippingNorm": {
+    "none": "Not expected",
+    "round_up": "Round up the bill",
+    "5_10": "About 5 to 10 %",
+    "10_15": "About 10 to 15 %",
+    "15_20": "About 15 to 20 %"
+  },
+  "priceLevel": "Price level",
+  "priceTier": "Price level {{n}} of 4",
+  "asOf": "As of {{date}}",
+  "advice": "Official travel advice",
+  "footer": {
+    "priceData": "Price levels: {{attribution}}, indicator {{indicator}} (price level ratio of PPP conversion factor to market exchange rate), data from {{years}}.",
+    "source": "World Bank data source",
+    "guide": "The basics are a guide, not official information. Check the official travel advice before you go."
+  }
+}

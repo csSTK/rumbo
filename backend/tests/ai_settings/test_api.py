@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
+from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig, UserAiSettings
 from rumbo.auth.models import User
 from rumbo.common.crypto import get_cipher
 from rumbo.integrations.llm.anthropic import DEFAULT_MODEL
@@ -366,3 +366,16 @@ def test_factory_reports_web_search_support_per_provider_and_endpoint() -> None:
     assert web_search_supported("openai_compatible", "https://api.openai.com/v1") is True
     assert web_search_supported("openai_compatible", "https://llm.example.com/v1") is False
     assert web_search_supported("openai_compatible", None) is False
+
+
+@pytest.mark.parametrize("feature", ["reflow", "hints", "import"])
+async def test_usage_summary_includes_every_stored_feature(  # type: ignore[no-untyped-def]
+    make_actor, db_session, feature
+) -> None:
+    a = await make_actor("a@example.com")
+    uid = await _user_id(db_session, "a@example.com")
+    db_session.add(AiUsage(user_id=uid, feature=feature, provider="anthropic", model="m"))
+    await db_session.commit()
+    r = await a.get("/api/ai-settings/usage")
+    assert r.status_code == 200, r.text
+    assert [f["feature"] for f in r.json()["by_feature"]] == [feature]

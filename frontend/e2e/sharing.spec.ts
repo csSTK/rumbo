@@ -165,6 +165,39 @@ test('a signed-in user copies the shared trip with a new start date', async ({ p
   expect(body).toEqual({ start_date: '2027-08-01' })
 })
 
+test('a signed-in user saves the shared trip as a template', async ({ page, api }) => {
+  await blockTiles(page)
+  api.signedIn()
+  api.mock('GET', `/api/shared/${TOKEN}`, { body: shared })
+  let body: unknown = null
+  api.mock('POST', `/api/shared/${TOKEN}/templates`, {
+    status: 201,
+    respond: (request) => {
+      body = request.postDataJSON()
+      return {
+        id: '33333333-3333-4333-8333-333333333333',
+        title: 'Lofoten week',
+        description: null,
+        travel_style: 'road_trip',
+        day_count: 1,
+        stay_names: [],
+        preview_points: [],
+        created_at: '2026-11-09T10:00:00Z',
+        updated_at: '2026-11-09T10:00:00Z',
+      }
+    },
+  })
+
+  await page.goto(`/shared/${TOKEN}`)
+  await page.getByRole('button', { name: 'Save as template' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as template' })
+  await expect(dialog.getByText('Copies the plan without notes.')).toBeVisible()
+  await dialog.getByLabel('Template name').fill('Lofoten week')
+  await dialog.getByRole('button', { name: 'Save template' }).click()
+  await expect(dialog.getByText('Template saved.')).toBeVisible()
+  expect(body).toEqual({ title: 'Lofoten week', description: null })
+})
+
 test('copying while signed out goes to sign-in and returns to the shared page afterwards', async ({ page, api }) => {
   await blockTiles(page)
   let signedIn = false

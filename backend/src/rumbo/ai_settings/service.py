@@ -28,7 +28,7 @@ from rumbo.integrations.llm.types import (
     LlmRateLimitError,
     Usage,
 )
-from rumbo.integrations.llm.url_safety import UnsafeUrlError, validate_base_url
+from rumbo.integrations.url_safety import UnsafeUrlError, validate_base_url
 
 PROVIDERS: tuple[Provider, ...] = ("anthropic", "openai_compatible", "gemini")
 USAGE_DAYS = 30
@@ -313,6 +313,7 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "feasibility_text": settings.ai_daily_limit_feasibility_text,
         "reflow": settings.ai_daily_limit_reflow,
         "hints": settings.ai_daily_limit_hints,
+        "import": settings.ai_daily_limit_import,
     }.get(feature)
 
 

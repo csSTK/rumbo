@@ -1,0 +1,38 @@
+{
+  "setup": {
+    "title": "Connect to your Rumbo server",
+    "text": "Rumbo runs on a server you or someone you trust operates. Enter its address to continue.",
+    "label": "Server address",
+    "placeholder": "rumbo.example.org",
+    "connect": "Connect",
+    "checking": "Checking…",
+    "allowedDomains": "This app connects only to: {{domains}}"
+  },
+  "errors": {
+    "empty": "Enter the address of your Rumbo server.",
+    "invalid": "That is not a valid server address.",
+    "scheme": "Only https addresses are supported.",
+    "insecure": "This address is not secure. Use https://.",
+    "credentials": "Leave out the user name and password.",
+    "path": "Enter only the server address, without a path.",
+    "query": "Enter only the server address, without a query or anchor.",
+    "domain_not_allowed": "This app version cannot connect to that server.",
+    "no_server_domains": "This app build has no server domains configured. Ask whoever built it, or build your own app.",
+    "unreachable": "The server could not be reached. Check the address and your connection.",
+    "unhealthy": "The server answered, but reports a problem. Try again later.",
+    "not_rumbo": "That address does not belong to a Rumbo server.",
+    "save": "The address could not be saved. Try again."
+  },
+  "server": {
+    "heading": "Server",
+    "current": "Connected to {{host}}",
+    "change": "Change server",
+    "confirmTitle": "Change server?",
+    "confirmText": "You will be signed out and the data saved on this device will be removed. Then you can enter another server.",
+    "unsynced_one": "{{count}} change has not been synced and will be lost.",
+    "unsynced_other": "{{count}} changes have not been synced and will be lost.",
+    "cancel": "Cancel",
+    "confirm": "Sign out and change",
+    "error": "Could not change the server. Try again."
+  }
+}

@@ -13,5 +13,42 @@
   "badge": {
     "vignette": "Vignette: {{countries}}",
     "tolls": "Maut: {{countries}}"
+  },
+  "lez": {
+    "title": "Umweltzonen",
+    "fallback": "Umweltzone, prüfe die lokalen Regeln",
+    "asOf": "Stand {{date}}",
+    "info": "Offizielle Infos",
+    "infoLabel": "Offizielle Infos: Umweltzone {{name}}",
+    "zone": "{{name}} · {{days}}",
+    "zoneDay": "Tag {{number}}",
+    "zoneDays": "Tage {{numbers}}",
+    "unnamedZone": "Umweltzone",
+    "stickers": {
+      "umweltplakette": {
+        "name": "Umweltplakette",
+        "howTo": "Viele deutsche Städte verlangen diese grüne Plakette in ihren Umweltzonen. Prüfe die Zone, bevor du hineinfährst."
+      },
+      "crit_air": {
+        "name": "Crit'Air",
+        "howTo": "Die Crit'Air-Plakette ist in französischen Umweltzonen und bei Smogspitzen Pflicht. Bestelle sie vor der Reise online."
+      },
+      "umweltpickerl": {
+        "name": "Umweltpickerl",
+        "howTo": "Österreichs Pickerl betrifft vor allem Nutzfahrzeuge; ein Pkw braucht eventuell nichts. Prüfe die lokalen Regeln der Zone."
+      },
+      "distintivo_ambiental": {
+        "name": "Distintivo ambiental",
+        "howTo": "Spanische Städte legen die Regeln für die Umweltplakette der DGT (0, ECO, C oder B) selbst fest. Prüfe die Regeln der Stadt und wie du die Plakette bekommst."
+      },
+      "lez_registration": {
+        "name": "LEZ-Registrierung Brüssel",
+        "howTo": "Ein im Ausland zugelassenes Fahrzeug muss eventuell für die Brüsseler Zone registriert werden, bevor du hineinfährst. Prüfe die offizielle Seite."
+      },
+      "miljoezone": {
+        "name": "Miljøzone-Registrierung",
+        "howTo": "Das betrifft vor allem schwere Dieselfahrzeuge; ein Pkw braucht meist nichts. Prüfe die offizielle Seite vor der Reise."
+      }
+    }
   }
 }

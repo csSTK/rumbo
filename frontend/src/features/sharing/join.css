@@ -1,0 +1,68 @@
+/* Public invite page: one centred glass card (design tokens only). */
+.join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100dvh;
+  padding: var(--space-7);
+  animation: join-in var(--duration-slow) var(--ease-out) both;
+}
+
+.join__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-form);
+  padding: var(--space-8);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  box-shadow: var(--shadow-float);
+}
+
+.join__title {
+  margin: 0;
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  line-height: var(--text-display-leading);
+  letter-spacing: var(--text-display-tracking);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.join__text,
+.join__meta {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink-muted);
+}
+
+.join__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.join__notice {
+  max-width: var(--content-form);
+  margin: var(--space-10) auto;
+}
+
+@keyframes join-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join {
+    animation: none;
+  }
+}

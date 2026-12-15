@@ -22,6 +22,7 @@ import {
   NO_RETRY_FOR_FILES,
   retryEmail,
   takeInboxFocus,
+  type ConfirmedBooking,
   type Draft,
   type InboxEmail,
 } from './api'
@@ -38,6 +39,26 @@ function subscribeOnline(callback: () => void) {
 }
 
 const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true)
+
+/** A confirmed file import whose original could not be attached, kept in the page so it survives the inbox refetch. */
+interface MissingOriginal {
+  emailId: string
+  tripId: string
+  bookingId: string
+}
+const draftKey = (emailId: string, index: number) => `${emailId}:${index}`
+
+function MissingOriginalNotice({ item }: { item: MissingOriginal }) {
+  const { t } = useTranslation('bookingImport')
+  return (
+    <p role="status" className="bookings__notice">
+      <span>{t('originalMissing')}</span>{' '}
+      <Link to="/trips/$tripId/bookings/$bookingId" params={{ tripId: item.tripId, bookingId: item.bookingId }} className="bookings__notice-link">
+        {t('openBooking')}
+      </Link>
+    </p>
+  )
+}
 
 function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -59,6 +80,10 @@ export function ImportInboxPage() {
   // Set by the Bookings page after an upload; read once, so a later visit does not scroll.
   const [focusId] = useState(takeInboxFocus)
   const [returnTripId] = useState(takeInboxReturnTrip)
+  const [missing, setMissing] = useState<Record<string, MissingOriginal>>({})
+  const listed = new Set((emails.data ?? []).map((e) => e.id))
+  // an email leaves the list once all its drafts are handled; its notice stays
+  const orphans = Object.entries(missing).filter(([, m]) => !listed.has(m.emailId))
 
   return (
     <section className="bookings import">
@@ -89,7 +114,19 @@ export function ImportInboxPage() {
         {/* the trip picker prefills from the local trips, so wait for them */}
         {(trips.data ? (emails.data ?? []) : []).map((email) => (
           <li key={email.id}>
-            <EmailCard email={email} trips={writable} online={online} focused={email.id === focusId} />
+            <EmailCard
+              email={email}
+              trips={writable}
+              online={online}
+              focused={email.id === focusId}
+              missing={missing}
+              onMissing={(index, item) => setMissing((m) => ({ ...m, [draftKey(email.id, index)]: item }))}
+            />
+          </li>
+        ))}
+        {orphans.map(([key, item]) => (
+          <li key={key}>
+            <MissingOriginalNotice item={item} />
           </li>
         ))}
       </ul>
@@ -97,7 +134,21 @@ export function ImportInboxPage() {
   )
 }
 
-function EmailCard({ email, trips, online, focused }: { email: InboxEmail; trips: Trip[]; online: boolean; focused: boolean }) {
+function EmailCard({
+  email,
+  trips,
+  online,
+  focused,
+  missing,
+  onMissing,
+}: {
+  email: InboxEmail
+  trips: Trip[]
+  online: boolean
+  focused: boolean
+  missing: Record<string, MissingOriginal>
+  onMissing: (index: number, item: MissingOriginal) => void
+}) {
   const { t } = useTranslation('bookingImport')
   const { formatDateRange } = useFormatters()
   const client = useQueryClient()
@@ -160,7 +211,16 @@ function EmailCard({ email, trips, online, focused }: { email: InboxEmail; trips
       {email.status === 'needs_review' && (
         <>
           {email.drafts.map((draft) => (
-            <DraftReview key={draft.index} emailId={email.id} draft={draft} trips={trips} online={online} onChanged={refresh} />
+            <DraftReview
+              key={draft.index}
+              emailId={email.id}
+              draft={draft}
+              trips={trips}
+              online={online}
+              onChanged={refresh}
+              missing={missing[draftKey(email.id, draft.index)]}
+              onMissing={(item) => onMissing(draft.index, item)}
+            />
           ))}
           <div className="booking-form__actions">
             <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || ignore.isPending} onClick={() => ignore.mutate()}>
@@ -184,12 +244,16 @@ function DraftReview({
   trips,
   online,
   onChanged,
+  missing,
+  onMissing,
 }: {
   emailId: string
   draft: Draft
   trips: Trip[]
   online: boolean
   onChanged: () => void
+  missing?: MissingOriginal
+  onMissing: (item: MissingOriginal) => void
 }) {
   const { t } = useTranslation('bookingImport')
   const matched = trips.find((t) => t.id === draft.trip_id)
@@ -199,7 +263,10 @@ function DraftReview({
   const confirm = useMutation({
     mutationFn: (vars: { tripId: string; input: Parameters<typeof confirmDraft>[3] }) =>
       confirmDraft(emailId, draft.index, vars.tripId, vars.input),
-    onSuccess: async () => {
+    onSuccess: async (booking: ConfirmedBooking) => {
+      if (booking.original_missing) {
+        onMissing({ emailId, tripId: booking.trip_id, bookingId: booking.id })
+      }
       onChanged()
       try {
         await syncEngine.syncNow() // the engine retries a failed sync itself
@@ -215,7 +282,14 @@ function DraftReview({
     onError: (e) => setError(failureMessage(e)),
   })
 
-  if (draft.confirmed_booking_id) return <p className="import__status">{t('added', { name: draft.provider ?? typeLabel(draft.type) })}</p>
+  if (draft.confirmed_booking_id) {
+    return (
+      <>
+        <p className="import__status">{t('added', { name: draft.provider ?? typeLabel(draft.type) })}</p>
+        {missing && <MissingOriginalNotice item={missing} />}
+      </>
+    )
+  }
   if (draft.dismissed) return <p className="import__status">{t('dismissed', { name: draft.provider ?? typeLabel(draft.type) })}</p>
 
   const price = draft.price_minor != null && draft.currency ? formatPrice(draft.price_minor, draft.currency) : null
@@ -223,6 +297,7 @@ function DraftReview({
 
   return (
     <div className="import__draft">
+      {missing && <MissingOriginalNotice item={missing} />}
       <p className="bookings__meta">
         {typeLabel(draft.type)}
         {places && ` · ${places}`}

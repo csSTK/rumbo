@@ -1,7 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../../../shared/i18n'
 import type { Issue } from '../api'
+import { stickersQuery, type StickerInfo } from '../../tolls/api'
 import { useIssueText } from './issueText'
 
 const base = { severity: 'warning', day_id: 'd1', stop_id: null } as const
@@ -25,6 +28,10 @@ describe('useIssueText', () => {
     ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
     ['closed on a holiday', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 geschlossen (Tag der Arbeit).'],
     ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
+    ['closes_during_visit', make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }), 'Museum schließt um 17:00 Uhr, bevor dein Besuch endet (Ankunft 16:30 Uhr).'],
+    ['closes_during_visit unnamed', make('closes_during_visit', { day: 1, name: '', time: '16:30', closes: '17:00' }), 'Ein Stopp schließt um 17:00 Uhr, bevor dein Besuch endet (Ankunft 16:30 Uhr).'],
+    ['closed_all_day', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09' }), 'Museum hat am 09.11.2026 ganztägig geschlossen.'],
+    ['closed_all_day on a holiday', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 ganztägig geschlossen (Tag der Arbeit).'],
     ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
     ['ev_range', make('ev_range', { km: 350, range_km: 300 }), 'Diese Fahrt (350 km) ist länger als deine Reichweite von 300 km. Plane einen Ladestopp ein.'],
     ['budget', make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }), 'Tag 1 kostet geplant 60,00\u00a0€, mehr als dein Tagesbudget von 50,00\u00a0€.'],
@@ -58,6 +65,8 @@ describe('useIssueText', () => {
     [make('drive_time_exceeded', { day: 2, hours: 6, limit_hours: 4 }, 'Day 2 has 6.0 h of driving (limit 4.0 h).'), 'Day 2 has 6.0 h of driving (limit 4.0 h).'],
     [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum is closed on Mon 09 Nov at 20:00.'), 'Museum is closed on Mon 09 Nov at 20:00.'],
     [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Labour Day' }, 'Museum is closed on Mon 09 Nov (Labour Day).'), 'Museum is closed on Mon 09 Nov (Labour Day).'],
+    [make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }, 'Museum closes at 17:00, before the visit ends on Mon 09 Nov.'), 'Museum closes at 17:00, before the visit ends on Mon 09 Nov.'],
+    [make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Labour Day' }, 'Museum is closed all day on Mon 09 Nov (Labour Day).'), 'Museum is closed all day on Mon 09 Nov (Labour Day).'],
     [make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }, 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'), 'Day 1 is planned at 60.00 EUR, over the daily budget of 50.00 EUR.'],
     [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
     [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
@@ -78,5 +87,63 @@ describe('useIssueText', () => {
     expect(text(make('ferry_on_leg', undefined, 'Ferry.'), 'de')).toBe('Ferry.')
     expect(text(make('driving_after_dark', { day: 1, name: 'Hvar', arrival: '21:00' }, 'Late.'), 'de')).toBe('Late.')
     expect(text(make('weather', { day: 1, problem: 'fog' }, 'Fog.'), 'de')).toBe('Fog.')
+  })
+
+  describe('low_emission_zone', () => {
+    const STICKERS: StickerInfo[] = [
+      { country_code: 'FR', sticker: 'crit_air', requirement: 'sticker', info_url: 'https://example.test/fr', as_of: '2026-12-07' },
+      { country_code: 'BE', sticker: 'lez_registration', requirement: 'registration', info_url: 'https://example.test/be', as_of: '2026-12-07' },
+    ]
+    const lez = (zones: { name: string; country_code: string }[], message = 'Your drive crosses a low-emission zone (Paris); check the entry rules for your vehicle.') =>
+      ({ ...base, code: 'low_emission_zone', message, params: { day: 2, zones, countries: [...new Set(zones.map((z) => z.country_code))].sort() } }) as unknown as Issue
+    function withStickers(issue: Issue, language: 'en' | 'de', stickers: StickerInfo[] | null = STICKERS): string {
+      void i18n.changeLanguage(language)
+      const client = new QueryClient()
+      if (stickers) client.setQueryData(stickersQuery.queryKey, stickers)
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      return renderHook(() => useIssueText()(issue), { wrapper }).result.current
+    }
+
+    it('names the zones and the sticker of a country with an entry (en)', () => {
+      expect(withStickers(lez([{ name: 'Paris', country_code: 'FR' }, { name: 'Lyon', country_code: 'FR' }]), 'en')).toBe(
+        "Day 2: your drive crosses a low-emission zone (Paris, Lyon). In France you may need a sticker (Crit'Air).",
+      )
+    })
+
+    it('names the zones and the sticker of a country with an entry (de)', () => {
+      expect(withStickers(lez([{ name: 'Paris', country_code: 'FR' }]), 'de')).toBe(
+        "Tag 2: Deine Fahrt führt durch eine Umweltzone (Paris). In Frankreich brauchst du eventuell eine Plakette (Crit'Air).",
+      )
+    })
+
+    it('words a registration and a country without an entry as check local rules', () => {
+      const issue = lez([{ name: 'Brussels', country_code: 'BE' }, { name: 'Milano', country_code: 'IT' }])
+      expect(withStickers(issue, 'en')).toBe(
+        'Day 2: your drive crosses a low-emission zone (Brussels, Milano). In Belgium you may need to register (Brussels LEZ registration). In Italy, check local rules.',
+      )
+      expect(withStickers(issue, 'de')).toContain('In Italien: Prüfe die lokalen Regeln.')
+    })
+
+    it('says check local rules for every country while the sticker table is not loaded', () => {
+      expect(withStickers(lez([{ name: 'Paris', country_code: 'FR' }]), 'en', null)).toBe(
+        'Day 2: your drive crosses a low-emission zone (Paris). In France, check local rules.',
+      )
+    })
+
+    it('works without zone names and without a query client', () => {
+      void i18n.changeLanguage('en')
+      const issue = lez([{ name: '', country_code: 'FR' }])
+      expect(renderHook(() => useIssueText()(issue)).result.current).toBe('Day 2: your drive crosses a low-emission zone. In France, check local rules.')
+    })
+
+    it('treats a null zone name like a missing one', () => {
+      void i18n.changeLanguage('en')
+      const issue = lez([{ name: null as unknown as string, country_code: 'FR' }])
+      expect(renderHook(() => useIssueText()(issue)).result.current).toBe('Day 2: your drive crosses a low-emission zone. In France, check local rules.')
+    })
+
+    it('falls back to the server message without params', () => {
+      expect(text(make('low_emission_zone', undefined, 'LEZ ahead.'), 'de')).toBe('LEZ ahead.')
+    })
   })
 })

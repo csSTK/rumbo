@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from rumbo.config import Settings
 
@@ -547,3 +547,53 @@ def test_transit_contact_accepts_plain_url_email_and_at_outside_userinfo(
 def test_transit_contact_unset_stays_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TRANSIT_CONTACT", raising=False)
     assert _settings(monkeypatch).transit_contact is None
+
+
+def _google_env(monkeypatch: pytest.MonkeyPatch, **overrides: str | None) -> Settings:
+    values: dict[str, str | None] = {
+        "GOOGLE_CALENDAR_CLIENT_ID": "id",
+        "GOOGLE_CALENDAR_CLIENT_SECRET": "shh",
+        "CALENDAR_OAUTH_REDIRECT_URL": "https://app.test/cb",
+        **overrides,
+    }
+    for name, value in values.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    return Settings()
+
+
+def test_google_calendar_is_enabled_with_all_three_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _google_env(monkeypatch).google_calendar_enabled is True
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET", "CALENDAR_OAUTH_REDIRECT_URL"],
+)
+def test_google_calendar_is_disabled_when_a_setting_is_missing_or_empty(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    assert _google_env(monkeypatch, **{missing: None}).google_calendar_enabled is False
+    assert _google_env(monkeypatch, **{missing: ""}).google_calendar_enabled is False
+
+
+def test_google_calendar_secret_is_a_secret_str_and_not_in_repr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _google_env(monkeypatch)
+    assert isinstance(settings.google_calendar_client_secret, SecretStr)
+    assert "shh" not in repr(settings) and "shh" not in str(settings)
+
+
+def test_calendar_sync_account_rate_limit_default_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CALENDAR_SYNC_ACCOUNT_RATE_LIMIT", raising=False)
+    assert Settings().calendar_sync_account_rate_limit == 30
+    monkeypatch.setenv("CALENDAR_SYNC_ACCOUNT_RATE_LIMIT", "0")
+    with pytest.raises(ValidationError):
+        Settings()
