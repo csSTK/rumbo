@@ -122,10 +122,16 @@ jobs:
       RUMBO_APP_ID: ${{ vars.RUMBO_APP_ID || 'app.rumbo.trips' }}
       RUMBO_IOS_SERVER_DOMAINS: ${{ vars.RUMBO_IOS_SERVER_DOMAINS }}
       RUMBO_IOS_APPLINK_DOMAINS: ${{ vars.RUMBO_IOS_APPLINK_DOMAINS }}
-      KEYCHAIN_PATH: ${{ runner.temp }}/rumbo-build.keychain-db
-      PROFILE_PATH: ${{ runner.temp }}/rumbo.mobileprovision
-      CERT_PATH: ${{ runner.temp }}/rumbo-cert.p12
     steps:
+      # The runner context is not available in job-level env, so the signing paths are set here for
+      # every later step (including the always() cleanup). This step runs before checkout, so it
+      # needs a working directory that already exists.
+      - name: Set signing paths
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "KEYCHAIN_PATH=$RUNNER_TEMP/rumbo-build.keychain-db" >> "$GITHUB_ENV"
+          echo "PROFILE_PATH=$RUNNER_TEMP/rumbo.mobileprovision" >> "$GITHUB_ENV"
+          echo "CERT_PATH=$RUNNER_TEMP/rumbo-cert.p12" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

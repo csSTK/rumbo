@@ -285,3 +285,31 @@ def test_actions_are_pinned_to_commit_shas(native: dict[str, Any]) -> None:
     for step in _steps(native):
         if "uses" in step:
             assert SHA_PIN_RE.match(step["uses"]), step["uses"]
+
+
+RUNNER_CTX_RE = re.compile(r"\$\{\{[^}]*\brunner\.")
+
+
+def test_no_runner_context_in_workflow_or_job_level_env() -> None:
+    # The runner context is not allowed in workflow-level or job-level env.
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        wf = _load(path.name)
+        assert not RUNNER_CTX_RE.search(str(wf.get("env", {}))), path.name
+        for name, job in wf["jobs"].items():
+            assert not RUNNER_CTX_RE.search(str(job.get("env", {}))), f"{path.name}: {name}"
+
+
+def test_ios_signing_paths_are_set_first_from_runner_temp(native: dict[str, Any]) -> None:
+    job = native["jobs"]["ios"]
+    for var in ("KEYCHAIN_PATH", "PROFILE_PATH", "CERT_PATH"):
+        assert var not in job["env"]
+    first = job["steps"][0]
+    assert "uses" not in first
+    # Runs before checkout: the job default working directory (frontend) does not exist yet.
+    assert first["working-directory"] == "${{ github.workspace }}"
+    for var, name in (
+        ("KEYCHAIN_PATH", "rumbo-build.keychain-db"),
+        ("PROFILE_PATH", "rumbo.mobileprovision"),
+        ("CERT_PATH", "rumbo-cert.p12"),
+    ):
+        assert f'echo "{var}=$RUNNER_TEMP/{name}" >> "$GITHUB_ENV"' in first["run"]
