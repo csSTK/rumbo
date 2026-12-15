@@ -22,6 +22,31 @@ class PoiCategory(StrEnum):
     CAFE = "cafe"
     BAR = "bar"
     PARK = "park"
+    # Indoor set (rainy-day ideas), only returned by `search_indoor`; MUSEUM is shared. The
+    # Overpass adapter assigns these with its own classifier, so Explore categories
+    # (aquarium stays SIGHT there) keep their values.
+    AQUARIUM = "aquarium"
+    INDOOR_POOL = "indoor_pool"
+    THERMAL_BATH = "thermal_bath"
+    CINEMA = "cinema"
+    CLIMBING_HALL = "climbing_hall"
+    MALL = "mall"
+    COVERED_MARKET = "covered_market"
+    LIBRARY = "library"
+
+
+# The indoor set in display order (see `PoiSource.search_indoor`).
+INDOOR_CATEGORIES: tuple[PoiCategory, ...] = (
+    PoiCategory.MUSEUM,
+    PoiCategory.AQUARIUM,
+    PoiCategory.INDOOR_POOL,
+    PoiCategory.THERMAL_BATH,
+    PoiCategory.CINEMA,
+    PoiCategory.CLIMBING_HALL,
+    PoiCategory.MALL,
+    PoiCategory.COVERED_MARKET,
+    PoiCategory.LIBRARY,
+)
 
 
 class PoiError(Exception):
@@ -87,6 +112,16 @@ class PoiSource(Protocol):
         limit: int | None = None,
     ) -> list[PoiResult]:
         """POIs within `radius_m` of a (longitude, latitude) point."""
+        ...
+
+    async def search_indoor(
+        self,
+        point: LonLat,
+        radius_m: int,
+        limit: int | None = None,
+    ) -> list[PoiResult]:
+        """Named indoor places (`INDOOR_CATEGORIES`) within `radius_m` of a point, from one
+        provider request."""
         ...
 
     async def search_bbox(

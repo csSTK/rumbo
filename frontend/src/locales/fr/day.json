@@ -65,7 +65,9 @@
     "moved": "{{name}} : position {{position}} sur {{count}}",
     "reorder": "Réorganiser {{name}}",
     "details": "Détails de {{name}}",
-    "remove": "Retirer {{name}}"
+    "remove": "Retirer {{name}}",
+    "outdoor": "En plein air",
+    "outdoorLabel": "Étape en plein air, pluie attendue"
   },
   "detail": {
     "label": "Détails de l’étape",

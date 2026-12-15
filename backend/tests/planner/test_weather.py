@@ -280,3 +280,97 @@ async def test_timeout_and_rate_limit_are_not_retried(make_actor, db_session, er
     r = await a.get(f"/api/trips/{t}/weather")
     assert r.status_code == 200 and r.json() == []
     assert len(src.calls) == 1  # one location, no retry
+
+
+# --- days without stops: stay place, else trip destination --------------------------------------
+
+
+async def _named(db_session, name: str, lon: float):  # type: ignore[no-untyped-def]
+    from rumbo.trips.models import Place
+
+    p = Place(
+        name=name,
+        location=(lon, 38.0),
+        country_code="PT",
+        timezone="UTC",
+        external_ref=f"osm:{uuid.uuid4()}",
+    )
+    db_session.add(p)
+    await db_session.commit()
+    return str(p.id)
+
+
+async def test_day_without_stops_uses_its_stay_place(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.trips.test_stays_api import _stay
+
+    a = await make_actor("a@example.com")
+    src = FakeWeather()
+    a.app.dependency_overrides[get_weather_source] = lambda: src  # type: ignore[attr-defined]
+    t = await _trip(a, start_date=today().isoformat())
+    stay_place = await _named(db_session, "Porto", -8.61)
+    await _stay(a, t, stay_place, 2)
+    got = (await a.get(f"/api/trips/{t}/weather")).json()
+    assert len(got) == 2 and {g["location_name"] for g in got} == {"Porto"}
+    assert [p for p, _, _ in src.calls] == [(-8.61, 38.0)]
+
+
+async def test_day_without_stay_or_stops_uses_trip_destination(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    src = FakeWeather()
+    a.app.dependency_overrides[get_weather_source] = lambda: src  # type: ignore[attr-defined]
+    dest = await _named(db_session, "Faro", -7.93)
+    t = await _trip(a, start_date=today().isoformat(), destination_place_id=dest)
+    d = await _day(a, t)
+    got = (await a.get(f"/api/trips/{t}/weather")).json()
+    assert [(g["day_id"], g["location_name"]) for g in got] == [(d["id"], "Faro")]
+    assert [p for p, _, _ in src.calls] == [(-7.93, 38.0)]
+
+
+async def test_stay_place_wins_over_destination(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.trips.test_stays_api import _stay
+
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides[get_weather_source] = lambda: FakeWeather()  # type: ignore[attr-defined]
+    dest = await _named(db_session, "Faro", -7.93)
+    t = await _trip(a, start_date=today().isoformat(), destination_place_id=dest)
+    await _stay(a, t, await _named(db_session, "Porto", -8.61), 1)
+    got = (await a.get(f"/api/trips/{t}/weather")).json()
+    assert [g["location_name"] for g in got] == ["Porto"]
+
+
+async def test_day_without_stops_stay_or_destination_has_no_row(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    src = FakeWeather()
+    a.app.dependency_overrides[get_weather_source] = lambda: src  # type: ignore[attr-defined]
+    t = await _trip(a, start_date=today().isoformat())
+    await _day(a, t)
+    assert (await a.get(f"/api/trips/{t}/weather")).json() == []
+    assert src.calls == []
+
+
+async def test_day_with_stops_ignores_stay_and_destination(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    a.app.dependency_overrides[get_weather_source] = lambda: FakeWeather()  # type: ignore[attr-defined]
+    dest = await _named(db_session, "Faro", -7.93)
+    t = await _trip(a, start_date=today().isoformat(), destination_place_id=dest)
+    d = await _day(a, t)
+    await _stop(a, t, d["id"], await _named(db_session, "Evora", -7.9))
+    got = (await a.get(f"/api/trips/{t}/weather")).json()
+    assert [g["location_name"] for g in got] == ["Evora"]
+
+
+async def test_stay_only_days_respect_window_and_location_cap(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.planner import service
+    from tests.trips.test_stays_api import _stay
+
+    a = await make_actor("a@example.com")
+    src = FakeWeather()
+    a.app.dependency_overrides[get_weather_source] = lambda: src  # type: ignore[attr-defined]
+    t = await _trip(a, start_date=(today() - timedelta(days=1)).isoformat())
+    n = service.MAX_WEATHER_LOCATIONS + 2
+    for i in range(n):
+        await _stay(a, t, await _named(db_session, f"S{i}", -9.0 + i), 1)
+    got = (await a.get(f"/api/trips/{t}/weather")).json()
+    assert all(g["date"] >= today().isoformat() for g in got)
+    assert len(src.calls) == service.MAX_WEATHER_LOCATIONS
+    assert len(got) == service.MAX_WEATHER_LOCATIONS  # day 0 (yesterday) is skipped
