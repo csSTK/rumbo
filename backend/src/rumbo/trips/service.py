@@ -24,7 +24,14 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Place, Trip, TripMember
 from rumbo.trips.places import usable_in_trip
-from rumbo.trips.schemas import MemberOut, OriginOut, TripCreate, TripOut, TripUpdate
+from rumbo.trips.schemas import (
+    MemberOut,
+    MyMembershipOut,
+    OriginOut,
+    TripCreate,
+    TripOut,
+    TripUpdate,
+)
 
 VEHICLE_DIMENSION_FIELDS = (
     "vehicle_height_m",
@@ -377,3 +384,22 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     await revoke_member_feed(db, access.trip.id, user_id)
     await db.delete(member)
     await db.commit()
+
+
+async def get_my_membership(db: AsyncSession, access: TripAccess) -> MyMembershipOut:
+    membership = await db.get(TripMember, (access.trip.id, access.user.id))
+    if membership is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+    return MyMembershipOut(role=membership.role, count_in_visited=membership.count_in_visited)
+
+
+async def set_my_count_in_visited(
+    db: AsyncSession, access: TripAccess, count_in_visited: bool
+) -> MyMembershipOut:
+    """Only my own row, only this flag; any role may set it."""
+    membership = await db.get(TripMember, (access.trip.id, access.user.id))
+    if membership is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+    membership.count_in_visited = count_in_visited
+    await db.commit()
+    return MyMembershipOut(role=membership.role, count_in_visited=membership.count_in_visited)

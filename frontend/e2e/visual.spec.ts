@@ -425,6 +425,76 @@ test.describe('German', () => {
   })
 })
 
+// French baselines (phone only: French labels are the longest, the phone width is where they break).
+// The layout itself is asserted by phone-language-layout.spec.ts; these catch visual regressions.
+// Baselines come from the Playwright Docker image (`pnpm e2e:visual:update`).
+test.describe('French (phone)', () => {
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'visual-phone', 'phone layout only')
+  })
+
+  function frTrip(api: ApiMock) {
+    api.signedIn()
+    api.mock('GET', '/api/auth/me', { body: { ...me, locale: 'fr' } })
+    const server = tripServer()
+    server.addBooking('b1', TRIP_ID, { type: 'accommodation', provider: 'Hôtel Soleil', starts_at: '2027-05-04T14:00:00Z', ends_at: '2027-05-06T10:00:00Z' })
+    server.addBooking('b2', TRIP_ID, { type: 'flight', provider: 'TAP Air Portugal', starts_at: '2027-05-03T07:00:00Z', ends_at: '2027-05-03T09:30:00Z' })
+    server.expenses.push({
+      id: 'x1', version: 1, trip_id: TRIP_ID, day_id: 'd1', booking_id: null, paid_by_user_id: 'u1',
+      category: 'food', amount_minor: 3200, currency: 'EUR', amount_trip_minor: 3200, fx_rate: '1',
+      spent_on: '2027-05-03', note: 'Déjeuner', split_method: 'none', shares: [],
+      created_at: NOW, updated_at: NOW, deleted_at: null,
+    })
+    serveSync(api, server)
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    api.mock('GET', `/api/trips/${TRIP_ID}/members`, { body: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }] })
+    api.mock('GET', `/api/trips/${TRIP_ID}/invites`, { body: [] })
+  }
+
+  test('home with trips (fr)', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/auth/me', { body: { ...me, locale: 'fr' } })
+    const server = tripServer()
+    server.trips.push({ deleted_at: null, ...otherTrip })
+    server.memberships.push({ trip_id: OTHER_TRIP_ID, role: 'editor' })
+    serveSync(api, server)
+    await page.goto('/')
+    await expect(page.getByText('Interrail Balkans')).toBeVisible()
+    await shot(page, 'fr-home')
+  })
+
+  test('trip detail with map and day view (fr)', async ({ page, api }) => {
+    await openTrip(page, api, [], 'owner', trip.title, 'fr')
+    const sheet = page.getByRole('region', { name: 'Plan du jour' })
+    await sheet.getByRole('button', { name: 'Jour 1', exact: true }).click()
+    await expect(sheet.getByRole('list', { name: 'Chronologie du jour 1' }).locator('.stop-row')).toHaveCount(3)
+    await expectNoOverflow(page)
+    await shot(page, 'fr-trip-detail')
+  })
+
+  test('budget (fr)', async ({ page, api }) => {
+    frTrip(api)
+    await page.goto(`/trips/${TRIP_ID}/budget`)
+    await expect(page.getByText('Déjeuner')).toBeVisible()
+    await shot(page, 'fr-budget')
+  })
+
+  test('bookings (fr)', async ({ page, api }) => {
+    frTrip(api)
+    await page.goto(`/trips/${TRIP_ID}/bookings`)
+    await expect(page.getByText('Hôtel Soleil')).toBeVisible()
+    await shot(page, 'fr-bookings')
+  })
+
+  test('settings (fr)', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/auth/me', { body: { ...me, locale: 'fr' } })
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { level: 1, name: 'Réglages' })).toBeVisible()
+    await shot(page, 'fr-settings')
+  })
+})
+
 // Trip story as a photobook: the cover and a day page with a photo layout (sheets, not the whole scroll).
 test.describe('story', () => {
   const svg = (a: string, b: string) =>

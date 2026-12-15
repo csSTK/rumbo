@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { findHardcodedStrings } from './hardcodedStrings'
+import { findHardcodedStrings } from '../../scripts/hardcodedStrings'
 
 it('has no hard-coded user-visible strings in planner, assistant, hints, polls, sharing, pois, tolls, weather', () => {
   expect(

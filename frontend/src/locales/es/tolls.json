@@ -1,0 +1,54 @@
+{
+  "title": "Peajes y viñetas",
+  "type": {
+    "vignette": "Viñeta obligatoria",
+    "distance": "Peajes por distancia",
+    "none": "Sin peajes"
+  },
+  "day": "Día {{number}}",
+  "days": "Días {{numbers}}",
+  "info": "Info",
+  "infoLabel": "Info de peajes de {{name}}",
+  "foreignOnly": "Solo para vehículos matriculados en el extranjero",
+  "badge": {
+    "vignette": "Viñeta: {{countries}}",
+    "tolls": "Peajes: {{countries}}"
+  },
+  "lez": {
+    "title": "Zonas de bajas emisiones",
+    "fallback": "Zona de bajas emisiones, consulta las normas locales",
+    "asOf": "A fecha de {{date}}",
+    "info": "Info oficial",
+    "infoLabel": "Info oficial: zona de bajas emisiones {{name}}",
+    "zone": "{{name}} · {{days}}",
+    "zoneDay": "Día {{number}}",
+    "zoneDays": "Días {{numbers}}",
+    "unnamedZone": "Zona de bajas emisiones",
+    "stickers": {
+      "umweltplakette": {
+        "name": "Umweltplakette",
+        "howTo": "Muchas ciudades alemanas exigen esta pegatina verde en sus zonas medioambientales. Consulta la zona antes de entrar."
+      },
+      "crit_air": {
+        "name": "Crit'Air",
+        "howTo": "El certificado Crit'Air es obligatorio en las zonas de bajas emisiones francesas y durante los picos de contaminación. Pídelo en línea antes de viajar."
+      },
+      "umweltpickerl": {
+        "name": "Umweltpickerl",
+        "howTo": "La pegatina de Austria afecta sobre todo a vehículos comerciales; un turismo puede no necesitar nada. Consulta las normas locales de la zona."
+      },
+      "distintivo_ambiental": {
+        "name": "Distintivo ambiental",
+        "howTo": "Las ciudades españolas fijan sus propias normas para el distintivo ambiental de la DGT (0, ECO, C o B). Consulta las normas de la ciudad y cómo conseguir el distintivo."
+      },
+      "lez_registration": {
+        "name": "Registro LEZ de Bruselas",
+        "howTo": "Un vehículo matriculado en el extranjero puede necesitar registrarse para la zona de Bruselas antes de entrar. Consulta la página oficial."
+      },
+      "miljoezone": {
+        "name": "Registro Miljøzone",
+        "howTo": "Afecta sobre todo a vehículos diésel pesados; un turismo normalmente no necesita nada. Consulta la página oficial antes de viajar."
+      }
+    }
+  }
+}

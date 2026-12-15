@@ -91,8 +91,20 @@ export const test = base.extend<{ api: ApiMock }>({
       const members = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members$/.test(url.pathname)
       // The plan view recomputes missing legs when it mounts (useAutoRecomputeLegs); by default nothing is routed.
       const recompute = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/legs\/recompute$/.test(url.pathname)
+      // The day view asks the server to fill missing opening hours when an editor opens a day; by default nothing is filled.
+      const hoursFill = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/opening-hours-fill$/.test(url.pathname)
+      // The Members page reads my own membership (the Where I've been switch); by default it is on.
+      const myMembership = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members\/me$/.test(url.pathname)
+      if (!mocked && myMembership) {
+        await route.fulfill({ json: { role: 'owner', count_in_visited: true } })
+        return
+      }
       if (!mocked && members) {
         await route.fulfill({ json: [] })
+        return
+      }
+      if (!mocked && hoursFill) {
+        await route.fulfill({ json: { filled: 0 } })
         return
       }
       if (!mocked && recompute) {

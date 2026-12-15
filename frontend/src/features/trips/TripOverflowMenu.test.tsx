@@ -32,6 +32,7 @@ async function renderMenu(
     sections?: boolean
     onEdit?: () => void
     onQuickSetup?: () => void
+    onImportPlan?: () => void
     onDelete?: () => void
     onDuplicate?: () => void
     onSaveTemplate?: () => void
@@ -48,6 +49,7 @@ async function renderMenu(
       sections={props.sections}
       onEdit={props.onEdit}
       onQuickSetup={props.onQuickSetup}
+      onImportPlan={props.onImportPlan}
       onDelete={props.onDelete}
       onDuplicate={props.onDuplicate}
       onSaveTemplate={props.onSaveTemplate}
@@ -59,11 +61,28 @@ async function renderMenu(
   return screen.getByRole('button', { name: props.language === 'de' ? 'Mehr' : 'More' })
 }
 
+describe('TripOverflowMenu essentials entry', () => {
+  it('links Essentials on the phone menu for a viewer', async () => {
+    await userEvent.click(await renderMenu({ sections: true, isOwner: false }))
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toHaveAttribute('href', '/trips/$tripId/essentials')
+  })
+
+  it('links Essentials on the desktop menu', async () => {
+    await userEvent.click(await renderMenu())
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toBeInTheDocument()
+  })
+
+  it('names the entry in German', async () => {
+    await userEvent.click(await renderMenu({ sections: true, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Reiseinfos' })).toBeInTheDocument()
+  })
+})
+
 describe('TripOverflowMenu phone sections', () => {
   it('lists the destinations in order with the offline map before Delete', async () => {
     await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onQuickSetup: () => {}, onDelete: () => {} }))
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items.slice(0, 8)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
+    expect(items.slice(0, 9)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Essentials', 'Trip story'])
     expect(items.at(-1)).toBe('Delete trip')
     const slot = screen.getByText('offline-map-slot')
     const del = screen.getByRole('menuitem', { name: 'Delete trip' })
@@ -143,6 +162,8 @@ describe('TripOverflowMenu', () => {
     await waitFor(() => expect(members).toHaveFocus())
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Share' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}') // the disabled calendar item is skipped
@@ -243,5 +264,34 @@ describe('TripOverflowMenu templates', () => {
     await userEvent.click(await renderMenu({ language: 'de', onDuplicate: () => {}, onSaveTemplate: () => {} }))
     expect(screen.getByRole('menuitem', { name: 'Reise duplizieren' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Als Vorlage speichern' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu Import a plan', () => {
+  it('runs the handler and closes the menu, on phone and desktop', async () => {
+    for (const sections of [true, false]) {
+      const onImportPlan = vi.fn()
+      await userEvent.click(await renderMenu({ sections, onImportPlan }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Import a plan' }))
+      expect(onImportPlan).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menuitem', { name: 'Import a plan' })).not.toBeInTheDocument()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('is left out without a handler (viewers)', async () => {
+    await userEvent.click(await renderMenu({ sections: true }))
+    expect(screen.queryByRole('menuitem', { name: 'Import a plan' })).not.toBeInTheDocument()
+  })
+
+  it('is disabled offline with a hint', async () => {
+    await userEvent.click(await renderMenu({ online: false, onImportPlan: () => {} }))
+    expect(screen.getByRole('menuitem', { name: 'Import a plan' })).toBeDisabled()
+    expect(screen.getByText('Importing a plan needs a connection.')).toBeInTheDocument()
+  })
+
+  it('is called Plan importieren in German', async () => {
+    await userEvent.click(await renderMenu({ onImportPlan: () => {}, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Plan importieren' })).toBeInTheDocument()
   })
 })

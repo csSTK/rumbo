@@ -30,6 +30,7 @@ import { DaySheet } from "./day/DaySheet";
 import type { Snap } from "./day/sheetSnap";
 import { TabBar } from "./TabBar";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
+import { ImportSheet } from "../planner/ImportSheet";
 import { PlannerLauncher } from "../planner/PlannerLauncher";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreateTripSheet } from "./CreateTripSheet";
@@ -57,8 +58,9 @@ export function TripPage({
   overview = false,
   view,
   setup = false,
+  importPlan = false,
   onSetupSeen,
-  day,
+  openDayId,
 }: {
   tripId: string;
   /** Called once when today falls within the trip dates (the router opens Today). */
@@ -69,10 +71,12 @@ export function TripPage({
   view?: "map";
   /** Set right after the trip was created: open Quick setup. */
   setup?: boolean;
+  /** Set right after "Import a plan" on Where to? created the trip: open the import sheet. */
+  importPlan?: boolean;
   /** Called once when `setup` was taken over, so the caller can drop it from the address. */
   onSetupSeen?: () => void;
-  /** Id of a day to open (from a link such as a notification or Today); unknown ids open nothing. */
-  day?: string;
+  /** Id of a day to open, from a link with `?day=` (Where I've been, a notification, Today); no auto-open of Today. Unknown ids open nothing. */
+  openDayId?: string;
 }) {
   const { t, i18n } = useTranslation("trips");
   const { data, isPending, missing } = useTrip(tripId);
@@ -87,21 +91,18 @@ export function TripPage({
   useEffect(() => {
     if (decidedFor.current === tripId || data?.id !== tripId || !dayList || !zones || !placesSynced) return;
     decidedFor.current = tripId;
-    if (overview || day || !onOpenToday) return;
+    if (overview || openDayId || !onOpenToday) return;
     if (pickToday(data, dayList, new Date(), zones).status === "today") onOpenToday();
-  }, [tripId, data, dayList, zones, placesSynced, overview, day, onOpenToday]);
+  }, [tripId, data, dayList, zones, placesSynced, overview, openDayId, onOpenToday]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // A link with ?day= opens that day once the local store has it; a changed id opens the next one.
-  const openedFor = useRef<string | null>(null);
+  // Open the requested day once the local store has it (the half-height sheet shows it).
+  const openedDay = useRef<string | null>(null);
   useEffect(() => {
-    if (!day) {
-      openedFor.current = null;
-      return;
-    }
-    if (openedFor.current === day || !dayList?.some((d) => d.id === day)) return;
-    openedFor.current = day;
-    setSelectedId(day);
-  }, [day, dayList]);
+    if (!openDayId || openedDay.current === openDayId || !dayList?.some((d) => d.id === openDayId)) return;
+    openedDay.current = openDayId;
+    setSelectedId(openDayId);
+    setSheetSnap("half");
+  }, [openDayId, dayList]);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   // Flights, trains, buses and ferries between known places: the selected day's, or all in the overview.
   const transport = useTransportLines(tripId, data, selected);
@@ -131,6 +132,18 @@ export function TripPage({
     setQuickOpen(true);
     onSetupSeen?.();
   }, [setup, onSetupSeen]);
+  const [importOpen, setImportOpen] = useState(importPlan);
+  // The chat covers the screen: the import sheet closes instead of reappearing behind it.
+  useEffect(() => {
+    if (chatOpen) setImportOpen(false);
+  }, [chatOpen]);
+  const seenImport = useRef(false);
+  useEffect(() => {
+    if (!importPlan || seenImport.current) return;
+    seenImport.current = true;
+    setImportOpen(true);
+    onSetupSeen?.();
+  }, [importPlan, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -282,6 +295,7 @@ export function TripPage({
                   sections
                   onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
                   onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
+                  onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
                   onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
                 >
                   {offlineMap}
@@ -319,6 +333,7 @@ export function TripPage({
                 onDuplicate={() => setDuplicateOpen(true)}
                 onSaveTemplate={() => setTemplateOpen(true)}
                 onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
+                onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
               >
                 {offlineMap}
               </TripOverflowMenu>
@@ -406,12 +421,20 @@ export function TripPage({
         <PlannerLauncher
           tripId={tripId}
           role={data.role}
-          hidden={chatOpen}
+          hidden={chatOpen || importOpen}
           onOpenChange={setPlannerOpen}
           onPreview={setProposed}
         />
       )}
-      {data && !chatOpen && !plannerOpen && (
+      {data && importOpen && !chatOpen && (
+        <ImportSheet
+          tripId={tripId}
+          canEdit={canEditTrip(data)}
+          onClose={() => setImportOpen(false)}
+          onPreview={setProposed}
+        />
+      )}
+      {data && !chatOpen && !plannerOpen && !importOpen && (
         <WishlistPinLayer
           itemId={wishId}
           items={wishlist ?? []}
@@ -422,7 +445,7 @@ export function TripPage({
           onClose={() => setWishId(null)}
         />
       )}
-      {dayList && data && !chatOpen && !plannerOpen && (
+      {dayList && data && !chatOpen && !plannerOpen && !importOpen && (
         <DaySheet
           tripId={tripId}
           days={dayList}
@@ -456,7 +479,7 @@ export function TripPage({
           aboveBar
         />
       )}
-      {!chatOpen && !plannerOpen && (
+      {!chatOpen && !plannerOpen && !importOpen && (
         <TabBar
           tripId={tripId}
           active={sheetSnap === "peek" ? "map" : "plan"}

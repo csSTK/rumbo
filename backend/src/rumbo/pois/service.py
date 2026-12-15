@@ -136,6 +136,7 @@ _FALLBACK_NAMES = {
     PoiCategory.FUEL: "Fuel station",
     PoiCategory.CHARGING: "Charging station",
     PoiCategory.HOSTEL: "Hostel",
+    PoiCategory.HOTEL: "Hotel",
     PoiCategory.GUEST_HOUSE: "Guest house",
     PoiCategory.SIGHT: "Sight",
     PoiCategory.MUSEUM: "Museum",

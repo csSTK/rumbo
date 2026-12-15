@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssistantLauncher } from './AssistantLauncher'
@@ -149,6 +149,55 @@ describe('AssistantLauncher', () => {
       })
       expect(window.history.state).toBeNull()
       expect(screen.getByRole('button', { name: 'Ask the assistant' })).toBeInTheDocument()
+    })
+
+    it('close then immediate reopen leaves exactly one chat entry and one back closes it', async () => {
+      window.history.pushState(null, '', '/base') // the pointer is at the tail, so the length is exact
+      const before = window.history.length
+      setup(settings('anthropic', 'valid'))
+      await open()
+      const back = await screen.findByRole('button', { name: 'Back to trip' })
+      // Same tick: the reopen happens before the pending history.back() of the close has popped.
+      act(() => {
+        fireEvent.click(back)
+      })
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ask the assistant' }))
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
+      expect(window.history.length).toBe(before + 1)
+      expect(window.history.state).toMatchObject({ rumboChat: true })
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      expect(window.history.state).toBeNull()
+    })
+
+    it('skips a dead chat entry when the page is reached again after navigating away', async () => {
+      window.history.replaceState(null, '')
+      setup(settings('anthropic', 'valid'))
+      await open()
+      await screen.findByRole('region', { name: 'Assistant' })
+      // Navigate away with the chat open: the page unmounts, the chat entry stays below the new page.
+      cleanup()
+      window.history.pushState(null, '', '/elsewhere')
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(window.history.state).toMatchObject({ rumboChat: true })
+      // The trip page mounts again on the dead entry: it steps over it.
+      setup(settings('anthropic', 'valid'))
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(window.history.state).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     })
 
     it('does not cancel a running reply when closed and shows it again on reopen', async () => {

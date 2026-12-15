@@ -7,12 +7,15 @@ import {
   type StopKind,
   type StopPatch,
 } from "../api";
+import { StopHours } from "../hours/StopHours";
 import { PrivateNote } from "../../notes/PrivateNote";
 import { ChevronLeftIcon, TrashIcon } from "./icons";
 import { timeLabel } from "./StopRow";
 
 interface Props {
   tripId: string;
+  /** The date of the stop's day (YYYY-MM-DD); null without trip dates. */
+  date?: string | null;
   stop: Stop;
   canEdit: boolean;
   onBack: () => void;
@@ -21,7 +24,7 @@ interface Props {
 }
 
 /** Place, kind, times and notes of one stop; editors can edit or remove it. */
-export function StopDetail({ tripId, stop, canEdit, onBack, onSave, onRemove }: Props) {
+export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemove }: Props) {
   const { t } = useTranslation("day");
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
@@ -91,6 +94,10 @@ export function StopDetail({ tripId, stop, canEdit, onBack, onSave, onRemove }: 
           <dl className="stop-detail__list">
             <dt>{t("detail.kind")}</dt>
             <dd>{STOP_KIND_LABEL[stop.kind as StopKind] ?? stop.kind}</dd>
+            <dt>{t("hours:label")}</dt>
+            <dd>
+              <StopHours tripId={tripId} name={stop.place.name} rule={stop.place.opening_hours} date={date ?? null} />
+            </dd>
             {times && (
               <>
                 <dt>{t("detail.time")}</dt>

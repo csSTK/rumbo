@@ -30,7 +30,7 @@ When an area lists a **Lint** command, also run its **Lint** command with the fo
 
 Run the **Full** command of an area instead of the focused one if its build or dependency manifests, shared configuration or shared test infrastructure changed. CLAUDE.md may list more files whose change should force the **Full** command; follow it.
 
-If a check needs a service that isn't running (a container runtime, a database), report that. Don't skip the tests.
+If a check needs a service that isn't running (a container runtime, a database), report that. Don't skip the tests. A run that passes while it skipped tests because a database or service is not configured did not test them: report it as not run (with the skip count), never as passed.
 
 E2E commands run as part of their area. Run the focused e2e spec for the changed feature, and the whole e2e command if shared code or fixtures changed. See `next-task-e2e` for the conventions.
 

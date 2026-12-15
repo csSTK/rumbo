@@ -1,0 +1,54 @@
+{
+  "gpx": {
+    "tripFallback": "Voyage",
+    "stopFallback": "Étape",
+    "lodgingFallback": "Hébergement",
+    "originFallback": "Départ"
+  },
+  "menu": {
+    "trigger": "Exporter",
+    "label": "Options d’export"
+  },
+  "items": {
+    "gpxTrip": "GPX (voyage entier)",
+    "gpxDay": "GPX (ce jour)",
+    "ics": "Ajouter à l’agenda (.ics)",
+    "calendarFeed": "S’abonner à l’agenda"
+  },
+  "hint": {
+    "noCalendarEvents": "Rien à ajouter pour l’instant : définis une date de début ou ajoute une réservation avec une heure.",
+    "calendarFeedOffline": "L’abonnement à l’agenda nécessite une connexion."
+  },
+  "file": {
+    "day": "jour"
+  },
+  "ics": {
+    "lodging": "Séjour : {{place}}"
+  },
+  "feed": {
+    "title": "S’abonner à l’agenda",
+    "intro": "Ajoute ce voyage à ton application d’agenda sous forme d’abonnement. Il reste à jour quand le plan change.",
+    "anyone": "Toute personne ayant le lien peut lire cet agenda. Garde-le privé.",
+    "refresh": "Les applications d’agenda s’actualisent à leur propre rythme ; Google Agenda peut mettre jusqu’à un jour.",
+    "loadFailed": "Impossible de charger le lien de l’agenda.",
+    "inactive": "Tu n’as pas encore de lien d’agenda pour ce voyage.",
+    "active": "Ton lien d’agenda est actif. Pour ta sécurité, il ne peut pas être affiché à nouveau.",
+    "activeSince": "Ton lien d’agenda est actif depuis le {{date}}. Pour ta sécurité, il ne peut pas être affiché à nouveau.",
+    "create": "Créer un lien d’agenda",
+    "linkLabel": "Lien d’agenda",
+    "copy": "Copier",
+    "copied": "Copié",
+    "open": "Ouvrir dans l’agenda",
+    "onlyOnce": "Ce lien n’est affiché qu’une seule fois. Copie-le maintenant.",
+    "httpsHint": "Ce lien n’utilise pas https. La plupart des services d’agenda n’acceptent que les liens https.",
+    "replace": "Remplacer le lien",
+    "revoke": "Révoquer le lien",
+    "confirmReplace": "Remplacer le lien ? L’ancien lien cesse de fonctionner et les agendas qui l’utilisent ne se mettent plus à jour.",
+    "confirmRevoke": "Révoquer le lien ? Les agendas qui l’utilisent ne se mettent plus à jour.",
+    "confirm": "Oui, continuer",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "copiedNote": "Copié dans le presse-papiers.",
+    "copyFailed": "Impossible de copier. Le lien est sélectionné : copie-le à la main."
+  }
+}

@@ -4,6 +4,7 @@ import uuid
 
 from sqlalchemy import delete, false, func, select
 
+from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.config import get_settings
 from rumbo.journal import tracks
@@ -292,3 +293,13 @@ async def test_track_without_trk_points_falls_back_to_rte_points(
     assert r.json()["point_count"] == 4
     got = (await a.get(f"/api/trips/{t}/days/{d}/track")).json()
     assert got["geometry"]["coordinates"] == [[lon, lat] for lat, lon in TURNS]
+
+
+async def test_track_upload_rate_limited(make_actor, storage: FileStorage) -> None:  # type: ignore[no-untyped-def]
+    a, t, d = await setup(make_actor, storage)
+    # A small limit with an hour-long window: the outcome cannot depend on how fast uploads run.
+    # Each upload goes to a new day, since a replace on the same day answers 200, not 201.
+    a.app.state.track_upload_limiter = RateLimiter(3, 3600.0)
+    days = [d] + [(await a.post(f"/api/trips/{t}/days", {})).json()["id"] for _ in range(3)]
+    codes = [(await put(a, t, day, gpx(TURNS))).status_code for day in days]
+    assert codes == [201, 201, 201, 429]

@@ -104,6 +104,39 @@ describe('ConfirmSignInPage on another device', () => {
   })
 })
 
+describe('ConfirmSignInPage after a reload of the code screen', () => {
+  const answer = { status: 'code' as const, code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' }
+
+  it('keeps the code only in the history entry, not in the address or storage', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValue(answer)
+    setup('tok-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('482913')
+    expect(window.history.state.rumboLoginCode.code).toBe('482913')
+    expect(window.location.href).not.toContain('482913')
+    expect(window.location.href).not.toContain('tok-1')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('482913')
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('482913')
+  })
+
+  it('shows the code again without a token and offers to re-open the link instead of a sign-in button', async () => {
+    const spy = vi.spyOn(api, 'confirmLink')
+    window.history.replaceState({ rumboLoginCode: answer }, '', '/login/confirm')
+    setup(null)
+    expect(await screen.findByText('482913')).toBeInTheDocument()
+    expect(screen.getByText(/open the link from the email again/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in on this device anyway' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/expired or invalid/i)).not.toBeInTheDocument()
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('ignores a malformed code in the history entry', () => {
+    window.history.replaceState({ rumboLoginCode: { code: '<b>x</b>', requested_at: 'now' } }, '', '/login/confirm')
+    setup(null)
+    expect(screen.getByText(/expired or invalid/i)).toBeInTheDocument()
+  })
+})
+
 describe('confirm token in the address', () => {
   it('reads the token from the fragment without changing the address', () => {
     window.history.replaceState(null, '', '/login/confirm#token=abc-DEF_123')

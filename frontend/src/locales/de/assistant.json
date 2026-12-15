@@ -128,6 +128,8 @@
       "google_hotels": "Google Hotels",
       "trip_com": "Trip.com",
       "rome2rio": "Rome2rio",
+      "omio": "Omio",
+      "flixbus": "FlixBus",
       "google_maps": "Google Maps"
     },
     "disabled": "Die Websuche ist aus, deshalb bekommst du nur Suchlinks. Du kannst sie in den KI-Einstellungen einschalten.",

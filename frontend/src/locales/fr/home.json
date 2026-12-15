@@ -1,0 +1,23 @@
+{
+  "greeting": "Bonjour, {{name}}",
+  "greetingAnonymous": "Bonjour",
+  "title": "Trouve ton cap.",
+  "subline": "Planifie ensemble road trips, voyages sac à dos et city trips, même hors ligne.",
+  "plan": "Planifier un nouveau voyage",
+  "myTemplates": "Mes modèles",
+  "emptyTitle": "Pas encore de voyage",
+  "emptyText": "Planifie ton premier voyage pour commencer. Ça marche aussi hors ligne.",
+  "nextUp": "À venir",
+  "later": "Plus tard",
+  "past": "Voyages passés",
+  "stops_one": "{{count}} étape",
+  "stops_many": "{{count}} étapes",
+  "stops_other": "{{count}} étapes",
+  "countdown": {
+    "today": "Aujourd’hui",
+    "ongoing": "En route",
+    "days_one": "Plus que {{count}} jour",
+    "days_many": "Plus que {{count}} jours",
+    "days_other": "Plus que {{count}} jours"
+  }
+}

@@ -330,3 +330,8 @@
   margin: 0;
   padding: 0 var(--space-5);
 }
+
+.stay__tier {
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}

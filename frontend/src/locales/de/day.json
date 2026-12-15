@@ -55,6 +55,8 @@
     "hoursMinutes": "{{h}} Std. {{m}} Min."
   },
   "stop": {
+    "outdoor": "Draußen",
+    "outdoorLabel": "Stopp im Freien, Regen erwartet",
     "minutes": "{{count}} Min.",
     "arrives": "Ankunft {{time}}",
     "arrivesNextDay": "Ankunft {{time}} (nächster Tag)",
@@ -107,6 +109,8 @@
       "drive_time_exceeded": "Verschiebe einen Stopp auf einen anderen Tag oder wähle einen näheren Ort.",
       "day_overfull": "Verschiebe einen Stopp auf einen anderen Tag oder kürze die Stopps.",
       "closed": "Wähle eine andere Zeit oder einen anderen Tag für diesen Stopp.",
+      "closes_during_visit": "Verschiebe den Stopp nach vorn oder wähle einen anderen Tag.",
+      "closed_all_day": "Wähle einen anderen Tag für diesen Stopp.",
       "no_overnight": "Füge eine Übernachtung hinzu und markiere sie als Nachtquartier.",
       "ev_range": "Füge einen Ladestopp auf dieser Strecke hinzu.",
       "budget": "Erhöhe das Tagesbudget oder wähle günstigere Stopps.",
@@ -196,6 +200,9 @@
     },
     "closed": "{{name}} hat am {{date}} um {{time}} Uhr geschlossen.",
     "closed_holiday": "{{name}} hat am {{date}} geschlossen ({{holiday}}).",
+    "closes_during_visit": "{{name}} schließt um {{closes}} Uhr, bevor dein Besuch endet (Ankunft {{time}} Uhr).",
+    "closed_all_day": "{{name}} hat am {{date}} ganztägig geschlossen.",
+    "closed_all_day_holiday": "{{name}} hat am {{date}} ganztägig geschlossen ({{holiday}}).",
     "no_overnight": "Tag {{day}} hat keine Übernachtung.",
     "ev_range": "Diese Fahrt ({{km}} km) ist länger als deine Reichweite von {{range}} km. Plane einen Ladestopp ein.",
     "budget": "Tag {{day}} kostet geplant {{total}}, mehr als dein Tagesbudget von {{limit}}.",
@@ -399,9 +406,62 @@
     "missingUnknown": "Für diesen Transfer ist kein Transport gebucht",
     "warningPrefix": "Warnung: "
   },
+  "tripSection": {
+    "label": "Reiseübersicht",
+    "warnings_one": "{{count}} Warnung",
+    "warnings_other": "{{count}} Warnungen",
+    "votes_one": "{{count}} offene Abstimmung",
+    "votes_other": "{{count}} offene Abstimmungen"
+  },
+  "splitDrive": {
+    "action": "Fahrt aufteilen",
+    "title": "Fahrt aufteilen",
+    "loading": "Suche Schlafplätze…",
+    "needsConnection": "Zum Aufteilen einer Fahrt brauchst du eine Verbindung, um Schlafplätze zu suchen.",
+    "intro": "Dieser Tag hat etwa {{total}} Fahrt, mehr als dein Limit von {{limit}}. Wähle, wo du schläfst; die Fahrt wird auf mehrere Tage verteilt.",
+    "approximate": "Teilungspunkte und Zeiten sind ungefähr.",
+    "night": "Nacht {{n}}",
+    "drive": "etwa {{time}} unterwegs",
+    "distance": "ca. {{distance}} entfernt",
+    "noCandidates": "Hier in der Nähe wurde kein Schlafplatz gefunden.",
+    "noCandidatesHint": "Füge hier in der Nähe selbst einen Schlafplatz hinzu oder verkürze die Fahrt.",
+    "charger": "Ladesäule in der Nähe",
+    "apply": "Fahrt aufteilen",
+    "cancel": "Abbrechen",
+    "done": "Fahrt auf mehrere Tage aufgeteilt.",
+    "undo": "Rückgängig",
+    "category": {
+      "hotel": "Hotel",
+      "hostel": "Hostel",
+      "guest_house": "Pension",
+      "campsite": "Campingplatz",
+      "overnight_parking": "Übernachtungsstellplatz",
+      "other": "Schlafplatz"
+    },
+    "error": {
+      "within_limit": "Dieser Tag liegt schon innerhalb deines Fahrtlimits.",
+      "no_route": "Die Route für diesen Tag ist noch nicht berechnet. Versuche es gleich noch einmal.",
+      "too_many_nights": "Diese Fahrt bräuchte zu viele Nächte, um sie hier aufzuteilen.",
+      "not_road_trip": "Eine Fahrt aufteilen geht nur bei Roadtrips.",
+      "rate": "Zu viele Suchen. Versuche es in einer Minute noch einmal.",
+      "provider": "Die Ortssuche ist gerade nicht verfügbar. Versuche es später noch einmal."
+    },
+    "refused": {
+      "lodging_spans_previous_day": "Die Unterkunft dieses Tages gilt auch für den Tag davor, deshalb lässt sich die Fahrt hier nicht aufteilen. Ändere zuerst die Unterkunft.",
+      "no_candidate": "Wähle für jede Nacht einen Schlafplatz.",
+      "day_missing": "Dieser Tag existiert nicht mehr.",
+      "too_many_nights": "Der Aufenthalt hätte zu viele Nächte.",
+      "failed": "Die Aufteilung konnte nicht gespeichert werden. Versuche es noch einmal."
+    }
+  },
   "more": {
     "startVote": "Abstimmung starten",
     "label": "Mehr zu diesem Tag",
     "exportGpx": "Diesen Tag als GPX exportieren"
+  },
+  "cheap": {
+    "title": "Günstigen Transport finden",
+    "label": "Günstiger Transport von {{from}} nach {{to}}",
+    "newTab": "(öffnet in neuem Tab)"
   }
 }

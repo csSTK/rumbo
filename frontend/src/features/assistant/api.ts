@@ -238,6 +238,7 @@ export async function* sendMessage(
   text: string,
   view: ViewContext | undefined,
   signal: AbortSignal,
+  onAccepted?: () => void, // the server took the message (its question is stored)
 ): AsyncGenerator<StreamEvent> {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' })
   const csrf = readCsrfToken()
@@ -250,6 +251,7 @@ export async function* sendMessage(
     body: JSON.stringify(view && Object.keys(view).length ? { text, view } : { text }),
   })
   if (!response.ok || !response.body) throw await apiErrorFromResponse(response, '/chat-sessions')
+  onAccepted?.()
   for await (const { event, data } of readSse(response.body)) {
     const parsed = asEvent(event, data)
     if (parsed) yield parsed

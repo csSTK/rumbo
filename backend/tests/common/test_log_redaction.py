@@ -27,6 +27,29 @@ def test_redact_path_shared_api_and_spa() -> None:
     assert redact_path("/api/trips/abc") == "/api/trips/abc"
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_filter_removes_join_token_from_access_record(method: str) -> None:
+    for path in ("/api/join/SECRET123", "/join/SECRET123", "/p/api/join/SECRET123?x=1"):
+        record = logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            __file__,
+            1,
+            '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", method, path, "1.1", 200),
+            None,
+        )
+        assert AccessLogRedactor().filter(record) is True
+        assert "SECRET123" not in record.getMessage()
+        assert "[redacted]" in record.getMessage()
+
+
+def test_redact_path_join_keeps_other_paths() -> None:
+    assert redact_path("/api/join/SECRET123") == "/api/join/[redacted]"
+    assert redact_path("/api/trips/abc/join") == "/api/trips/abc/join"
+    assert redact_path("/api/joined/abc") == "/api/joined/abc"
+
+
 def test_redact_path_calendar_feed_with_and_without_prefix() -> None:
     assert redact_path("/api/calendar/SECRET123.ics") == "/api/calendar/[redacted]"
     assert redact_path("/x/y/api/calendar/SECRET123.ics") == "/x/y/api/calendar/[redacted]"

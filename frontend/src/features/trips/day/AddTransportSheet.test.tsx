@@ -66,6 +66,42 @@ const fill = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const submit = () => userEvent.click(screen.getByRole("button", { name: "Add transport" }));
 
 describe("AddTransportSheet", () => {
+  it("adopts the trip origin that loads after the sheet opened, until the user picks a place", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([], { status: 200 }))));
+    render(
+      <QueryClientProvider client={client()}>
+        <AddTransportSheet tripId={T} defaults={{ from: null, to: null, date: "2027-06-01" }} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("group", { name: "From" })).not.toBeInTheDocument();
+    await seed();
+    await waitFor(() => expect(screen.getByRole("group", { name: "From" })).toHaveTextContent("Hamburg"));
+    expect(screen.getByRole("group", { name: "To" })).toHaveTextContent("Hamburg");
+  });
+
+  it("keeps a place the user picked and an end the user cleared when the origin is there", async () => {
+    await seed();
+    const found = { id: "p-fra", name: "Frankfurt Airport", longitude: 8.5, latitude: 50, address: "Frankfurt", country_code: "DE", timezone: "Europe/Berlin", category: "airport" };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([found]))));
+    render(
+      <QueryClientProvider client={client()}>
+        <AddTransportSheet tripId={T} defaults={{ from: null, to: null, date: "2027-06-01" }} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const group = (name: string) => screen.getByRole("group", { name });
+    await waitFor(() => expect(group("From")).toHaveTextContent("Hamburg"));
+    await userEvent.click(within(group("From")).getByRole("button", { name: /Change/ }));
+    await userEvent.click(within(group("To")).getByRole("button", { name: /Change/ }));
+    await userEvent.type(screen.getByLabelText("From"), "Frank");
+    await userEvent.click(await screen.findByRole("button", { name: /Frankfurt Airport/ }));
+    // The trip re-emits from the local store; the origin must not overwrite either end.
+    await db.trips.update(T, { version: 2 } as never);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(group("From")).toHaveTextContent("Frankfurt Airport");
+    expect(screen.queryByRole("group", { name: "To" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("To")).toBeInTheDocument();
+  });
+
   it("queues a flight with UTC times converted from each place's zone and the number", async () => {
     const { onClose } = await renderSheet();
     await userEvent.type(screen.getByLabelText("Flight number"), "LH 720");
@@ -119,7 +155,7 @@ describe("AddTransportSheet", () => {
   });
 
   it("offers a search for a missing end and caches the picked place when saving", async () => {
-    await seed();
+    await seedItinerary({ ...trip, origin_place_id: null }, "owner", [day("d1", 0)]);
     const found = { id: "p-fra", name: "Frankfurt Airport", longitude: 8.5, latitude: 50, address: "Frankfurt", country_code: "DE", timezone: "Europe/Berlin", category: "airport" };
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json([found]))));
     render(

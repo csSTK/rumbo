@@ -17,6 +17,7 @@ import { TabBar } from '../trips/TabBar'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { BalancesSection } from './BalancesSection'
 import { MySummary } from './MySummary'
+import { StayPriceHints } from './StayPriceHints'
 import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
@@ -83,6 +84,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           showRate={!!trip.data?.fuel_price_currency && trip.data.fuel_price_currency !== currency}
         />
       )}
+      <StayPriceHints tripId={tripId} />
       {canEdit && (
         <button type="button" className="budget__button budget__button--start" onClick={() => setAdding(true)}>
           {t('add')}

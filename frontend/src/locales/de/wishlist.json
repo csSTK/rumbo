@@ -40,6 +40,7 @@
   "saveToWishlist": "Auf die Merkliste",
   "saveNamed": "{{name}} auf die Merkliste setzen",
   "savedToWishlist": "{{name}} steht jetzt auf der Merkliste.",
+  "saveFailed": "{{name}} konnte nicht auf die Merkliste gesetzt werden.",
   "import": {
     "action": "Aus Google Maps importieren",
     "offline": "Zum Importieren brauchst du eine Verbindung.",

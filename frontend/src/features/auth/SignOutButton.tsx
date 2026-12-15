@@ -6,6 +6,7 @@ import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { logout } from './api'
+import { clearCodePending } from './confirmToken'
 import './sign-out.css'
 
 /**
@@ -26,6 +27,7 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
       }),
     onSuccess: () => {
       client.clear()
+      clearCodePending()
       onSignedOut()
     },
   })

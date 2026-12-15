@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { meQuery } from '../auth/api'
+import { LanguageSync } from '../../shared/i18n/LanguageSync'
 import { SettingsPage } from './SettingsPage'
 
 const me = {
@@ -12,13 +13,16 @@ const me = {
   email: 'ada@example.com',
   display_name: 'Ada',
   home_currency: 'EUR',
+  home_country: null as string | null,
   locale: 'en',
+  locale_auto: false,
   theme: 'system',
 }
 
 afterEach(async () => {
   await db.meta.clear()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   document.documentElement.removeAttribute('data-theme')
   localStorage.clear()
 })
@@ -52,6 +56,7 @@ function renderPage() {
   const page = createRoute({ getParentRoute: () => root, path: '/', component: () => (
     <>
       <SettingsPage />
+      <LanguageSync />
       <Probe />
     </>
   ) })
@@ -76,6 +81,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
     expect(screen.getByLabelText('Home currency')).toHaveValue('EUR')
     expect(screen.getByLabelText('Language')).toHaveValue('en')
+    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
   })
 
@@ -116,6 +122,45 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(screen.getByLabelText('probe')).toHaveTextContent('USD'))
   })
 
+  it('offers System, English, Deutsch, Español and Français', async () => {
+    stubApi()
+    renderPage()
+    const select = await screen.findByLabelText('Language')
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'System',
+      'English',
+      'Deutsch',
+      'Español',
+      'Français',
+    ])
+  })
+
+  it('switches to Français without reload and PATCHes only the locale', async () => {
+    const fn = stubApi()
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'Français')
+    await waitFor(() => expect(patches(fn)).toEqual([{ locale: 'fr' }]))
+    expect(await screen.findByRole('heading', { name: 'Réglages' })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('fr')
+  })
+
+  it('chooses System by PATCHing locale_auto with the resolved browser language', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es-MX', 'en'])
+    const fn = stubApi()
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'System')
+    await waitFor(() => expect(patches(fn)).toEqual([{ locale_auto: true, locale: 'es' }]))
+  })
+
+  it('shows System as selected for a locale_auto user', async () => {
+    const fn = stubApi()
+    fn.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/auth/me' ? Response.json({ ...me, locale: 'es', locale_auto: true }) : Response.json({})),
+    )
+    renderPage()
+    expect(await screen.findByLabelText('Language')).toHaveValue('system')
+  })
+
   it('saves language on change', async () => {
     const fn = stubApi()
     renderPage()
@@ -135,6 +180,51 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Grace', home_currency: 'USD' }]))
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('offers an optional home country in the UI language and saves the chosen code', async () => {
+    const fn = stubApi()
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('')
+    expect(screen.getByRole('option', { name: 'Not set' })).toBeInTheDocument()
+    const names = screen.getAllByRole('option').map((o) => o.textContent ?? '')
+    expect(names).toContain('Portugal')
+    const countries = names.filter((n) => n !== 'Not set' && !['English', 'Deutsch'].includes(n))
+    expect(countries.length).toBeGreaterThan(20)
+    expect(screen.getByText(/only used for price comparisons.*private/i)).toBeInTheDocument()
+    await userEvent.selectOptions(select, 'PT')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Ada', home_currency: 'EUR', home_country: 'PT' }]))
+  })
+
+  it('clears the home country with null when Not set is chosen', async () => {
+    const withCountry = { ...me, home_country: 'PT' }
+    const fn = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/me' && init?.method === 'PATCH') return Promise.resolve(Response.json({ ...withCountry, ...JSON.parse(init.body as string) }))
+      if (url === '/api/auth/me') return Promise.resolve(Response.json(withCountry))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    vi.stubGlobal('fetch', fn)
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('PT')
+    await userEvent.selectOptions(select, 'Not set')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches(fn)).toEqual([{ display_name: 'Ada', home_currency: 'EUR', home_country: null }]))
+  })
+
+  it('shows the cached home country offline and disables the select', async () => {
+    const cached = { ...me, home_country: 'PT' }
+    await db.setMeta('settings', { userId: 'u1', settings: cached })
+    await db.setMeta('userId', 'u1')
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderPage()
+    const select = await screen.findByLabelText('Home country')
+    expect(select).toHaveValue('PT')
+    expect(select).toBeDisabled()
+    vi.restoreAllMocks()
   })
 
   it('shows an error when the server rejects a value', async () => {
@@ -169,6 +259,12 @@ describe('SettingsPage', () => {
     stubApi()
     renderPage()
     expect(await screen.findByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
+  })
+
+  it("links to Where I've been", async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: "Where I've been" })).toHaveAttribute('href', '/visited')
   })
 
   describe('offline', () => {

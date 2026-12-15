@@ -123,7 +123,9 @@ _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
 _GROUP_SPACE = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3}(?!\d))")  # "1 200" with a no-break space
 
 
-_DE_DATE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")  # 14.11.2026
+_DE_DATE = re.compile(
+    r"\b(\d{1,2})([./])(\d{1,2})\2(\d{4})\b"
+)  # 14.11.2026 (de), 14/11/2026 (es, fr)
 _DE_TIME = re.compile(r"\b(\d{1,2})[.:](\d{2})(?=\s*Uhr\b)")  # 14.30 Uhr, 14:30 Uhr
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")  # 2026-11-14
 _CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b")  # 14:30
@@ -141,16 +143,17 @@ def _plain_units(text: str) -> set[str]:
     """Whole dates and times in the plain text (ISO or German form), compared as units."""
     return (
         {_date_unit(*m.groups()) for m in _ISO_DATE.finditer(text)}
-        | {_date_unit(m[3], m[2], m[1]) for m in _DE_DATE.finditer(text)}
+        | {_date_unit(m[4], m[3], m[1]) for m in _DE_DATE.finditer(text)}
         | {_time_unit(*m.groups()) for m in _CLOCK.finditer(text)}
         | {_time_unit(*m.groups()) for m in _DE_TIME.finditer(text)}
     )
 
 
 def _german_units(text: str) -> tuple[str, set[str]]:
-    """German dates (14.11.2026) and times (14.30 Uhr) in a wording become one unit each, which
-    must equal a whole date or time of the plain text; they are removed from the text."""
-    units = {_date_unit(m[3], m[2], m[1]) for m in _DE_DATE.finditer(text)}
+    """German, Spanish and French dates (14.11.2026, 14/11/2026) and German times (14.30 Uhr) in a
+    wording become one unit each, which must equal a whole date or time of the plain text; they
+    are removed from the text."""
+    units = {_date_unit(m[4], m[3], m[1]) for m in _DE_DATE.finditer(text)}
     units |= {_time_unit(*m.groups()) for m in _DE_TIME.finditer(text)}
     return _DE_TIME.sub(" ", _DE_DATE.sub(" ", text)), units
 

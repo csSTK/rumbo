@@ -1,0 +1,11 @@
+{
+  "percent": "{{percent}} % planifié",
+  "setUp": "Configure ton itinéraire",
+  "noRoute": "Pas encore d’itinéraire",
+  "nightsOpen_one": "{{count}} nuit sans lit",
+  "nightsOpen_many": "{{count}} nuits sans lit",
+  "nightsOpen_other": "{{count}} nuits sans lit",
+  "transfersOpen_one": "{{count}} transfert en suspens",
+  "transfersOpen_many": "{{count}} transferts en suspens",
+  "transfersOpen_other": "{{count}} transferts en suspens"
+}

@@ -34,7 +34,7 @@ function renderPage(dayId?: string) {
   const ui = (d?: string) => (
     <QueryClientProvider client={client}>
       <TripMapProvider value={{ publish }}>
-        <TripPage tripId={T} overview day={d} />
+        <TripPage tripId={T} overview openDayId={d} />
       </TripMapProvider>
     </QueryClientProvider>
   )

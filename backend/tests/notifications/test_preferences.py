@@ -11,6 +11,7 @@ GROUPS = [
     "document_expiry",
     "poll_closed",
     "trip_invite",
+    "reminders",
 ]
 
 

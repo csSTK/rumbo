@@ -8,7 +8,7 @@ import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, useOriginLegs, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
-import { writeAddItem } from "../../wishlist/local";
+import { writeAddItemOutcome } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
 import { PollsSection } from "../../polls/PollsSection";
@@ -19,18 +19,23 @@ import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
+import { OpensLaterHint } from "../hours/OpensLaterHint";
+import { useOpeningHoursFill } from "../hours/useOpeningHoursFill";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint, isPinned } from "./optimiseOrder";
+import { SplitDriveSheet, SplitUndoNotice } from "./SplitDriveSheet";
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { DayHeaderSection, DayWarningsSection, OverviewHint, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+
+const ignoreMarkers = () => {};
 
 interface Props {
   tripId: string;
@@ -156,6 +161,7 @@ export function DaySheet({
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const openStopKey = openStop?.id ?? null;
+  useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
   const originLegs = useOriginLegs(tripId);
@@ -168,6 +174,17 @@ export function DaySheet({
   const transport = useTransportByDay(tripId, tripData, days);
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user opens it.
+  const [tripOpen, setTripOpen] = useState(selectedId === null);
+  // Reset during render (not in an effect) so the trip content never lingers for a frame next to the opened day.
+  const [tripOpenFor, setTripOpenFor] = useState(selectedId);
+  if (tripOpenFor !== selectedId) {
+    setTripOpenFor(selectedId);
+    setTripOpen(selectedId === null);
+  }
+  const saveToWishlist = async (poi: Parameters<typeof writeAddItemOutcome>[2]) =>
+    (await writeAddItemOutcome(db, tripId, poi)).already ? ("already" as const) : ("saved" as const);
+
   /** 'Add to vote' collects the candidate in the tray, which lives in the menu: open it so the tray shows. */
   const addToVote = (poi: Parameters<typeof tray.add>[0]) => {
     tray.add(poi);
@@ -181,6 +198,9 @@ export function DaySheet({
   }, [ideasRequest]);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [optimising, setOptimising] = useState(false);
+  // The day whose Split this drive preview is open.
+  const [splittingDay, setSplittingDay] = useState<string | null>(null);
+  const canSplit = (dayId: string | null | undefined) => canEdit && travelStyle === "road_trip" && !!dayId && issues.some((i) => i.code === "drive_time_exceeded" && i.day_id === dayId);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
 
@@ -193,6 +213,13 @@ export function DaySheet({
 
   /** "Suggest chargers" for an EV range warning on a routed leg; editors, online (the control disables itself offline). */
   function chargerAction(issue: Issue) {
+    if (issue.code === "drive_time_exceeded" && canSplit(issue.day_id)) {
+      return (
+        <button type="button" className="day-sheet__secondary" onClick={() => setSplittingDay(issue.day_id)}>
+          {t("splitDrive.action")}
+        </button>
+      );
+    }
     if (canEdit && issue.code === "no_overnight") {
       const target = days.find((d) => d.id === issue.day_id);
       if (!target) return null;
@@ -240,6 +267,7 @@ export function DaySheet({
       )}
 
       {days.length > 0 && !openStop && (
+        <>
         <DayWarningsSection
           tripId={tripId}
           days={days}
@@ -255,12 +283,16 @@ export function DaySheet({
           routingUnavailable={routingUnavailable}
           action={chargerAction}
         />
+        <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
+        {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
+        </>
       )}
 
       {openStop && (
         <StopDetail
           key={openStop.id}
           tripId={tripId}
+          date={dateOfPosition(tripData?.start_date ?? null, selected?.position ?? 0)}
           stop={openStop}
           canEdit={canEdit}
           onBack={() => setOpenStopId(null)}
@@ -297,7 +329,7 @@ export function DaySheet({
                     bbox={bbox}
                     onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                   />
                 )}
                 {walking ? (
@@ -309,7 +341,7 @@ export function DaySheet({
                     canEdit={canEdit}
                     onAdd={(poi, category) => void edits.add(selected.id, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 ) : (
@@ -326,7 +358,7 @@ export function DaySheet({
                     onUseAsLodging={async (dayId, poi) => (await edits.addLodging(poi, [dayId])) !== undefined}
                     onAdd={(dayId, poi, category) => void edits.add(dayId, poi, POI_STOP_KIND[category])}
                     onAddToVote={addToVote}
-                    onSaveToWishlist={(poi) => void writeAddItem(db, tripId, poi)}
+                    onSaveToWishlist={saveToWishlist}
                     onMarkers={onPoiMarkers}
                   />
                 )}
@@ -354,6 +386,7 @@ export function DaySheet({
             travelDay={isTravelDay(selected, dayRows)}
             onAddTransport={canEdit ? () => setAddingTransport(dayDefaults(stays ?? [], selected, tripData?.origin ?? null, tripData?.start_date ?? null)) : undefined}
             onOptimise={canEdit && selected.stops.filter((s) => !isPinned(s)).length >= 2 ? () => setOptimising(true) : undefined}
+            onSplitDrive={canSplit(selected.id) ? () => setSplittingDay(selected.id) : undefined}
             onMoveDay={(id, position) => void edits.moveDay(id, position)}
             onRemoveDay={(id) => {
               void edits.removeDay(id);
@@ -400,9 +433,9 @@ export function DaySheet({
     </>
   );
 
-  const overview = (
+  const tripContent = (
     <>
-      {!selected && days.length > 0 && (
+      {days.length > 0 && (
         <DayWarningsSection
           tripId={tripId}
           days={days}
@@ -422,20 +455,25 @@ export function DaySheet({
 
       {!selected && <OverviewHint dayCount={days.length} canEdit={canEdit} />}
 
-      {!selected && (
-        <PollsSection
-          key="polls-trip"
-          tripId={tripId}
-          dayId={null}
-          dayLabel=""
-          canEdit={canEdit}
-          tray={tray}
-          onMarkers={onPollMarkers}
-        />
-      )}
+      <PollsSection
+        key="polls-trip"
+        tripId={tripId}
+        dayId={null}
+        dayLabel=""
+        canEdit={canEdit}
+        tray={tray}
+        // While a day is open the day's own polls own the map markers.
+        onMarkers={selected ? ignoreMarkers : onPollMarkers}
+      />
 
-      {!selected && <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />}
+      <PrivateNoteSection key="note-trip" tripId={tripId} dayId={null} />
     </>
+  );
+
+  const tripSection = (
+    <TripSection tripId={tripId} warningCount={issues.length} open={tripOpen} onOpenChange={setTripOpen}>
+      {tripContent}
+    </TripSection>
   );
 
   return (
@@ -455,15 +493,18 @@ export function DaySheet({
 
       {expanded ? (
         <div className="day-sheet__columns">
-          <div className="day-sheet__list" data-scroll-root>{itinerary}</div>
+          <div className="day-sheet__list" data-scroll-root>
+            {selected && tripSection}
+            {itinerary}
+          </div>
           <section className="day-sheet__detail" aria-label={t("sheet.detail")}>
-            {selected ? openDay(selected) : overview}
+            {selected ? openDay(selected) : tripContent}
           </section>
         </div>
       ) : (
         <>
+          {tripSection}
           {itinerary}
-          {overview}
         </>
       )}
 
@@ -478,6 +519,7 @@ export function DaySheet({
           onClose={() => setOptimising(false)}
         />
       )}
+      {splittingDay && canSplit(splittingDay) && <SplitDriveSheet tripId={tripId} dayId={splittingDay} onClose={() => setSplittingDay(null)} />}
       {addingTransport && canEdit && <AddTransportSheet tripId={tripId} defaults={addingTransport} onClose={() => setAddingTransport(null)} />}
 
       {picker && canEdit && (() => {

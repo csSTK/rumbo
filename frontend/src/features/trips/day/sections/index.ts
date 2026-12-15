@@ -4,5 +4,5 @@ export { DayHeaderSection } from "./DayHeaderSection";
 export { DayParticipantsSection } from "./DayParticipantsSection";
 export { DayTransportSection } from "./DayTransportSection";
 export { DayWarningsSection } from "./DayWarningsSection";
-export { OverviewHint } from "./OverviewSection";
+export { OverviewHint, TripSection } from "./OverviewSection";
 export { PlaceToSleepSection } from "./PlaceToSleepSection";

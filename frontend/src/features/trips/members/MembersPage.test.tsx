@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../../app/router";
 import { db } from "../../../shared/offline/db";
+import { visitedQueryKey } from "../../visited/useVisited";
 
 vi.mock('../../map/LazyTripMap', () => ({ default: () => null }));
 
@@ -80,6 +81,10 @@ async function stubApi(
     if (key === "GET /api/auth/me") return Promise.resolve(Response.json(ME));
     if (key === `GET /api/trips/${TRIP_ID}/members`)
       return Promise.resolve(Response.json(members(myRole)));
+    if (key === `GET /api/trips/${TRIP_ID}/members/me`)
+      return Promise.resolve(Response.json({ role: myRole, count_in_visited: true }));
+    if (key === `PATCH /api/trips/${TRIP_ID}/members/me`)
+      return Promise.resolve(Response.json({ role: myRole, count_in_visited: false }));
     if (key === `POST /api/trips/${TRIP_ID}/members`)
       return Promise.resolve(
         Response.json(
@@ -105,6 +110,8 @@ async function stubApi(
           },
         ]),
       );
+    if (key === `GET /api/trips/${TRIP_ID}/invite-links`)
+      return Promise.resolve(Response.json([]));
     if (method === "PATCH" || method === "DELETE")
       return Promise.resolve(
         method === "DELETE"
@@ -430,5 +437,71 @@ describe("members screen on desktop", () => {
     await screen.findByRole("listitem", { name: /Bob/ });
     expect(document.querySelector(".members")).toHaveAttribute("data-layout", "phone");
     expect(document.querySelector(".members__back")).not.toBeNull();
+  });
+});
+
+describe("Where I've been switch", () => {
+  const ME_URL = `/api/trips/${TRIP_ID}/members/me`;
+  const NAME = "Count in Where I've been";
+
+  it("shows my current value and saves a switch-off, then refreshes the visited map", async () => {
+    const { calls } = await stubApi("owner");
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const user = userEvent.setup();
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    await waitFor(() => expect(toggle).toBeChecked());
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "PATCH", url: ME_URL, body: { count_in_visited: false } }),
+    );
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: visitedQueryKey })),
+    );
+  });
+
+  it("shows an unchecked switch when I left this trip out", async () => {
+    await stubApi("editor", {
+      [`GET ${ME_URL}`]: () => Response.json({ role: "editor", count_in_visited: false }),
+    });
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("lets a viewer use it", async () => {
+    const { calls } = await stubApi("viewer");
+    const user = userEvent.setup();
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "PATCH", url: ME_URL, body: { count_in_visited: false } }),
+    );
+  });
+
+  it("reverts and shows an error when saving fails", async () => {
+    await stubApi("owner", {
+      [`PATCH ${ME_URL}`]: err(500, "server_error", "Boom"),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it("is disabled offline with a needs-a-connection hint", async () => {
+    await stubApi("owner");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText("Needs a connection to change.")).toBeInTheDocument();
   });
 });

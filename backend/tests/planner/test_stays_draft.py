@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.planner.draft import run_draft
 from rumbo.planner.models import PlannerRun
+from rumbo.planner.price_level import price_tier
+from rumbo.planner.prompts import SYSTEM_PROMPT, user_turn
 from rumbo.planner.router import draft_ai
 from rumbo.planner.schemas import DraftProposal
 from rumbo.trips.models import Place
@@ -162,11 +164,76 @@ async def test_prompt_lists_existing_stays_and_asks_for_stays(  # type: ignore[n
     ).status_code == 201
     await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "more"})
     job = a.jobs[0]  # type: ignore[attr-defined]
-    assert job.trip.stays == [{"name": "Lisboa", "nights": 3}]
+    assert job.trip.stays == [{"name": "Lisboa", "nights": 3, "price_tier": price_tier("PT")}]
     assert "Lisboa" in job.trip.for_prompt()["stays"][0]["name"]
     from rumbo.planner.prompts import SYSTEM_PROMPT
 
     assert "stays" in SYSTEM_PROMPT and "nights" in SYSTEM_PROMPT
+
+
+async def _first_job(make_actor, places, db=None, home_country=None):  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    if home_country is not None:  # set before the run snapshots the trip
+        from rumbo.auth.models import User
+
+        user = (await db.execute(select(User))).scalars().one()
+        user.home_country = home_country
+        await db.commit()
+        assert user.home_country == home_country
+    a.app.dependency_overrides.pop(draft_ai)
+    await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    t = (await a.post("/api/trips", {"title": "P", "travel_style": "backpacking"})).json()["id"]
+    for place in places:
+        r = await a.post(f"/api/trips/{t}/stays", {"place_id": place, "nights": 2})
+        assert r.status_code == 201, r.text
+    r = await a.post(f"/api/trips/{t}/planner-runs", {"prompt": "more"})
+    assert r.status_code < 300, r.text
+    return a.jobs[0]  # type: ignore[attr-defined]
+
+
+async def test_prompt_stay_price_tier_inside_untrusted_block(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    tier = price_tier("PT")
+    assert tier is not None
+    job = await _first_job(make_actor, [await _cached(db_session, "Lisboa")])
+    turn = user_turn(job.trip.for_prompt(), "go")
+    inside = turn.split("<untrusted>")[1].split("</untrusted>")[0]
+    assert f'"price_tier":{tier}' in inside
+    assert "price_tier" not in turn.replace(inside, "")
+
+
+async def test_prompt_stay_without_known_country_has_no_price_tier(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    place = Place(
+        name="Nowhere",
+        location=(-30.0, 0.0),
+        country_code="ZZ",
+        timezone="UTC",
+        external_ref=f"osm:{uuid.uuid4()}",
+    )
+    db_session.add(place)
+    await db_session.commit()
+    job = await _first_job(make_actor, [str(place.id)])
+    assert job.trip.stays == [{"name": "Nowhere", "nights": 2}]
+    assert "price_tier" not in user_turn(job.trip.for_prompt(), "go")
+
+
+async def test_prompt_never_contains_home_country(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.planner.price_level import price_ratio
+
+    place = await _cached(db_session, "Lisboa")
+    job = await _first_job(make_actor, [place], db_session, "CH")
+    assert price_ratio("CH") is not None
+    turn = user_turn(job.trip.for_prompt(), "go")
+    assert "price_tier" in turn  # the tier of the stay is there, the home country is not
+    assert "CH" not in turn and str(price_ratio("CH")) not in turn
+    assert "home_country" not in turn and "CH" not in SYSTEM_PROMPT
+
+
+def test_system_prompt_explains_price_tier() -> None:
+    assert "price_tier" in SYSTEM_PROMPT and "cheapest" in SYSTEM_PROMPT
 
 
 async def test_reflow_schema_has_no_stays() -> None:

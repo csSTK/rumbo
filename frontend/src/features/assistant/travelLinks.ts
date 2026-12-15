@@ -24,7 +24,7 @@ export interface TravelQuery {
 }
 
 export interface TravelLink {
-  site: "google_flights" | "booking" | "google_hotels" | "trip_com" | "rome2rio" | "google_maps";
+  site: "google_flights" | "booking" | "google_hotels" | "trip_com" | "rome2rio" | "omio" | "flixbus" | "google_maps";
   labelKey: string;
   url: string;
 }
@@ -121,6 +121,37 @@ function ground(q: TravelQuery): TravelLink[] {
       : null;
   const maps = byCoords ?? `https://www.google.com/maps/dir/?${query({ api: "1", origin: from, destination: to, travelmode: "transit" })}`;
   return [link("rome2rio", rome2rio), link("google_maps", maps)];
+}
+
+/**
+ * Cheap ground-transport link set for one leg, in the order Rome2rio, Omio, FlixBus, Google Maps
+ * transit. URL formats (not verifiable live from here, rumbo-11y.244 tracks that):
+ * - Rome2rio: `https://www.rome2rio.com/map/<from>/<to>` (names percent-encoded, no date support)
+ * - Omio: `https://www.omio.com/?departure=<name>&arrival=<name>&departure_date=YYYY-MM-DD`
+ * - FlixBus: `https://shop.flixbus.com/search?departureCity=<name>&arrivalCity=<name>&rideDate=DD.MM.YYYY`
+ * - Google Maps: `transitUrl` with coordinates when both places have them, else names.
+ * https only; no affiliate, partner or tracking parameters. `[]` without both names; an invalid date is dropped.
+ */
+export function cheapTransportLinks(input: { from: TravelPlace; to: TravelPlace; date?: string }): TravelLink[] {
+  const base = ground({ kind: "train", from: input.from, to: input.to });
+  if (base.length === 0) return [];
+  const from = name(input.from) as string;
+  const to = name(input.to) as string;
+  const date = isoDate(input.date);
+  const omio: Record<string, string> = { departure: from, arrival: to };
+  const flix: Record<string, string> = { departureCity: from, arrivalCity: to };
+  if (date) {
+    omio.departure_date = date;
+    const [y, m, d] = date.split("-");
+    flix.rideDate = `${d}.${m}.${y}`;
+  }
+  const [rome2rio, maps] = base;
+  return [
+    rome2rio,
+    link("omio", `https://www.omio.com/?${query(omio)}`),
+    link("flixbus", `https://shop.flixbus.com/search?${query(flix)}`),
+    maps,
+  ];
 }
 
 /**

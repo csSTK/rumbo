@@ -35,6 +35,10 @@ export interface OutboxEntry {
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */
   conflict?: { row: SyncedRow | null }
+  /** Outbox keys that must be gone (acknowledged) before this entry is pushed: the server applies one push in table order, so a change that needs another table's change first waits for the next round. Set by writers that know the dependency (split-drive Undo). */
+  after?: string[]
+  /** A change of a row whose server version may move under it by our own earlier changes (a stop leaving a day clears its overnight stop, a deleted day closes up the positions): on `conflict` the push retries once against the server's version, but only when the server row differs from the row we based it on just in such columns (sync.ts onlyOurOwnChanges); anything else stays a conflict for the user. Set only by writers that know the change is theirs. */
+  rebaseOnConflict?: boolean
   /** Consecutive pushes of this entry the server answered with a 4xx. Reset by a new edit. */
   failures?: number
   /** Set after repeated 4xx: held back from pushes (like a conflict) until the row is edited again. */

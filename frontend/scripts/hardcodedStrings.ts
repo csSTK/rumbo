@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 /**
  * Shared check for "no hard-coded user-visible strings" in the translated folders.
  *
- * `findHardcodedStrings(dirs, allow?)` walks the given directories (paths relative to `frontend/`,
+ * `findHardcodedStrings(dirs, allow?)` walks the given directories or single .ts/.tsx files (paths relative to `frontend/`,
  * e.g. 'src/features/home'), reads every non-test .ts and .tsx file and returns one `file:line: text` entry
  * per finding; a test asserts the result is `[]`. It flags
  *   (a) JSX text nodes with 3+ consecutive letters (single- and multi-line), and
@@ -21,8 +21,11 @@ import { join } from 'node:path'
  * i18n keys, class names and ids pass; calls like t(a ? 'x.y' : 'x.z') and attribute expressions are skipped.
  * testUtil.ts and test seed helpers (testSeed.ts, *TestSeed.ts) and INTERNAL_ERRORS (invariant messages never rendered)
  * are skipped.
- * Known limits: template-literal copy (new Error(`Failed ${x}`)), `cond && 'Text'`, lowercase single words and
- * words under 3 letters ("OK") are not detected; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
+ * Also flagged: the static parts of a template literal handed to those sinks (new Error(`Failed ${x}`), reported with `{}` for
+ * each hole), `cond && 'Text'` in JSX children, and ternary literals in a callback body inside a JSX child
+ * ({list.map((x) => x.ok ? 'Good thing' : 'Bad')}); a plain call argument (fmt(a ? 'x y' : 'z')) stays skipped.
+ * Known limits: template literals outside those sinks (and in JSX children), literals in a block-bodied callback,
+ * lowercase single words and words under 3 letters ("OK") are not detected; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
  * `=>`, `;`, `&&`, `||`, a call like `fn(` or an assignment is treated as code; a lowercase "key:" directly before a
  * tag is treated as an object key. Use it from your own test, e.g.
  * `expect(findHardcodedStrings(['src/features/home'])).toEqual([])`
@@ -59,12 +62,16 @@ const INTERNAL_ERRORS = [
   "A lodging needs at least one day.",
 ]
 
+const SKIPPED_FILE = /\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/
+
 function sourceFiles(dir: string): string[] {
+  // A single file (src/shared/money.ts) is scanned as itself; a missing path still throws.
+  if (statSync(dir).isFile()) return /\.tsx?$/.test(dir) && !SKIPPED_FILE.test(basename(dir)) ? [dir] : []
   const files: string[] = []
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) files.push(...sourceFiles(path))
-    else if (/\.tsx?$/.test(name) && !/\.(?:test|d)\.tsx?$|^testUtil\.tsx?$|^(?:testSeed|\w+TestSeed)\.tsx?$/.test(name)) files.push(path)
+    else if (/\.tsx?$/.test(name) && !SKIPPED_FILE.test(name)) files.push(path)
   }
   return files
 }
@@ -127,11 +134,13 @@ function scanTernaries(source: string): { line: number; text: string }[] {
   const code = blank(source)
   const opens = matchingOpeners(code)
   const found: { line: number; text: string }[] = []
-  for (const m of text.matchAll(new RegExp(String.raw`(?:\?\?|\|\||[?:])\s*${STR}`, 'g'))) {
+  for (const m of text.matchAll(new RegExp(String.raw`(?:\?\?|\|\||&&|[?:])\s*${STR}`, 'g'))) {
     const value = m[1] ?? m[2] ?? ''
     if (!COPY.test(value)) continue
     const open = enclosingBrace(m.index, opens)
-    if (open < 0 || insideCall(code, open, m.index)) continue
+    if (open < 0) continue
+    const call = openCall(code, open, m.index)
+    if (call >= 0 && !code.slice(call, m.index).includes('=>')) continue // plain call argument; a callback body still counts
     if (!closesJsxExpression(code, open) && !copyAttribute(code, open)) continue
     found.push({ line: lineOf(source, m.index), text: value })
   }
@@ -150,27 +159,37 @@ function enclosingBrace(pos: number, opens: Map<number, number>): number {
   return best
 }
 
-/** True when an unmatched "(" sits between the brace and `pos` (the literal is a call argument). */
-function insideCall(code: string, open: number, pos: number): boolean {
+/** "(" right after an identifier, ")" or "]" opens a call; after "=>", an operator or "(" it only groups. */
+function isCallParen(code: string, index: number): boolean {
+  let i = index - 1
+  while (i >= 0 && /\s/.test(code[i])) i--
+  return i >= 0 && /[\w$)\]]/.test(code[i])
+}
+
+/** Index of the innermost unmatched call "(" between the brace and `pos` (the literal is inside that call), else -1. */
+function openCall(code: string, open: number, pos: number): number {
   let depth = 0
   for (let i = pos - 1; i > open; i--) {
     if (code[i] === ')') depth++
     else if (code[i] === '(') {
-      if (depth === 0) return true
-      depth--
+      if (depth > 0) depth--
+      else if (isCallParen(code, i)) return i // grouping parens "=> (a ? 'x' : 'y')" are looked through
     }
   }
-  return false
+  return -1
 }
+
+const TEMPLATE = String.raw`\`((?:[^\`\\]|\\[\s\S])*)\``
+const STR_OR_TEMPLATE = String.raw`(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|${TEMPLATE})`
 
 const SINK_KEYS = 'label|title|message|hint|text|description|placeholder|heading|subtitle|caption|tooltip|error'
 const SINKS: RegExp[] = [
   // apiErrorFromResponse(response, path, 'fallback shown to the user')
-  new RegExp(String.raw`\bapiErrorFromResponse\(\s*[^,()]+,\s*[^,()]+,\s*${STR}`, 'g'),
+  new RegExp(String.raw`\bapiErrorFromResponse\(\s*[^,()]+,\s*[^,()]+,\s*${STR_OR_TEMPLATE}`, 'g'),
   // new Error('message') shown to the user
-  new RegExp(String.raw`\bnew \w*Error\(\s*${STR}`, 'g'),
+  new RegExp(String.raw`\bnew \w*Error\(\s*${STR_OR_TEMPLATE}`, 'g'),
   // { label: 'Copy', title: 'Copy' } object values
-  new RegExp(String.raw`\b(?:${SINK_KEYS}):\s*${STR}`, 'g'),
+  new RegExp(String.raw`\b(?:${SINK_KEYS}):\s*${STR_OR_TEMPLATE}`, 'g'),
 ]
 
 /** String literals handed to user-facing sinks in .ts/.tsx code (error fallbacks, thrown messages, label/text values). */
@@ -179,7 +198,7 @@ function scanSinks(source: string): { line: number; text: string }[] {
   const found: { line: number; text: string }[] = []
   for (const re of SINKS) {
     for (const m of text.matchAll(re)) {
-      const value = m[1] ?? m[2] ?? ''
+      const value = m[1] ?? m[2] ?? (m[3] ?? '').replace(/\$\{[^}]*\}/g, '{}')
       if (COPY.test(value)) found.push({ line: lineOf(source, m.index), text: value })
     }
   }

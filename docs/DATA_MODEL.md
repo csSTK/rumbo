@@ -52,8 +52,11 @@ User ─< ChatSession >── Trip
 | locale | text | `de`, `en` |
 | theme | text | `system` (default), `light`, `dark` |
 | inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
+| home_country | char(2), nullable | optional private home country (uppercase alpha-2, CHECK, migration 0076) for the price comparison on the budget page; never in member lists, sync, the share page, exports or AI |
 
 Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
+
+Price levels are not stored in the database: the bundled `planner/price_levels.json` (refreshed by hand) gives the tier per country, so stays and drafts carry no price columns.
 
 ### UserAiSettings
 | Field | Type | Notes |
@@ -114,6 +117,8 @@ For the user's own usage view and the daily limits. Deleted after 90 days.
 | --- | --- | --- |
 | trip_id, user_id | uuid | composite PK |
 | role | enum | `owner`, `editor`, `viewer` |
+| joined_via_link_id | uuid, nullable | FK `trip_invite_links`, SET NULL (migration 0071); the group invite link the member joined through. Owners see it in the link list only; never in sync membership payloads, snapshots, clones or the share page |
+| count_in_visited | boolean | NOT NULL, default true (migration 0072). The member's own Where I've been switch: when false, this trip's places, countries, days and stats are left out of their `/me/visited` result. Read and written only through `GET`/`PATCH /trips/{id}/members/me` (any role, own row only); never in the member list or in the sync memberships, so other members never see it |
 
 MVP: one owner and optional editors/viewers. Per-person date ranges come later (group travel).
 
@@ -144,6 +149,23 @@ Unique pending invite per `(trip_id, email)` (partial unique index where `status
 | include_wishlist | boolean, NOT NULL, default false | owner opt-in (migration 0052, existing links off): share-link copies (`POST /api/shared/{token}/copy`) take the live wishlist items only when true; never in the public view; PATCH (`set_link_options`) toggles it and keeps the token |
 
 Public view (`/api/shared/{token}`) exposes only title, dates, travel style, days, stops (kind, times, place name and coordinates) and computed route lines. With `include_origin` on it also exposes the trip origin (name and coordinates) and its origin legs. The wishlist is never in the public view, whatever the flags.
+
+### TripInviteLink (`trip_invite_links`)
+Group 'join this trip' link (migration 0071). Owners only; never synced.
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | uuid | |
+| trip_id | uuid | FK trips, cascade |
+| role | enum | `editor` or `viewer` (CHECK); never `owner` |
+| token_hash | string(64), unique | SHA-256 of the random token (`hash_token`); the token is shown once on create and rotate, never stored |
+| created_by_user_id | uuid, nullable | FK users, set null |
+| expires_at | timestamptz | chosen at creation: 1, 7 (default), 14 or 30 days |
+| max_uses | integer | 1..100 (CHECK); the API defaults to 20 |
+| use_count | integer | 0..max_uses (CHECK); counts joins that added a member, not repeat joins |
+| revoked_at | timestamptz, nullable | set by revoke; rotate keeps the row and replaces `token_hash` |
+| created_at / updated_at | timestamptz | |
+
+Partial unique index `uq_trip_invite_links_one_active` on `(trip_id, role)` where `revoked_at IS NULL`: one active link per trip and role. An expired or used-up link that is not revoked does not block a new one. A link is usable when it is not revoked, not expired, not used up and the trip is alive; every other token gets the same 404 `invite_link_invalid`. Joins lock the trip row, then the link row, so `use_count` never exceeds `max_uses` and the link-join cap (50 members, 409 `trip_full`) holds under concurrency. A removed member may rejoin while the link is valid.
 
 ### CalendarFeed (`calendar_feeds`)
 | Field | Type | Notes |
@@ -219,6 +241,7 @@ Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip
 | category | text, nullable | campsite, hostel, viewpoint, charger, ... |
 | external_ref | text, nullable | e.g. `osm:node/123`, unique when set |
 | opening_hours | text, nullable | OSM `opening_hours` syntax, for "closed that day" checks |
+| opening_hours_checked_at | timestamptz, nullable | server-owned: when the opening-hours fill last looked this place up without hours (NULL = never); partial index `ix_places_opening_hours_missing` on it where `opening_hours IS NULL`; not in sync rows, not copied by snapshots or clones |
 | price_hint_minor + currency | int + char(3), nullable | backpacker budget hints |
 | bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat | float, nullable | geocoder bounding box of an area place (a city); all four set or all NULL (CHECK: ranges, min_lat < max_lat; min_lon > max_lon means the box crosses the antimeridian (Fiji, Chukotka) and spans east over ±180°, at most 180° wide; min_lon = max_lon is rejected); API and sync expose `bbox` = `[min_lon, min_lat, max_lon, max_lat]` or null; invalid provider boxes are dropped |
 
@@ -470,7 +493,7 @@ Also `version` and `deleted_at` (SyncMixin). One row per booking, overwritten on
 | id | uuid | |
 | user_id | uuid | FK users, cascade |
 | trip_id | uuid, nullable | FK trips, cascade |
-| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up`, `document_expiring`, `poll_closed`, `trip_invite` (CHECK) |
+| kind | enum | `transport_delay`, `transport_cancelled`, `platform_change`, `connection_at_risk`, `booking_imported`, `settle_up`, `document_expiring`, `poll_closed`, `trip_invite`, `member_joined` (CHECK) |
 | payload | jsonb | ids and values needed to render it, default `{}` |
 | read_at | timestamptz, nullable | |
 | pushed_at | timestamptz, nullable | when Web Push was sent |
@@ -498,7 +521,7 @@ Online only, never synced. A user can have one subscription per device.
 | --- | --- | --- |
 | id | uuid | |
 | user_id | uuid | FK users, cascade |
-| kind_group | text | `train_status` (transport_delay, transport_cancelled, platform_change, connection_at_risk), `booking_import`, `settle_up`, `document_expiry`, `poll_closed`, `trip_invite` (CHECK); unique with `user_id` |
+| kind_group | text | `train_status` (transport_delay, transport_cancelled, platform_change, connection_at_risk), `booking_import`, `settle_up`, `document_expiry`, `poll_closed`, `trip_invite` (also `member_joined`) (CHECK); unique with `user_id` |
 | created_at / updated_at | timestamptz | |
 
 Only muted groups are stored; no row means push is on. A muted kind still creates the in-app Notification; the delivery job marks it handled (`pushed_at` set, no retry) without sending. API: `GET/PUT /api/notifications/preferences` (PUT changes only the listed groups). Online only, never synced.
@@ -665,6 +688,19 @@ Low-emission zones and limited-traffic zones from OSM, cached per 1-degree cell 
 | cell | varchar(16) | PK; `lon:lat` of the cell's south-west corner |
 | fetched_at | timestamptz | |
 | failed | boolean | default false; a failed fetch is a negative cache entry |
+
+### Visited cache (`visited_cache`)
+
+One computed Where I've been result per user (migration 0072; model in `visited/models.py`). Not trip data: no sync columns, never synced, exported or sent to AI.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| user_id | uuid | PK, FK users ON DELETE CASCADE |
+| fingerprint | text | the inputs the payload was computed from: today, my switches and counted trips, per table row count, summed `version` and max `updated_at` |
+| payload | JSONB | the `/api/me/visited` result (stats, years, countries, places, trips) |
+| computed_at | timestamptz | |
+
+`GET /api/me/visited` returns the stored payload while the fingerprint matches, and otherwise recomputes and upserts the row. The device keeps its own copy in Dexie meta (`visited`) for offline reading.
 
 ## Offline and sync
 
