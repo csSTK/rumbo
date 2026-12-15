@@ -104,3 +104,16 @@ test('documents: an offline copy opens without the network', async ({ page, api,
   await expect(page.getByRole('dialog', { name: 'Passport Ada' }).getByRole('img')).toBeVisible()
   expect(fileRequests).toBe(1)
 })
+
+test('documents: the back link at the top returns to settings', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/documents', { body: [] })
+  api.mock('GET', '/api/trips', { body: [] })
+  await page.goto('/documents')
+  await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible()
+  const back = page.getByRole('link', { name: 'Back', exact: true })
+  await expect(back).toBeVisible()
+  await back.click()
+  await expect(page).toHaveURL(/\/settings$/)
+})
