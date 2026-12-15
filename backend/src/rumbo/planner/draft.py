@@ -54,6 +54,7 @@ from rumbo.planner import service as planner_service
 from rumbo.planner import transport as tr
 from rumbo.planner.draft_schemas import LlmDraft, LlmStayDraft
 from rumbo.planner.plausibility import Destination, check_place
+from rumbo.planner.price_level import price_tier
 from rumbo.planner.prompts import (
     OPENING_HOURS_CODES,
     SYSTEM_PROMPT,
@@ -122,8 +123,8 @@ class TripSnapshot:
     # place (see `load_destination`); the name is provider data, so it only travels inside
     # <untrusted>.
     destination: dict[str, Any] | None = None
-    # [{name, nights}] of the trip's live stays in order (see `load_stays`); same provider-data
-    # caveat as the destination.
+    # [{name, nights, price_tier (omitted when unknown)}] of the trip's live stays in order (see
+    # `load_stays`); same provider-data caveat as the destination.
     stays: list[dict[str, Any]] | None = None
     # {name, country_code, longitude, latitude} of the trip origin (home) place; same caveat
     origin: dict[str, Any] | None = None
@@ -249,13 +250,13 @@ async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | Non
         return None
     lon, lat = place.location
     out: dict[str, Any] = {"name": place.name, "longitude": lon, "latitude": lat}
-    country = _known_country(place)
+    country = known_country(place)
     if country is not None:
         out["country_code"] = country
     return out
 
 
-def _known_country(place: Place) -> str | None:
+def known_country(place: Place) -> str | None:
     """The stored ISO alpha-2 country when valid, else the country of the place's point; None
     when neither resolves (placeholder 'ZZ', empty or malformed code, open sea)."""
     stored = normalize_country(place.country_code)
@@ -269,13 +270,20 @@ async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | Non
     """The trip's live stays as prompt data (name of the place, nights), or None when none."""
     rows = (
         await db.execute(
-            select(Place.name, Stay.nights)
+            select(Place, Stay.nights)
             .join(Place, Place.id == Stay.place_id)
             .where(Stay.trip_id == trip.id, Stay.deleted_at.is_(None))
             .order_by(Stay.position)
         )
     ).all()
-    return [{"name": name, "nights": nights} for name, nights in rows] or None
+    out: list[dict[str, Any]] = []
+    for place, nights in rows:
+        stay: dict[str, Any] = {"name": place.name, "nights": nights}
+        tier = price_tier(known_country(place))
+        if tier is not None:  # closed int 1..4; omitted when the country has no data
+            stay["price_tier"] = tier
+        out.append(stay)
+    return out or None
 
 
 @dataclass(frozen=True)

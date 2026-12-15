@@ -1,0 +1,43 @@
+{
+  "title": "L’essentiel",
+  "back": "Retour au voyage",
+  "menu": "L’essentiel",
+  "empty": "Ajoute un séjour pour voir l’essentiel",
+  "loading": "Chargement de l’essentiel",
+  "newTab": "(s’ouvre dans un nouvel onglet)",
+  "noData": "Pas encore de données",
+  "plugs": "Prises",
+  "voltage": "Tension",
+  "voltageValue": "{{volts}} V",
+  "emergency": "Urgences",
+  "emergencyKind": {
+    "general": "Général",
+    "police": "Police",
+    "ambulance": "Ambulance",
+    "fire": "Pompiers"
+  },
+  "emergencyCall": "Appeler {{kind}} {{number}}",
+  "driving": "Conduite",
+  "drivingSide": {
+    "left": "À gauche",
+    "right": "À droite"
+  },
+  "currency": "Monnaie",
+  "tipping": "Pourboire",
+  "tippingNorm": {
+    "none": "Pas attendu",
+    "round_up": "Arrondir l’addition",
+    "5_10": "Environ 5 à 10 %",
+    "10_15": "Environ 10 à 15 %",
+    "15_20": "Environ 15 à 20 %"
+  },
+  "priceLevel": "Niveau des prix",
+  "priceTier": "Niveau des prix {{n}} sur 4",
+  "asOf": "Au {{date}}",
+  "advice": "Conseils officiels aux voyageurs",
+  "footer": {
+    "priceData": "Niveaux des prix : {{attribution}}, indicateur {{indicator}} (rapport entre le facteur de conversion PPA et le taux de change du marché), données de {{years}}.",
+    "source": "Source des données de la Banque mondiale",
+    "guide": "Ces informations de base sont indicatives, pas officielles. Consulte les conseils officiels aux voyageurs avant de partir."
+  }
+}

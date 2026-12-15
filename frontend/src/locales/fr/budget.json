@@ -121,5 +121,11 @@
     "noteEv": "Estimation de la recharge",
     "pendingPrice": "L’estimation apparaît après la prochaine synchronisation, une fois le prix converti.",
     "noRoutes": "L’estimation apparaît une fois les itinéraires entre tes étapes calculés."
+  },
+  "priceHints": {
+    "title": "Niveau des prix",
+    "percentOfHome": "Ici, les prix sont d’environ {{percent}} % de ceux de chez toi",
+    "setHome": "Choisis ton pays d’origine",
+    "noData": "Pas de données de prix"
   }
 }

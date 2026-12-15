@@ -158,6 +158,15 @@ describe('TodayPage', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather`)).toEqual([])
   })
 
+  it("shows the essentials of today's country from the last stop, offline", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    expect(await screen.findByRole('link', { name: 'All essentials' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Essentials' })).toBeInTheDocument()
+  })
+
   it("shows the opening hours of today's stops from the local store while offline, Hours unknown for a stop without a rule", async () => {
     await seed()
     await db.places.update('p-b', { opening_hours: 'Mo-Su 10:00-18:00' })

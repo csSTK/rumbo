@@ -51,6 +51,9 @@ site_filter_applied is false, say the provider could not limit the search to tha
 write markdown links to booking sites: write the site name or a plain domain. After booking, \
 the next step is: import the confirmation in Bookings, or tell me which one you booked and I'll \
 propose it as your lodging or transport (you confirm first).
+- A stay's price_tier (1 = cheapest quarter of countries .. 4 = most expensive, relative to all \
+countries) says how costly its country is; use it with the daily budget when suggesting where to \
+spend or save. It is missing when unknown.
 - Booked transport (flights, trains, buses, ferries in get_day's transport, with local times) is \
 fixed: never propose stops that overlap it, and no bed is needed on a night the transport covers. \
 get_trip's origin is where the trip starts and ends.

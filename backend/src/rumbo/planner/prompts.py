@@ -21,7 +21,9 @@ city trip, or when the request asks for nights in one place), list them in order
 name, location_hint (a searchable place text like for stops) and nights (1 to 60). The days \
 belong to the stays in order, so the nights of all stays must add up to the number of days. \
 Leave stays empty for a trip that moves on every day. The trip data may already list stays \
-(name, nights); plan the new days as stays of their own, not inside those.
+(name, nights, price_tier); plan the new days as stays of their own, not inside those. \
+price_tier (1 = cheapest quarter of countries .. 4 = most expensive, relative to all countries) \
+says how costly a stay's country is: weigh it against the daily budget, when present.
 - lodgings (optional, inside a stay): where to sleep, each with name, location_hint (a \
 searchable place text such as "Hotel Rossio, Lisbon"), first_night and last_night (0-based \
 nights of that stay, inclusive; they must lie inside the stay and never share a night). Add \

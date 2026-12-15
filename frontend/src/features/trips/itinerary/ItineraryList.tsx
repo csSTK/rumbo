@@ -6,7 +6,7 @@ import type { TransportRow } from "../../bookings/transport";
 import { rowLabel } from "../day/DayTransport";
 import { PlusIcon } from "../day/icons";
 import type { LodgingPickerMode } from "../day/LodgingPicker";
-import { gapDefaults, type TransportDefaults } from "../day/transportDefaults";
+import { dateOfPosition, gapDefaults, type TransportDefaults } from "../day/transportDefaults";
 import type { useDayEdits } from "../day/useDayEdits";
 import { computeReadiness, gapBounds, gapRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
@@ -135,8 +135,11 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     const { from, to } = gapBounds(stays, next);
     // Without an origin there is no transfer before the first stay or after the last one (as computeReadiness has no gap).
     if (!origin && (from === null || to === null)) return null;
+    // City and backpacking trips offer cheap-transport links between two stays (not to or from the origin), dated on the next stay's first day.
+    const betweenStays = from !== null && to !== null && (travelStyle === "city_trip" || travelStyle === "backpacking");
     return (
       <TransferBar
+        cheapTransport={betweenStays ? { date: dateOfPosition(startDate, to) } : undefined}
         items={transferItems(gapRows(days, transport ?? new Map(), from, to), days, startDate)}
         defaults={gapDefaults(stays, next, origin, startDate)}
         canEdit={canEdit}

@@ -172,6 +172,17 @@ The container is `rtuszik/photon-docker`, pinned to a version tag in `docker-com
 
 City trips can plan public-transport legs through a MOTIS 2 API. It is off until you set `TRANSIT_CONTACT` to an email address or an http(s) URL where the operator can be reached; it is sent in the `User-Agent` (`Rumbo/<version> (<contact>)`). `TRANSIT_URL` defaults to the public Transitous instance (`https://api.transitous.org`), a community service for non-commercial open-source use and light load: check its terms before enabling, or point `TRANSIT_URL` at your own MOTIS. `TRANSIT_TIMEOUT` (default 10 s) caps each request, and `TRANSIT_SOURCES_URL` (default `https://transitous.org/sources`) is the data-source page for attribution. To keep the load light, plans are loaded only when a user asks for one, cached on the server per leg and 5-minute slot for 15 minutes, limited per user (`TRANSIT_RATE_LIMIT`, default 10 per minute) and capped for the whole instance (`TRANSIT_DAILY_LIMIT`, default 600 upstream requests per 24 h, below Transitous' 720 guidance). Without `TRANSIT_CONTACT` the app still offers the 'Take transit' Google Maps link on every city-trip leg.
 
+## Price levels data (refresh by hand)
+
+The price level per country (World Bank indicator PA.NUS.PPPC.RF, CC BY 4.0) is bundled in the repository, so the app never fetches it at runtime. To refresh it, run this from `backend/` (it takes no arguments and needs internet access to the World Bank API):
+
+```bash
+cd backend
+uv run python scripts/refresh_price_levels.py
+```
+
+The script reads one pinned WDI archive version (`SOURCE_VERSION` in the script, currently 202512; change it there first to move to a newer version), keeps real countries with their latest year, computes the quartile cut points and writes the same JSON to `backend/src/rumbo/planner/price_levels.json` and `frontend/src/shared/priceLevel/priceLevels.json`. It prints the number of countries written. It does not touch the database. Each run sets a new `generated` date, so the diff always shows that line. Review the diff and commit both files together: the two copies must stay byte-identical, and a frontend test checks it. The country basics table is a hand-edited bundled file and is not refreshed by this script.
+
 ## Native apps
 
 The same web app also runs as an Android and an iOS app, built with [Capacitor](https://capacitorjs.com/). The native shell asks for your Rumbo server on the first start (`https://` only; plain `http` only for `localhost` and, on Android, `10.0.2.2`, and only in debug builds) and then runs the app from that server. Over the installed PWA the apps add:

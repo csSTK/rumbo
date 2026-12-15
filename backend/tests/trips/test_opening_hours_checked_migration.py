@@ -43,7 +43,7 @@ def test_opening_hours_checked_at_migration_adds_column_and_index_and_downgrades
         "ST_GeogFromText('SRID=4326;POINT(-9.14 38.72)'), 'PT', 'Europe/Lisbon')"
     )
 
-    command.upgrade(config, "head")
+    command.upgrade(config, "0075")
 
     assert run(column_sql) == ["YES:-"]
     # _run renders NULL as "None".
@@ -52,7 +52,7 @@ def test_opening_hours_checked_at_migration_adds_column_and_index_and_downgrades
     assert len(indexes) == 1
     assert "WHERE (opening_hours IS NULL)" in indexes[0]
 
-    command.downgrade(config, "-1")
+    command.downgrade(config, "0074")
 
     assert run(column_sql) == []
     assert run(index_sql) == []

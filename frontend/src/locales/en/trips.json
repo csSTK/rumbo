@@ -192,5 +192,8 @@
     "afterSync": "The estimate in the trip currency appears after the next sync.",
     "syncFirst": "This trip has not been synced yet. Connect to the internet, then add the fuel cost.",
     "titleEv": "Charging cost"
+  },
+  "priceLevel": {
+    "label": "Price level: {{n}} of 4"
   }
 }

@@ -1268,6 +1268,11 @@ button.participants__chip:focus-visible {
   box-shadow: var(--shadow-focus);
 }
 
+.leg-connector__cheap {
+  flex-basis: 100%;
+  padding-bottom: var(--space-3);
+}
+
 .stop-row__hours {
   flex: 1 0 100%;
   /* Under the stop text: row padding, tile and its gap; editors also have a grip first. */

@@ -469,5 +469,10 @@
     "startVote": "Iniciar una votación",
     "label": "Más para este día",
     "exportGpx": "Exportar este día como GPX"
+  },
+  "cheap": {
+    "title": "Buscar transporte barato",
+    "label": "Transporte barato de {{from}} a {{to}}",
+    "newTab": "(se abre en una pestaña nueva)"
   }
 }

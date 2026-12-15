@@ -152,10 +152,9 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
             if nums
             else "no days"
         )
-        lines.append(
-            f"{first}{n}. {untrusted(stay['place'])}: {stay['nights']} nights "
-            f"(id {stay['id']}, {span})"
-        )
+        tier = f" (price_tier {stay['price_tier']})" if "price_tier" in stay else ""
+        place_text = untrusted(f"{stay['place'] or ''}{tier}" if tier else stay["place"])
+        lines.append(f"{first}{n}. {place_text}: {stay['nights']} nights (id {stay['id']}, {span})")
     absent = await absent_names_by_day(db, trip.id, list(day_by_id))
     for d in days:
         if names := absent.get(d.id):

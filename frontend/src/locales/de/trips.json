@@ -192,5 +192,8 @@
     "afterSync": "Die Schätzung in der Reisewährung erscheint nach der nächsten Synchronisierung.",
     "syncFirst": "Diese Reise wurde noch nicht synchronisiert. Geh online und trag die Spritkosten danach ein.",
     "titleEv": "Ladekosten"
+  },
+  "priceLevel": {
+    "label": "Preisniveau: {{n}} von 4"
   }
 }
