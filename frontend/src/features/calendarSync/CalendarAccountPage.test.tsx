@@ -144,7 +144,10 @@ describe('CalendarAccountPage', () => {
     serve({ ...CALDAV, status: 'reconnect_needed' })
     await renderPage()
     expect(await screen.findByText('Needs to be reconnected')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reconnect with a new app password' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconnect with a new app password' }))
+    expect(screen.getByLabelText('Server URL')).toBeInTheDocument()
+    // Reconnecting keeps the provider: switching to Google needs a disconnect first.
+    expect(screen.queryByRole('button', { name: 'Connect Google' })).not.toBeInTheDocument()
   })
 
   it('offers Reconnect for a Google account that needs it and starts the consent again', async () => {

@@ -81,7 +81,7 @@ function AccountView({ account, online }: { account: CalendarAccount; online: bo
       {connected && <ConnectedCard account={account} online={online} onReconnectCaldav={() => setReconnectCaldav(true)} />}
       {(!connected || (needsReconnect && account.provider === 'caldav' && reconnectCaldav)) && (
         <>
-          {account.providers_available.includes('google') && <GoogleCard online={online} />}
+          {!connected && account.providers_available.includes('google') && <GoogleCard online={online} />}
           <CaldavCard online={online} />
         </>
       )}

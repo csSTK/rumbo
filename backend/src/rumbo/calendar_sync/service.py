@@ -65,11 +65,63 @@ def status_view(
     )
 
 
-async def _require_free(db: AsyncSession, user_id: uuid.UUID) -> None:
-    if await get_account(db, user_id) is not None:
-        raise _error(
-            status.HTTP_409_CONFLICT, "calendar_account_exists", "A calendar is already connected"
+def _account_exists() -> CodedHTTPException:
+    return _error(
+        status.HTTP_409_CONFLICT, "calendar_account_exists", "A calendar is already connected"
+    )
+
+
+async def _require_connectable(db: AsyncSession, user_id: uuid.UUID, provider: str) -> None:
+    """409 unless nothing is connected, or the connected account of this provider needs to be
+    reconnected."""
+    account = await get_account(db, user_id)
+    if account is not None and not (
+        account.status == "reconnect_needed" and account.provider == provider
+    ):
+        raise _account_exists()
+
+
+async def _store_account(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    provider: str,
+    hint: str,
+    credentials: str,
+    caldav_url: str | None = None,
+) -> CalendarAccount | None:
+    """Create the account, or renew the credentials of the same account when it needs
+    reconnecting (its trip links and event map stay valid). None when another account, or one
+    that still works, is connected."""
+    account = await db.scalar(
+        select(CalendarAccount)
+        .where(CalendarAccount.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if account is None:
+        account = CalendarAccount(
+            user_id=user_id,
+            provider=provider,
+            credentials_encrypted=credentials,
+            hint=hint,
+            caldav_url=caldav_url,
         )
+        db.add(account)
+    elif (account.status, account.provider, account.hint) == ("reconnect_needed", provider, hint):
+        account.credentials_encrypted = credentials
+        account.caldav_url = caldav_url
+        account.status = "active"
+        account.failure_count = 0
+        account.next_allowed_at = None
+    else:
+        await db.rollback()
+        return None
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return None
+    return account
 
 
 # -- Google OAuth ------------------------------------------------------------------------
@@ -84,7 +136,7 @@ async def start_google(
             "calendar_provider_unavailable",
             "Google Calendar is not available on this server",
         )
-    await _require_free(db, user_id)
+    await _require_connectable(db, user_id, "google")
     now = datetime.now(UTC)
     # Expired and spent states are dead weight; drop them with this user's next start.
     await db.execute(
@@ -156,7 +208,9 @@ async def finish_google(
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_state", "The connect link is not valid")
     if error is not None or not code:
         return RESULT_DENIED
-    if await get_account(db, user_id) is not None:
+    try:
+        await _require_connectable(db, user_id, "google")
+    except CodedHTTPException:
         return RESULT_ALREADY_CONNECTED
     try:
         verifier = get_cipher().decrypt(verifier_token)
@@ -173,20 +227,10 @@ async def finish_google(
         return RESULT_FAILED
     finally:
         await provider.aclose()
-    db.add(
-        CalendarAccount(
-            user_id=user_id,
-            provider="google",
-            credentials_encrypted=accounts.encrypt_google_tokens(tokens),
-            hint=hint,
-        )
+    account = await _store_account(
+        db, user_id, "google", hint, accounts.encrypt_google_tokens(tokens)
     )
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        return RESULT_ALREADY_CONNECTED
-    return RESULT_CONNECTED
+    return RESULT_CONNECTED if account is not None else RESULT_ALREADY_CONNECTED
 
 
 async def _google_hint(provider: CalendarProvider) -> str:
@@ -204,7 +248,7 @@ async def _google_hint(provider: CalendarProvider) -> str:
 async def connect_caldav(
     db: AsyncSession, user_id: uuid.UUID, body: CalDavConnectIn, providers: CalendarProviders
 ) -> CalendarAccount:
-    await _require_free(db, user_id)
+    await _require_connectable(db, user_id, "caldav")
     try:
         url = await validate_caldav_url(body.url)
     except UnsafeCalendarUrl:
@@ -238,21 +282,16 @@ async def connect_caldav(
         ) from None
     finally:
         await provider.aclose()
-    account = CalendarAccount(
-        user_id=user_id,
-        provider="caldav",
-        credentials_encrypted=accounts.encrypt_caldav_credentials(username, password),
-        hint=accounts.caldav_hint(url, username),
-        caldav_url=url,
+    account = await _store_account(
+        db,
+        user_id,
+        "caldav",
+        accounts.caldav_hint(url, username),
+        accounts.encrypt_caldav_credentials(username, password),
+        url,
     )
-    db.add(account)
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        raise _error(
-            status.HTTP_409_CONFLICT, "calendar_account_exists", "A calendar is already connected"
-        ) from None
+    if account is None:
+        raise _account_exists()
     return account
 
 

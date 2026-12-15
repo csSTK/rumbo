@@ -268,6 +268,63 @@ async def test_second_connect_is_409(make_actor, fake_providers) -> None:
     assert r.status_code == 409
 
 
+async def _needs_reconnect(db) -> uuid.UUID:  # type: ignore[no-untyped-def]
+    await db.execute(
+        update(CalendarAccount).values(
+            status="reconnect_needed", failure_count=3, next_allowed_at=datetime.now(UTC)
+        )
+    )
+    await db.commit()
+    [account] = await _accounts(db)
+    return account.id
+
+
+async def test_caldav_reconnect_renews_the_credentials_of_the_same_account(
+    make_actor, fake_providers, db_session
+) -> None:
+    ann = await make_actor("ann@example.com")
+    use_providers(ann, fake_providers)
+    await ann.post(f"{BASE}/caldav", CALDAV)
+    account_id = await _needs_reconnect(db_session)
+    r = await ann.post(f"{BASE}/caldav", {**CALDAV, "password": "new-pw-456"})
+    assert r.status_code == 201 and r.json()["status"] == "active"
+    [account] = await _accounts(db_session)
+    await db_session.refresh(account)
+    assert account.id == account_id  # trip links and the event map stay attached
+    assert account.failure_count == 0 and account.next_allowed_at is None
+    assert "new-pw-456" in get_cipher().decrypt(account.credentials_encrypted)
+
+
+async def test_google_reconnect_renews_the_credentials_of_the_same_account(
+    make_actor, fake_providers, db_session
+) -> None:
+    ann = await make_actor("ann@example.com")
+    await _callback(ann, await _start(ann, fake_providers))
+    account_id = await _needs_reconnect(db_session)
+    r = await _callback(ann, await _start(ann, fake_providers))
+    assert r.headers["location"] == "/settings/calendar?result=connected"
+    [account] = await _accounts(db_session)
+    await db_session.refresh(account)
+    assert account.id == account_id and account.status == "active"
+
+
+async def test_reconnect_with_another_account_is_refused_and_changes_nothing(
+    make_actor, fake_providers, db_session
+) -> None:
+    ann = await make_actor("ann@example.com")
+    use_providers(ann, fake_providers)
+    await ann.post(f"{BASE}/caldav", CALDAV)
+    await _needs_reconnect(db_session)
+    r = await ann.post(f"{BASE}/caldav", {**CALDAV, "username": "bob", "password": "new-pw-456"})
+    assert r.status_code == 409 and r.json()["code"] == "calendar_account_exists"
+    r = await ann.post(f"{BASE}/google/start")
+    assert r.status_code == 409
+    [account] = await _accounts(db_session)
+    await db_session.refresh(account)
+    assert account.status == "reconnect_needed"
+    assert "app-pw-123" in get_cipher().decrypt(account.credentials_encrypted)
+
+
 async def test_calendars_lists_only_the_callers_own_account(make_actor, fake_providers) -> None:
     ann = await make_actor("ann@example.com")
     bob = await make_actor("bob@example.com")
