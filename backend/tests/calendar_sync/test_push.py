@@ -377,6 +377,28 @@ async def test_another_provider_error_defers_the_link_and_is_retried(
     assert len(world.cal.events(CAL)) == 3
 
 
+async def test_a_deleted_calendar_does_not_stop_the_other_links_of_the_account(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    """Links are pushed in id order: a gone calendar with a lower id must not starve the rest."""
+    other = Trip(title=TITLE, travel_style="city_trip", start_date=date(2026, 7, 1))
+    await world.add(other)
+    await world.add(TripMember(trip_id=other.id, user_id=world.user_id, role="editor"))
+    await world.add(Day(trip_id=other.id, position=1))
+    await world.add(
+        TripCalendarLink(
+            id=uuid.UUID(int=1),
+            trip_id=other.id,
+            user_id=world.user_id,
+            account_id=world.account_id,
+            calendar_id="deleted@example.com",
+        )
+    )
+    await world.push()
+    assert len(world.cal.events(CAL)) == 3
+    assert len(await world.rows()) == 3
+
+
 async def test_a_pending_removal_row_is_left_alone_while_its_subject_exists(
     world: World, trip: tuple[Day, Day, Stop]
 ) -> None:

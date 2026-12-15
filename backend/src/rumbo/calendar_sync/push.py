@@ -270,6 +270,9 @@ class _AccountPush:
                     await self._sync_link(ls, link)
             except _Interrupted as exc:
                 stopped = exc  # commit what was done, then stop
+            except NotFound:  # the calendar itself is gone: other links go on
+                log.warning("calendar push: calendar of account %s not found", self.account_id)
+                stopped = _StopLink()
         if stopped is not None:
             raise stopped
 
