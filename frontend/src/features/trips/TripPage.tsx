@@ -98,6 +98,8 @@ export function TripPage({
   // Open the requested day once the local store has it (the half-height sheet shows it).
   const openedDay = useRef<string | null>(null);
   useEffect(() => {
+    // Without the param the next link may ask for the same day again.
+    if (!openDayId) openedDay.current = null;
     if (!openDayId || openedDay.current === openDayId || !dayList?.some((d) => d.id === openDayId)) return;
     openedDay.current = openDayId;
     setSelectedId(openDayId);
