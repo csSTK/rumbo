@@ -29,7 +29,7 @@ from rumbo.integrations.llm.types import (
     ToolUsePart,
     Usage,
 )
-from rumbo.integrations.llm.url_safety import create_safe_client
+from rumbo.integrations.url_safety import create_safe_client
 
 from .contract import (
     IMAGE_B64,

@@ -18,13 +18,13 @@ from py_vapid import Vapid
 from pywebpush import WebPusher
 
 from rumbo.config import Settings
-from rumbo.integrations.llm.url_safety import (
+from rumbo.integrations.push.base import PushResult, PushSender, PushSubscription
+from rumbo.integrations.url_safety import (
     Resolver,
     UnsafeUrlError,
     create_safe_client,
     validate_base_url,
 )
-from rumbo.integrations.push.base import PushResult, PushSender, PushSubscription
 
 logger = logging.getLogger(__name__)
 # httpx logs "HTTP Request: POST <full url>" at INFO; the endpoint carries a secret token.

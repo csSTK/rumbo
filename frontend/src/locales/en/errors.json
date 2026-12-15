@@ -50,7 +50,19 @@
     "import_pdf_too_many_pages": "This PDF has too many pages. Import a shorter part of it.",
     "import_text_invalid": "This text cannot be imported.",
     "trip_full": "This trip has reached its member limit.",
-    "invite_link_invalid": "This invite link is no longer valid."
+    "invite_link_invalid": "This invite link is no longer valid.",
+    "calendar_account_exists": "A calendar is already connected. Disconnect it first to connect another.",
+    "calendar_auth_failed": "The calendar server rejected the username or app password.",
+    "calendar_connect_failed": "This address did not answer like a calendar server. Check the server URL.",
+    "calendar_unreachable": "Could not reach the calendar server. Try again later.",
+    "calendar_unavailable": "The calendar provider returned an error. Try again later.",
+    "invalid_calendar_url": "This server URL is not allowed. Use a public https address.",
+    "calendar_provider_unavailable": "Google Calendar is not available on this server.",
+    "calendar_reconnect_needed": "Your calendar needs to be reconnected in Settings.",
+    "no_calendar_account": "Connect a calendar in Settings first.",
+    "unknown_calendar": "Rumbo can't write to this calendar. Choose another one.",
+    "calendar_link_removing": "Rumbo is still removing its events from your calendar. Try again in a moment.",
+    "calendar_change_requires_disable": "Turn the sync off before choosing another calendar."
   },
   "run": {
     "ai_key_removed": "{{message}}",

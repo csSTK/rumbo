@@ -6,7 +6,7 @@ import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrie
 import { useBookings } from "../../bookings/hooks";
 import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
-import { useLodgings, usePendingChanges, useStays, useTrip } from "../hooks";
+import { useLodgings, useOriginLegs, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
 import { writeAddItemOutcome } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
@@ -33,7 +33,7 @@ import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 const ignoreMarkers = () => {};
 
@@ -164,6 +164,7 @@ export function DaySheet({
   useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
+  const originLegs = useOriginLegs(tripId);
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
   const stays = useStays(tripId);
@@ -284,6 +285,7 @@ export function DaySheet({
         />
         <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
         {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
+        <CalendarNotesSection key={`calendar-notes-${selected.id}`} tripId={tripId} day={selected} canEdit={canEdit} />
         </>
       )}
 
@@ -412,6 +414,7 @@ export function DaySheet({
           days={days}
           startDate={tripData?.start_date ?? null}
           origin={tripData?.origin ?? null}
+          originLegs={originLegs}
           canEdit={canEdit}
           edits={edits}
           near={destination ? [destination.longitude, destination.latitude] : null}

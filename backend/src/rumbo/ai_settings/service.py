@@ -28,7 +28,7 @@ from rumbo.integrations.llm.types import (
     LlmRateLimitError,
     Usage,
 )
-from rumbo.integrations.llm.url_safety import UnsafeUrlError, validate_base_url
+from rumbo.integrations.url_safety import UnsafeUrlError, validate_base_url
 
 PROVIDERS: tuple[Provider, ...] = ("anthropic", "openai_compatible", "gemini")
 USAGE_DAYS = 30

@@ -261,6 +261,12 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('link', { name: 'My templates' })).toHaveAttribute('href', '/templates')
   })
 
+  it('links to Calendar sync', async () => {
+    stubApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: 'Calendar sync' })).toHaveAttribute('href', '/settings/calendar')
+  })
+
   it("links to Where I've been", async () => {
     stubApi()
     renderPage()

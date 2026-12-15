@@ -50,7 +50,19 @@
     "import_pdf_too_many_pages": "Dieses PDF hat zu viele Seiten. Importiere einen kürzeren Teil.",
     "import_text_invalid": "Dieser Text lässt sich nicht importieren.",
     "trip_full": "Diese Reise hat das Limit für Mitglieder erreicht.",
-    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig."
+    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig.",
+    "calendar_account_exists": "Es ist bereits ein Kalender verbunden. Trenne ihn zuerst, um einen anderen zu verbinden.",
+    "calendar_auth_failed": "Der Kalenderserver hat den Benutzernamen oder das App-Passwort abgelehnt.",
+    "calendar_connect_failed": "Diese Adresse antwortet nicht wie ein Kalenderserver. Prüfe die Server-URL.",
+    "calendar_unreachable": "Der Kalenderserver ist gerade nicht erreichbar. Versuch es später noch einmal.",
+    "calendar_unavailable": "Der Kalenderanbieter hat einen Fehler gemeldet. Versuch es später noch einmal.",
+    "invalid_calendar_url": "Diese Server-URL ist nicht erlaubt. Verwende eine öffentliche https-Adresse.",
+    "calendar_provider_unavailable": "Google Kalender ist auf diesem Server nicht verfügbar.",
+    "calendar_reconnect_needed": "Dein Kalender muss in den Einstellungen neu verbunden werden.",
+    "no_calendar_account": "Verbinde zuerst einen Kalender in den Einstellungen.",
+    "unknown_calendar": "Rumbo kann in diesen Kalender nicht schreiben. Wähle einen anderen.",
+    "calendar_link_removing": "Rumbo entfernt noch seine Ereignisse aus deinem Kalender. Versuch es gleich noch einmal.",
+    "calendar_change_requires_disable": "Schalte den Sync aus, bevor du einen anderen Kalender wählst."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",

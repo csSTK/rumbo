@@ -1,4 +1,4 @@
-"""SSRF protection for user-supplied LLM base URLs.
+"""SSRF protection for user-supplied provider URLs (LLM base URLs, CalDAV servers, push endpoints).
 
 The server calls a URL the user typed, so it must be https and must not point at
 private/loopback/link-local/... addresses unless the host admin set
@@ -45,7 +45,7 @@ _NUMERIC_PART = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$", re.IGNORECASE)
 
 
 class UnsafeUrlError(ValueError):
-    """The URL is not allowed as an AI provider base URL."""
+    """The URL is not allowed as a user-supplied provider URL (LLM, CalDAV, push)."""
 
 
 def _parse_legacy_ipv4(host: str) -> ipaddress.IPv4Address | None:
