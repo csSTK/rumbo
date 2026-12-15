@@ -175,3 +175,7 @@ class IndoorIdeasOut(BaseModel):
     anchor: HintAnchorOut | None
     radius_m: int
     ideas: list[IndoorIdeaOut]
+
+
+class HoursFillOut(BaseModel):
+    filled: int  # places that got opening hours

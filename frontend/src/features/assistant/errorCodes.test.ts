@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import en from '../../locales/en/errors.json'
-import de from '../../locales/de/errors.json'
+import { LANGUAGES } from '../../shared/i18n/languages'
+
+const catalogs = import.meta.glob<{ codes: Record<string, string> }>('../../locales/*/errors.json', {
+  eager: true,
+  import: 'default',
+})
+const codesOf = (language: string) => catalogs[`../../locales/${language}/errors.json`]?.codes ?? {}
 
 // The chat stream's error codes are defined on the server (ERROR_EVENTS and SESSION_GONE in
 // chat.py). They are read from the source here, so a new code cannot ship without catalog texts.
@@ -40,17 +45,16 @@ describe('chat error codes catalog', () => {
     )
   })
 
-  it.each(codes)('has en and de text for %s', (code) => {
-    const enText = (en.codes as Record<string, string>)[code]
-    const deText = (de.codes as Record<string, string>)[code]
-    expect(enText, `en text for ${code}`).toEqual(expect.any(String))
-    expect(enText.trim(), `en text for ${code}`).not.toBe('')
-    expect(deText, `de text for ${code}`).toEqual(expect.any(String))
-    expect(deText.trim(), `de text for ${code}`).not.toBe('')
+  const pairs = codes.flatMap((code) => LANGUAGES.map((language) => [language, code] as const))
+
+  it.each(pairs)('has %s text for %s', (language, code) => {
+    const text = codesOf(language)[code]
+    expect(text, `${language} text for ${code}`).toEqual(expect.any(String))
+    expect(text.trim(), `${language} text for ${code}`).not.toBe('')
   })
 
   it.each(codes)('uses du-form German for %s', (code) => {
-    const deText = (de.codes as Record<string, string>)[code] ?? ''
+    const deText = codesOf('de')[code] ?? ''
     expect(deText).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer)\b/)
   })
 })

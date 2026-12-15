@@ -1,0 +1,24 @@
+{
+  "title": "Idées petit budget",
+  "offline": "Les idées nécessitent une connexion.",
+  "empty": "Pas encore d’idées pour ce jour.",
+  "fallback": {
+    "no_key": "Ajoute ta clé d’API dans les réglages.",
+    "limit": "Limite quotidienne d’IA atteinte.",
+    "error": "L’IA n’a pas pu répondre pour le moment.",
+    "rate": "Trop de recherches. Réessaie dans une minute.",
+    "hintsFailed": "Impossible de charger les idées petit budget."
+  },
+  "kind": {
+    "hostel": "Auberge de jeunesse",
+    "guest_house": "Maison d’hôtes",
+    "campsite": "Camping",
+    "overnight_parking": "Parking de nuit",
+    "generic": "Lieu où séjourner"
+  },
+  "addAsStop": "Ajouter {{name}} comme étape",
+  "getAi": "Obtenir des idées de l’IA",
+  "thinking": "Réflexion en cours",
+  "none": "Aucune idée cette fois.",
+  "openLink": "Ouvrir le lien"
+}

@@ -230,6 +230,11 @@ class Place(SyncMixin, Base):
         UniqueConstraint("external_ref", name="uq_places_external_ref"),
         CheckConstraint("price_hint_minor IS NULL OR price_hint_minor >= 0", name="price_hint"),
         Index("ix_places_location", "location", postgresql_using="gist"),
+        Index(
+            "ix_places_opening_hours_missing",
+            "opening_hours_checked_at",
+            postgresql_where=text("opening_hours IS NULL"),
+        ),
         CheckConstraint(
             "(bbox_min_lon IS NULL AND bbox_min_lat IS NULL AND bbox_max_lon IS NULL"
             " AND bbox_max_lat IS NULL)"
@@ -258,6 +263,10 @@ class Place(SyncMixin, Base):
     bbox_min_lat: Mapped[float | None] = mapped_column(Float, default=None)
     bbox_max_lon: Mapped[float | None] = mapped_column(Float, default=None)
     bbox_max_lat: Mapped[float | None] = mapped_column(Float, default=None)
+    # Server-owned: when the opening-hours fill last looked this place up without hours.
+    opening_hours_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
 
     @property
     def bbox(self) -> tuple[float, float, float, float] | None:

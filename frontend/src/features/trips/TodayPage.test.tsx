@@ -158,6 +158,29 @@ describe('TodayPage', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather`)).toEqual([])
   })
 
+  it("shows the opening hours of today's stops from the local store while offline, Hours unknown for a stop without a rule", async () => {
+    await seed()
+    await db.places.update('p-b', { opening_hours: 'Mo-Su 10:00-18:00' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(await within(list).findByText('Open 10:00–18:00')).toBeInTheDocument()
+    expect(within(list).getAllByText('Hours unknown')).toHaveLength(1)
+  })
+
+  it('shows no opens-later hint even when the first timed stop arrives before its place opens', async () => {
+    await seed()
+    await db.places.update('p-a', { opening_hours: 'Mo-Su 10:00-18:00' }) // first timed stop at 09:00
+    vi.setSystemTime(new Date('2027-06-01T07:30:00Z')) // Lisbon 08:30, day 1
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" })
+    expect(await within(list).findByText('Open 10:00–18:00')).toBeInTheDocument() // hours loaded, hint would be due
+    expect(screen.queryByText(/Opens at/)).toBeNull()
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
   it('shows the next leg (drive time and distance) to the first stop not yet left', async () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z')) // Lisbon 11:30: left Sintra, heading to Cascais

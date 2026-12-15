@@ -9,6 +9,7 @@
   "saved": "Gespeichert",
   "appearance": "Darstellung",
   "language": "Sprache",
+  "languageSystem": "System",
   "theme": "Design",
   "themes": { "system": "System", "light": "Hell", "dark": "Dunkel" },
   "assistant": "Assistent",
@@ -50,7 +51,10 @@
       "repair": "Entwurfskorrekturen",
       "feasibility_text": "Machbarkeitserklärungen",
       "extraction": "E-Mail-Import",
-      "chat": "Assistenten-Chat"
+      "chat": "Assistenten-Chat",
+      "reflow": "Tagesneuplanung",
+      "hints": "Hinweise",
+      "import": "Reiseplan-Import"
     },
     "settingsSaved": "Einstellungen gespeichert und geprüft",
     "keySaved": "Schlüssel gespeichert und geprüft",

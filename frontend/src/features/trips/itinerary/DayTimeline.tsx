@@ -133,6 +133,8 @@ export function DayTimeline({
               onRemove={() => onRemove(s)}
               onOpen={() => onOpen(s)}
               hint={<OutdoorHint tripId={tripId} dayId={day.id} dayDate={date} stop={s} />}
+              tripId={tripId}
+              date={date}
             />
             {i < day.stops.length - 1 &&
               (walking ? (

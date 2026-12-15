@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin
 
-RUN_KINDS = ("draft", "feasibility", "reflow")
+RUN_KINDS = ("draft", "feasibility", "reflow", "import")
 RUN_STATUSES = ("running", "proposed", "applied", "discarded", "failed")
 
 

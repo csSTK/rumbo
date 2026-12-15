@@ -9,6 +9,7 @@
   "saved": "Saved",
   "appearance": "Appearance",
   "language": "Language",
+  "languageSystem": "System",
   "theme": "Theme",
   "themes": { "system": "System", "light": "Light", "dark": "Dark" },
   "assistant": "Assistant",
@@ -50,7 +51,10 @@
       "repair": "Draft repairs",
       "feasibility_text": "Feasibility explanations",
       "extraction": "Email import",
-      "chat": "Assistant chat"
+      "chat": "Assistant chat",
+      "reflow": "Day reflows",
+      "hints": "Hints",
+      "import": "Itinerary import"
     },
     "settingsSaved": "Settings saved and checked",
     "keySaved": "Key saved and checked",

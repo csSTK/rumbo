@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.common.geo import haversine_m
 from rumbo.holidays.service import day_date
 from rumbo.integrations.pois import INDOOR_CATEGORIES, LonLat, PoiCategory, PoiResult, PoiSource
-from rumbo.planner.feasibility import opening_state
+from rumbo.planner.opening_hours import opening_state
 from rumbo.planner.service import holiday_flags
 from rumbo.pois.hints import day_stops
 from rumbo.pois.schemas import HintAnchorOut, IndoorIdeaOut, IndoorIdeasOut, PlaceOut

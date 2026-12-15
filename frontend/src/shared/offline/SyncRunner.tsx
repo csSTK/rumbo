@@ -4,6 +4,7 @@ import { ApiError } from '../api/apiFetch'
 import { meQuery, type CurrentUser } from '../../features/auth/api'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
 import { db } from './db'
+import { startBackgroundSync } from '../native/backgroundSync'
 import { USER_KEY } from './userKey'
 import { syncEngine } from './instance'
 import { whenWiped, wipeLocalData } from './wipe'
@@ -51,6 +52,7 @@ export function SyncRunner() {
 
   useEffect(() => {
     let cancelled = false
+    let stopBackground: (() => Promise<void>) | undefined
     if (userId === undefined) {
       if (previous.current !== undefined) {
         enqueue(async () => {
@@ -84,10 +86,15 @@ export function SyncRunner() {
       if (!cancelled) {
         syncEngine.start()
         startAttachmentSync()
+        // Native app: the OS may wake the app in the background for one sync of the same engine. Registered only here,
+        // after the wipe and user check, so a wake can never push another user's outbox; nothing on the web or shell origin.
+        stopBackground = await startBackgroundSync({ engine: syncEngine, isSignedIn: () => !cancelled }).catch(() => undefined) // a failing plugin must never affect the foreground sync
+        if (cancelled) await stopBackground?.().catch(() => undefined)
       }
     })
     return () => {
       cancelled = true
+      void stopBackground?.().catch(() => undefined)
     }
   }, [userId, client])
 

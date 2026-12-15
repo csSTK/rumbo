@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Awaitable, Callable, Hashable
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -13,7 +14,7 @@ from rumbo.common.db import get_session
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
-from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER
+from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER, shared_cap
 from rumbo.integrations.geocoding import (
     Geocoder,
     GeocodingDailyLimitError,
@@ -47,12 +48,14 @@ from rumbo.pois.ai_hints import ai_hints
 from rumbo.pois.charging import ChargerInputError, suggest_chargers
 from rumbo.pois.emission_stickers import COUNTRY_STICKERS
 from rumbo.pois.hints import build_hints, day_stops
+from rumbo.pois.hours_fill import REQUEST_MAX_CALLS, fill_places
 from rumbo.pois.indoor import build_indoor_ideas
 from rumbo.pois.schemas import (
     AccommodationOut,
     AiHintsOut,
     ChargingSuggestionsOut,
     HintsOut,
+    HoursFillOut,
     IndoorIdeasOut,
     PlaceOut,
     PoiOut,
@@ -75,7 +78,7 @@ from rumbo.pois.service import (
 )
 from rumbo.pois.tolls import COUNTRY_TOLLS
 from rumbo.trips.access import TripAccess, require_trip_role
-from rumbo.trips.models import Day, RouteLeg
+from rumbo.trips.models import Day, RouteLeg, Stop
 
 router = APIRouter(prefix="/places", tags=["places"])
 trip_router = APIRouter(prefix="/trips", tags=["places"])
@@ -612,3 +615,53 @@ async def list_stickers(
         )
         for code, info in sorted(COUNTRY_STICKERS.items())
     ]
+
+
+@trip_router.post("/{trip_id}/days/{day_id}/opening-hours-fill")
+async def fill_day_opening_hours(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    day_id: uuid.UUID,
+    access: Annotated[TripAccess, Depends(require_trip_role("editor"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    source: Annotated[OverpassClient, Depends(get_poi_source)],
+) -> HoursFillOut:
+    """Look up OpenStreetMap opening hours for the day's stop places that have none (editor or
+    higher). Ids come from the path only; places checked in the last 30 days are not asked again.
+    At most `REQUEST_MAX_CALLS` Overpass calls per request, counted against the job's daily cap;
+    the read transaction is released before the lookups. A provider rate limit or failure
+    returns what was filled so far (nothing written for the failed call)."""
+    day = await session.scalar(
+        select(Day.id).where(
+            Day.id == day_id, Day.trip_id == access.trip.id, Day.deleted_at.is_(None)
+        )
+    )
+    if day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+    state = request.app.state
+    if not hasattr(state, "hours_fill_limiter"):
+        state.hours_fill_limiter = RateLimiter(settings.hours_fill_rate_limit, _RATE_WINDOW_SECONDS)
+    if not state.hours_fill_limiter.allow(str(user.id)):
+        raise CodedHTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "rate_limited",
+            "Too many opening-hours lookups, try again later",
+            {"Retry-After": str(_RATE_WINDOW_SECONDS)},
+        )
+    place_ids = list(
+        await session.scalars(
+            select(Stop.place_id).where(Stop.day_id == day_id, Stop.deleted_at.is_(None))
+        )
+    )
+    result = await fill_places(
+        session,
+        source,
+        place_ids,
+        datetime.now(UTC),
+        cap=shared_cap("opening-hours-fill", settings.opening_hours_daily_cap),
+        max_calls=REQUEST_MAX_CALLS,
+        release=True,
+    )
+    await session.commit()
+    return HoursFillOut(filled=result.filled)

@@ -1,0 +1,73 @@
+{
+  "loadErrors": {
+    "gone": "Ce lien n’est plus disponible.",
+    "rate": "Trop de requêtes. Réessaie dans une minute.",
+    "generic": "Impossible de charger ce voyage. Vérifie ta connexion et réessaie."
+  },
+  "copy": {
+    "title": "Copier dans mes voyages",
+    "text": "Les jours gardent leur ordre ; les dates sont décalées pour commencer le jour que tu choisis.",
+    "startDate": "Date de début",
+    "needDate": "Choisis une date de début pour ta copie.",
+    "failed": "Impossible de copier ce voyage.",
+    "cancel": "Annuler",
+    "submit": "Copier le voyage"
+  },
+  "dayLabel": "Jour {{number}}",
+  "dayLabelTitled": "Jour {{number}} : {{title}}",
+  "stayNights_one": "{{count}} nuit",
+  "stayNights_many": "{{count}} nuits",
+  "stayNights_other": "{{count}} nuits",
+  "freeDays_one": "{{count}} jour libre",
+  "freeDays_many": "{{count}} jours libres",
+  "freeDays_other": "{{count}} jours libres",
+  "noStops": "Aucune étape prévue.",
+  "sleepsAt": "Nuit à {{name}}",
+  "minutes": "{{count}} min",
+  "toNext": "{{distance}} · {{duration}} jusqu’à la prochaine étape",
+  "origin": {
+    "start": "Départ : {{place}}",
+    "end": "Retour à {{place}}"
+  },
+  "dialog": {
+    "title": "Partager ce voyage",
+    "text": "Toute personne ayant le lien peut consulter l’itinéraire et le copier dans ses propres voyages. Elle ne peut pas modifier le tien.",
+    "loadFailed": "Impossible de charger l’état du partage.",
+    "linkLabel": "Lien de partage",
+    "copied": "Copié",
+    "copy": "Copier",
+    "onlyOnce": "C’est la seule fois que le lien complet s’affiche. Copie-le maintenant.",
+    "active": "Un lien est actif. Par sécurité, il ne peut plus être affiché. Créer un nouveau lien désactive l’ancien.",
+    "activeSince": "Un lien est actif depuis le {{date}}. Par sécurité, il ne peut plus être affiché. Créer un nouveau lien désactive l’ancien.",
+    "genericError": "Une erreur s’est produite.",
+    "create": "Créer un lien",
+    "revoke": "Révoquer le lien",
+    "createNew": "Créer un nouveau lien",
+    "done": "Terminé",
+    "showOrigin": "Afficher le départ et le retour",
+    "showOriginHint": "Toute personne ayant le lien voit ce lieu. Laisse l’option désactivée pour garder ton départ et ton retour privés.",
+    "includeWishlist": "Copier la liste d’envies",
+    "includeWishlistHint": "Les personnes qui copient ce voyage reçoivent la liste d’envies avec ses notes. La page partagée ne l’affiche pas."
+  },
+  "join": {
+    "title": "Tu es invité",
+    "invitedBy": "{{name}} t’invite à rejoindre ce voyage.",
+    "invitedNoName": "Tu es invité à rejoindre ce voyage.",
+    "role": "Tu le rejoindrais en tant que {{role}}.",
+    "signIn": "Connecte-toi pour rejoindre",
+    "signInHint": "Pour te connecter, il se peut que tu aies besoin d’une invitation par e-mail du propriétaire du voyage sur ce serveur.",
+    "join": "Rejoindre le voyage",
+    "joining": "Tu rejoins le voyage…",
+    "open": "Ouvrir le voyage",
+    "alreadyMember": "Tu es déjà membre de ce voyage.",
+    "offline": "Tu es hors ligne. Rejoindre un voyage nécessite une connexion.",
+    "loadFailed": "Impossible de charger cette invitation. Vérifie ta connexion et réessaie.",
+    "invalid": {
+      "title": "Ce lien d’invitation n’est plus valide",
+      "text": "Demande un nouveau lien à la personne qui te l’a envoyé.",
+      "home": "Aller à la page d’accueil"
+    },
+    "retry": "Réessayer",
+    "loading": "Chargement de l’invitation…"
+  }
+}

@@ -32,6 +32,7 @@ async function renderMenu(
     sections?: boolean
     onEdit?: () => void
     onQuickSetup?: () => void
+    onImportPlan?: () => void
     onDelete?: () => void
     onDuplicate?: () => void
     onSaveTemplate?: () => void
@@ -48,6 +49,7 @@ async function renderMenu(
       sections={props.sections}
       onEdit={props.onEdit}
       onQuickSetup={props.onQuickSetup}
+      onImportPlan={props.onImportPlan}
       onDelete={props.onDelete}
       onDuplicate={props.onDuplicate}
       onSaveTemplate={props.onSaveTemplate}
@@ -243,5 +245,34 @@ describe('TripOverflowMenu templates', () => {
     await userEvent.click(await renderMenu({ language: 'de', onDuplicate: () => {}, onSaveTemplate: () => {} }))
     expect(screen.getByRole('menuitem', { name: 'Reise duplizieren' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Als Vorlage speichern' })).toBeInTheDocument()
+  })
+})
+
+describe('TripOverflowMenu Import a plan', () => {
+  it('runs the handler and closes the menu, on phone and desktop', async () => {
+    for (const sections of [true, false]) {
+      const onImportPlan = vi.fn()
+      await userEvent.click(await renderMenu({ sections, onImportPlan }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Import a plan' }))
+      expect(onImportPlan).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menuitem', { name: 'Import a plan' })).not.toBeInTheDocument()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('is left out without a handler (viewers)', async () => {
+    await userEvent.click(await renderMenu({ sections: true }))
+    expect(screen.queryByRole('menuitem', { name: 'Import a plan' })).not.toBeInTheDocument()
+  })
+
+  it('is disabled offline with a hint', async () => {
+    await userEvent.click(await renderMenu({ online: false, onImportPlan: () => {} }))
+    expect(screen.getByRole('menuitem', { name: 'Import a plan' })).toBeDisabled()
+    expect(screen.getByText('Importing a plan needs a connection.')).toBeInTheDocument()
+  })
+
+  it('is called Plan importieren in German', async () => {
+    await userEvent.click(await renderMenu({ onImportPlan: () => {}, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Plan importieren' })).toBeInTheDocument()
   })
 })
