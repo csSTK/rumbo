@@ -7,6 +7,7 @@
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { type ApiMock, expect, test } from './fixtures/api'
+import { sheetClipping } from './fixtures/overflow'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const STYLE = fileURLToPath(new URL('./fixtures/visual.css', import.meta.url))
@@ -125,7 +126,8 @@ async function expectNoOverflow(page: Page) {
     }
     return out
   })
-  expect(bad).toEqual([])
+  // .glass-sheet is overflow:hidden, so the checks above never see content clipped inside it.
+  expect([...bad, ...(await sheetClipping(page))]).toEqual([])
 }
 
 function tripServer(role = 'owner', title = trip.title) {
@@ -138,7 +140,7 @@ function tripServer(role = 'owner', title = trip.title) {
   server.addPlace('p-faro', 'Faro', -7.93, 37.02)
   server.addStop('s1', 'd1', 0, 'p-lisbon')
   server.addStop('s2', 'd1', 1, 'p-sintra')
-  server.addStop('s3', 'd1', 2, 'p-porto', { kind: 'campsite' })
+  server.addStop('s3', 'd1', 2, 'p-porto', { kind: 'sleep' })
   server.addStop('s4', 'd2', 0, 'p-faro')
   return server
 }
@@ -159,6 +161,25 @@ async function openTrip(page: Page, api: ApiMock, feasibility: unknown[] = [], r
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: feasibility })
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
+  await expectTripControls(page, locale)
+}
+
+const TRIP_CONTROLS = {
+  en: { more: 'More', allTrips: 'All trips', expandPanel: 'Expand panel' },
+  de: { more: 'Mehr', allTrips: 'Alle Reisen', expandPanel: 'Bereich erweitern' },
+  fr: { more: 'Plus', allTrips: 'Tous les voyages', expandPanel: 'Agrandir le panneau' },
+}
+
+/**
+ * The header controls must be on screen before any trip shot: a lost 44px button is below the pixel
+ * tolerance of a 1280x800 shot, so presence is asserted explicitly (rumbo-3aq.25).
+ */
+async function expectTripControls(page: Page, locale: string) {
+  const labels = TRIP_CONTROLS[locale as keyof typeof TRIP_CONTROLS]
+  await expect(page.getByRole('button', { name: labels.more, exact: true })).toBeVisible()
+  const phone = (page.viewportSize()?.width ?? 1280) < 768
+  if (phone) await expect(page.getByRole('link', { name: labels.allTrips, exact: true })).toBeVisible()
+  else await expect(page.getByRole('button', { name: labels.expandPanel, exact: true })).toBeVisible()
 }
 
 test.describe('login', () => {
@@ -194,6 +215,8 @@ test.describe('trip list', () => {
         api.signedIn()
         await page.goto('/')
         await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+        // The card comes after the local trips load: without this wait a baseline of the loading state keeps matching.
+        await expect(page.getByText('No trips yet')).toBeVisible()
         await shot(page, `trips-empty-${scheme}`)
       })
 
@@ -220,6 +243,7 @@ test.describe('trip', () => {
     api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
     await openTrip(page, api)
     await expect(page.getByRole('button', { name: 'Draft an itinerary' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ask the assistant' })).toBeVisible()
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
     await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(3)
@@ -328,6 +352,25 @@ test.describe('trip', () => {
     await shot(page, 'chat-sheet')
   })
 
+  test('chat sheet empty with starters and context chip', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, tripServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    aiConfig(api, 'valid')
+    api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [] })
+    await page.goto(`/trips/${TRIP_ID}`)
+    // An open day gives the chat its context chip.
+    const plan = page.getByRole('region', { name: 'Day plan' })
+    await plan.getByRole('button', { name: 'Day 1', exact: true }).click()
+    await expect(plan.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible()
+    await page.getByRole('button', { name: 'Ask the assistant' }).click()
+    const chat = page.getByRole('region', { name: 'Assistant' })
+    await expect(chat.getByRole('group', { name: 'Suggestions' })).toBeVisible()
+    await expect(chat.getByRole('group', { name: 'Open in the chat: Day 1' })).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'chat-sheet-empty')
+  })
+
   test('draft review', async ({ page, api }) => {
     api.signedIn()
     serveSync(api, tripServer())
@@ -361,6 +404,35 @@ test.describe('trip', () => {
     await expect(sheet.getByRole('button', { name: 'Apply all' })).toBeVisible()
     await expectNoOverflow(page)
     await shot(page, 'draft-review')
+  })
+})
+
+// Document vault: the list with one document expiring soon (the clock is pinned in beforeEach) and the add sheet.
+test.describe('documents', () => {
+  const documents = [
+    { id: 'doc-passport', kind: 'passport', title: 'Passport Ada', expires_on: '2026-11-25', trip_id: null, content_type: 'image/png', size: 2048, created_at: NOW },
+    { id: 'doc-insurance', kind: 'insurance', title: 'Travel insurance', expires_on: '2027-08-01', trip_id: TRIP_ID, content_type: 'application/pdf', size: 40960, created_at: NOW },
+  ]
+
+  test('documents list with an expiring document', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/documents', { body: documents })
+    await page.goto('/documents')
+    await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ hasText: 'Passport Ada' })).toBeVisible()
+    await expect(page.getByText('Expires in 16 days')).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'documents')
+  })
+
+  test('documents add sheet', async ({ page, api }) => {
+    api.signedIn()
+    api.mock('GET', '/api/documents', { body: documents })
+    await page.goto('/documents')
+    await page.getByRole('button', { name: 'Add document' }).click()
+    await expect(page.getByRole('dialog', { name: 'Add document' })).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'documents-add-sheet')
   })
 })
 
@@ -520,5 +592,56 @@ test.describe('story', () => {
     await page.evaluate(() => document.fonts.ready)
     await expect(page.locator('.story__cover')).toHaveScreenshot('story-cover.png', { stylePath: STYLE })
     await expect(page.locator('.story__page[data-layout="one-two"]')).toHaveScreenshot('story-day-page.png', { stylePath: STYLE })
+  })
+})
+
+// Today (on-trip screen): the clock sits inside the trip dates, so the trip opens on Today. Lisbon zone pinned for the times.
+test.describe('today', () => {
+  test.use({ timezoneId: 'Europe/Lisbon' })
+
+  function todayServer() {
+    const server = tripServer()
+    server.addStay('st1', TRIP_ID, 0, 'p-sintra', 2)
+    for (const d of server.days) d.stay_id = 'st1'
+    server.addBooking('b-hotel', TRIP_ID, {
+      type: 'accommodation', provider: 'Hotel Sol', starts_at: '2027-05-03T14:00:00Z', ends_at: '2027-05-05T10:00:00Z',
+      details: { check_in_time: '15:00' },
+    })
+    server.addBooking('b-train', TRIP_ID, {
+      type: 'train', provider: 'CP', starts_at: '2027-05-04T14:30:00Z', ends_at: '2027-05-04T16:10:00Z',
+      start_place_id: 'p-lisbon', end_place_id: 'p-porto', details: { service_number: 'IC 521' },
+    })
+    server.addLodging('l1', TRIP_ID, 'p-sintra', { booking_id: 'b-hotel' })
+    for (const d of server.days) d.lodging_id = 'l1'
+    return server
+  }
+
+  test('today view during the trip', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, todayServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    api.mock('GET', '/api/documents', { body: [] })
+    await page.clock.setFixedTime('2027-05-04T08:00:00Z') // Lisbon 09:00, day 2
+    await page.goto(`/trips/${TRIP_ID}`)
+    await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
+    await expect(page.getByRole('heading', { name: /Day 2/ })).toBeVisible()
+    await expect(page.getByRole('list', { name: "Today's stops" }).getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('region', { name: "Tonight's lodging" })).toContainText('Sintra')
+    await expect(page.getByRole('list', { name: "Today's bookings" })).toContainText('Lisbon')
+    await expect(page.getByText(/^Sunrise .* · Sunset .*$/)).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'today')
+  })
+
+  test('today view before the trip starts', async ({ page, api }) => {
+    api.signedIn()
+    serveSync(api, todayServer())
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    api.mock('GET', '/api/documents', { body: [] })
+    await page.clock.setFixedTime('2027-04-20T10:00:00Z')
+    await page.goto(`/trips/${TRIP_ID}/today`)
+    await expect(page.getByText(/starts in 13 days/)).toBeVisible()
+    await expectNoOverflow(page)
+    await shot(page, 'today-pre-trip')
   })
 })

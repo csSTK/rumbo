@@ -54,7 +54,12 @@ export default defineConfig({
   ...(process.env.E2E_VISUAL ? { timeout: 120_000 } : {}),
   expect: {
     ...(process.env.E2E_VISUAL ? { timeout: 30_000 } : {}),
-    toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' },
+    // Tolerance: the old ratio 0.01 hid lost buttons. 0.001 is ~1000 px on desktop and ~330 px on
+    // phone, so it catches filled controls and moved content. It still misses small glyph-only
+    // controls on glass (a lost rail item plus the expand button is ~370 px) and low-contrast
+    // changes; assert what matters in visual.spec.ts too. `--update-snapshots` also keeps baselines
+    // below this limit: use `pnpm e2e:visual --update-snapshots=all` to rewrite every one.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.001, animations: 'disabled', caret: 'hide' },
   },
   projects: [
     { name: 'chromium', testIgnore: /(pwa|visual|phone).*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
