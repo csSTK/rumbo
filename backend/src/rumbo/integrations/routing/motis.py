@@ -5,6 +5,7 @@ ISO 8601; response `itineraries[].legs[]`). The upstream JSON is untrusted: it i
 a Pydantic model, and neither the URL nor the body ever reaches an error message or a log.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from importlib import metadata
@@ -138,22 +139,12 @@ class MotisTransitRouter:
         }
         headers = {"User-Agent": _user_agent(self._contact)}
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
-                async with c.stream(
-                    "GET", f"{self._base_url}{PLAN_PATH}", params=params, headers=headers
-                ) as response:
-                    status, retry_after = response.status_code, _retry_after(response)
-                    body = b""
-                    if status == httpx.codes.OK:
-                        chunks: list[bytes] = []
-                        size = 0
-                        async for chunk in response.aiter_bytes():
-                            size += len(chunk)
-                            if size > MAX_BYTES:
-                                logger.warning("Transit response too large")
-                                raise RoutingError("Transit provider returned an invalid response")
-                            chunks.append(chunk)
-                        body = b"".join(chunks)
+            # httpx timeouts apply per read: bound the whole request (connect and body).
+            async with asyncio.timeout(self._timeout):
+                status, retry_after, body = await self._fetch(params, headers)
+        except TimeoutError:
+            logger.warning("Transit request failed: deadline exceeded")
+            raise RoutingError("Transit provider unavailable") from None
         except httpx.HTTPError as exc:
             # Request errors can carry the URL: log only the type.
             logger.warning("Transit request failed: %s", type(exc).__name__)
@@ -164,6 +155,26 @@ class MotisTransitRouter:
             logger.warning("Transit provider returned status %s", status)
             raise RoutingError("Transit provider unavailable")
         return _parse(body)
+
+    async def _fetch(
+        self, params: dict[str, str], headers: dict[str, str]
+    ) -> tuple[int, int | None, bytes]:
+        async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as c:
+            async with c.stream(
+                "GET", f"{self._base_url}{PLAN_PATH}", params=params, headers=headers
+            ) as response:
+                status, retry_after = response.status_code, _retry_after(response)
+                if status != httpx.codes.OK:
+                    return status, retry_after, b""
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        logger.warning("Transit response too large")
+                        raise RoutingError("Transit provider returned an invalid response")
+                    chunks.append(chunk)
+                return status, retry_after, b"".join(chunks)
 
 
 def _retry_after(response: httpx.Response) -> int | None:

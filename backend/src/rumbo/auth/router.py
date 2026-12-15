@@ -46,10 +46,18 @@ async def request_link(
 ) -> dict[str, str]:
     # The nonce cookie binds the link to this browser. It is set whatever the address is (known,
     # unknown, not allowed, limited), so the response reveals nothing about the address.
-    # A well-formed cookie from this browser is kept, so a second request (or a refused one)
-    # does not break the binding of an earlier link.
+    # A cookie is kept only while it belongs to an unused, unexpired link (so a second request
+    # does not break the binding of an earlier link); any other value, e.g. one planted by a
+    # sibling subdomain, is replaced. The check uses the cookie only, before any address branching.
     existing = request.cookies.get(NONCE_COOKIE)
-    nonce = existing if service.well_formed_nonce(existing) and existing else service.new_nonce()
+    if (
+        existing
+        and service.well_formed_nonce(existing)
+        and await service.nonce_is_live(db, existing)
+    ):
+        nonce = existing
+    else:
+        nonce = service.new_nonce()
     response.set_cookie(
         NONCE_COOKIE,
         nonce,
