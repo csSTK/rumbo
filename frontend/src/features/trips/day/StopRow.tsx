@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../../../shared/i18n";
 import type { Stop, StopEta } from "../api";
 import { STOP_KIND_LABEL, type StopKind } from "../api";
+import { StopHours } from "../hours/StopHours";
 import { GripIcon, TrashIcon } from "./icons";
 import { animateSpring } from "./sheetSnap";
 
@@ -45,6 +46,11 @@ interface Props {
   count: number;
   /** Reports a reorder to the list's single live region. */
   onAnnounce: (message: string) => void;
+  /** Small secondary label under the meta line (the rainy-day Outdoor hint). */
+  hint?: React.ReactNode;
+  /** With `date`, shows the place opening hours on the stop date (needs the trip id). */
+  tripId?: string;
+  date?: string | null;
 }
 
 const EDGE_PX = 48;
@@ -73,7 +79,7 @@ interface DragState {
   pointerY: number;
 }
 
-export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce }: Props) {
+export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce, tripId, date, hint }: Props) {
   const { t } = useTranslation("day");
   const item = useRef<HTMLLIElement>(null);
   const drag = useRef<DragState | null>(null);
@@ -234,6 +240,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         if (el) rows.current[index] = el;
       }}
       className="stop-row"
+      data-editable={canEdit ? "" : undefined}
     >
       {canEdit && (
         <button
@@ -261,6 +268,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         <span className="stop-row__text">
           <span className="stop-row__name">{stop.place.name}</span>
           <span className="stop-row__meta">{stopMeta(stop)}</span>
+          {hint}
           {etaText && (
             <span className="stop-row__eta" data-unknown={eta?.unknown ? "" : undefined}>
               {etaText}
@@ -277,6 +285,11 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
         >
           <TrashIcon />
         </button>
+      )}
+      {tripId && (
+        <div className="stop-row__hours">
+          <StopHours tripId={tripId} name={stop.place.name} rule={stop.place.opening_hours} date={date ?? null} />
+        </div>
       )}
     </li>
   );

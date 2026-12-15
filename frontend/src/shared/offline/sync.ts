@@ -106,6 +106,8 @@ export type SyncOutcome = 'ok' | 'retry' | 'stopped' | 'blocked'
 export interface SyncEngine {
   /** Push local changes, then pull. Concurrent calls share one run (a second pass follows). */
   syncNow(): Promise<SyncOutcome>
+  /** Wall-clock time (ms) the last run that ended 'ok' finished, or null before the first one since page load. */
+  lastCompletedAt(): number | null
   /** Start syncing: now, on every local write, on `online`, and with backoff after failures. */
   start(): void
   /** Stops syncing and waits for the run in flight, so nothing writes after it resolves. */
@@ -222,6 +224,7 @@ function chunkPending(pending: OutboxEntry[]): OutboxEntry[][] {
 export function createSyncEngine(db: RumboDb): SyncEngine {
   let running: Promise<SyncOutcome> | null = null
   let again = false
+  let completedAt: number | null = null
   let started = false
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -639,6 +642,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       running = null
     })
     void running.then((outcome) => {
+      if (outcome === 'ok') completedAt = Date.now()
       if (outcome === 'retry') scheduleRetry()
     })
     return running
@@ -655,6 +659,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   return {
     syncNow,
+    lastCompletedAt: () => completedAt,
     start() {
       if (started) return
       started = true

@@ -59,6 +59,7 @@ function toPlaceBrief(p: SyncedRow): PlaceBrief {
     latitude: p.latitude as number,
     country_code: p.country_code as string,
     timezone: (p.timezone as string | null | undefined) ?? null,
+    opening_hours: (p.opening_hours as string | null | undefined) ?? null,
   };
 }
 

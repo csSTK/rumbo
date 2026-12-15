@@ -47,3 +47,10 @@ def test_empty_env_values_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch)
     assert settings.smtp_user is None
     assert settings.secret_key is None
     assert settings.db_sslmode == ""
+
+
+def test_web_service_passes_the_app_link_variables_through() -> None:
+    text = COMPOSE.read_text()
+    web = text[text.index("\n  web:") : text.index("\nnetworks:")]
+    for name in ("RUMBO_IOS_APP_IDS", "RUMBO_ANDROID_PACKAGE", "RUMBO_ANDROID_CERT_SHA256"):
+        assert f"{name}: ${{{name}:-}}" in web, name

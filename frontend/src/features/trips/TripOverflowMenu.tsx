@@ -19,9 +19,9 @@ const ROUTES = {
 const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
- * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner),
+ * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner), Essentials,
  * Export, Sync to calendar, Duplicate trip, Save as template and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
- * Members, Packing, Wishlist, Story, Export, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
+ * Members, Packing, Wishlist, Essentials, Story, Export, Sync to calendar, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
   tripId,
@@ -62,6 +62,7 @@ export function TripOverflowMenu({
   const { t } = useTranslation('trips')
   const { t: tt } = useTranslation('templates')
   const { t: tc } = useTranslation('calendarSync')
+  const { t: te } = useTranslation('essentials')
   const viewer = useTrip(tripId).data?.role === 'viewer'
   const [syncOpen, setSyncOpen] = useState(false)
   const [open, setOpen] = useState(false)
@@ -114,6 +115,12 @@ export function TripOverflowMenu({
   const link = (key: keyof typeof ROUTES) => (
     <Link to={ROUTES[key]} params={{ tripId }} role="menuitem" className="trip-overflow__item" onClick={() => setOpen(false)}>
       {t(`page.${key}`)}
+    </Link>
+  )
+
+  const essentialsItem = (
+    <Link to="/trips/$tripId/essentials" params={{ tripId }} role="menuitem" className="trip-overflow__item" onClick={() => setOpen(false)}>
+      {te('menu')}
     </Link>
   )
 
@@ -192,6 +199,7 @@ export function TripOverflowMenu({
               {!sections && shareItem}
               {sections && link('checklist')}
               {sections && link('wishlist')}
+              {essentialsItem}
               {sections && link('story')}
               <div role="group" aria-labelledby={exportLabelId} className="trip-overflow__group">
                 <span id={exportLabelId} className="trip-overflow__caption">

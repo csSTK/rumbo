@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { mockMembersPage } from './fixtures/members'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -150,7 +151,7 @@ test('shows the countries and stats of both trips, then only the counted trip af
 }) => {
   // Three full page loads (two of them on the Vite dev server with the map chunk) on a loaded box
   // need more than the 30 s default, as in offline.spec.ts.
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   api.signedIn()
   await blockTiles(page)
   serveSync(api, new FakeSyncServer({ trip: alpine, role: 'owner' }))
@@ -160,6 +161,7 @@ test('shows the countries and stats of both trips, then only the counted trip af
   let visited: unknown = BOTH
   api.mock('GET', '/api/me/visited', { respond: () => visited })
 
+  mockMembersPage(api, TRIP_ID)
   // The Members page's switch: on until the PATCH turns it off.
   let countInVisited = true
   api.mock('GET', `/api/trips/${TRIP_ID}/members/me`, {

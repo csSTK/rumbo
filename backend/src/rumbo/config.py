@@ -196,6 +196,15 @@ class Settings(BaseSettings):
     # Nager.Date public holidays (per-day holiday hints); keyless; own instance possible.
     holidays_url: str = Field(default="https://date.nager.at", validation_alias="HOLIDAYS_URL")
     holidays_daily_cap: int = Field(default=1000, gt=0, validation_alias="HOLIDAYS_DAILY_CAP")
+    # Opening-hours fill (Overpass lookups for places without hours): places per worker run,
+    # Overpass calls per 24 h (per process) and on-demand fills per user per minute.
+    opening_hours_fill_batch: int = Field(
+        default=200, gt=0, validation_alias="OPENING_HOURS_FILL_BATCH"
+    )
+    opening_hours_daily_cap: int = Field(
+        default=500, gt=0, validation_alias="OPENING_HOURS_DAILY_CAP"
+    )
+    hours_fill_rate_limit: int = Field(default=10, gt=0, validation_alias="HOURS_FILL_RATE_LIMIT")
     # POI searches per user per minute (each can reach the shared Overpass instance).
     poi_rate_limit: int = Field(default=30, gt=0, validation_alias="POI_RATE_LIMIT")
     # Place searches per user per minute (each reaches the shared MapTiler quota).

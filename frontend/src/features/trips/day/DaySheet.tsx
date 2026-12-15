@@ -19,9 +19,11 @@ import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
+import { OpensLaterHint } from "../hours/OpensLaterHint";
+import { useOpeningHoursFill } from "../hours/useOpeningHoursFill";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
-import { dayDefaults, type TransportDefaults } from "./transportDefaults";
+import { dateOfPosition, dayDefaults, type TransportDefaults } from "./transportDefaults";
 import { usePlaceZones } from "../today/usePlaceZones";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint, isPinned } from "./optimiseOrder";
@@ -159,6 +161,7 @@ export function DaySheet({
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const openStopKey = openStop?.id ?? null;
+  useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
   const destination = tripData?.destination ?? null;
@@ -279,6 +282,7 @@ export function DaySheet({
           routingUnavailable={routingUnavailable}
           action={chargerAction}
         />
+        <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
         {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
         <CalendarNotesSection key={`calendar-notes-${selected.id}`} tripId={tripId} day={selected} canEdit={canEdit} />
         </>
@@ -288,6 +292,7 @@ export function DaySheet({
         <StopDetail
           key={openStop.id}
           tripId={tripId}
+          date={dateOfPosition(tripData?.start_date ?? null, selected?.position ?? 0)}
           stop={openStop}
           canEdit={canEdit}
           onBack={() => setOpenStopId(null)}

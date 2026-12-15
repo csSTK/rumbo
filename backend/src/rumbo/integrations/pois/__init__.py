@@ -1,4 +1,5 @@
 from rumbo.integrations.pois.base import (
+    INDOOR_CATEGORIES,
     BBox,
     EmissionZoneResult,
     EmissionZoneRing,
@@ -17,6 +18,7 @@ from rumbo.integrations.pois.base import (
 from rumbo.integrations.pois.overpass import LodgingResult, OverpassClient, get_poi_source
 
 __all__ = [
+    "INDOOR_CATEGORIES",
     "BBox",
     "EmissionZoneResult",
     "EmissionZoneRing",

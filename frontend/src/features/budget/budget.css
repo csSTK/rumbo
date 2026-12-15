@@ -633,3 +633,9 @@
   padding: 0;
   list-style: none;
 }
+
+.budget__prices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}

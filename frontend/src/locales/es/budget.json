@@ -121,5 +121,11 @@
     "noteEv": "Estimación de carga",
     "pendingPrice": "La estimación aparece tras la próxima sincronización, cuando se convierta el precio.",
     "noRoutes": "La estimación aparece cuando se calculan las rutas entre tus paradas."
+  },
+  "priceHints": {
+    "title": "Nivel de precios",
+    "percentOfHome": "Aquí los precios rondan el {{percent}} % de los de casa",
+    "setHome": "Elige tu país de origen",
+    "noData": "Sin datos de precios"
   }
 }

@@ -58,3 +58,17 @@ async def test_member_list_and_sync_memberships_never_carry_the_flag(make_actor)
     assert all("count_in_visited" not in m for m in members)
     body = await pull(a)
     assert body["memberships"] == [{"trip_id": t, "role": "owner"}]
+
+
+async def test_member_list_and_sync_memberships_never_carry_home_country(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    await a.invite(t, "b@example.com", "editor")
+    b = await make_actor("b@example.com")
+    assert (await b.patch("/api/me", {"home_country": "PT"})).status_code == 200
+    members = (await a.get(f"/api/trips/{t}/members")).json()
+    assert len(members) == 2
+    assert all("home_country" not in m for m in members)
+    assert "PT" not in str(members)
+    body = await pull(a)
+    assert "home_country" not in str(body)

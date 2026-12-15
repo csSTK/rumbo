@@ -316,3 +316,8 @@
 .day-more__panel[hidden] {
   display: none;
 }
+
+.stay__tier {
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}

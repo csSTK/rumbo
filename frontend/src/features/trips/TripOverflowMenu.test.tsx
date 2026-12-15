@@ -62,11 +62,28 @@ async function renderMenu(
   return screen.getByRole('button', { name: props.language === 'de' ? 'Mehr' : 'More' })
 }
 
+describe('TripOverflowMenu essentials entry', () => {
+  it('links Essentials on the phone menu for a viewer', async () => {
+    await userEvent.click(await renderMenu({ sections: true, isOwner: false }))
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toHaveAttribute('href', '/trips/$tripId/essentials')
+  })
+
+  it('links Essentials on the desktop menu', async () => {
+    await userEvent.click(await renderMenu())
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toBeInTheDocument()
+  })
+
+  it('names the entry in German', async () => {
+    await userEvent.click(await renderMenu({ sections: true, language: 'de' }))
+    expect(screen.getByRole('menuitem', { name: 'Reiseinfos' })).toBeInTheDocument()
+  })
+})
+
 describe('TripOverflowMenu phone sections', () => {
   it('lists the destinations in order with the offline map before Delete', async () => {
     await userEvent.click(await renderMenu({ sections: true, onEdit: () => {}, onQuickSetup: () => {}, onDelete: () => {} }))
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items.slice(0, 8)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Trip story'])
+    expect(items.slice(0, 9)).toEqual(['Today', 'Edit trip', 'Quick setup', 'Share', 'Members', 'Packing list', 'Wishlist', 'Essentials', 'Trip story'])
     expect(items.at(-1)).toBe('Delete trip')
     const slot = screen.getByText('offline-map-slot')
     const del = screen.getByRole('menuitem', { name: 'Delete trip' })
@@ -146,6 +163,8 @@ describe('TripOverflowMenu', () => {
     await waitFor(() => expect(members).toHaveFocus())
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Share' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Essentials' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'GPX (whole trip)' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}') // the disabled calendar item is skipped

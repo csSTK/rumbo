@@ -59,10 +59,26 @@
   },
   "nextDay": "+{{count}}",
   "events": {
-    "stay": { "start": "Arrivée", "end": "Départ", "ongoing": "Sur place" },
-    "transport": { "start": "Départ", "end": "Arrivée", "ongoing": "En cours" },
-    "rental": { "start": "Prise en charge", "end": "Restitution", "ongoing": "Loué" },
-    "generic": { "start": "Début", "end": "Fin", "ongoing": "En cours" }
+    "stay": {
+      "start": "Arrivée",
+      "end": "Départ",
+      "ongoing": "Sur place"
+    },
+    "transport": {
+      "start": "Départ",
+      "end": "Arrivée",
+      "ongoing": "En cours"
+    },
+    "rental": {
+      "start": "Prise en charge",
+      "end": "Restitution",
+      "ongoing": "Loué"
+    },
+    "generic": {
+      "start": "Début",
+      "end": "Fin",
+      "ongoing": "En cours"
+    }
   },
   "participants": {
     "joining": "Participent aujourd’hui : {{names}}",
@@ -99,5 +115,12 @@
       "iOwe": "Tu dois {{amount}}",
       "link": "Ouvrir le budget"
     }
+  },
+  "transfer": {
+    "title": "Aller à {{stay}}"
+  },
+  "essentials": {
+    "title": "L’essentiel",
+    "link": "Tout l’essentiel"
   }
 }

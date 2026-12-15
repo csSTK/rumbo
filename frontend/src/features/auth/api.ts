@@ -11,6 +11,8 @@ export interface CurrentUser {
   email: string
   display_name: string
   home_currency: string
+  /** ISO alpha-2 home country (uppercase), null when not set; used only for price comparisons. */
+  home_country?: string | null
   locale: Language
   /** True while the language follows the system (browser) language. Absent in copies saved before it existed. */
   locale_auto?: boolean

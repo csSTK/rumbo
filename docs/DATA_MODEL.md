@@ -52,8 +52,11 @@ User ─< ChatSession >── Trip
 | locale | text | `de`, `en` |
 | theme | text | `system` (default), `light`, `dark` |
 | inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
+| home_country | char(2), nullable | optional private home country (uppercase alpha-2, CHECK, migration 0076) for the price comparison on the budget page; never in member lists, sync, the share page, exports or AI |
 
 Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
+
+Price levels are not stored in the database: the bundled `planner/price_levels.json` (refreshed by hand) gives the tier per country, so stays and drafts carry no price columns.
 
 ### UserAiSettings
 | Field | Type | Notes |
@@ -238,6 +241,7 @@ Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip
 | category | text, nullable | campsite, hostel, viewpoint, charger, ... |
 | external_ref | text, nullable | e.g. `osm:node/123`, unique when set |
 | opening_hours | text, nullable | OSM `opening_hours` syntax, for "closed that day" checks |
+| opening_hours_checked_at | timestamptz, nullable | server-owned: when the opening-hours fill last looked this place up without hours (NULL = never); partial index `ix_places_opening_hours_missing` on it where `opening_hours IS NULL`; not in sync rows, not copied by snapshots or clones |
 | price_hint_minor + currency | int + char(3), nullable | backpacker budget hints |
 | bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat | float, nullable | geocoder bounding box of an area place (a city); all four set or all NULL (CHECK: ranges, min_lat < max_lat; min_lon > max_lon means the box crosses the antimeridian (Fiji, Chukotka) and spans east over ±180°, at most 180° wide; min_lon = max_lon is rejected); API and sync expose `bbox` = `[min_lon, min_lat, max_lon, max_lat]` or null; invalid provider boxes are dropped |
 
@@ -700,7 +704,7 @@ One computed Where I've been result per user (migration 0072; model in `visited/
 
 ### Calendar accounts (`calendar_accounts`, `calendar_oauth_states`, `trip_calendar_links`, `calendar_event_map`)
 
-Two-way calendar sync (migrations 0075, 0076 and 0077; models in `calendar_sync/models.py`). None of these tables has sync columns; they are never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
+Two-way calendar sync (migrations 0077, 0078 and 0079; models in `calendar_sync/models.py`). None of these tables has sync columns; they are never synced, exported or sent to AI. Secrets are stored only as `SecretCipher` tokens (`v1:...`).
 
 `calendar_accounts`: one connected calendar per user.
 
@@ -728,7 +732,7 @@ Two-way calendar sync (migrations 0075, 0076 and 0077; models in `calendar_sync/
 | created_at, expires_at | timestamptz | |
 | used_at | timestamptz | set when the callback consumed the state |
 
-`trip_calendar_links`: the external calendar one member pushes one trip to (migration 0076; models in `calendar_sync/models.py`). Not synced, online only, never exported or sent to AI; it holds no event content.
+`trip_calendar_links`: the external calendar one member pushes one trip to (migration 0078; models in `calendar_sync/models.py`). Not synced, online only, never exported or sent to AI; it holds no event content.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -743,7 +747,7 @@ Two-way calendar sync (migrations 0075, 0076 and 0077; models in `calendar_sync/
 | last_pushed_at, last_pulled_at | timestamptz | null = never |
 | created_at, updated_at | timestamptz | |
 
-`calendar_event_map`: one row per event Rumbo created in a linked calendar (migration 0077; models in `calendar_sync/models.py`). It is the echo guard, the store for notes and the queue of pending removals. Not synced, never exported or sent to AI; it holds hashes and times, no event content.
+`calendar_event_map`: one row per event Rumbo created in a linked calendar (migration 0079; models in `calendar_sync/models.py`). It is the echo guard, the store for notes and the queue of pending removals. Not synced, never exported or sent to AI; it holds hashes and times, no event content.
 
 | Field | Type | Notes |
 | --- | --- | --- |

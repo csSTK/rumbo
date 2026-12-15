@@ -2,6 +2,7 @@
 and the user's request go into the user turn, delimited as untrusted data."""
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 SYSTEM_PROMPT = """\
@@ -20,7 +21,9 @@ city trip, or when the request asks for nights in one place), list them in order
 name, location_hint (a searchable place text like for stops) and nights (1 to 60). The days \
 belong to the stays in order, so the nights of all stays must add up to the number of days. \
 Leave stays empty for a trip that moves on every day. The trip data may already list stays \
-(name, nights); plan the new days as stays of their own, not inside those.
+(name, nights, price_tier); plan the new days as stays of their own, not inside those. \
+price_tier (1 = cheapest quarter of countries .. 4 = most expensive, relative to all countries) \
+says how costly a stay's country is: weigh it against the daily budget, when present.
 - lodgings (optional, inside a stay): where to sleep, each with name, location_hint (a \
 searchable place text such as "Hotel Rossio, Lisbon"), first_night and last_night (0-based \
 nights of that stay, inclusive; they must lie inside the stay and never share a night). Add \
@@ -121,11 +124,26 @@ def user_turn(trip: dict[str, Any], request: str) -> str:
     return f"{guidance}Trip data:\n{untrusted(data)}\n\nUser request:\n{untrusted(request)}"
 
 
+# Warnings about opening hours that the model should repair (opens_later is device-only).
+OPENING_HOURS_CODES = frozenset({"closes_during_visit", "closed_all_day"})
+
+OPENING_HOURS_HINT = (
+    "A closes_during_visit or closed_all_day issue means a stop is closed during the planned "
+    "visit: move the visit earlier, shorten it, or pick another day or place."
+)
+
+
+def opening_hours_hint(codes: Iterable[str]) -> str:
+    """The short repair instruction, only when one of the codes is an opening-hours one."""
+    return OPENING_HOURS_HINT if OPENING_HOURS_CODES.intersection(codes) else ""
+
+
 def repair_turn(issues: list[dict[str, Any]]) -> str:
     data = json.dumps(issues, ensure_ascii=False, separators=(",", ":"))
+    hint = opening_hours_hint(str(i.get("code")) for i in issues)
     return (
         "Our checks found problems in your draft. Fix them and return the complete corrected "
-        f"draft.\nIssues (data):\n{untrusted(data)}"
+        f"draft.{' ' + hint if hint else ''}\nIssues (data):\n{untrusted(data)}"
     )
 
 
@@ -184,6 +202,8 @@ def reflow_turn(
         f"\n\nCurrent day:\n{untrusted(dump(day))}"
         f"\n\nIssues now:\n{untrusted(dump(issues))}"
     )
+    if hint := opening_hours_hint(str(i.get("code")) for i in issues):
+        out += f"\n\n{hint}"
     if request:
         out += f"\n\nUser request:\n{untrusted(request)}"
     return out

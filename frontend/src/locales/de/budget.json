@@ -120,5 +120,11 @@
     "noteEv": "Ladekosten (Schätzung)",
     "pendingPrice": "Die Schätzung erscheint nach der nächsten Synchronisierung, sobald der Preis umgerechnet ist.",
     "noRoutes": "Die Schätzung erscheint, sobald die Strecken zwischen deinen Stopps berechnet sind."
+  },
+  "priceHints": {
+    "title": "Preisniveau",
+    "percentOfHome": "Die Preise hier liegen bei etwa {{percent}} % der Preise zu Hause",
+    "setHome": "Lege dein Heimatland fest",
+    "noData": "Keine Preisdaten"
   }
 }

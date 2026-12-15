@@ -134,7 +134,9 @@
       "google_hotels": "Google Hotels",
       "trip_com": "Trip.com",
       "rome2rio": "Rome2rio",
-      "google_maps": "Google Maps"
+      "google_maps": "Google Maps",
+      "omio": "Omio",
+      "flixbus": "FlixBus"
     },
     "disabled": "La búsqueda web está desactivada, así que solo verás enlaces de búsqueda. Puedes activarla en los ajustes de IA.",
     "disabledLink": "Abrir ajustes de IA",

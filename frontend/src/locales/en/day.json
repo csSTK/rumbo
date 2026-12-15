@@ -55,6 +55,8 @@
     "hoursMinutes": "{{h}} h {{m}} min"
   },
   "stop": {
+    "outdoor": "Outdoor",
+    "outdoorLabel": "Outdoor stop, rain expected",
     "minutes": "{{count}} min",
     "arrives": "Arrives {{time}}",
     "arrivesNextDay": "Arrives {{time}} (next day)",
@@ -107,6 +109,8 @@
       "drive_time_exceeded": "Move a stop to another day or choose a closer place.",
       "day_overfull": "Move a stop to another day or shorten the stops.",
       "closed": "Pick another time or another day for this stop.",
+      "closes_during_visit": "Move the stop earlier or pick another day.",
+      "closed_all_day": "Pick another day for this stop.",
       "no_overnight": "Add a place to sleep and mark it as the overnight stop.",
       "ev_range": "Add a charging stop along this drive.",
       "budget": "Raise the daily budget or choose cheaper stops.",
@@ -196,6 +200,9 @@
     },
     "closed": "{{name}} is closed on {{date}} at {{time}}.",
     "closed_holiday": "{{name}} is closed on {{date}} ({{holiday}}).",
+    "closes_during_visit": "{{name}} closes at {{closes}}, before your visit ends (arrival {{time}}).",
+    "closed_all_day": "{{name}} is closed all day on {{date}}.",
+    "closed_all_day_holiday": "{{name}} is closed all day on {{date}} ({{holiday}}).",
     "no_overnight": "Day {{day}} has no place to sleep.",
     "ev_range": "A drive of {{km}} km exceeds the EV range of {{range}} km; add a charging stop.",
     "budget": "Day {{day}} is planned at {{total}}, over the daily budget of {{limit}}.",
@@ -451,5 +458,10 @@
     "startVote": "Start a vote",
     "label": "More for this day",
     "exportGpx": "Export this day as GPX"
+  },
+  "cheap": {
+    "title": "Find cheap transport",
+    "label": "Cheap transport from {{from}} to {{to}}",
+    "newTab": "(opens in a new tab)"
   }
 }

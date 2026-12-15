@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { travelLinks, type TravelQuery } from "./travelLinks";
+import { cheapTransportLinks, travelLinks, type TravelQuery } from "./travelLinks";
 
 const flight: TravelQuery = {
   kind: "flight",
@@ -125,6 +125,60 @@ describe("travelLinks", () => {
     for (const u of all) {
       expect(u.startsWith("https://")).toBe(true);
       expect(u).not.toMatch(/aid=|label=|utm_|affiliate|ref=|tag=|sid=/i);
+    }
+  });
+});
+
+describe("cheapTransportLinks", () => {
+  const sp = { name: "São Paulo" };
+  const ab = { name: "A&B" };
+  const maps = "https://www.google.com/maps/dir/?api=1&origin=S%C3%A3o+Paulo&destination=A%26B&travelmode=transit";
+
+  it("returns Rome2rio, Omio, FlixBus and Google Maps in order with the date", () => {
+    const links = cheapTransportLinks({ from: sp, to: ab, date: "2026-07-03" });
+    expect(links.map((l) => l.site)).toEqual(["rome2rio", "omio", "flixbus", "google_maps"]);
+    expect(links.map((l) => l.labelKey)).toEqual([
+      "assistant:travel.site.rome2rio",
+      "assistant:travel.site.omio",
+      "assistant:travel.site.flixbus",
+      "assistant:travel.site.google_maps",
+    ]);
+    expect(links.map((l) => l.url)).toEqual([
+      "https://www.rome2rio.com/map/S%C3%A3o%20Paulo/A%26B",
+      "https://www.omio.com/?departure=S%C3%A3o+Paulo&arrival=A%26B&departure_date=2026-07-03",
+      "https://shop.flixbus.com/search?departureCity=S%C3%A3o+Paulo&arrivalCity=A%26B&rideDate=03.07.2026",
+      maps,
+    ]);
+  });
+
+  it("omits the date params without or with an invalid date", () => {
+    const expected = [
+      "https://www.rome2rio.com/map/S%C3%A3o%20Paulo/A%26B",
+      "https://www.omio.com/?departure=S%C3%A3o+Paulo&arrival=A%26B",
+      "https://shop.flixbus.com/search?departureCity=S%C3%A3o+Paulo&arrivalCity=A%26B",
+      maps,
+    ];
+    expect(cheapTransportLinks({ from: sp, to: ab }).map((l) => l.url)).toEqual(expected);
+    expect(cheapTransportLinks({ from: sp, to: ab, date: "2026-02-30" }).map((l) => l.url)).toEqual(expected);
+  });
+
+  it("uses coordinates for Google Maps when both places have them", () => {
+    const links = cheapTransportLinks({ from: train.from!, to: train.to! });
+    expect(links[3].url).toBe(
+      "https://www.google.com/maps/dir/?api=1&origin=47.37%2C8.54&destination=48.2%2C16.37&travelmode=transit",
+    );
+  });
+
+  it("returns [] without both names", () => {
+    expect(cheapTransportLinks({ from: sp, to: { name: " " } })).toEqual([]);
+    expect(cheapTransportLinks({ from: { name: "" }, to: ab })).toEqual([]);
+  });
+
+  it("uses https only and no affiliate or tracking query keys", () => {
+    for (const l of cheapTransportLinks({ from: sp, to: ab, date: "2026-07-03" })) {
+      const u = new URL(l.url);
+      expect(u.protocol).toBe("https:");
+      for (const k of u.searchParams.keys()) expect(k).not.toMatch(/^(aid|affiliate|partner|utm_.*|ref|tag|sid|label)$/i);
     }
   });
 });

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { IndoorIdeasCard } from "../../indoor/IndoorIdeasCard";
 import { formatPrice } from "../../bookings/api";
 import { flowsFromExpenses } from "../../budget/balances";
 import { useExpenses, useSettlements, useTripCurrency } from "../../budget/hooks";
@@ -12,6 +13,8 @@ import { useStays } from "../hooks";
 import { useTransportByDay } from "../day/useTransport";
 import { computeReadiness } from "../plan/readiness";
 import { useMeId, useTripMembers } from "../members/storedMembers";
+import { localDate } from "./pickToday";
+import { useNow } from "./useNow";
 import { balanceSummary, expiringDocuments, packingProgress } from "./preTrip";
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -57,10 +60,13 @@ export function PreTrip({ trip, days }: { trip: Trip; days: Day[] }) {
     );
   }, [expenses, settlements, members, meId]);
 
+  const now = useNow();
+  const dayOne = days.find((d) => d.position === 0);
   const nightsOpen = readiness?.hasStays ? readiness.nightsOpen : 0;
 
   return (
     <div className="today__pretrip" data-testid="pretrip">
+      {dayOne && trip.start_date && <IndoorIdeasCard tripId={tripId} day={dayOne} dayDate={trip.start_date} today={localDate(now)} />}
       {packing && packing.total > 0 && packing.checked < packing.total && (
         <Card title={t("pretrip.packing.title")}>
           <p className="today__pretrip-value">{t("pretrip.packing.progress", { checked: packing.checked, total: packing.total })}</p>

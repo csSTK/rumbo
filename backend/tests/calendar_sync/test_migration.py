@@ -19,13 +19,13 @@ def test_calendar_sync_migration_upgrades_and_downgrades(database_url: str) -> N
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, "0074")
+    command.upgrade(config, "0076")
     assert not NEW & set(_tables(url))
 
-    command.upgrade(config, "0075")
+    command.upgrade(config, "0077")
     assert NEW <= set(_tables(url))
 
-    command.downgrade(config, "0074")
+    command.downgrade(config, "0076")
     assert not NEW & set(_tables(url))
 
     command.upgrade(config, "head")
@@ -61,13 +61,13 @@ def _config(database_url: str) -> tuple[Config, str]:
 
 def test_trip_calendar_links_migration_upgrades_and_downgrades(database_url: str) -> None:
     config, url = _config(database_url)
-    command.upgrade(config, "0075")
+    command.upgrade(config, "0077")
     assert not LINKS & set(_tables(url))
 
-    command.upgrade(config, "0076")
+    command.upgrade(config, "0078")
     assert LINKS <= set(_tables(url))
 
-    command.downgrade(config, "0075")
+    command.downgrade(config, "0077")
     assert not LINKS & set(_tables(url))
     assert NEW <= set(_tables(url))
 
@@ -111,13 +111,13 @@ EVENT_MAP_INDEXES = (
 
 def test_calendar_event_map_migration_upgrades_and_downgrades(database_url: str) -> None:
     config, url = _config(database_url)
-    command.upgrade(config, "0076")
+    command.upgrade(config, "0078")
     assert not EVENT_MAP & set(_tables(url))
 
-    command.upgrade(config, "0077")
+    command.upgrade(config, "0079")
     assert EVENT_MAP <= set(_tables(url))
 
-    command.downgrade(config, "0076")
+    command.downgrade(config, "0078")
     assert not EVENT_MAP & set(_tables(url))
     assert LINKS <= set(_tables(url))
 

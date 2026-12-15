@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
@@ -7,6 +7,7 @@ import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 import { useDays } from "../hooks";
 import { readDays, readStays } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
+import { i18n } from "../../../shared/i18n";
 import { DaySheet } from "../day/DaySheet";
 
 afterEach(() => {
@@ -135,6 +136,15 @@ describe("stays in the itinerary", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Search a place to stay" }), "Fa");
     await vi.waitFor(() => expect(searchUrls(fetchMock).length).toBeGreaterThan(0));
     expect(searchUrls(fetchMock).every((u) => u.includes("scope=settlement"))).toBe(true);
+  });
+
+  it("shows the price tier badge of the stay country and none for an unknown country", async () => {
+    await setup();
+    await db.places.update("p-porto", { country_code: "ZZ" });
+    const lisbon = await header("Lisbon");
+    expect(within(lisbon).getByLabelText("Price level: 3 of 4")).toHaveTextContent("€€€");
+    const porto = await header("Porto");
+    await waitFor(() => expect(within(porto).queryByLabelText(/Price level/)).not.toBeInTheDocument());
   });
 
   it("groups days under stay headers with place, nights and date range", async () => {
@@ -390,5 +400,51 @@ describe("trip origin in the itinerary", () => {
     await header("Lisbon");
     expect(screen.queryByRole("group", { name: "Transfer" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("group", { name: /^Transfer/ }).map((g) => g.getAttribute("aria-label"))).toEqual(["Transfer from Lisbon to Porto"]);
+  });
+
+  it.each(["city_trip", "backpacking"] as const)("offers cheap transport links on a stay transfer of a %s trip with the names and the date of the next stay", async (style) => {
+    await setup("viewer", { style });
+    const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    const links = within(bar).getByRole("group", { name: "Cheap transport from Lisbon to Porto" });
+    expect(within(links).getByText("Find cheap transport")).toBeInTheDocument();
+    for (const name of ["Rome2rio", "Omio", "FlixBus", "Google Maps"]) {
+      const link = within(links).getByRole("link", { name: new RegExp(name) });
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+    expect(within(links).getByRole("link", { name: /Rome2rio/ })).toHaveAttribute("href", "https://www.rome2rio.com/map/Lisbon/Porto");
+    expect(within(links).getByRole("link", { name: /Omio/ }).getAttribute("href")).toContain("departure_date=2026-12-03");
+    expect(within(links).getByRole("link", { name: /FlixBus/ }).getAttribute("href")).toContain("rideDate=03.12.2026");
+  });
+
+  it("keeps the cheap transport links when a transport is booked on the transfer", async () => {
+    await setup("owner");
+    await db.bookings.put({
+      id: "b-fl", version: 1, trip_id: T, stop_id: null, type: "flight", provider: null, confirmation_code: null,
+      starts_at: "2026-12-02T20:00:00Z", ends_at: "2026-12-03T07:30:00Z", start_place_id: "p-lisbon", end_place_id: "p-porto",
+      price_minor: null, currency: null, details: { flight_number: "TP 1" }, has_attachment: false, source: "manual", deleted_at: null,
+    } as never);
+    const bar = await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    await within(bar).findByText(/Flight TP 1/);
+    expect(within(bar).getByRole("link", { name: /Omio/ })).toBeInTheDocument();
+  });
+
+  it("shows no cheap transport links on a road trip or on transfers to and from the origin", async () => {
+    await setup("owner", { style: "road_trip", origin: true });
+    await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    expect(screen.queryByRole("link", { name: /Omio/ })).not.toBeInTheDocument();
+  });
+
+  it("shows cheap transport links only between the stays when a city trip has an origin", async () => {
+    await setup("owner", { origin: true });
+    await screen.findByRole("group", { name: "Transfer from Lisbon to Porto" });
+    expect(screen.getAllByRole("group", { name: /^Cheap transport from/ }).map((g) => g.getAttribute("aria-label"))).toEqual(["Cheap transport from Lisbon to Porto"]);
+  });
+
+  it("words the cheap transport links in German", async () => {
+    await i18n.changeLanguage("de");
+    await setup("owner");
+    expect(await screen.findByRole("group", { name: "Günstiger Transport von Lisbon nach Porto" })).toBeInTheDocument();
+    expect(screen.getByText("Günstigen Transport finden")).toBeInTheDocument();
   });
 });
