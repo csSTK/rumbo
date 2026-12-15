@@ -256,7 +256,13 @@ test('using overnight parking as lodging asks before replacing the existing lodg
   await dialog.getByRole('button', { name: 'Replace lodging' }).click()
   await expect(sheet.getByRole('status').filter({ hasText: 'is now where you sleep on Day 1' })).toBeVisible()
   await expect.poll(() => server.days[0].lodging_id).not.toBe('l1')
-  expect(server.days[0].lodging_id).not.toBeNull()
+  // The day sleeps at a new lodging that is the chosen overnight parking, not another place or an empty lodging.
+  const lodgingId = server.days[0].lodging_id
+  expect(lodgingId).not.toBeNull()
+  const lodging = server.lodgings.find((l) => l.id === lodgingId)
+  expect(lodging?.trip_id).toBe(TRIP_ID)
+  expect(lodging?.place_id).toBe('poi-parking')
+  expect(server.places.find((p) => p.id === lodging?.place_id)?.name).toBe('Stellplatz Seeblick')
 })
 
 test('car trip keeps the old chips without camper ones', async ({ page, api }) => {
