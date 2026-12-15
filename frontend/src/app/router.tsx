@@ -111,7 +111,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
           importPlan={importPlan === true}
           openDayId={day}
           // Replace, so the request does not reopen Quick setup on a reload or Back.
-          onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: overview ? { overview: true } : {}, replace: true })}
+          onSetupSeen={() => void navigate({ to: '/trips/$tripId', params: { tripId }, search: { ...(overview ? { overview: true } : {}), ...(day ? { day } : {}) }, replace: true })}
           // Replace, so Back from Today leaves the trip instead of bouncing into Today again.
           onOpenToday={() => void navigate({ to: '/trips/$tripId/today', params: { tripId }, replace: true })}
         />

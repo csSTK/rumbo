@@ -75,7 +75,7 @@ export function TripPage({
   importPlan?: boolean;
   /** Called once when `setup` was taken over, so the caller can drop it from the address. */
   onSetupSeen?: () => void;
-  /** Set when arriving from Where I've been: open this day (no auto-open of Today). */
+  /** Id of a day to open, from a link with `?day=` (Where I've been, a notification, Today); no auto-open of Today. Unknown ids open nothing. */
   openDayId?: string;
 }) {
   const { t, i18n } = useTranslation("trips");
@@ -98,6 +98,8 @@ export function TripPage({
   // Open the requested day once the local store has it (the half-height sheet shows it).
   const openedDay = useRef<string | null>(null);
   useEffect(() => {
+    // Without the param the next link may ask for the same day again.
+    if (!openDayId) openedDay.current = null;
     if (!openDayId || openedDay.current === openDayId || !dayList?.some((d) => d.id === openDayId)) return;
     openedDay.current = openDayId;
     setSelectedId(openDayId);
