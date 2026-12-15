@@ -159,6 +159,33 @@ test('a 429 on the transit plan shows the try-again text', async ({ page, api })
   await expect(sheet.getByTestId('transit-summary')).toHaveCount(0)
 })
 
+test('loading the transit plan again after a 429 shows the plan and clears the error', async ({ page, api }) => {
+  let calls = 0
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, {
+    respond: () => {
+      calls += 1
+      return okPlan
+    },
+  })
+  // The fixture fixes one status per mock, so the first answer is a 429 at the network level.
+  let limited = true
+  await page.route(`**/api/trips/${TRIP_ID}/transit?*`, (route) =>
+    limited
+      ? route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Too many requests' } })
+      : route.fallback(),
+  )
+  const sheet = await openTransitDay(page, api, true)
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Try again in a minute.')
+
+  limited = false
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  await expect(sheet.getByRole('alert')).toHaveCount(0)
+  expect(calls).toBe(1)
+})
+
 test('a saved transit plan stays readable offline, flagged as saved, while loading is disabled', async ({ page, context, api }) => {
   api.mock('GET', `/api/trips/${TRIP_ID}/transit`, { body: okPlan })
   const sheet = await openTransitDay(page, api, true)

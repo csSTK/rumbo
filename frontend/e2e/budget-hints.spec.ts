@@ -196,3 +196,29 @@ test('a rate-limited AI request shows a short message and no tips', async ({ pag
   await expect(ideas.getByRole('status').filter({ hasText: 'Too many searches. Try again in a minute.' })).toBeVisible()
   await expect(ideas.getByRole('link', { name: 'Open link' })).toHaveCount(0)
 })
+
+test('empty ideas show the empty state', async ({ page, api }) => {
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', HINTS, { body: { anchor: hints.anchor, options: [], links: [] } })
+
+  const ideas = await openIdeas(page)
+  await expect(ideas.getByRole('status')).toHaveText('No ideas for this day yet.')
+  await expect(ideas.getByRole('button', { name: /as stop$/ })).toHaveCount(0)
+})
+
+test('going offline replaces the ideas with the offline hint and sends no request', async ({ page, context, api }) => {
+  backend(api)
+  await blockTiles(page)
+  let calls = 0
+  api.mock('GET', HINTS, { respond: () => ((calls += 1), hints) })
+
+  const ideas = await openIdeas(page)
+  await expect(ideas.getByText('Hostel Lisbon Central')).toBeVisible()
+  const before = calls
+  await context.setOffline(true)
+  await expect(ideas.getByRole('status')).toHaveText('Ideas need a connection.')
+  await expect(ideas.getByText('Hostel Lisbon Central')).toHaveCount(0)
+  expect(calls).toBe(before)
+  await context.setOffline(false)
+})

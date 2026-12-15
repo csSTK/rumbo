@@ -159,6 +159,41 @@ test('planner: starting a second draft while two run shows the server conflict',
   await expect(sheet.getByRole('alert')).toHaveText('Two drafts are already running for this trip. Wait for one to finish.')
 })
 
+test('planner: after the 409 the sheet stays usable and a retry starts a run', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  let run: Record<string, unknown> | null = null
+  api.mock('GET', RUNS, { respond: () => (run ? [run] : []) })
+  let posts = 0
+  let started = 0
+  await page.route(`**${RUNS}`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    posts += 1
+    if (posts === 1) {
+      return route.fulfill({
+        status: 409,
+        json: { code: 'conflict', message: 'Two drafts are already running for this trip. Wait for one to finish.' },
+      })
+    }
+    started += 1
+    run = { ...proposedRun, status: 'running', proposal: null }
+    return route.fulfill({ status: 201, json: run })
+  })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Draft an itinerary' }).click()
+  const sheet = page.getByRole('region', { name: 'AI draft' })
+  await sheet.getByRole('textbox', { name: 'What should the trip look like?' }).fill('a third try')
+  await sheet.getByRole('button', { name: 'Draft trip' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Two drafts are already running for this trip. Wait for one to finish.')
+  await expect(sheet.getByRole('button', { name: 'Draft trip' })).toBeEnabled()
+
+  await sheet.getByRole('button', { name: 'Draft trip' }).click()
+  await expect(sheet.getByRole('status', { name: 'Drafting your itinerary' })).toBeVisible()
+  expect(started).toBe(1)
+  expect(posts).toBe(2)
+})
+
 const IMPORTS = `${RUNS}/import`
 const importedRun = {
   id: 'imp-1', trip_id: TRIP_ID, kind: 'import', day_id: null, status: 'proposed', prompt: 'Day 2: Porto Alegre',
