@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { Issue } from '../trips/api'
-import { MAX_STARTERS, pickStarters, type StarterInput } from './starters'
+import { MAX_STARTERS, pickStarters, type StarterInput } from './starterPrompts'
 
 const issue = (code: Issue['code'], day_id: string | null): Issue => ({ severity: 'warning', day_id, stop_id: null, code, message: '' })
 const days = [

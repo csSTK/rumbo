@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChecklistItem } from '../../checklist/api'
 import type { VaultDocument } from '../../documents/api'
-import { balanceSummary, expiringDocuments, packingProgress } from './preTrip'
+import { balanceSummary, expiringDocuments, packingProgress } from './preTripData'
 
 const item = (id: string, over: Partial<ChecklistItem> = {}) =>
   ({ id, assignee_user_id: null, checked_at: null, ...over }) as ChecklistItem
