@@ -246,3 +246,46 @@ test('Today on a day without stops still shows its bookings and what was spent a
   await expect(spending).not.toContainText('Over budget')
   await expect(spending.getByRole('button', { name: 'Add expense' })).toBeVisible()
 })
+
+function cityBackend(api: ApiMock, travelStyle: string): void {
+  const server = new FakeSyncServer({ trip: { ...trip, travel_style: travelStyle }, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addPlace('p-s1', 'Alfama', -9.13, 38.71)
+  server.addPlace('p-s2', 'Belem', -9.2, 38.69)
+  server.addStop('s1', 'd1', 0, 'p-s1', { planned_arrival: '09:00:00' })
+  server.addStop('s2', 'd1', 1, 'p-s2', { planned_arrival: '12:00:00' })
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, { body: [] })
+}
+
+test('on a city trip Today links the next leg to Google Maps public transport directions', async ({ page, api }) => {
+  api.signedIn()
+  cityBackend(api, 'city_trip')
+  await blockTiles(page)
+  await withoutWebGL(page)
+  await page.clock.setFixedTime('2027-07-12T09:30:00Z') // Lisbon 10:30, day 1: Alfama is done, Belem is next
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  const next = page.getByRole('region', { name: 'Next leg' })
+  await expect(next).toContainText('Belem')
+  const link = next.getByRole('link', { name: 'Take transit' })
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://www.google.com/maps/dir/?api=1&origin=38.71%2C-9.13&destination=38.69%2C-9.2&travelmode=transit',
+  )
+  await expect(link).toHaveAttribute('target', '_blank')
+})
+
+test('on a road trip Today offers no take-transit link on the next leg', async ({ page, api }) => {
+  api.signedIn()
+  cityBackend(api, 'road_trip')
+  await blockTiles(page)
+  await withoutWebGL(page)
+  await page.clock.setFixedTime('2027-07-12T09:30:00Z')
+  await page.goto(`/trips/${TRIP_ID}/today`)
+  const next = page.getByRole('region', { name: 'Next leg' })
+  await expect(next).toContainText('Belem')
+  await expect(next.getByRole('link', { name: 'Open in maps' })).toBeVisible()
+  await expect(next.getByRole('link', { name: 'Take transit' })).toHaveCount(0)
+})
