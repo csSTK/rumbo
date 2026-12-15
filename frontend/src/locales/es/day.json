@@ -65,7 +65,9 @@
     "moved": "{{name}} movida a la posición {{position}} de {{count}}",
     "reorder": "Reordenar {{name}}",
     "details": "Detalles de {{name}}",
-    "remove": "Quitar {{name}}"
+    "remove": "Quitar {{name}}",
+    "outdoor": "Al aire libre",
+    "outdoorLabel": "Parada al aire libre, se espera lluvia"
   },
   "detail": {
     "label": "Detalles de la parada",

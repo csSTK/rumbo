@@ -1,0 +1,30 @@
+{
+  "title": "Jour de pluie ? Idées à l’abri",
+  "category": {
+    "museum": "Musée",
+    "aquarium": "Aquarium",
+    "indoor_pool": "Piscine couverte",
+    "thermal_bath": "Bains thermaux",
+    "cinema": "Cinéma",
+    "climbing_hall": "Salle d’escalade",
+    "mall": "Centre commercial",
+    "covered_market": "Marché couvert",
+    "library": "Bibliothèque",
+    "cafe": "Café",
+    "other": "À l’intérieur"
+  },
+  "hoursUnknown": "Horaires inconnus",
+  "openToday": "Ouvert aujourd’hui",
+  "outdated": "Peut-être obsolète",
+  "outdatedAsOf": "Peut-être obsolète, état à {{time}}",
+  "offlineNone": "Les idées à l’abri ont besoin d’une connexion une première fois. Ouvre cet écran en ligne pour les garder.",
+  "empty": "Rien d’ouvert à proximité.",
+  "rate": "Trop de recherches. Réessaie dans une minute.",
+  "loadFailed": "Impossible de charger les idées à l’abri. Réessaie plus tard.",
+  "showOnMap": "Afficher {{name}} sur la carte",
+  "addToDay": "Ajouter {{name}} à ce jour",
+  "alreadyAdded": "{{name}} est ajouté",
+  "added": "{{name}} a été ajouté à ce jour.",
+  "addFailed": "Impossible d’ajouter {{name}}.",
+  "moreActions": "Plus d’actions pour {{name}}"
+}
