@@ -1,0 +1,24 @@
+{
+  "toggle": "Horario de {{name}}: {{summary}}",
+  "range": "{{from}}–{{to}}",
+  "label": "Horario",
+  "open": "Abierto {{hours}}",
+  "open24": "Abierto las 24 horas",
+  "allDay": "24 horas",
+  "closed": "Cerrado",
+  "closedOnHoliday": "Cerrado en {{name}}",
+  "closedOn": {
+    "mon": "Cerrado los lunes",
+    "tue": "Cerrado los martes",
+    "wed": "Cerrado los miércoles",
+    "thu": "Cerrado los jueves",
+    "fri": "Cerrado los viernes",
+    "sat": "Cerrado los sábados",
+    "sun": "Cerrado los domingos"
+  },
+  "unknown": "Horario desconocido",
+  "unknownShort": "Desconocido",
+  "week": "Horario de esta semana",
+  "rawRule": "Regla de OpenStreetMap:",
+  "opensLater": "Abre a las {{time}}"
+}

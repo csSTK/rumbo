@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const FS_IMPORT = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](?:node:)?fs(?:\/promises)?['"]/
 const REL_IMPORT = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](\.{1,2}\/[^'"]*)['"]/g
 const EXT = /\.(?:[cm]?[jt]sx?)$/
-const SKIP = new Set(['node_modules', 'dist', 'e2e', 'e2e-config', 'test-results', '.git'])
+const SKIP = new Set(['node_modules', 'dist', 'android', 'ios', 'e2e', 'e2e-config', 'test-results', '.git'])
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

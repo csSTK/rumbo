@@ -52,7 +52,7 @@ User ─< ChatSession >── Trip
 | locale | text | `de`, `en` |
 | theme | text | `system` (default), `light`, `dark` |
 | inbox_token | text, unique | personal forwarding address `trips+<token>@…` |
-| home_country | char(2), nullable | optional private home country (uppercase alpha-2, CHECK, migration 0073) for the price comparison on the budget page; never in member lists, sync, the share page, exports or AI |
+| home_country | char(2), nullable | optional private home country (uppercase alpha-2, CHECK, migration 0076) for the price comparison on the budget page; never in member lists, sync, the share page, exports or AI |
 
 Sessions and magic-link tokens live in `auth/` (hashed tokens, expiry); not listed here.
 
@@ -241,6 +241,7 @@ Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip
 | category | text, nullable | campsite, hostel, viewpoint, charger, ... |
 | external_ref | text, nullable | e.g. `osm:node/123`, unique when set |
 | opening_hours | text, nullable | OSM `opening_hours` syntax, for "closed that day" checks |
+| opening_hours_checked_at | timestamptz, nullable | server-owned: when the opening-hours fill last looked this place up without hours (NULL = never); partial index `ix_places_opening_hours_missing` on it where `opening_hours IS NULL`; not in sync rows, not copied by snapshots or clones |
 | price_hint_minor + currency | int + char(3), nullable | backpacker budget hints |
 | bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat | float, nullable | geocoder bounding box of an area place (a city); all four set or all NULL (CHECK: ranges, min_lat < max_lat; min_lon > max_lon means the box crosses the antimeridian (Fiji, Chukotka) and spans east over ±180°, at most 180° wide; min_lon = max_lon is rejected); API and sync expose `bbox` = `[min_lon, min_lat, max_lon, max_lat]` or null; invalid provider boxes are dropped |
 

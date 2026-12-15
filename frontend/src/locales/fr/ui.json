@@ -1,0 +1,19 @@
+{
+  "backToTrips": "Retour à tes voyages",
+  "notFound": {
+    "title": "Page introuvable",
+    "text": "Cette page n’existe pas, ou le lien est périmé."
+  },
+  "routeError": {
+    "title": "Une erreur s’est produite",
+    "text": "Impossible d’afficher cet écran. Tu peux réessayer ou revenir en arrière.",
+    "retry": "Réessayer"
+  },
+  "updateAvailable": "Une nouvelle version de Rumbo est disponible.",
+  "updateLater": "Plus tard",
+  "updateReload": "Recharger",
+  "settings": "Réglages",
+  "back": "Retour",
+  "loading": "Chargement…",
+  "retry": "Réessayer"
+}

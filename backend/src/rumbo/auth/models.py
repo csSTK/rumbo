@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CHAR, CheckConstraint, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import CHAR, CheckConstraint, DateTime, ForeignKey, Integer, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rumbo.common.db import Base, IdTimestampMixin
@@ -22,6 +22,7 @@ class User(IdTimestampMixin, Base):
     # Optional ISO 3166-1 alpha-2 home country, uppercase; NULL = not set.
     home_country: Mapped[str | None] = mapped_column(CHAR(2), default=None)
     locale: Mapped[str] = mapped_column(String(10), default="en", server_default="en")
+    locale_auto: Mapped[bool] = mapped_column(default=True, server_default=true())
     theme: Mapped[str] = mapped_column(String(10), default="system", server_default="system")
     inbox_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_inbox_token)
 

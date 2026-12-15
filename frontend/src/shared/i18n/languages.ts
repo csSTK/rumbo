@@ -1,4 +1,4 @@
-export const LANGUAGES = ['en', 'de'] as const
+export const LANGUAGES = ['en', 'de', 'es', 'fr'] as const
 export type Language = (typeof LANGUAGES)[number]
 
 export function isLanguage(value: unknown): value is Language {

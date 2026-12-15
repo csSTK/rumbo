@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from rumbo.common.currency import ISO_4217_ACTIVE_CODES
+from rumbo.common.locales import Locale
 from rumbo.integrations.zone_countries import ZONE_COUNTRY
 
 
@@ -36,7 +37,6 @@ def _check_country(value: str) -> str:
 CountryCode = Annotated[
     str, StringConstraints(min_length=2, max_length=2), AfterValidator(_check_country)
 ]
-Locale = Literal["de", "en"]
 Theme = Literal["system", "light", "dark"]
 
 
@@ -49,6 +49,8 @@ class AuthConfig(BaseModel):
 
 
 class LinkRequest(BaseModel):
+    # Mail language for an address without an account; existing users keep users.locale.
+    locale: Locale | None = None
     email: EmailStr
 
     @field_validator("email", mode="after")
@@ -84,6 +86,7 @@ class UserOut(BaseModel):
     display_name: str
     home_currency: str
     locale: str
+    locale_auto: bool
     theme: str
     home_country: str | None
 
@@ -99,5 +102,6 @@ class SettingsUpdate(BaseModel):
     display_name: Annotated[str, StringConstraints(max_length=100)] = ""
     home_currency: CurrencyCode = "EUR"
     locale: Locale = "en"
+    locale_auto: bool = True
     theme: Theme = "system"
     home_country: CountryCode | None = None

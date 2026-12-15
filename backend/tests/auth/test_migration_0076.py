@@ -37,7 +37,7 @@ def _insert_user(url: str, email: str, home_country: str | None = None) -> None:
 def test_home_country_migration_adds_nullable_column_and_round_trips(database_url: str) -> None:
     config, url = _setup(database_url)
 
-    command.upgrade(config, "0072")
+    command.upgrade(config, "0075")
     assert not asyncio.run(_run(url, COLUMN_SQL))
     _insert_user(url, "old@example.com")
 
@@ -48,7 +48,7 @@ def test_home_country_migration_adds_nullable_column_and_round_trips(database_ur
     )
     assert rows == ["True"]
 
-    command.downgrade(config, "0072")
+    command.downgrade(config, "0075")
     assert not asyncio.run(_run(url, COLUMN_SQL))
     command.upgrade(config, "head")
     assert asyncio.run(_run(url, COLUMN_SQL)) == ["character|2|YES"]

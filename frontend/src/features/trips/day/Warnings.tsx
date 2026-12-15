@@ -11,6 +11,8 @@ const FIX_CODES: IssueCode[] = [
   "drive_time_exceeded",
   "day_overfull",
   "closed",
+  "closes_during_visit",
+  "closed_all_day",
   "no_overnight",
   "ev_range",
   "budget",

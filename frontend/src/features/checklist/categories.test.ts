@@ -98,6 +98,26 @@ describe('normalizeCategory', () => {
   })
 })
 
+describe('normalizeCategory shared label fixture', () => {
+  const fixture = JSON.parse(
+    readFileSync(resolve(process.cwd(), '../backend/tests/checklist/category_labels.json'), 'utf8'),
+  ) as Record<string, string>
+
+  it('covers every preset in the fixture', () => {
+    expect(new Set(Object.values(fixture))).toEqual(new Set(PRESET_CATEGORIES))
+  })
+
+  it.each(Object.entries(fixture))('maps %s to %s, ignoring case and surrounding space', (label, key) => {
+    expect(normalizeCategory(label)).toBe(key)
+    expect(normalizeCategory(`  ${label.toUpperCase()} `)).toBe(key)
+  })
+
+  it('keeps unknown Spanish and French text as custom', () => {
+    expect(normalizeCategory('Ropa interior')).toBe('Ropa interior')
+    expect(normalizeCategory(' Sac de couchage ')).toBe('Sac de couchage')
+  })
+})
+
 describe('groupByCategory', () => {
   it('lists presets in the fixed order, then custom alphabetically, then no category', () => {
     const groups = groupByCategory([

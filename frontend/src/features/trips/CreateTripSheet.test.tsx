@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meQuery, type CurrentUser } from "../auth/api";
-import { CreateTripSheet } from "./CreateTripSheet";
+import { CreateTripSheet, decimalSeparator } from "./CreateTripSheet";
 import { renderWithI18n } from "../../test/renderWithI18n";
 import { db } from "../../shared/offline/db";
 import { i18n } from "../../shared/i18n";
@@ -495,5 +495,15 @@ describe("CreateTripSheet fuel cost", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/synced/i);
     expect(onClose).not.toHaveBeenCalled();
     expect(await outbox()).not.toHaveProperty("fuel_consumption_per_100");
+  });
+});
+
+describe("decimalSeparator", () => {
+  it("is a comma for languages that write decimals with one and a point for en", () => {
+    expect(decimalSeparator("de")).toBe(",");
+    expect(decimalSeparator("es")).toBe(",");
+    expect(decimalSeparator("fr")).toBe(",");
+    expect(decimalSeparator("en")).toBe(".");
+    expect(decimalSeparator("not a language")).toBe(".");
   });
 });

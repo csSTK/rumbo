@@ -1,5 +1,6 @@
 import logging
 import math
+import re
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -96,6 +97,19 @@ class LodgingResult:
     country_code: str | None = None
 
 
+MAX_HOURS_IDS = 50
+_OSM_ID = re.compile(r"(node|way|relation)/([1-9][0-9]{0,17})")
+_HOURS_MAX_LENGTH = 300
+
+
+@dataclass(frozen=True)
+class HoursCandidate:
+    osm_id: str  # "node/123", "way/456", "relation/789"
+    name: str
+    opening_hours: str | None
+    distance_m: float
+
+
 class OverpassClient:
     """Overpass API (OpenStreetMap) POI source. Public data, no key."""
 
@@ -171,6 +185,56 @@ class OverpassClient:
         elements = await self._fetch(query)
         parsed = (_parse_lodging(e) for e in elements)
         return [r for r in parsed if r is not None][:cap]
+
+    async def hours_by_ids(self, osm_ids: list[str]) -> dict[str, str | None]:
+        """`opening_hours` of up to `MAX_HOURS_IDS` OSM objects ("node/1", "way/2",
+        "relation/3") in one union query. Objects the provider did not return are absent
+        from the result; returned objects without the tag map to None. Ids that do not
+        match the format (or too many) raise ValueError before any request."""
+        if len(osm_ids) > MAX_HOURS_IDS:
+            raise ValueError(f"at most {MAX_HOURS_IDS} ids")
+        by_kind: dict[str, list[str]] = {"node": [], "way": [], "relation": []}
+        for raw in dict.fromkeys(osm_ids):
+            match = _OSM_ID.fullmatch(raw) if isinstance(raw, str) else None
+            if match is None:
+                raise ValueError("invalid OSM id")
+            by_kind[match.group(1)].append(match.group(2))
+        parts = "".join(
+            f"{'rel' if kind == 'relation' else kind}(id:{','.join(ids)});"
+            for kind, ids in by_kind.items()
+            if ids
+        )
+        if not parts:
+            return {}
+        query = f"[out:json][timeout:{self._query_timeout}];({parts});out tags;"
+        out: dict[str, str | None] = {}
+        for element in await self._fetch(query):
+            try:
+                kind, osm_id = element["type"], str(int(element["id"]))
+                tags = element["tags"]
+                if kind not in by_kind or osm_id not in by_kind[kind]:
+                    continue
+                if not isinstance(tags, dict):
+                    continue
+            except KeyError, TypeError, ValueError, AttributeError:
+                continue
+            out[f"{kind}/{osm_id}"] = _hours(tags)
+        return out
+
+    async def hours_near(
+        self, name: str, lon: float, lat: float, radius_m: int = 50
+    ) -> list[HoursCandidate]:
+        """Named OSM objects whose name contains `name` (case-insensitive, literal)
+        within `radius_m` of a point, nearest first, with their `opening_hours`."""
+        pattern = _name_pattern(name)
+        radius = _radius(radius_m)
+        lon, lat = _coord((lon, lat))
+        query = (
+            f"[out:json][timeout:{self._query_timeout}];"
+            f'nwr["name"~"{pattern}",i](around:{radius},{lat},{lon});out center {DEFAULT_LIMIT};'
+        )
+        parsed = (_parse_candidate(e, lon, lat) for e in await self._fetch(query))
+        return sorted((c for c in parsed if c is not None), key=lambda c: c.distance_m)
 
     async def search_emission_zones(self, bbox: BBox) -> list[EmissionZoneResult]:
         """Low-emission zone boundaries (relations and ways) inside a box, with full
@@ -278,6 +342,44 @@ def _name_pattern(name: str) -> str:
     # (every backslash doubled, quotes escaped), so a literal backslash is sent as four.
     regex = "".join("\\" + ch if ch in _REGEX_SPECIAL else ch for ch in text)
     return regex.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _hours(tags: dict[str, Any]) -> str | None:
+    hours = tags.get("opening_hours")
+    return str(hours)[:_HOURS_MAX_LENGTH] if hours else None
+
+
+def _distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (
+        math.sin((p2 - p1) / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    )
+    return 2 * 6_371_000 * math.asin(math.sqrt(a))
+
+
+def _parse_candidate(element: Any, lon: float, lat: float) -> HoursCandidate | None:
+    """Untrusted provider data: anything malformed, untagged or unnamed is dropped."""
+    try:
+        kind, osm_id = element["type"], int(element["id"])
+        tags = element["tags"]
+        if kind not in ("node", "way", "relation") or not isinstance(tags, dict):
+            return None
+        name = str(tags.get("name") or "").strip()
+        if not name:
+            return None
+        pos = element if kind == "node" else element["center"]
+        plat, plon = float(pos["lat"]), float(pos["lon"])
+        if not (-180 <= plon <= 180 and -90 <= plat <= 90):
+            return None
+        return HoursCandidate(
+            osm_id=f"{kind}/{osm_id}",
+            name=name[:300],
+            opening_hours=_hours(tags),
+            distance_m=_distance_m(lon, lat, plon, plat),
+        )
+    except KeyError, TypeError, ValueError, AttributeError:
+        return None
 
 
 def _parse_lodging(element: Any) -> LodgingResult | None:

@@ -9,7 +9,9 @@ import { updateSettings, type SettingsPatch } from './api'
 import { InboxAddressCard } from '../bookings/import/InboxAddressCard'
 import { BackLink } from '../../app/RouteLinks'
 import { NotificationsCard } from './NotificationsCard'
+import { ServerCard } from './ServerCard'
 import { SignOutEverywhereCard } from './SignOutEverywhereCard'
+import { LANGUAGES, isLanguage, resolveSystemLanguage } from '../../shared/i18n'
 import { applyTheme, type Theme } from './theme'
 import './settings.css'
 
@@ -76,6 +78,11 @@ function SettingsForm({ user }: { user: CurrentUser }) {
   function chooseTheme(next: Theme) {
     applyTheme(next)
     save.mutate({ theme: next }, { onError: () => applyTheme(user.theme) })
+  }
+
+  function chooseLanguage(value: string) {
+    if (isLanguage(value)) save.mutate({ locale: value })
+    else save.mutate({ locale_auto: true, locale: resolveSystemLanguage(navigator.languages ?? [navigator.language]) })
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -164,12 +171,16 @@ function SettingsForm({ user }: { user: CurrentUser }) {
         <select
           id="settings-language"
           className="settings__input"
-          value={user.locale}
+          value={user.locale_auto ? 'system' : user.locale}
           disabled={!online}
-          onChange={(e) => save.mutate({ locale: e.target.value as 'de' | 'en' })}
+          onChange={(e) => chooseLanguage(e.target.value)}
         >
-          <option value="en">{t('common:language.en')}</option>
-          <option value="de">{t('common:language.de')}</option>
+          <option value="system">{t('languageSystem')}</option>
+          {LANGUAGES.map((language) => (
+            <option key={language} value={language} lang={language}>
+              {t(`common:language.${language}`)}
+            </option>
+          ))}
         </select>
         <fieldset className="settings__segments">
           <legend className="settings__label">{t('theme')}</legend>
@@ -209,6 +220,8 @@ function SettingsForm({ user }: { user: CurrentUser }) {
       <NotificationsCard />
 
       <SignOutEverywhereCard onSignedOut={() => void navigate({ to: '/login' })} />
+
+      <ServerCard />
 
       <InboxAddressCard />
 

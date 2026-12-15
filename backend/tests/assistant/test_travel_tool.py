@@ -660,3 +660,16 @@ def test_prompt_and_tool_text_state_budget_site_rule_links_and_next_step() -> No
     assert "add it to the plan" not in SYSTEM_PROMPT
     assert "You cannot book or add" not in spec.description
     assert "never add a search result" in spec.description
+
+
+async def test_french_user_language_reaches_the_sub_call(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    r = await a.client.patch("/api/me", json={"locale": "fr"}, headers=a._headers())
+    assert r.status_code == 200
+    client.script = [reply(_search()), reply("ok")]
+    client.searches = [_answer()]
+    await send_message(a, sid)
+    text = client.sub_requests[0].messages[0].content
+    assert "in this language: fr (French)" in text  # type: ignore[operator]

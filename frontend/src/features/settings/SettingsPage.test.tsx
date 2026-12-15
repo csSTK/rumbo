@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { meQuery } from '../auth/api'
+import { LanguageSync } from '../../shared/i18n/LanguageSync'
 import { SettingsPage } from './SettingsPage'
 
 const me = {
@@ -14,12 +15,14 @@ const me = {
   home_currency: 'EUR',
   home_country: null as string | null,
   locale: 'en',
+  locale_auto: false,
   theme: 'system',
 }
 
 afterEach(async () => {
   await db.meta.clear()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   document.documentElement.removeAttribute('data-theme')
   localStorage.clear()
 })
@@ -53,6 +56,7 @@ function renderPage() {
   const page = createRoute({ getParentRoute: () => root, path: '/', component: () => (
     <>
       <SettingsPage />
+      <LanguageSync />
       <Probe />
     </>
   ) })
@@ -77,6 +81,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByLabelText('Name')).toHaveValue('Ada')
     expect(screen.getByLabelText('Home currency')).toHaveValue('EUR')
     expect(screen.getByLabelText('Language')).toHaveValue('en')
+    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
   })
 
@@ -115,6 +120,45 @@ describe('SettingsPage', () => {
     await userEvent.type(currency, 'usd')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.getByLabelText('probe')).toHaveTextContent('USD'))
+  })
+
+  it('offers System, English, Deutsch, Español and Français', async () => {
+    stubApi()
+    renderPage()
+    const select = await screen.findByLabelText('Language')
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'System',
+      'English',
+      'Deutsch',
+      'Español',
+      'Français',
+    ])
+  })
+
+  it('switches to Français without reload and PATCHes only the locale', async () => {
+    const fn = stubApi()
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'Français')
+    await waitFor(() => expect(patches(fn)).toEqual([{ locale: 'fr' }]))
+    expect(await screen.findByRole('heading', { name: 'Réglages' })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('fr')
+  })
+
+  it('chooses System by PATCHing locale_auto with the resolved browser language', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es-MX', 'en'])
+    const fn = stubApi()
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'System')
+    await waitFor(() => expect(patches(fn)).toEqual([{ locale_auto: true, locale: 'es' }]))
+  })
+
+  it('shows System as selected for a locale_auto user', async () => {
+    const fn = stubApi()
+    fn.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/auth/me' ? Response.json({ ...me, locale: 'es', locale_auto: true }) : Response.json({})),
+    )
+    renderPage()
+    expect(await screen.findByLabelText('Language')).toHaveValue('system')
   })
 
   it('saves language on change', async () => {

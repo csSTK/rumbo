@@ -266,3 +266,16 @@ async def test_settlement_feature_stores_its_place_type_as_category() -> None:
     assert (a.settlement, a.category) == (True, "municipality")
     assert (b.settlement, b.category) == (False, "natural")
     assert (c.settlement, c.category) == (True, "locality")
+
+
+async def test_search_sends_spanish_and_french_language() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"features": []})
+
+    geocoder = _geocoder(httpx.MockTransport(handler))
+    await geocoder.search("madrid", lang="es")
+    await geocoder.search("lyon", lang="fr")
+    assert [r.url.params["language"] for r in seen] == ["es", "fr"]

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../../shared/i18n'
 import { ApiError } from '../../shared/api/apiFetch'
 import * as api from './api'
 import { LoginPage } from './LoginPage'
@@ -36,7 +37,16 @@ describe('LoginPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send sign-in link' }))
     expect(await screen.findByRole('heading', { name: 'Check your mail' })).toBeInTheDocument()
     expect(screen.getByText(/ada@example\.com/)).toBeInTheDocument()
-    expect(spy).toHaveBeenCalledWith('ada@example.com')
+    expect(spy).toHaveBeenCalledWith('ada@example.com', 'en')
+  })
+
+  it('sends the current UI language with the link request', async () => {
+    await i18n.changeLanguage('fr')
+    const spy = vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    setup()
+    await userEvent.type(screen.getByLabelText('E-mail'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: /^Envoyer le lien/ }))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('ada@example.com', 'fr'))
   })
 
   it('lets the user go back from the check-your-mail screen to use another address', async () => {
@@ -137,7 +147,7 @@ describe('LoginPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with code' }))
     expect(await screen.findByText(/already have been used on another device/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
-    await waitFor(() => expect(resend).toHaveBeenLastCalledWith('ada@example.com'))
+    await waitFor(() => expect(resend).toHaveBeenLastCalledWith('ada@example.com', 'en'))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(screen.getByLabelText('Sign-in code')).toHaveValue('')
   })
