@@ -65,7 +65,9 @@
     "moved": "{{name}} : position {{position}} sur {{count}}",
     "reorder": "Réorganiser {{name}}",
     "details": "Détails de {{name}}",
-    "remove": "Retirer {{name}}"
+    "remove": "Retirer {{name}}",
+    "outdoor": "En plein air",
+    "outdoorLabel": "Étape en plein air, pluie attendue"
   },
   "detail": {
     "label": "Détails de l’étape",
@@ -467,5 +469,10 @@
     "startVote": "Lancer un vote",
     "label": "Plus pour ce jour",
     "exportGpx": "Exporter ce jour en GPX"
+  },
+  "cheap": {
+    "title": "Trouver un transport pas cher",
+    "label": "Transport pas cher de {{from}} à {{to}}",
+    "newTab": "(s’ouvre dans un nouvel onglet)"
   }
 }

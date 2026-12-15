@@ -87,9 +87,18 @@ const SLUGS: Readonly<Record<string, readonly [uk: string | null, de: string | n
   AE: ['united-arab-emirates', 'vereinigtearabischeemirate'],
 }
 
+/** Which official travel advice each UI language links to: the German Foreign Office for German, gov.uk otherwise. */
+const ADVICE_SOURCE: Record<Language, 'auswaertiges-amt' | 'gov-uk'> = {
+  en: 'gov-uk',
+  de: 'auswaertiges-amt',
+  es: 'gov-uk',
+  fr: 'gov-uk',
+}
+
 /** The official travel advice page of a country for the UI language; the source's index page without a known slug. */
-export function adviceUrl(code: string, language: Language): string {
+export function adviceUrl(code: string, language: string): string {
   const row = Object.hasOwn(SLUGS, code.trim().toUpperCase()) ? SLUGS[code.trim().toUpperCase()] : null
-  if (language === 'de') return row?.[1] ? `${DE_BASE}/${row[1]}-node` : DE_BASE
+  const source = Object.hasOwn(ADVICE_SOURCE, language) ? ADVICE_SOURCE[language as Language] : 'gov-uk'
+  if (source === 'auswaertiges-amt') return row?.[1] ? `${DE_BASE}/${row[1]}-node` : DE_BASE
   return row?.[0] ? `${UK_BASE}/${row[0]}` : UK_BASE
 }

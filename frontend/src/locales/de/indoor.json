@@ -1,0 +1,30 @@
+{
+  "title": "Regentag? Ideen für drinnen",
+  "category": {
+    "museum": "Museum",
+    "aquarium": "Aquarium",
+    "indoor_pool": "Hallenbad",
+    "thermal_bath": "Thermalbad",
+    "cinema": "Kino",
+    "climbing_hall": "Kletterhalle",
+    "mall": "Einkaufszentrum",
+    "covered_market": "Markthalle",
+    "library": "Bibliothek",
+    "cafe": "Café",
+    "other": "Drinnen"
+  },
+  "hoursUnknown": "Öffnungszeiten unbekannt",
+  "openToday": "Heute geöffnet",
+  "outdated": "Möglicherweise veraltet",
+  "outdatedAsOf": "Möglicherweise veraltet, Stand {{time}}",
+  "offlineNone": "Ideen für drinnen brauchen einmal eine Verbindung. Öffne diese Ansicht online, um sie zu behalten.",
+  "empty": "Nichts Geöffnetes in der Nähe gefunden.",
+  "rate": "Zu viele Suchen. Versuch es in einer Minute nochmal.",
+  "loadFailed": "Ideen für drinnen konnten nicht geladen werden. Versuch es später nochmal.",
+  "showOnMap": "{{name}} auf der Karte zeigen",
+  "addToDay": "{{name}} zu diesem Tag hinzufügen",
+  "alreadyAdded": "{{name}} ist hinzugefügt",
+  "added": "{{name}} zu diesem Tag hinzugefügt.",
+  "addFailed": "{{name}} konnte nicht hinzugefügt werden.",
+  "moreActions": "Weitere Aktionen für {{name}}"
+}

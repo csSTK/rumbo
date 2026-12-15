@@ -200,5 +200,8 @@
     "afterSync": "La estimación en la moneda del viaje aparece tras la próxima sincronización.",
     "syncFirst": "Este viaje aún no se ha sincronizado. Conéctate a internet y añade después el coste de combustible.",
     "titleEv": "Coste de carga"
+  },
+  "priceLevel": {
+    "label": "Nivel de precios: {{n}} de 4"
   }
 }

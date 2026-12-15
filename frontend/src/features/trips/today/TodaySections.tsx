@@ -1,5 +1,6 @@
 import type { Day } from "../api";
 
+import { IndoorIdeasCard } from "../../indoor/IndoorIdeasCard";
 import { TodayJournal } from "../../journal/TodayJournal";
 import { TodayTransfer } from "./TodayTransfer";
 import { TodayLodging } from "./TodayLodging";
@@ -25,6 +26,7 @@ export function TodaySections(props: TodaySectionProps) {
   return (
     <div data-today-section="extensions" className="today__sections">
       <TodayTransfer {...props} />
+      {props.day && <IndoorIdeasCard tripId={props.tripId} day={props.day} dayDate={props.date} today={props.date} />}
       <TodayLodging {...props} />
       <TodayBookings {...props} />
       <TodaySpending {...props} />

@@ -115,5 +115,12 @@
       "iOwe": "Debes {{amount}}",
       "link": "Abrir presupuesto"
     }
+  },
+  "transfer": {
+    "title": "Cómo llegar a {{stay}}"
+  },
+  "essentials": {
+    "title": "Lo esencial",
+    "link": "Todo lo esencial"
   }
 }

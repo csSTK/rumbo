@@ -157,5 +157,25 @@ class StickerOut(BaseModel):
     as_of: date  # when the entry was last checked against the linked page
 
 
+class IndoorIdeaOut(BaseModel):
+    """One rainy-day idea: a stored place (so the client can add it as a stop), its indoor
+    category (or `cafe`), the distance from the anchor and whether it is open on the day."""
+
+    place: PlaceOut
+    category: str
+    distance_m: int
+    open_today: Literal["open", "unknown"]
+    opening_hours: str | None
+
+
+class IndoorIdeasOut(BaseModel):
+    """Indoor ideas around a day's anchor (lodging, else stay, else last stop); `anchor` is null
+    and `ideas` empty when the day has none of them."""
+
+    anchor: HintAnchorOut | None
+    radius_m: int
+    ideas: list[IndoorIdeaOut]
+
+
 class HoursFillOut(BaseModel):
     filled: int  # places that got opening hours

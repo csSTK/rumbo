@@ -200,5 +200,8 @@
     "afterSync": "L’estimation dans la devise du voyage apparaît après la prochaine synchronisation.",
     "syncFirst": "Ce voyage n’a pas encore été synchronisé. Connecte-toi à internet, puis ajoute le coût du carburant.",
     "titleEv": "Coût de recharge"
+  },
+  "priceLevel": {
+    "label": "Niveau des prix : {{n}} sur 4"
   }
 }

@@ -65,7 +65,9 @@
     "moved": "{{name}} movida a la posición {{position}} de {{count}}",
     "reorder": "Reordenar {{name}}",
     "details": "Detalles de {{name}}",
-    "remove": "Quitar {{name}}"
+    "remove": "Quitar {{name}}",
+    "outdoor": "Al aire libre",
+    "outdoorLabel": "Parada al aire libre, se espera lluvia"
   },
   "detail": {
     "label": "Detalles de la parada",
@@ -467,5 +469,10 @@
     "startVote": "Iniciar una votación",
     "label": "Más para este día",
     "exportGpx": "Exportar este día como GPX"
+  },
+  "cheap": {
+    "title": "Buscar transporte barato",
+    "label": "Transporte barato de {{from}} a {{to}}",
+    "newTab": "(se abre en una pestaña nueva)"
   }
 }

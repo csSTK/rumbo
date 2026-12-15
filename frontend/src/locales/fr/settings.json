@@ -97,5 +97,8 @@
       "unsupported": "Ton fournisseur actif ne prend pas en charge la recherche web. Choisis-en un autre pour l’activer.",
       "noProvider": "Choisis d’abord un fournisseur d’IA, puis tu pourras activer la recherche web."
     }
-  }
+  },
+  "homeCountry": "Pays d’origine",
+  "homeCountryNone": "Non défini",
+  "homeCountryHint": "Utilisé seulement pour comparer les prix. Il reste privé."
 }

@@ -60,6 +60,9 @@ class FakeSource:
     async def search_along(self, line, radius_m, categories, limit=None):  # type: ignore[no-untyped-def]
         return await self._answer("along", line, radius_m, categories, limit)
 
+    async def search_indoor(self, point, radius_m, limit=None):  # type: ignore[no-untyped-def]
+        raise AssertionError("not used by this test")
+
     async def search_bbox(self, bbox, categories, limit=None):  # type: ignore[no-untyped-def]
         return await self._answer("bbox", bbox, 0, categories, limit)
 

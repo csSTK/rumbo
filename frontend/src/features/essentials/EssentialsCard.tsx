@@ -81,7 +81,7 @@ export function EssentialsCard({ code }: { code: string }) {
         {basics && <span className="essentials-card__meta">{t('asOf', { date: formatDate(basics.as_of) })}</span>}
         <a
           className="essentials-card__advice"
-          href={adviceUrl(code, i18n.language === 'de' ? 'de' : 'en')}
+          href={adviceUrl(code, i18n.resolvedLanguage ?? i18n.language)}
           target="_blank"
           rel="noopener noreferrer"
         >

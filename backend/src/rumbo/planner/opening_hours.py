@@ -124,3 +124,23 @@ def next_change(rule: str, moment: datetime, holiday: bool = False) -> datetime 
     except ParserError, ValueError, OverflowError:
         return None
     return None if changed is None else changed.replace(tzinfo=None)
+
+
+def opening_state(
+    rule: str, day: date, holiday: bool = False
+) -> Literal["open", "unknown", "closed"]:
+    """Whether a place is open at any moment of `day`: 'open', 'closed' or 'unknown' (an
+    unreadable rule, a PH offset on a holiday, or only unclear intervals)."""
+    parsed = _parse(rule, day.weekday(), holiday)
+    if parsed is None:
+        return "unknown"
+    start = datetime.combine(day, time.min)
+    try:
+        states = {state for _, _, state, _ in parsed.intervals(start, start + timedelta(days=1))}
+    except ParserError, ValueError, OverflowError:
+        return "unknown"
+    if State.OPEN in states:
+        return "open"
+    if State.UNKNOWN in states:
+        return "unknown"
+    return "closed"
