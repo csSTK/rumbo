@@ -482,6 +482,13 @@ async def test_web_search_without_max_uses_omits_it() -> None:
     assert body["tools"] == [{"type": WEB_SEARCH_TOOL, "name": "web_search"}]
 
 
+async def test_web_search_allowed_domains_are_sent_on_the_tool() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_allowed_domains=["a.example"])))
+    assert body["tools"] == [
+        {"type": WEB_SEARCH_TOOL, "name": "web_search", "allowed_domains": ["a.example"]}
+    ]
+
+
 async def test_default_request_has_no_search_tool() -> None:
     assert "tools" not in _body(await _capture(_plain()))
 

@@ -11,6 +11,8 @@
   "ignore": "Ignore email",
   "added": "Added: {{name}}",
   "dismissed": "Dismissed: {{name}}",
+  "originalMissing": "Booking saved. The original file couldn't be attached.",
+  "openBooking": "Open booking",
   "trip": "Trip",
   "chooseTrip": "Choose a trip",
   "confirm": "Confirm",

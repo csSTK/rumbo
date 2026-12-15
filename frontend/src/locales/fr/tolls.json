@@ -1,0 +1,54 @@
+{
+  "title": "Péages et vignettes",
+  "type": {
+    "vignette": "Vignette obligatoire",
+    "distance": "Péages selon la distance",
+    "none": "Pas de péage"
+  },
+  "day": "Jour {{number}}",
+  "days": "Jours {{numbers}}",
+  "info": "Infos",
+  "infoLabel": "Infos péage pour {{name}}",
+  "foreignOnly": "Uniquement pour les véhicules immatriculés à l’étranger",
+  "badge": {
+    "vignette": "Vignette : {{countries}}",
+    "tolls": "Péages : {{countries}}"
+  },
+  "lez": {
+    "title": "Zones à faibles émissions",
+    "fallback": "Zone à faibles émissions, vérifie les règles locales",
+    "asOf": "Au {{date}}",
+    "info": "Infos officielles",
+    "infoLabel": "Infos officielles : zone à faibles émissions {{name}}",
+    "zone": "{{name}} · {{days}}",
+    "zoneDay": "Jour {{number}}",
+    "zoneDays": "Jours {{numbers}}",
+    "unnamedZone": "Zone à faibles émissions",
+    "stickers": {
+      "umweltplakette": {
+        "name": "Umweltplakette",
+        "howTo": "De nombreuses villes allemandes exigent cette vignette verte dans leurs zones environnementales. Vérifie la zone avant d’y entrer en voiture."
+      },
+      "crit_air": {
+        "name": "Crit’Air",
+        "howTo": "Le certificat Crit’Air est obligatoire dans les zones à faibles émissions françaises et lors des pics de pollution. Commande-le en ligne avant ton départ."
+      },
+      "umweltpickerl": {
+        "name": "Umweltpickerl",
+        "howTo": "La vignette autrichienne concerne surtout les véhicules utilitaires ; une voiture particulière n’a peut-être besoin de rien. Vérifie les règles locales de la zone."
+      },
+      "distintivo_ambiental": {
+        "name": "Distintivo ambiental",
+        "howTo": "Les villes espagnoles fixent leurs propres règles pour la vignette environnementale de la DGT (0, ECO, C ou B). Vérifie les règles de la ville et comment obtenir la vignette."
+      },
+      "lez_registration": {
+        "name": "Enregistrement LEZ de Bruxelles",
+        "howTo": "Un véhicule immatriculé à l’étranger doit parfois être enregistré pour la zone de Bruxelles avant d’y entrer. Consulte la page officielle."
+      },
+      "miljoezone": {
+        "name": "Enregistrement Miljøzone",
+        "howTo": "Cela concerne surtout les véhicules diesel lourds ; une voiture particulière n’a généralement besoin de rien. Consulte la page officielle avant de partir."
+      }
+    }
+  }
+}

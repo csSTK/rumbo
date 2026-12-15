@@ -72,10 +72,20 @@ export async function writeAddItem(
   place: PlaceResult,
   input: NewWishlistItem = {},
 ): Promise<string> {
+  return (await writeAddItemOutcome(db, tripId, place, input)).id
+}
+
+/** Like `writeAddItem`, but also says whether the place was already on the list (`already`). */
+export async function writeAddItemOutcome(
+  db: RumboDb,
+  tripId: string,
+  place: PlaceResult,
+  input: NewWishlistItem = {},
+): Promise<{ id: string; already: boolean }> {
   return guardedTransaction(db, tripId, 'editor', async (tx) => {
     const current = await readWishlist(db, tripId)
     const existing = current.find((i) => i.place_id === place.id)
-    if (existing) return existing.id
+    if (existing) return { id: existing.id, already: true }
     await tx.cachePlace(place)
     const id = crypto.randomUUID()
     await enqueueChange(db, 'wishlist_items', id, {
@@ -86,7 +96,7 @@ export async function writeAddItem(
     })
     // Only for the local order; the position is never sent, the server appends.
     await db.wishlist_items.update(id, { position: current.length ? current[current.length - 1].position + 1 : 0 })
-    return id
+    return { id, already: false }
   })
 }
 

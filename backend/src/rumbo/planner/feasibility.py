@@ -4,7 +4,7 @@ Each `check_*` takes plain dataclasses (built by `service.py` from the database)
 issues. Missing data never raises: no legs means no drive time, unknown opening hours means
 "not closed", a trip without a start date skips date-based checks.
 
-Opening hours use the `opening-hours-py` library (OSM `opening_hours` syntax, Rust parser). An
+Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). An
 expression it cannot parse is treated as unknown and skipped.
 
 Public holidays (PH): the library gets no country, so PH never matches by itself. On a day the
@@ -36,11 +36,16 @@ Choices where the data model leaves room:
   instants are compared, never clock strings. No warning without a trip start date, a known day,
   end stop coordinates and zone, or a known arrival; walking legs, the origin 'back' leg (no end
   stop) and city trips never warn. Polar day never warns, polar night warns for every timed drive.
+- `closes_during_visit` (warning) flags a timed stop that is open on arrival but whose visit end
+  (arrival plus `duration_minutes`, else `planned_departure`) is after the closing time of the open
+  interval holding the arrival; no visit end, an always-open or past-midnight interval and a stop
+  `closed` already flags give nothing. `closed_all_day` (warning) flags an untimed stop on a dated
+  day whose `day_hours` is closed (PH through the same holidays mapping as `closed`). Unknown or
+  unparseable hours never warn.
 - `budget` sums stop price hints in the trip's budget currency (no FX yet) plus
   `extra_costs_minor` per day, fed by `service.planned_costs_by_day` (bookings and expenses).
 """
 
-import re
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -49,20 +54,21 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from opening_hours import OpeningHours, ParserError
-
 from rumbo.common.money import format_minor
 from rumbo.integrations.weather import DailyForecast
+from rumbo.planner.opening_hours import day_hours, is_open
 from rumbo.planner.sun import sun_times
 from rumbo.planner.transport import DayTransport
 
 Severity = Literal["error", "warning"]
 # Structured values behind an issue's English message, so a client can word it in its own language.
-Params = dict[str, str | int | float]
+Params = dict[str, str | int | float | list[str] | list[dict[str, str]]]
 Code = Literal[
     "drive_time_exceeded",
     "day_overfull",
     "closed",
+    "closes_during_visit",
+    "closed_all_day",
     "no_overnight",
     "stop_outside_presence",
     "ev_range",
@@ -72,6 +78,7 @@ Code = Literal[
     "unresolved_place",
     "weather",
     "driving_after_dark",
+    "low_emission_zone",
 ]
 
 DEFAULT_MAX_DRIVE_MINUTES = 480
@@ -151,6 +158,8 @@ class LegData:
     # Metres on unpaved roads and whether the leg takes a ferry; None = not known.
     unpaved_m: int | None = None
     has_ferry: bool | None = None
+    # Stored low-emission zone snapshot: dicts with name/country_code (None = not known, [] = none).
+    low_emission_zones: list[dict[str, str | None]] | None = None
 
     @property
     def stop_id(self) -> uuid.UUID | None:
@@ -332,33 +341,6 @@ def check_stop_outside_presence(
     return issues
 
 
-_PH = re.compile(r"(?<![A-Za-z])PH(?![A-Za-z])")
-_PH_OFFSET = re.compile(r"(?<![A-Za-z])PH\s*[+-]\s*\d")
-_WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
-
-
-def _ph_to_weekday(expression: str, weekday: str) -> str | None:
-    """Replace PH selectors outside quoted comments by `weekday`; None when one has an offset."""
-    parts = expression.split('"')  # odd parts are inside quotes
-    for i in range(0, len(parts), 2):
-        if _PH_OFFSET.search(parts[i]):
-            return None
-        parts[i] = _PH.sub(weekday, parts[i])
-    return '"'.join(parts)
-
-
-def _is_open(expression: str, moment: datetime, holiday: bool = False) -> bool | None:
-    if holiday:
-        rewritten = _ph_to_weekday(expression, _WEEKDAYS[moment.weekday()])
-        if rewritten is None:
-            return None
-        expression = rewritten
-    try:
-        return bool(OpeningHours(expression).is_open(moment))
-    except ParserError, ValueError, OverflowError:
-        return None  # unsupported or invalid expression: treat as unknown
-
-
 def check_closed(
     trip: TripData,
     days: Sequence[DayData],
@@ -379,11 +361,11 @@ def check_closed(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
         holiday = (holidays or {}).get(s.day_id)
-        if _is_open(s.opening_hours, when, bool(holiday)) is False:
+        if is_open(s.opening_hours, when, bool(holiday)) is False:
             name = holiday if isinstance(holiday, str) and holiday else None
             # The holiday variant only when the closure comes from a PH rule: _ph_to_weekday
             # rewrote the expression, so a plain weekly closure on a holiday keeps the old text.
-            ph_rule = _is_open(s.opening_hours, when, False) is not False
+            ph_rule = is_open(s.opening_hours, when, False) is not False
             params: Params = {
                 "name": s.name or "",
                 "date": f"{when:%Y-%m-%d}",
@@ -404,6 +386,105 @@ def check_closed(
                     params=params,
                 )
             )
+    return issues
+
+
+def _visit_end(s: StopData, arrival: datetime) -> datetime | None:
+    if s.duration_minutes is not None:
+        return arrival + timedelta(minutes=s.duration_minutes) if s.duration_minutes > 0 else None
+    if s.planned_departure is not None:
+        end = datetime.combine(arrival.date(), s.planned_departure)
+        return end if end > arrival else None
+    return None
+
+
+def check_closes_during_visit(
+    trip: TripData,
+    days: Sequence[DayData],
+    stops: Sequence[StopData],
+    holidays: Mapping[uuid.UUID, bool | str] | None = None,
+) -> list[Issue]:
+    """A timed stop that is open on arrival but closes before the visit ends (place-local)."""
+    if trip.start_date is None:
+        return []
+    position = {d.id: d.position for d in days}
+    issues = []
+    for s in stops:
+        if not s.opening_hours or s.planned_arrival is None or s.day_id not in position:
+            continue
+        date_ = trip.start_date + timedelta(days=position[s.day_id])
+        arrival = datetime.combine(date_, s.planned_arrival)
+        end = _visit_end(s, arrival)
+        holiday = bool((holidays or {}).get(s.day_id))
+        if end is None or is_open(s.opening_hours, arrival, holiday) is not True:
+            continue
+        hours = day_hours(s.opening_hours, date_, holiday)
+        if hours.kind != "open":
+            continue
+        arrived = f"{arrival:%H:%M}"
+        closes = next((hi for lo, hi in hours.intervals if lo <= arrived < hi), None)
+        # "24:00" means the date runs on into the next one: not a closing time
+        if closes is None or closes == "24:00":
+            continue
+        if end.date() == date_ and f"{end:%H:%M}" <= closes:
+            continue
+        issues.append(
+            Issue(
+                "warning",
+                "closes_during_visit",
+                f"{_label(s)} closes at {closes}, before the visit ends on {arrival:%a %d %b}.",
+                day_id=s.day_id,
+                stop_id=s.id,
+                params={
+                    "day": position[s.day_id] + 1,
+                    "name": s.name or "",
+                    "time": arrived,
+                    "closes": closes,
+                },
+            )
+        )
+    return issues
+
+
+def check_closed_all_day(
+    trip: TripData,
+    days: Sequence[DayData],
+    stops: Sequence[StopData],
+    holidays: Mapping[uuid.UUID, bool | str] | None = None,
+) -> list[Issue]:
+    """An untimed stop on a day its opening hours are closed all day. A holiday name in
+    `holidays` is added as `holiday` when a PH rule causes the closure."""
+    if trip.start_date is None:
+        return []
+    position = {d.id: d.position for d in days}
+    issues = []
+    for s in stops:
+        if not s.opening_hours or s.planned_arrival is not None or s.day_id not in position:
+            continue
+        date_ = trip.start_date + timedelta(days=position[s.day_id])
+        holiday = (holidays or {}).get(s.day_id)
+        if day_hours(s.opening_hours, date_, bool(holiday)).kind != "closed":
+            continue
+        params: Params = {
+            "day": position[s.day_id] + 1,
+            "name": s.name or "",
+            "date": f"{date_:%Y-%m-%d}",
+        }
+        message = f"{_label(s)} is closed all day on {date_:%a %d %b}."
+        name = holiday if isinstance(holiday, str) and holiday else None
+        if name is not None and day_hours(s.opening_hours, date_, False).kind != "closed":
+            params["holiday"] = name
+            message = f"{_label(s)} is closed all day on {date_:%a %d %b} ({name})."
+        issues.append(
+            Issue(
+                "warning",
+                "closed_all_day",
+                message,
+                day_id=s.day_id,
+                stop_id=s.id,
+                params=params,
+            )
+        )
     return issues
 
 
@@ -500,6 +581,47 @@ def check_leg_hazards(
                     params=base,
                 )
             )
+    return issues
+
+
+def check_low_emission_zone(
+    trip: TripData, days: Sequence[DayData], stops: Sequence[StopData], legs: Sequence[LegData]
+) -> list[Issue]:
+    """low_emission_zone: one warning per day whose driving legs cross a stored zone (origin legs
+    count toward their stop's day like check_leg_hazards; walk legs and unknown snapshots never).
+    Draft and reflow legs are in-memory and carry no snapshot, so they are not checked."""
+    by_id = {s.id: s for s in stops}
+    day_no = {d.id: _day_no(d) for d in days}
+    per_day: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for leg in legs:
+        stop = by_id.get(leg.stop_id) if leg.stop_id else None
+        if leg.mode != "drive" or not leg.low_emission_zones or stop is None:
+            continue
+        if stop.day_id not in day_no:
+            continue
+        found = per_day.setdefault(stop.day_id, [])
+        for z in leg.low_emission_zones:
+            entry = {"name": z.get("name") or "", "country_code": z.get("country_code") or ""}
+            if entry not in found:
+                found.append(entry)
+    issues: list[Issue] = []
+    for day in days:
+        zones = per_day.get(day.id)
+        if not zones:
+            continue
+        names = ", ".join(z["name"] for z in zones if z["name"])
+        countries = sorted({z["country_code"] for z in zones if z["country_code"]})
+        issues.append(
+            Issue(
+                "warning",
+                "low_emission_zone",
+                "Your drive crosses a low-emission zone"
+                + (f" ({names})" if names else "")
+                + "; check the entry rules for your vehicle.",
+                day_id=day.id,
+                params={"day": day_no[day.id], "zones": zones, "countries": countries},
+            )
+        )
     return issues
 
 
@@ -699,11 +821,14 @@ def run_checks(
         *([] if city else check_drive_time(trip, days, stops, legs)),
         *check_day_overfull(trip, days, stops, legs),
         *check_closed(trip, days, stops, holidays),
+        *check_closes_during_visit(trip, days, stops, holidays),
+        *check_closed_all_day(trip, days, stops, holidays),
         *check_no_overnight(days, stops),
         *check_stop_outside_presence(trip, days, stops),
         *([] if city else check_ev_range(trip, stops, legs)),
         *([] if city else check_leg_hazards(trip, days, stops, legs)),
         *([] if city else check_driving_after_dark(trip, days, stops, legs)),
+        *([] if city else check_low_emission_zone(trip, days, stops, legs)),
         *check_budget(trip, days, stops, extra_costs_minor),
         *check_unresolved_place(stops),
         *check_weather(days, forecasts),

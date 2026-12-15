@@ -50,6 +50,28 @@ describe('snapshotRoute', () => {
     expect(document.body.children).toHaveLength(0)
   })
 
+  it('skips a queued snapshot whose caller gave up, so it never starts a map', async () => {
+    const first = snapshotRoute(input)
+    const abort = new AbortController()
+    const second = snapshotRoute(input, abort.signal)
+    abort.abort()
+    await vi.waitFor(() => expect(handlers['style.load']).toBeDefined())
+    handlers['style.load']()
+    handlers['once:idle']()
+    expect(await first).toBe('data:image/png;base64,SNAP')
+    expect(await second).toBeNull()
+    expect(remove).toHaveBeenCalledOnce()
+  })
+
+  it('stops a running snapshot when the caller gave up', async () => {
+    const abort = new AbortController()
+    const result = snapshotRoute(input, abort.signal)
+    await vi.waitFor(() => expect(handlers['style.load']).toBeDefined())
+    abort.abort()
+    expect(await result).toBeNull()
+    expect(remove).toHaveBeenCalledOnce()
+  })
+
   it('exports the canvas once the map is idle, then disposes the map', async () => {
     const result = snapshotRoute(input)
     await vi.waitFor(() => expect(handlers['style.load']).toBeDefined())

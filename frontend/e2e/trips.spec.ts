@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles, withoutWebGL } from './fixtures/tiles'
 
 const trip = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -17,22 +18,6 @@ const trip = {
   created_at: '2026-11-09T10:00:00Z',
   updated_at: '2026-11-09T10:00:00Z',
   role: 'owner',
-}
-
-const TILEJSON = {
-  tilejson: '3.0.0',
-  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
-  minzoom: 0,
-  maxzoom: 14,
-}
-
-/** Keep tests offline: tile hosts answer with an empty TileJSON / empty tiles. */
-async function blockTiles(page: import('@playwright/test').Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: TILEJSON })
-      : route.fulfill({ status: 200, body: '' }),
-  )
 }
 
 function seedServer() {
@@ -72,6 +57,7 @@ test('create a trip without a place: it opens as New trip', async ({ page, api }
   serveSync(api, server)
   await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
   await blockTiles(page)
+  await withoutWebGL(page)
 
   await page.goto('/')
   await expect(page.getByText('No trips yet')).toBeVisible()
@@ -98,6 +84,7 @@ test('create a city trip: labelled City trip', async ({ page, api }) => {
   serveSync(api, server)
   await page.route(/\/api\/trips\/[0-9a-f-]{36}\/feasibility$/, (route) => route.fulfill({ json: [] }))
   await blockTiles(page)
+  await withoutWebGL(page)
 
   await page.goto('/')
   await page.getByRole('button', { name: 'Plan a new trip' }).click()
@@ -116,6 +103,7 @@ test.describe('phone trip header', () => {
   test('is a slim bar with one menu and leaves the map visible on the Map tab', async ({ page, api }) => {
     api.signedIn()
     await blockTiles(page)
+    await withoutWebGL(page)
     serveSync(api, seedServer())
     api.mock('GET', `/api/trips/${trip.id}/feasibility`, { body: [] })
     await page.goto(`/trips/${trip.id}`)

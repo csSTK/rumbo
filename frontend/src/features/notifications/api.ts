@@ -80,7 +80,7 @@ export const registerSubscription = (body: PushSubscriptionBody) =>
 export const removeSubscription = (endpoint: string) =>
   apiFetch<void>('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) })
 
-export const PUSH_GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite'] as const
+export const PUSH_GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite', 'reminders'] as const
 export type PushGroup = (typeof PUSH_GROUPS)[number]
 
 export interface PushPreference {

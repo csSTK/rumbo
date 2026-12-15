@@ -24,7 +24,7 @@ export interface TravelQuery {
 }
 
 export interface TravelLink {
-  site: "google_flights" | "booking" | "google_hotels" | "rome2rio" | "google_maps";
+  site: "google_flights" | "booking" | "google_hotels" | "trip_com" | "rome2rio" | "omio" | "flixbus" | "google_maps";
   labelKey: string;
   url: string;
 }
@@ -94,9 +94,18 @@ function accommodation(q: TravelQuery): TravelLink[] {
   if (checkIn && checkOut) text += ` from ${checkIn} to ${checkOut}`;
   if (guests) text += ` for ${guests} guests`;
 
+  const trip: Record<string, string> = { destName: place };
+  if (checkIn) trip.checkin = checkIn;
+  if (checkOut) trip.checkout = checkOut;
+  if (guests) {
+    trip.adult = String(guests);
+    trip.crn = "1";
+  }
+
   return [
     link("booking", `https://www.booking.com/searchresults.html?${query(booking)}`),
     link("google_hotels", `https://www.google.com/travel/search?${query({ q: text })}`),
+    link("trip_com", `https://www.trip.com/hotels/list?${query(trip)}`),
   ];
 }
 
@@ -115,9 +124,41 @@ function ground(q: TravelQuery): TravelLink[] {
 }
 
 /**
+ * Cheap ground-transport link set for one leg, in the order Rome2rio, Omio, FlixBus, Google Maps
+ * transit. URL formats (not verifiable live from here, rumbo-11y.244 tracks that):
+ * - Rome2rio: `https://www.rome2rio.com/map/<from>/<to>` (names percent-encoded, no date support)
+ * - Omio: `https://www.omio.com/?departure=<name>&arrival=<name>&departure_date=YYYY-MM-DD`
+ * - FlixBus: `https://shop.flixbus.com/search?departureCity=<name>&arrivalCity=<name>&rideDate=DD.MM.YYYY`
+ * - Google Maps: `transitUrl` with coordinates when both places have them, else names.
+ * https only; no affiliate, partner or tracking parameters. `[]` without both names; an invalid date is dropped.
+ */
+export function cheapTransportLinks(input: { from: TravelPlace; to: TravelPlace; date?: string }): TravelLink[] {
+  const base = ground({ kind: "train", from: input.from, to: input.to });
+  if (base.length === 0) return [];
+  const from = name(input.from) as string;
+  const to = name(input.to) as string;
+  const date = isoDate(input.date);
+  const omio: Record<string, string> = { departure: from, arrival: to };
+  const flix: Record<string, string> = { departureCity: from, arrivalCity: to };
+  if (date) {
+    omio.departure_date = date;
+    const [y, m, d] = date.split("-");
+    flix.rideDate = `${d}.${m}.${y}`;
+  }
+  const [rome2rio, maps] = base;
+  return [
+    rome2rio,
+    link("omio", `https://www.omio.com/?${query(omio)}`),
+    link("flixbus", `https://shop.flixbus.com/search?${query(flix)}`),
+    maps,
+  ];
+}
+
+/**
  * Prefilled search links on booking sites for a travel query. Pure and offline: no affiliate or
- * tracking parameters, only places, dates and the traveller count. Sites that need station or IATA
- * codes (Trainline, Omio, trip.com) are left out. Returns [] when a required place is missing.
+ * tracking parameters, only places, dates and the traveller count. Trip.com is used for hotels
+ * (destName search); Trainline and Omio (and Trip.com for flights and trains) are left out because
+ * they need station or IATA codes. Returns [] when a required place is missing.
  */
 export function travelLinks(q: TravelQuery): TravelLink[] {
   if (q.kind === "flight") return flights(q);

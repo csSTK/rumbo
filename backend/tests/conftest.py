@@ -184,6 +184,13 @@ def no_real_holidays(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_real_emission_zones(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches Overpass for low-emission zones: `legs.compute` gets no default zone
+    check (snapshot stays NULL). Tests that need one pass `zones=` or swap `_zone_check_factory`."""
+    monkeypatch.setattr("rumbo.trips.legs._zone_check_factory", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def clear_holiday_backoff() -> Iterator[None]:
     """The holiday failure backoff is process-wide state; no test inherits or leaves one."""
     _failed_at.clear()

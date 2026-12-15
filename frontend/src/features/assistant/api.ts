@@ -67,6 +67,10 @@ export interface TravelResult {
   check_out: string | null
   price: number | null
   currency: string | null
+  /** What the price covers, as the page states it; absent on results stored before this field. */
+  price_basis?: 'total' | 'per_night' | 'per_person' | null
+  /** One short distinguishing fact (untrusted text). */
+  note?: string | null
   price_is_estimate: true
   url: string
 }
@@ -234,6 +238,7 @@ export async function* sendMessage(
   text: string,
   view: ViewContext | undefined,
   signal: AbortSignal,
+  onAccepted?: () => void, // the server took the message (its question is stored)
 ): AsyncGenerator<StreamEvent> {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' })
   const csrf = readCsrfToken()
@@ -246,6 +251,7 @@ export async function* sendMessage(
     body: JSON.stringify(view && Object.keys(view).length ? { text, view } : { text }),
   })
   if (!response.ok || !response.body) throw await apiErrorFromResponse(response, '/chat-sessions')
+  onAccepted?.()
   for await (const { event, data } of readSse(response.body)) {
     const parsed = asEvent(event, data)
     if (parsed) yield parsed

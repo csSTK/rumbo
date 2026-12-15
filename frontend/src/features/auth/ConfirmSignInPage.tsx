@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { useFormatters } from '../../shared/i18n'
 import { confirmLink, type CodeAnswer } from './api'
+import { readShownCode, rememberShownCode } from './confirmToken'
 import './login.css'
 
 interface ConfirmSignInPageProps {
@@ -24,13 +25,20 @@ interface ConfirmSignInPageProps {
 export function ConfirmSignInPage({ token, onSignedIn, onNewLink }: ConfirmSignInPageProps) {
   const { t } = useTranslation('auth')
   const { formatDateTime } = useFormatters()
-  const [answer, setAnswer] = useState<CodeAnswer | null>(null)
+  const [answer, setAnswer] = useState<CodeAnswer | null>(() => {
+    // A reload of the code screen: the token is gone from the address, the code is in this history entry.
+    const kept = readShownCode()
+    return kept === null ? null : { status: 'code', ...kept }
+  })
   const [copied, setCopied] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const confirm = useMutation({
     mutationFn: ({ value, force }: { value: string; force: boolean }) => confirmLink(value, force),
     onSuccess: (result) => {
-      if (result !== undefined && result.status === 'code') setAnswer(result)
+      if (result !== undefined && result.status === 'code') {
+        rememberShownCode(result)
+        setAnswer(result)
+      }
       else onSignedIn()
     },
   })
@@ -38,7 +46,7 @@ export function ConfirmSignInPage({ token, onSignedIn, onNewLink }: ConfirmSignI
   useEffect(() => {
     if (showingCode) heading.current?.focus()
   }, [showingCode])
-  const invalid = token === null || (confirm.error instanceof ApiError && confirm.error.code === 'invalid_link')
+  const invalid = (token === null && answer === null) || (confirm.error instanceof ApiError && confirm.error.code === 'invalid_link')
 
   if (invalid) {
     return (
@@ -91,14 +99,18 @@ export function ConfirmSignInPage({ token, onSignedIn, onNewLink }: ConfirmSignI
               {t('confirm.error')}
             </p>
           )}
-          <button
-            type="button"
-            className="login__button login__button--quiet"
-            disabled={confirm.isPending}
-            onClick={() => confirm.mutate({ value: token, force: true })}
-          >
-            {t('confirm.anyway')}
-          </button>
+          {token === null ? (
+            <p className="login__hint">{t('confirm.reloadedHint')}</p>
+          ) : (
+            <button
+              type="button"
+              className="login__button login__button--quiet"
+              disabled={confirm.isPending}
+              onClick={() => confirm.mutate({ value: token, force: true })}
+            >
+              {t('confirm.anyway')}
+            </button>
+          )}
         </div>
       </section>
     )
@@ -118,7 +130,7 @@ export function ConfirmSignInPage({ token, onSignedIn, onNewLink }: ConfirmSignI
           type="button"
           className="login__button"
           disabled={confirm.isPending}
-          onClick={() => confirm.mutate({ value: token, force: false })}
+          onClick={() => token !== null && confirm.mutate({ value: token, force: false })}
         >
           {confirm.isPending ? t('confirm.busy') : t('confirm.button')}
         </button>

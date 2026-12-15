@@ -18,7 +18,7 @@ const MAX_CHANGES = 500
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
 const MAX_PLACE_CREATES = 50
 const MAX_ENTRY_FAILURES = 3
-const MAX_PUSH_ROUNDS = 5
+const MAX_PUSH_ROUNDS = 8
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
 const CURSOR_KEY = 'cursor'
@@ -75,10 +75,26 @@ function positionRank(e: OutboxEntry): number {
  * detaches the row's live days (and bumps their version), so the client's own day changes (deletes,
  * `stay_id`/`lodging_id: null`) must land first or they would conflict on the old base version.
  * A lodging create goes before the days that point at it (it is ahead of `days` in SYNC_TABLES).
+ * The server itself applies one push in table order (stays, lodgings, days, stops, ...), so this order only decides
+ * between pushes (chunks and rounds); what must wait for another table is held with `OutboxEntry.after`.
  */
 function tableRank(e: OutboxEntry): number {
   const table = (e.table === 'stays' || e.table === 'lodgings') && e.deleted ? 'days' : e.table
   return SYNC_TABLES.indexOf(table) + (table !== e.table ? 0.5 : 0)
+}
+
+/** Columns our own push order moves on the server (neighbour resequencing, a stop leaving clears the overnight stop, version bumps). */
+const OWN_EFFECTS = new Set(['version', 'updated_at', 'position'])
+
+/**
+ * True when the server row differs from the row we based the change on only in columns our own pushes explain: nobody else edited it.
+ * overnight_stop_id counts as ours only when the entry does not write it itself (an undo restoring it must see a foreign change).
+ */
+function onlyOurOwnChanges(before: SyncedRow | null | undefined, server: SyncedRow, written: Record<string, unknown>): boolean {
+  if (!before) return false
+  return [...new Set([...Object.keys(before), ...Object.keys(server)])].every(
+    (k) => OWN_EFFECTS.has(k) || (k === 'overnight_stop_id' && !(k in written)) || JSON.stringify(before[k] ?? null) === JSON.stringify(server[k] ?? null),
+  )
 }
 
 /**
@@ -90,6 +106,8 @@ export type SyncOutcome = 'ok' | 'retry' | 'stopped' | 'blocked'
 export interface SyncEngine {
   /** Push local changes, then pull. Concurrent calls share one run (a second pass follows). */
   syncNow(): Promise<SyncOutcome>
+  /** Wall-clock time (ms) the last run that ended 'ok' finished, or null before the first one since page load. */
+  lastCompletedAt(): number | null
   /** Start syncing: now, on every local write, on `online`, and with backoff after failures. */
   start(): void
   /** Stops syncing and waits for the run in flight, so nothing writes after it resolves. */
@@ -101,13 +119,17 @@ export interface SyncEngine {
 }
 
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
-async function postChanges(entries: OutboxEntry[], deferredBookings: ReadonlySet<string>): Promise<ChangeResult[]> {
+async function postChanges(
+  entries: OutboxEntry[],
+  deferredBookings: ReadonlySet<string>,
+  deferredOvernight: ReadonlySet<string>,
+): Promise<ChangeResult[]> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
     base_version: e.base_version,
     deleted: e.deleted,
-    data: withoutDeferredBooking(e, deferredBookings),
+    data: withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
   }))
   let results: ChangeResult[] | undefined
   try {
@@ -136,6 +158,37 @@ function withoutDeferredBooking(e: OutboxEntry, deferred: ReadonlySet<string>): 
   const { booking_id: _later, ...rest } = e.data
   return rest
 }
+
+/**
+ * Stops sort after days, so a day update that points at a stop created in the same push would be
+ * rejected ("must be a stop of this day"). `deferredOvernightKeys` returns the keys of such day entries:
+ * they are pushed without `overnight_stop_id` (an entry with nothing else left waits for the next round,
+ * see `holdsOnlyOvernight`) and applyResults queues the link as an update once the stop exists.
+ */
+function deferredOvernightKeys(all: OutboxEntry[]): Set<string> {
+  const newStops = new Set(all.filter((e) => e.table === 'stops' && isCreate(e) && !e.deleted).map((e) => e.id))
+  const keys = new Set<string>()
+  for (const e of all) {
+    const wanted = e.data.overnight_stop_id
+    if (e.table === 'days' && !e.deleted && e.base_version !== null && typeof wanted === 'string' && newStops.has(wanted))
+      keys.add(e.key)
+  }
+  return keys
+}
+
+function withoutDeferredOvernight(
+  e: OutboxEntry,
+  deferred: ReadonlySet<string>,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!deferred.has(e.key)) return data
+  const { overnight_stop_id: _later, ...rest } = data
+  return rest
+}
+
+/** A day entry whose only change is the deferred overnight stop: nothing to send before the stop exists. */
+const holdsOnlyOvernight = (e: OutboxEntry, deferred: ReadonlySet<string>) =>
+  deferred.has(e.key) && Object.keys(e.data).every((k) => k === 'overnight_stop_id')
 
 /** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */
 function isEntryFailure(error: unknown): error is ApiError {
@@ -171,6 +224,7 @@ function chunkPending(pending: OutboxEntry[]): OutboxEntry[][] {
 export function createSyncEngine(db: RumboDb): SyncEngine {
   let running: Promise<SyncOutcome> | null = null
   let again = false
+  let completedAt: number | null = null
   let started = false
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -179,7 +233,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   // ---- push -------------------------------------------------------------------------------
 
   /** Applies per-row results. Returns true when follow-up entries were queued. */
-  async function applyResults(entries: OutboxEntry[], results: ChangeResult[]): Promise<boolean> {
+  async function applyResults(
+    entries: OutboxEntry[],
+    results: ChangeResult[],
+    deferredOvernight: ReadonlySet<string>,
+  ): Promise<boolean> {
     const errors: SyncError[] = []
     let followUps = false
     await db.transaction('rw', [...db.tables], async () => {
@@ -222,12 +280,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           const wanted = entry.data.overnight_stop_id
           if (
             entry.table === 'days' &&
-            entry.base_version === null &&
+            (entry.base_version === null || deferredOvernight.has(entry.key)) &&
             !entry.deleted &&
             typeof wanted === 'string' &&
             server.overnight_stop_id !== wanted
           ) {
-            // The server creates a day before its stops, so it dropped the overnight stop.
+            // The server creates a day before its stops, so it dropped the overnight stop (or we held it back, see deferredOvernightKeys).
             await rows.put({ ...server, overnight_stop_id: wanted })
             await db.outbox.put({
               key: entry.key,
@@ -265,7 +323,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put(server)
           }
         } else if (result.status === 'conflict') {
-          await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
+          if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row, entry.data)) {
+            // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.
+            await db.outbox.put({ ...current, rebaseOnConflict: false, base_version: result.row.version })
+            followUps = true
+          } else await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
         } else {
           if (unchanged) await db.outbox.delete(entry.key)
           const before = current.before
@@ -297,21 +359,25 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const all = await db.outbox.toArray()
     const held = heldIds(all)
     const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e)).map((e) => e.id))
+    const overnight = deferredOvernightKeys(all)
+    const keys = new Set(all.map((e) => e.key))
+    const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
     const pending = all
-      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id))
+      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !holdsOnlyOvernight(e, overnight) && !waiting.has(e.key))
       .sort(
         (a, b) =>
           tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
       )
-    let followUps = false
+    // A held-back overnight, or an entry waiting for others (`after`), needs another round once something was pushed.
+    let followUps = pending.length < all.filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !waiting.has(e.key)).length || (waiting.size > 0 && pending.length > 0)
     let failure: ApiError | null = null
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
       const chunk = planned.filter((e) => !held.has(e.id) && !dependsOnHeld(e, held))
       if (chunk.length === 0) continue
       try {
-        const results = await postChanges(chunk, deferred)
-        followUps = (await applyResults(chunk, results)) || followUps
+        const results = await postChanges(chunk, deferred, overnight)
+        followUps = (await applyResults(chunk, results, overnight)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one.
@@ -322,7 +388,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           try {
-            followUps = (await applyResults([entry], await postChanges([entry], deferred))) || followUps
+            followUps = (await applyResults([entry], await postChanges([entry], deferred, overnight), overnight)) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
             await recordFailure(entry)
@@ -430,7 +496,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         await db.stays.bulkDelete(stayIds)
         await db.lodgings.bulkDelete(lodgingIds)
         await db.day_absences.bulkDelete(absenceIds)
-        await db.meta.bulkDelete(goneTrips.map((id) => `members:${id}`))
+        await db.meta.bulkDelete(goneTrips.flatMap((id) => [`members:${id}`, `invite-links:${id}`]))
         await db.transport_status.bulkDelete(statusIds)
         const gone = new Set<string>([
           ...goneTrips.map((id) => `trips:${id}`),
@@ -576,6 +642,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       running = null
     })
     void running.then((outcome) => {
+      if (outcome === 'ok') completedAt = Date.now()
       if (outcome === 'retry') scheduleRetry()
     })
     return running
@@ -592,6 +659,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   return {
     syncNow,
+    lastCompletedAt: () => completedAt,
     start() {
       if (started) return
       started = true

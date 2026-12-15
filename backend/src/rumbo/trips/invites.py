@@ -144,6 +144,24 @@ async def _own_invite_locked(db: AsyncSession, user: User, invite_id: uuid.UUID)
     return invite
 
 
+async def add_member(
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    user_id: uuid.UUID,
+    role: str,
+    joined_via_link_id: uuid.UUID | None = None,
+) -> bool:
+    """Insert the membership unless it exists (no commit). True when a row was added. Shared by
+    accepting an email invite and joining through a group invite link."""
+    result = await db.execute(
+        insert(TripMember)
+        .values(trip_id=trip_id, user_id=user_id, role=role, joined_via_link_id=joined_via_link_id)
+        .on_conflict_do_nothing(index_elements=["trip_id", "user_id"])
+        .returning(TripMember.user_id)
+    )
+    return result.first() is not None
+
+
 async def accept(db: AsyncSession, user: User, invite_id: uuid.UUID) -> TripOut:
     invite = await _own_invite_locked(db, user, invite_id)
     trip = await db.get(Trip, invite.trip_id)
@@ -154,11 +172,7 @@ async def accept(db: AsyncSession, user: User, invite_id: uuid.UUID) -> TripOut:
     if invite.status == "pending":
         invite.status = "accepted"
         invite.resolved_at = datetime.now(UTC)
-        await db.execute(
-            insert(TripMember)
-            .values(trip_id=trip.id, user_id=user.id, role=invite.role)
-            .on_conflict_do_nothing(index_elements=["trip_id", "user_id"])
-        )
+        await add_member(db, trip.id, user.id, invite.role)
         await db.commit()
     member = await db.get(TripMember, (trip.id, user.id))
     if member is None:  # accepted earlier, then removed from the trip

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../../../shared/i18n'
 import { errorMessage } from './api'
@@ -10,8 +11,8 @@ import { db } from '../../../shared/offline/db'
 
 afterEach(() => vi.unstubAllGlobals())
 
-async function renderIn(component: () => React.ReactNode, fetchImpl: (url: string) => Response) {
-  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(fetchImpl(url))))
+async function renderIn(component: () => React.ReactNode, fetchImpl: (url: string, init?: RequestInit) => Response) {
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => Promise.resolve(fetchImpl(url, init))))
   await i18n.changeLanguage('de')
   const root = createRootRoute()
   const page = createRoute({ getParentRoute: () => root, path: '/', component })
@@ -57,5 +58,20 @@ describe('booking import in German', () => {
     expect(errorMessage('file_unreadable')).toBe('Wir konnten diese Datei nicht lesen.')
     expect(errorMessage('weird')).toBe('Diese E-Mail konnte nicht gelesen werden.')
     expect(errorMessage(null)).toBe('Diese E-Mail konnte nicht gelesen werden.')
+  })
+
+  it('shows the missing-original notice in German', async () => {
+    await db.clearAll()
+    await db.setMeta('cursor', 'c0')
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'Lofoten', start_date: null, end_date: null, travel_style: 'road_trip', created_at: 'x', updated_at: 'x' } as never)
+    await db.memberships.put({ trip_id: 't1', role: 'owner' })
+    const draft = { index: 0, type: 'train', provider: 'Renfe', confirmation_code: null, starts_at: null, ends_at: null, start_location: null, end_location: null, start_place_id: null, end_place_id: null, price_minor: null, currency: null, details: {}, trip_id: 't1', notes: [], confirmed_booking_id: null, dismissed: false }
+    const email = { id: 'm1', subject: 'Zug', sender: 'x@y.z', received_at: '2026-11-11T10:00:00Z', status: 'needs_review', error: null, raw_available: true, drafts: [draft] }
+    await renderIn(ImportInboxPage, (url, init) =>
+      init?.method === 'POST' ? Response.json({ id: 'b1', trip_id: 't1', original_missing: true }, { status: 201 }) : Response.json(url.includes('/inbox/emails') ? [email] : []),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }))
+    expect(await screen.findByText('Buchung gespeichert. Die Originaldatei konnte nicht angehängt werden.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Buchung öffnen' })).toBeInTheDocument()
   })
 })

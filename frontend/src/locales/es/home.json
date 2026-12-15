@@ -1,0 +1,23 @@
+{
+  "greeting": "Hola, {{name}}",
+  "greetingAnonymous": "Hola",
+  "title": "Encuentra tu rumbo.",
+  "subline": "Planifica road trips, viajes de mochilero y escapadas urbanas en grupo, también sin conexión.",
+  "plan": "Planificar un viaje nuevo",
+  "myTemplates": "Mis plantillas",
+  "emptyTitle": "Aún no hay viajes",
+  "emptyText": "Planifica tu primer viaje para empezar. También funciona sin conexión.",
+  "nextUp": "Próximamente",
+  "later": "Más adelante",
+  "past": "Viajes pasados",
+  "stops_one": "{{count}} parada",
+  "stops_many": "{{count}} paradas",
+  "stops_other": "{{count}} paradas",
+  "countdown": {
+    "today": "Hoy",
+    "ongoing": "De viaje",
+    "days_one": "Falta {{count}} día",
+    "days_many": "Faltan {{count}} días",
+    "days_other": "Faltan {{count}} días"
+  }
+}

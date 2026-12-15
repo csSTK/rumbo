@@ -7,6 +7,8 @@ from rumbo.jobs.holiday_refresh import JOB as HOLIDAY_REFRESH
 from rumbo.jobs.inbound_email_poll import JOB as INBOUND_EMAIL_POLL
 from rumbo.jobs.inbound_mail_purge import JOB as INBOUND_MAIL_PURGE
 from rumbo.jobs.inbound_mailbox_cleanup import JOB as INBOUND_MAILBOX_CLEANUP
+from rumbo.jobs.on_trip_reminders import JOB as ON_TRIP_REMINDERS
+from rumbo.jobs.opening_hours_fill import JOB as OPENING_HOURS_FILL
 from rumbo.jobs.place_cleanup import JOB as PLACE_CLEANUP
 from rumbo.jobs.push_delivery import JOB as PUSH_DELIVERY
 from rumbo.jobs.runner import Job
@@ -25,6 +27,8 @@ JOBS: list[Job] = [
     BOOKING_ATTACHMENT_PURGE,
     INBOUND_MAIL_PURGE,
     INBOUND_MAILBOX_CLEANUP,
+    ON_TRIP_REMINDERS,
+    OPENING_HOURS_FILL,
     PLACE_CLEANUP,
     PUSH_DELIVERY,
     STALE_PLANNER_RUNS,

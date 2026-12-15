@@ -71,24 +71,33 @@ export async function runUndo(
   messageId: string,
   applied: ProposalApplied | null | undefined,
 ): Promise<boolean> {
-  if ((await readUndoState(db, messageId, applied)) !== 'available' || !applied?.undo) return false
-  const written = new Set<string>()
-  const days = new Set<string>()
-  for (const c of applied.undo) {
-    if (!isTable(c.table)) continue
-    const key = `${c.table}:${c.id}`
-    if (c.table === 'stops') {
-      const prior = await db.stops.get(c.id)
-      if (prior?.day_id) days.add(prior.day_id as string)
-      if (typeof c.data.day_id === 'string') days.add(c.data.day_id)
+  if (!applied?.undo) return false
+  const undo = applied.undo
+  // One transaction for the check, every local row, every outbox entry and the 'undone' marker: a write that
+  // throws rolls all of it back (nothing half reverted, nothing queued). enqueueChange nests in it and tells
+  // the outbox listeners only after the commit. No await on anything but Dexie in here.
+  const tables = new Set<string>(['days', 'stops', 'outbox', 'meta'])
+  for (const c of undo) if (isTable(c.table)) tables.add(c.table)
+  return db.transaction('rw', [...tables].map((n) => db.table(n)), async () => {
+    if ((await readUndoState(db, messageId, applied)) !== 'available') return false
+    const written = new Set<string>()
+    const days = new Set<string>()
+    for (const c of undo) {
+      if (!isTable(c.table)) continue
+      const key = `${c.table}:${c.id}`
+      if (c.table === 'stops') {
+        const prior = await db.stops.get(c.id)
+        if (prior?.day_id) days.add(prior.day_id as string)
+        if (typeof c.data.day_id === 'string') days.add(c.data.day_id)
+      }
+      written.add(key)
+      await enqueueChange(db, c.table, c.id, c.data, { deleted: c.deleted === true })
     }
-    written.add(key)
-    await enqueueChange(db, c.table, c.id, c.data, { deleted: c.deleted === true })
-  }
-  const ids = new Set([...written].map((k) => k.slice(k.indexOf(':') + 1)))
-  for (const dayId of days) await renumber(db, dayId, ids)
-  await db.setMeta(undoMetaKey(messageId), true)
-  return true
+    const ids = new Set([...written].map((k) => k.slice(k.indexOf(':') + 1)))
+    for (const dayId of days) await renumber(db, dayId, ids)
+    await db.setMeta(undoMetaKey(messageId), true)
+    return true
+  })
 }
 
 /** The undo state of a card, live: also whether the undo is still waiting to sync. */

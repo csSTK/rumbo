@@ -55,6 +55,8 @@ class Answer(BaseModel):
 class AdapterHarness(abc.ABC):
     secret = SECRET
     expected_host: str = ""
+    # Whether the provider can restrict web search to allowed domains.
+    filters_search_domains: bool = True
 
     def expected_usage(self, usage: Usage) -> Usage:
         """What ``complete`` must report for a reply built from ``usage``.
@@ -453,6 +455,31 @@ class WebSearchContract:
         tool = ToolSpec(name="t", description="d", input_schema={"type": "object"})
         with pytest.raises(LlmRequestError):
             await harness.search_client(handler).complete(_search_request(tools=[tool]))
+        assert calls == []
+
+    async def test_allowed_domains_report_whether_the_filter_was_applied(
+        self, harness: AdapterHarness
+    ) -> None:
+        client = harness.search_client(lambda _r: harness.search_reply("ok", [], 1))
+        filtered = await client.complete(_search_request(web_search_allowed_domains=["a.example"]))
+        assert filtered.web_search_filter_applied is harness.filters_search_domains
+        plain = await client.complete(_search_request())
+        assert plain.web_search_filter_applied is False
+
+    async def test_allowed_domains_without_web_search_raise_before_any_request(
+        self, harness: AdapterHarness
+    ) -> None:
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            return harness.text("never")
+
+        client = harness.search_client(handler)
+        with pytest.raises(LlmRequestError):
+            await client.complete(_request(web_search_allowed_domains=["a.example"]))
+        with pytest.raises(LlmRequestError):
+            _ = [e async for e in client.stream(_request(web_search_allowed_domains=["a.example"]))]
         assert calls == []
 
     @pytest.mark.parametrize("streaming", [False, True])

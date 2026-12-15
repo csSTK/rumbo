@@ -5,8 +5,28 @@ export type TextRenderer = (text: string) => ReactNode
 
 const plain: TextRenderer = (text) => text
 
+/** Index of the `)` closing the `(` at `open`, honouring nested parentheses in the URL; -1 when unclosed. */
+function matchingParen(src: string, open: number): number {
+  let depth = 0
+  for (let k = open; k < src.length; k++) {
+    if (src[k] === '(') depth++
+    else if (src[k] === ')' && --depth === 0) return k
+  }
+  return -1
+}
+
+/** A `[label](url)` starting at `i`: its label and the index after it; null when the link is not closed. */
+function linkAt(src: string, i: number): { label: string; next: number } | null {
+  const close = src.indexOf(']', i + 1)
+  if (!(i + 1 < close) || src[close + 1] !== '(') return null
+  const end = matchingParen(src, close + 1)
+  if (!(close + 1 < end)) return null
+  return { label: src.slice(i + 1, close), next: end + 1 }
+}
+
 /**
- * Inline markers: `code`, **bold**, *italic*. A marker without its closing partner (a reply that is still
+ * Inline markers: `code`, **bold**, *italic*, and [label](url) which shows only the label (links are not
+ * clickable and the URL is never shown). A marker without its closing partner (a reply that is still
  * streaming) stays literal text. Output is React elements only, no HTML is ever parsed.
  */
 function inline(src: string, render: TextRenderer, key = ''): ReactNode[] {
@@ -26,6 +46,15 @@ function inline(src: string, render: TextRenderer, key = ''): ReactNode[] {
         flush()
         out.push(<code key={`${key}c${n++}`}>{src.slice(i + 1, end)}</code>)
         i = end + 1
+        continue
+      }
+    } else if (rest.startsWith('[')) {
+      // Links are not clickable: only the label is shown, the URL never appears. Unclosed syntax stays literal.
+      const link = linkAt(src, i)
+      if (link) {
+        flush()
+        out.push(<Fragment key={`${key}l${n++}`}>{inline(link.label, render, `${key}l${n}-`)}</Fragment>)
+        i = link.next
         continue
       }
     } else if (rest.startsWith('**')) {
@@ -81,7 +110,7 @@ function blocks(text: string): Block[] {
   return result.filter((b) => b.type !== 'p' || b.lines.length > 0)
 }
 
-/** A small, safe markdown subset: paragraphs, line breaks, bold, italic, inline code and lists. Everything else is text. */
+/** A small, safe markdown subset: paragraphs, line breaks, bold, italic, inline code, link labels and lists. Everything else is text. */
 export function Markdown({ text, renderText = plain }: { text: string; renderText?: TextRenderer }) {
   return (
     <>
@@ -109,4 +138,52 @@ export function Markdown({ text, renderText = plain }: { text: string; renderTex
       })}
     </>
   )
+}
+
+/** Same marker rules as `inline`, but as a string: link labels only, no markers, no URLs. */
+function inlinePlain(src: string): string {
+  let out = ''
+  let i = 0
+  while (i < src.length) {
+    const rest = src.slice(i)
+    if (rest.startsWith('`')) {
+      const end = src.indexOf('`', i + 1)
+      if (end > i + 1) {
+        out += src.slice(i + 1, end)
+        i = end + 1
+        continue
+      }
+    } else if (rest.startsWith('[')) {
+      const link = linkAt(src, i)
+      if (link) {
+        out += inlinePlain(link.label)
+        i = link.next
+        continue
+      }
+    } else if (rest.startsWith('**')) {
+      const end = src.indexOf('**', i + 2)
+      if (end > i + 2) {
+        out += inlinePlain(src.slice(i + 2, end))
+        i = end + 2
+        continue
+      }
+    } else if (rest.startsWith('*') && !/^\*\s/.test(rest)) {
+      const end = src.indexOf('*', i + 1)
+      if (end > i + 1 && src[end - 1] !== ' ' && src[end + 1] !== '*') {
+        out += inlinePlain(src.slice(i + 1, end))
+        i = end + 1
+        continue
+      }
+    }
+    out += src[i]
+    i++
+  }
+  return out
+}
+
+/** What `Markdown` shows as text, for screen reader announcements: no markers, no URLs, one line per paragraph line or list item. */
+export function markdownToSpeech(text: string): string {
+  return blocks(text)
+    .flatMap((block) => (block.type === 'p' ? block.lines : block.items).map(inlinePlain))
+    .join('\n')
 }

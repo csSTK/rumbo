@@ -220,9 +220,10 @@ async def delete_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) 
 
 async def clear_assignments(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """A member left or was removed. Their private items become blank tombstones (deleted, no
-    content, no longer private: the owner's devices pull the deletion, nobody else ever saw the
-    content); every other item they are assigned to is unassigned. Soft-deleted items are
-    included (they still hold the composite FKs). Bumps `version` so clients pull the change.
+    content, no longer private; nobody else ever saw the content). Sync sends the blank row to
+    the other members only when the item was ever shared, never for a never-shared one. Every
+    other item they are assigned to is unassigned. Soft-deleted items are included (they still
+    hold the composite FKs). Bumps `version` so clients pull the change.
     Does not commit; the caller holds the trip lock."""
     await db.execute(
         update(ChecklistItem)

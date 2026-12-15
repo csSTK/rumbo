@@ -111,6 +111,12 @@
     },
     "region": "Reiseoptionen",
     "approx": "ca. {{price}}",
+    "approxBasis": "ca. {{price}} {{basis}}",
+    "basis": {
+      "total": "gesamt",
+      "per_night": "pro Nacht",
+      "per_person": "pro Person"
+    },
     "estimateNote": "Die Preise sind Schätzungen aus einer Websuche und können auf der Buchungsseite abweichen.",
     "arrives": "Ankunft {{time}}",
     "stayDates": "{{checkIn}} bis {{checkOut}}",
@@ -120,15 +126,18 @@
       "google_flights": "Google Flights",
       "booking": "Booking.com",
       "google_hotels": "Google Hotels",
+      "trip_com": "Trip.com",
       "rome2rio": "Rome2rio",
+      "omio": "Omio",
+      "flixbus": "FlixBus",
       "google_maps": "Google Maps"
     },
     "disabled": "Die Websuche ist aus, deshalb bekommst du nur Suchlinks. Du kannst sie in den KI-Einstellungen einschalten.",
     "disabledLink": "KI-Einstellungen öffnen",
     "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
     "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
-    "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Links unten oder frag in einer neuen Nachricht erneut.",
-    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen, damit sie in deine Reise kommt."
+    "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Suchlinks für die anderen Orte oder frag in einer neuen Nachricht erneut.",
+    "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen oder sagst dem Assistenten, welche du gebucht hast, damit er sie für deinen Plan vorschlägt."
   },
   "places": {
     "day": "Tag",

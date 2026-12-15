@@ -17,6 +17,8 @@ vi.mock('../../features/map/offlineTiles', () => ({
 }))
 const clearThumbs = vi.fn(async () => undefined)
 vi.mock('./photoThumbs', () => ({ clearPhotoThumbs: () => clearThumbs() }))
+const startBackground = vi.hoisted(() => vi.fn(async (_deps: unknown) => async () => void 0))
+vi.mock('../native/backgroundSync', () => ({ startBackgroundSync: startBackground }))
 vi.mock('./instance', () => ({
   syncEngine: {
     start: vi.fn(() => void calls.push('start')),
@@ -49,6 +51,7 @@ async function seed(userId: string) {
 }
 
 beforeEach(async () => {
+  startBackground.mockClear()
   calls.length = 0
   clearTiles.mockClear()
   clearThumbs.mockClear()
@@ -60,6 +63,42 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SyncRunner', () => {
+  it('registers background sync while a user is signed in and stops it on sign-out', async () => {
+    const stopBackground = vi.fn(async () => undefined)
+    startBackground.mockResolvedValueOnce(stopBackground)
+    await seed('u1')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    mount(client)
+    await vi.waitFor(() => expect(startBackground).toHaveBeenCalledTimes(1))
+    const deps = startBackground.mock.calls[0][0] as { isSignedIn: () => boolean }
+    expect(deps.isSignedIn()).toBe(true)
+    act(() => void client.removeQueries({ queryKey: meQuery.queryKey }))
+    await vi.waitFor(() => expect(stopBackground).toHaveBeenCalled())
+    expect(deps.isSignedIn()).toBe(false)
+  })
+
+  it('registers background sync only after a pending wipe and the engine stop finished', async () => {
+    await seed('old')
+    let release: () => void = () => undefined
+    vi.mocked(syncEngine.stop).mockImplementationOnce(() => new Promise<void>((resolve) => void (release = resolve)))
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('new'))
+    mount(client)
+    await vi.waitFor(() => expect(syncEngine.stop).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(startBackground).not.toHaveBeenCalled()
+    release()
+    await vi.waitFor(() => expect(startBackground).toHaveBeenCalledTimes(1))
+    expect(calls.indexOf('start')).toBeGreaterThan(-1)
+  })
+
+  it('registers no background sync while signed out', async () => {
+    mount(new QueryClient())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(startBackground).not.toHaveBeenCalled()
+  })
+
   it('wipes data (outbox included) of another user before starting', async () => {
     await seed('old')
     const client = new QueryClient()

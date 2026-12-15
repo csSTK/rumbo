@@ -72,6 +72,8 @@ Never paste one seat's answer into another seat's prompt: independent answers ar
 
 **One epic per request** (`-t epic`): the "what and why". Description holds the goal, scope (in/out) and any decisions made during the scope check. Acceptance criteria describe the user-visible result. The epic carries no implementation itself.
 
+**Size:** one `/next-task` run takes at most 15 children (`run.maxChildren`); a bigger epic needs several runs. When a request needs more, split it into several epics of at most that size, each a usable step on its own, chained with `bd dep add <later epic> <earlier epic>` so `/next-task-batch` runs them in order. Never add sub-epics under an epic: `/next-task` runs only an epic's direct children.
+
 **Child tasks** (`--parent <epic>`, `-t task`, or `-t bug` for defects) carry all the implementation. Each child must:
 - Be completable by one implementer agent in one session: one coherent change, typically one module and layer. Split work in different areas into separate children.
 - Include its own tests in the acceptance criteria. No separate "write tests" tasks.

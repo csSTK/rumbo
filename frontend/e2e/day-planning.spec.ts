@@ -146,16 +146,29 @@ test('at desktop width the trip header and day sheet form a left side panel', as
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Resize sheet' })).toHaveCount(0)
-  const box = await sheet.boundingBox()
-  const header = await page.locator('.trip-page__header').boundingBox()
   const vw = 1280
-  expect(box!.x).toBeLessThan(vw / 2)
-  expect(box!.x + box!.width).toBeLessThanOrEqual(520)
-  expect(box!.width).toBeGreaterThan(300)
-  expect(header!.x).toBeLessThan(vw / 2)
-  expect(header!.y + header!.height).toBeLessThanOrEqual(box!.y + 1)
-  const map = await page.locator('.maplibregl-canvas').first().boundingBox()
-  expect(map!.width).toBeGreaterThan(vw - 50)
+  const header = page.locator('.trip-page__header')
+  const canvas = page.locator('.maplibregl-canvas').first()
+  // The panel and the map settle after the first paint (the canvas keeps its
+  // default size until MapLibre resizes it), so poll the geometry.
+  await expect
+    .poll(async () => {
+      const [box, head, map] = await Promise.all([
+        sheet.boundingBox(),
+        header.boundingBox(),
+        canvas.boundingBox(),
+      ])
+      if (!box || !head || !map) return false
+      return (
+        box.x < vw / 2 &&
+        box.x + box.width <= 520 &&
+        box.width > 300 &&
+        head.x < vw / 2 &&
+        head.y + head.height <= box.y + 1 &&
+        map.width > vw - 50
+      )
+    })
+    .toBe(true)
 })
 
 test('stats follow the day and warnings update after an edit', async ({ page, api }) => {

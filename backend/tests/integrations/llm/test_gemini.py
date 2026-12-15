@@ -87,6 +87,7 @@ def _sse(bodies: list[dict[str, Any]]) -> httpx.Response:
 
 class GeminiHarness(AdapterHarness):
     expected_host = "generativelanguage.googleapis.com"
+    filters_search_domains = False
 
     def expected_usage(self, usage: Usage) -> Usage:
         return usage.model_copy(update={"cache_write_tokens": 0})  # Gemini reports no writes
@@ -344,8 +345,9 @@ async def test_pdf_document_part_is_sent_as_inline_data() -> None:
     doc = DocumentPart(data=b"%PDF-1.4 x", name="t.pdf")
     messages = [Message(role="user", content=[TextPart(text="read"), doc])]
     sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
+    # google-genai 3 writes the Blob fields in snake_case (the API accepts both spellings)
     assert sent[1]["inlineData"] == {
-        "mimeType": "application/pdf",
+        "mime_type": "application/pdf",
         "data": base64.b64encode(b"%PDF-1.4 x").decode(),
     }
 
@@ -358,7 +360,7 @@ async def test_image_part_is_sent_as_inline_data() -> None:
     img = ImagePart(data=IMAGE_BYTES, media_type="image/png")
     messages = [Message(role="user", content=[TextPart(text="read"), img])]
     sent = _body(await _capture(_plain(messages=messages)))["contents"][0]["parts"]
-    assert sent[1]["inlineData"] == {"mimeType": "image/png", "data": IMAGE_B64_URLSAFE}
+    assert sent[1]["inlineData"] == {"mime_type": "image/png", "data": IMAGE_B64_URLSAFE}
 
 
 async def test_image_rejection_is_unsupported_input_only_on_image_requests() -> None:
@@ -371,6 +373,11 @@ async def test_image_bytes_never_reach_logs_or_errors(caplog: pytest.LogCaptureF
 
 async def test_web_search_sends_the_google_search_tool_only() -> None:
     body = _body(await _capture(_plain(web_search=True, web_search_max_uses=2)))
+    assert body["tools"] == [{"googleSearch": {}}]
+
+
+async def test_web_search_allowed_domains_are_not_sent() -> None:
+    body = _body(await _capture(_plain(web_search=True, web_search_allowed_domains=["a.example"])))
     assert body["tools"] == [{"googleSearch": {}}]
 
 

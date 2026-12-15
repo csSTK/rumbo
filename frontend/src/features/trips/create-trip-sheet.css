@@ -1,6 +1,7 @@
 .sheet-backdrop {
   position: fixed;
-  inset: 0;
+  /* Starts below the sync conflict panel so its Keep mine / Keep theirs buttons stay reachable. */
+  inset: var(--sync-warning-offset) 0 0;
   z-index: var(--z-dialog);
   display: flex;
   align-items: flex-end;
@@ -15,7 +16,7 @@
   gap: var(--space-5);
   width: 100%;
   max-width: var(--content-form);
-  max-height: 92dvh;
+  max-height: calc(92dvh - var(--sync-warning-offset));
   overflow-y: auto;
   padding: var(--space-9) var(--space-9)
     max(var(--space-9), env(safe-area-inset-bottom));

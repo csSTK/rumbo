@@ -45,6 +45,14 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('SignOutButton', () => {
+  it('forgets a pending login code so the next sign-in starts at the email form', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    const { onSignedOut } = setup()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
+    expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
+  })
+
   it('logs out directly, forgetting the session, when nothing is pending', async () => {
     const { logout, client, onSignedOut } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))

@@ -114,6 +114,25 @@ describe("LegConnector transfer row", () => {
     expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
   });
 
+  it("adds Rome2rio, Omio and FlixBus links with the stop names and the day's date, and no second Google Maps link", async () => {
+    await setup({ leg: transferLeg });
+    const links = screen.getByRole("group", { name: "Cheap transport from Asakusa to Shibuya" });
+    expect(within(links).getAllByRole("link").map((l) => l.textContent?.replace(/\(opens in a new tab\)/, "").trim())).toEqual(["Rome2rio", "Omio", "FlixBus"]);
+    expect(within(links).getByRole("link", { name: /Omio/ }).getAttribute("href")).toContain("departure=Asakusa&arrival=Shibuya&departure_date=2026-11-25");
+    expect(within(links).getByRole("link", { name: /FlixBus/ })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getAllByRole("link", { name: /Google Maps|Take transit/ })).toHaveLength(1);
+  });
+
+  it("words the transfer links in German", async () => {
+    await setup({ leg: transferLeg, language: "de" });
+    expect(screen.getByRole("group", { name: "Günstiger Transport von Asakusa nach Shibuya" })).toBeInTheDocument();
+  });
+
+  it("shows no cheap transport links for a walking leg", async () => {
+    await setup();
+    expect(screen.queryByRole("link", { name: /Omio/ })).not.toBeInTheDocument();
+  });
+
   it("still shows the walking time for a computed leg", async () => {
     await setup();
     expect(screen.getByText(/Walk 10/)).toBeInTheDocument();

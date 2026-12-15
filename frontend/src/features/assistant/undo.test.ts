@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onOutboxWrite } from '../../shared/offline/outbox'
 import { RumboDb, type SyncedRow } from '../../shared/offline/db'
 import type { ProposalApplied } from './api'
 import { readUndoState, runUndo, undoMetaKey } from './undo'
@@ -147,5 +148,43 @@ describe('runUndo', () => {
     await db.days.update('d1', { version: 9 })
     expect(await runUndo(db, 'm1', applied(deleteS2))).toBe(false)
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('rolls everything back when the second change fails inside a real Dexie write', async () => {
+    const undo: ProposalApplied['undo'] = [
+      { table: 'stops', id: 's2', base_version: 5, deleted: true, data: {} },
+      { table: 'days', id: 'd1', base_version: 3, data: { title: 'Old' } },
+    ]
+    // A real Dexie write that fails: the updating hook throws while the days row is written.
+    const fail = () => {
+      throw new Error('quota')
+    }
+    db.days.hook('updating', fail)
+    const listener = vi.fn()
+    const off = onOutboxWrite(listener)
+    await expect(runUndo(db, 'm1', applied(undo))).rejects.toThrow('quota')
+    off()
+    db.days.hook('updating').unsubscribe(fail)
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.stops.get('s2'))?.deleted_at).toBeNull()
+    expect((await db.stops.get('s1'))?.position).toBe(0)
+    expect((await db.days.get('d1'))?.title).toBe('Renamed')
+    expect(await db.getMeta(undoMetaKey('m1'))).toBeUndefined()
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('notifies outbox listeners once, after the transaction committed with all changes', async () => {
+    const counts: number[] = []
+    const off = onOutboxWrite(() => {
+      void db.outbox.count().then((n) => counts.push(n))
+    })
+    const undo: ProposalApplied['undo'] = [
+      { table: 'stops', id: 's2', base_version: 5, deleted: true, data: {} },
+      { table: 'days', id: 'd1', base_version: 3, data: { title: 'Old' } },
+    ]
+    await runUndo(db, 'm1', applied(undo))
+    await new Promise((r) => setTimeout(r, 20))
+    off()
+    expect(counts).toEqual([2])
   })
 })

@@ -49,6 +49,10 @@ export const test = base.extend<{ api: ApiMock }>({
     mocks.set('GET /api/auth/config', { body: { dev_login: false, transit_plans: false, transit_sources_url: '' } })
     // The day view asks for the toll table; by default it is empty.
     mocks.set('GET /api/tolls', { body: [] })
+    // The toll card asks for the low-emission sticker table; by default it is empty.
+    mocks.set('GET /api/low-emission-zones/stickers', { body: [] })
+    // Where to? and the templates links ask for the user's templates; by default there are none.
+    mocks.set('GET /api/templates', { body: [] })
     // The home screen bell asks for notifications; by default there are none.
     mocks.set('GET /api/notifications', { body: { items: [], unread_count: 0, has_more: false } })
     // Settings asks whether push is set up; by default it is not.
@@ -87,8 +91,20 @@ export const test = base.extend<{ api: ApiMock }>({
       const members = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members$/.test(url.pathname)
       // The plan view recomputes missing legs when it mounts (useAutoRecomputeLegs); by default nothing is routed.
       const recompute = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/legs\/recompute$/.test(url.pathname)
+      // The day view asks the server to fill missing opening hours when an editor opens a day; by default nothing is filled.
+      const hoursFill = request.method() === 'POST' && /^\/api\/trips\/[^/]+\/days\/[^/]+\/opening-hours-fill$/.test(url.pathname)
+      // The Members page reads my own membership (the Where I've been switch); by default it is on.
+      const myMembership = request.method() === 'GET' && /^\/api\/trips\/[^/]+\/members\/me$/.test(url.pathname)
+      if (!mocked && myMembership) {
+        await route.fulfill({ json: { role: 'owner', count_in_visited: true } })
+        return
+      }
       if (!mocked && members) {
         await route.fulfill({ json: [] })
+        return
+      }
+      if (!mocked && hoursFill) {
+        await route.fulfill({ json: { filled: 0 } })
         return
       }
       if (!mocked && recompute) {

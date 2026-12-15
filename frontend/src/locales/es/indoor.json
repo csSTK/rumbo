@@ -1,0 +1,30 @@
+{
+  "title": "¿Día de lluvia? Ideas bajo techo",
+  "category": {
+    "museum": "Museo",
+    "aquarium": "Acuario",
+    "indoor_pool": "Piscina cubierta",
+    "thermal_bath": "Baños termales",
+    "cinema": "Cine",
+    "climbing_hall": "Rocódromo",
+    "mall": "Centro comercial",
+    "covered_market": "Mercado cubierto",
+    "library": "Biblioteca",
+    "cafe": "Cafetería",
+    "other": "Bajo techo"
+  },
+  "hoursUnknown": "Horario desconocido",
+  "openToday": "Abierto hoy",
+  "outdated": "Puede estar desactualizado",
+  "outdatedAsOf": "Puede estar desactualizado, a las {{time}}",
+  "offlineNone": "Las ideas bajo techo necesitan conexión una vez. Abre esta pantalla con conexión para guardarlas.",
+  "empty": "No hay nada abierto cerca.",
+  "rate": "Demasiadas búsquedas. Inténtalo de nuevo en un minuto.",
+  "loadFailed": "No se pudieron cargar las ideas bajo techo. Inténtalo más tarde.",
+  "showOnMap": "Mostrar {{name}} en el mapa",
+  "addToDay": "Añadir {{name}} a este día",
+  "alreadyAdded": "{{name}} ya está añadido",
+  "added": "{{name}} se añadió a este día.",
+  "addFailed": "No se pudo añadir {{name}}.",
+  "moreActions": "Más acciones para {{name}}"
+}

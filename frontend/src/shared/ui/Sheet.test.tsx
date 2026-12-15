@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -119,5 +120,25 @@ describe('Sheet layering', () => {
     const dialog = screen.getByRole('dialog')
     expect(screen.getByTestId('panel').contains(dialog)).toBe(false)
     expect(dialog.closest('.sheet-backdrop')?.parentElement).toBe(document.body)
+  })
+})
+
+describe('full-screen overlays and the sync conflict panel', () => {
+  it.each([
+    ['src/features/trips/create-trip-sheet.css', '.sheet-backdrop'],
+    ['src/features/budget/budget.css', '.budget-backdrop'],
+    ['src/features/documents/documents.css', '.documents-sheet__backdrop'],
+    ['src/features/auth/sign-out.css', '.sign-out-confirm__backdrop'],
+    ['src/features/journal/journal.css', '.photo-viewer'],
+  ])('%s: %s starts below the sync panel', (file, selector) => {
+    const css = readFileSync(file, 'utf8')
+    const rule = css.match(new RegExp(`^${selector.replace('.', '\\.')} \\{[^}]*\\}`, 'm'))?.[0] ?? ''
+    expect(rule).toContain('inset: var(--sync-warning-offset) 0 0')
+  })
+
+  it('sheet panels never grow past the space below the panel', () => {
+    for (const file of ['src/features/trips/create-trip-sheet.css', 'src/features/budget/budget.css', 'src/features/documents/documents.css']) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/max-height:\s*9\ddvh;/)
+    }
   })
 })

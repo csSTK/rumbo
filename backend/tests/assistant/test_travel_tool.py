@@ -1,9 +1,11 @@
 """search_travel: the chat tool around the isolated travel search sub-call."""
 
+import asyncio
 import json
 import uuid
 from datetime import date, timedelta
 
+import pytest
 from sqlalchemy import func, select
 
 from rumbo.ai_settings.models import AiUsage
@@ -17,6 +19,7 @@ from rumbo.integrations.llm.types import (
     LlmOutputError,
     LlmRateLimitError,
     LlmRequest,
+    LlmRequestError,
     LlmResponse,
     LlmWebSearchUnsupportedError,
 )
@@ -116,6 +119,7 @@ def test_tool_is_offered_to_every_role() -> None:
 def test_system_prompt_marks_results_as_data() -> None:
     assert "search_travel" in SYSTEM_PROMPT
     assert "cannot book" in SYSTEM_PROMPT
+    assert "never add" in SYSTEM_PROMPT and "add it to the plan" not in SYSTEM_PROMPT
 
 
 async def test_rejects_invalid_query(db_session) -> None:  # type: ignore[no-untyped-def]
@@ -240,45 +244,52 @@ async def test_third_web_search_in_one_turn_is_refused_with_a_coded_note(  # typ
     assert "search_limit" not in payloads[0]
 
 
-async def test_turn_budget_is_two_billed_searches_across_sub_calls(  # type: ignore[no-untyped-def]
+async def test_each_sub_call_is_capped_at_one_provider_search(  # type: ignore[no-untyped-def]
     make_actor, db_session, monkeypatch
 ) -> None:
     client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
-    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
-    first = _answer()
-    first.usage = first.usage.model_copy(update={"web_searches": 2})
-    client.searches = [first, _answer()]
-    done = _events(await send_message(a, sid))[-1]
-    assert [r.web_search_max_uses for r in client.sub_requests] == [2]
-    modes = [(t["mode"], t["error"]) for t in done[1]["travel_results"]]
-    assert modes == [("web", None), ("links", "search_limit")]
-
-
-async def test_second_sub_call_gets_the_remaining_budget(  # type: ignore[no-untyped-def]
-    make_actor, db_session, monkeypatch
-) -> None:
-    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
-    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
-    one = _answer()
-    one.usage = one.usage.model_copy(update={"web_searches": 1})
-    client.searches = [one, _answer()]
+    client.script = [reply(_search("s1")), reply("done")]
+    client.searches = [_answer()]
     await send_message(a, sid)
-    assert [r.web_search_max_uses for r in client.sub_requests] == [2, 1]
+    assert [r.web_search_max_uses for r in client.sub_requests] == [1]
+    assert _data(client.requests[1], 0)["searches_left"] == 1
 
 
-async def test_structured_retry_is_skipped_when_no_budget_remains(  # type: ignore[no-untyped-def]
+async def test_two_sequential_places_both_run_then_the_third_is_limited(  # type: ignore[no-untyped-def]
     make_actor, db_session, monkeypatch
 ) -> None:
     client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
-    client.script = [reply(_search("s1"), _search("s2")), reply("done")]
-    one = _answer()
-    one.usage = one.usage.model_copy(update={"web_searches": 1})
-    client.searches = [one, LlmOutputError("bad")]
+    client.script = [reply(_search("s1"), _search("s2"), _search("s3")), reply("done")]
+    client.searches = [_answer(), _answer()]
     done = _events(await send_message(a, sid))[-1]
-    assert len(client.sub_requests) == 2  # no third request: the retry had no budget
+    assert [r.web_search_max_uses for r in client.sub_requests] == [1, 1]
+    modes = [(t["mode"], t["error"]) for t in done[1]["travel_results"]]
+    assert modes == [("web", None), ("web", None), ("links", "search_limit")]
+
+
+async def test_rejected_structured_request_retries_as_text_and_bills_one(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1")), reply("done")]
+    client.searches = [LlmRequestError("schema with search"), _answer()]
+    done = _events(await send_message(a, sid))[-1]
+    assert [r.web_search_max_uses for r in client.sub_requests] == [1, 1]
+    assert client.sub_requests[1].response_schema is None
+    assert [(t["mode"], t["error"]) for t in done[1]["travel_results"]] == [("web", None)]
+    assert _data(client.requests[1], 0)["searches_left"] == 1
+
+
+async def test_structured_retry_is_skipped_when_the_one_search_is_spent(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1")), reply("done")]
+    client.searches = [LlmOutputError("bad")]
+    done = _events(await send_message(a, sid))[-1]
+    assert len(client.sub_requests) == 1  # no retry: the call's one search is assumed spent
     assert [(t["mode"], t["error"]) for t in done[1]["travel_results"]] == [
-        ("web", None),
-        ("links", "search_failed"),
+        ("links", "search_failed")
     ]
 
 
@@ -409,3 +420,256 @@ async def test_generic_crash_in_the_sub_call_stays_a_tool_error(  # type: ignore
     assert any(n == "tool" and d["status"] == "error" for n, d in events)
     assert "The tool failed" in _tool_payload(client.requests[1])[0]
     assert events[-1][1]["travel_results"] == []
+
+
+# --- search budget, site filter, honest site claims (rumbo-0ts.3) ----------------------
+
+
+def _data(request: LlmRequest, index: int) -> dict:
+    payload = _tool_payload(request)[index]
+    return json.loads(payload[payload.index("{") : payload.rindex("}") + 1])
+
+
+async def test_searches_left_counts_down_then_search_limit(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search("s1"), _search("s2"), _search("s3")), reply("done")]
+    client.searches = [_answer(), _answer()]
+    await send_message(a, sid)
+    left = [_data(client.requests[1], i)["searches_left"] for i in range(3)]
+    assert left == [1, 0, 0]
+    assert _data(client.requests[1], 2)["error"] == "search_limit"
+
+
+class _SlowClient(SearchingClient):
+    """`complete` suspends until the test releases it, so concurrent tool calls overlap."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        await self.release.wait()
+        return await super().complete(request)
+
+
+async def _parallel(db_session, monkeypatch, used: int, calls: int):  # type: ignore[no-untyped-def]
+    class _Trip:
+        id = uuid.uuid4()
+
+    async def no_context(db, trip_id):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(0)
+        return None
+
+    monkeypatch.setattr("rumbo.assistant.travel_search.build_travel_context", no_context)
+    client = _SlowClient()
+    client.searches = [_answer() for _ in range(calls)]
+    ctx = ToolContext(
+        db=db_session,
+        access=TripAccess(trip=_Trip(), user=None, role="viewer"),  # type: ignore[arg-type]
+        geocoder=None,  # type: ignore[arg-type]
+        search_client=client,
+        web_search_enabled=True,
+        web_searches_used=used,
+    )
+    tasks = [asyncio.create_task(run_tool(ctx, "search_travel", QUERY)) for _ in range(calls)]
+    for _ in range(20):
+        await asyncio.sleep(0)  # every task reaches the provider call or the limit
+    client.release.set()
+    return client, ctx, await asyncio.gather(*tasks)
+
+
+async def test_parallel_calls_with_budget_one_spend_one_search(  # type: ignore[no-untyped-def]
+    db_session, monkeypatch
+) -> None:
+    client, ctx, results = await _parallel(db_session, monkeypatch, used=1, calls=2)
+    assert len(client.sub_requests) == 1
+    assert ctx.web_searches_used == 2
+    assert sum("search_limit" in str(r.content) for r in results) == 1
+
+
+async def test_parallel_calls_each_reserve_one_search(  # type: ignore[no-untyped-def]
+    db_session, monkeypatch
+) -> None:
+    client, ctx, results = await _parallel(db_session, monkeypatch, used=0, calls=2)
+    assert ctx.web_searches_used == 2 and len(client.sub_requests) == 2
+    assert not any("search_limit" in str(r.content) for r in results)
+
+
+async def test_context_failure_refunds_the_reservation(  # type: ignore[no-untyped-def]
+    db_session, monkeypatch
+) -> None:
+    class _Trip:
+        id = uuid.uuid4()
+
+    async def boom(db, trip_id):  # type: ignore[no-untyped-def]
+        raise RuntimeError("db")
+
+    monkeypatch.setattr("rumbo.assistant.travel_search.build_travel_context", boom)
+    client = SearchingClient()
+    ctx = ToolContext(
+        db=db_session,
+        access=TripAccess(trip=_Trip(), user=None, role="viewer"),  # type: ignore[arg-type]
+        geocoder=None,  # type: ignore[arg-type]
+        search_client=client,
+        web_search_enabled=True,
+    )
+    with pytest.raises(RuntimeError):
+        await run_tool(ctx, "search_travel", QUERY)
+    assert ctx.web_searches_used == 0
+
+
+async def test_provider_crash_keeps_the_charge(  # type: ignore[no-untyped-def]
+    db_session, monkeypatch
+) -> None:
+    class _Trip:
+        id = uuid.uuid4()
+
+    async def no_context(db, trip_id):  # type: ignore[no-untyped-def]
+        return None
+
+    monkeypatch.setattr("rumbo.assistant.travel_search.build_travel_context", no_context)
+    client = SearchingClient()
+    client.searches = [LlmAuthError("x")]
+    ctx = ToolContext(
+        db=db_session,
+        access=TripAccess(trip=_Trip(), user=None, role="viewer"),  # type: ignore[arg-type]
+        geocoder=None,  # type: ignore[arg-type]
+        search_client=client,
+        web_search_enabled=True,
+    )
+    with pytest.raises(LlmAuthError):
+        await run_tool(ctx, "search_travel", QUERY)
+    assert ctx.web_searches_used == 1
+
+
+async def test_site_reaches_the_request_and_off_site_results_are_dropped(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search(site="trip.com")), reply("ok")]
+    good = "https://uk.trip.com/flights/1"
+    other = "https://www.example.com/flights/1"
+    items = [
+        {"kind": "flight", "title": "On site", "url": good},
+        {"kind": "flight", "title": "Off site", "url": other},
+        {"kind": "flight", "title": "Lookalike", "url": "https://nottrip.com/x"},
+    ]
+    r = reply(json.dumps({"results": items}))
+    r.citations = [Citation(url=good, title="t"), Citation(url=other, title="e")]
+    r.web_search_filter_applied = True
+    client.searches = [r]
+    done = _events(await send_message(a, sid))[-1]
+    assert client.sub_requests[0].web_search_allowed_domains == ["trip.com"]
+    [tr] = done[1]["travel_results"]
+    assert [x["title"] for x in tr["results"]] == ["On site"]
+    data = _data(client.requests[1], 0)
+    assert data["site"] == "trip.com" and data["site_filter_applied"] is True
+
+
+async def test_unapplied_filter_is_reported_false(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search(site="example.com")), reply("ok")]
+    client.searches = [_answer()]  # filter_applied defaults to False (Gemini-like)
+    await send_message(a, sid)
+    assert _data(client.requests[1], 0)["site_filter_applied"] is False
+
+
+async def test_no_filter_claim_when_no_search_ran(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=False)
+    client.script = [reply(_search(site="example.com")), reply("ok")]
+    await send_message(a, sid)
+    data = _data(client.requests[1], 0)
+    assert data["site"] == "example.com" and "site_filter_applied" not in data
+
+
+async def test_no_filter_claim_at_the_search_limit(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [
+        reply(_search("s1"), _search("s2"), _search("s3", site="example.com")),
+        reply("ok"),
+    ]
+    client.searches = [_answer(), _answer()]
+    await send_message(a, sid)
+    data = _data(client.requests[1], 2)
+    assert data["error"] == "search_limit" and "site_filter_applied" not in data
+
+
+async def test_no_site_means_no_filter_and_no_site_keys(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search()), reply("ok")]
+    client.searches = [_answer()]
+    await send_message(a, sid)
+    assert client.sub_requests[0].web_search_allowed_domains is None
+    data = _data(client.requests[1], 0)
+    assert "site" not in data and data["searches_left"] == 1
+
+
+async def test_hostile_site_values_are_rejected(db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx = ToolContext(
+        db=db_session,
+        access=TripAccess(trip=None, user=None, role="viewer"),  # type: ignore[arg-type]
+        geocoder=None,  # type: ignore[arg-type]
+    )
+    for site in [
+        "http://x.com",
+        "a b.com",
+        "x.com/path",
+        "user@x.com",
+        "1.2.3.4",
+        "localhost",
+        "x.com:80",
+        "x",
+        "Trip.com",
+        "x.com?q=1",
+        "booking.com\n",
+        "a\n.com",
+        "0x7f.0x0.0x0.0x1",
+        "x.c0m",
+        "x.c",
+        "bücher.de",
+        "a..com",
+        "-x.com",
+        "x" * 250 + ".com",
+    ]:
+        r = await run_tool(ctx, "search_travel", {**QUERY, "site": site})
+        assert r.is_error, site
+
+
+def test_prompt_and_tool_text_state_budget_site_rule_links_and_next_step() -> None:
+    from rumbo.assistant.prompts import MAX_WEB_SEARCHES  # noqa: PLC0415
+
+    spec = next(s for s in specs_for_role("viewer") if s.name == "search_travel")
+    assert f"At most {MAX_WEB_SEARCHES} searches" in spec.description
+    assert f"at most {MAX_WEB_SEARCHES} searches per message" in SYSTEM_PROMPT
+    assert "{MAX_WEB_SEARCHES}" not in SYSTEM_PROMPT
+    assert "pass it as the site argument" in SYSTEM_PROMPT
+    assert "site_filter_applied is false" in SYSTEM_PROMPT
+    assert "Do not write markdown links" in SYSTEM_PROMPT
+    assert "import the confirmation in Bookings" in SYSTEM_PROMPT
+    assert "propose it as your lodging or transport (you confirm first)" in SYSTEM_PROMPT
+    assert "add it to the plan" not in SYSTEM_PROMPT
+    assert "You cannot book or add" not in spec.description
+    assert "never add a search result" in spec.description
+
+
+async def test_french_user_language_reaches_the_sub_call(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    r = await a.client.patch("/api/me", json={"locale": "fr"}, headers=a._headers())
+    assert r.status_code == 200
+    client.script = [reply(_search()), reply("ok")]
+    client.searches = [_answer()]
+    await send_message(a, sid)
+    text = client.sub_requests[0].messages[0].content
+    assert "in this language: fr (French)" in text  # type: ignore[operator]

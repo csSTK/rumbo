@@ -12,6 +12,10 @@ export function createFormatters(language: Language) {
     timeZone: 'UTC',
   })
   const weekday = new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' })
+  const weekdayLong = new Intl.DateTimeFormat(language, { weekday: 'long', timeZone: 'UTC' })
+  const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' })
+  const clock24 = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h24', timeZone: 'UTC' })
+  const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' })
   const number = new Intl.NumberFormat(language)
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
 
@@ -30,11 +34,13 @@ export function createFormatters(language: Language) {
     return f
   }
 
-  function formatCurrency(amount: number, currency: string): string {
+  function formatCurrency(amount: number, currency: string, opts?: { maximumFractionDigits?: number }): string {
+    const digits = opts?.maximumFractionDigits
+    const fraction = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits }
     try {
-      return new Intl.NumberFormat(language, { style: 'currency', currency }).format(amount)
+      return new Intl.NumberFormat(language, { style: 'currency', currency, ...fraction }).format(amount)
     } catch {
-      return `${number.format(amount)} ${currency}`
+      return `${digits === undefined ? number.format(amount) : new Intl.NumberFormat(language, fraction).format(amount)} ${currency}`
     }
   }
 
@@ -50,12 +56,18 @@ export function createFormatters(language: Language) {
     },
     /** Short weekday of a plain date: Tue (en), Di (de). */
     formatWeekday: (iso: string) => weekday.format(utc(iso)),
+    /** Full weekday of a plain date: Tuesday (en), Dienstag (de). */
+    formatWeekdayLong: (iso: string) => weekdayLong.format(utc(iso)),
+    /** A wall-clock time 'HH:MM' (end of day '24:00') in 24 h form with the language's digits: 18:00. */
+    formatClock: (hhmm: string) => (hhmm === '24:00' ? clock24.format(utc('1970-01-01')) : clock.format(new Date(`1970-01-01T${hhmm}:00Z`))),
+    /** Items as a language-correct list: 'a, b and c'. */
+    formatList: (items: string[]) => list.format(items),
     formatNumber: (n: number) => number.format(n),
     /** An instant (ISO 8601 with offset) as local date and time. */
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
     /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 (de), 09:17 PM (en). */
     formatTime: (instant: number | string, zone?: string | null) => timeFormat(zone ?? '').format(new Date(instant)),
-    /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". */
+    /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". `maximumFractionDigits` fixes the decimals (0 gives whole units, also in the fallback). */
     formatCurrency,
   }
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
 import type { PlaceResult } from '../trips/api'
 import { ForbiddenError } from '../trips/local'
-import { readWishlist, writeAddItem, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
+import { readWishlist, writeAddItem, writeAddItemOutcome, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
 
 const TRIP = 't1'
 let db: RumboDb
@@ -64,6 +64,12 @@ describe('wishlist writes', () => {
     expect(await writeAddItem(db, TRIP, place('x'))).toBe(first)
     expect(await ids()).toEqual([first])
     expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('reports whether the place was already on the list', async () => {
+    const first = await writeAddItemOutcome(db, TRIP, place('x'))
+    expect(first.already).toBe(false)
+    expect(await writeAddItemOutcome(db, TRIP, place('x'))).toEqual({ id: first.id, already: true })
   })
 
   it('coalesces edits of one item into one outbox entry with only the changed fields', async () => {

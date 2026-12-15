@@ -36,11 +36,12 @@ export function dayDefaults(stays: Stay[], day: Pick<Day, "position" | "stay_id"
   };
 }
 
-/** Defaults for the gap before stay `index` (`null` = after the last stay): previous stay or origin to that stay or origin. */
+/** Defaults for the gap before stay `index` (`null` = after the last stay): previous stay or origin to that stay or origin, departing on the last day of the previous stay. */
 export function gapDefaults(stays: Stay[], next: Stay | null, origin: PlaceBrief | null, startDate: string | null): TransportDefaults {
   const list = placed(stays);
   const i = next ? list.findIndex((s) => s.id === next.id) : list.length;
   const prev = i > 0 ? list[i - 1] : undefined;
-  const date = next ? firstPosition(next) : prev ? lastPosition(prev) + 1 : 0;
+  // Departure = the earlier boundary of the gap (last day of the previous stay, else the day before the next one's first day, at least day 1), so it is never after the arrival.
+  const date = prev ? lastPosition(prev) : next ? Math.max(0, firstPosition(next) - 1) : 0;
   return { from: prev?.place ?? origin, to: next?.place ?? origin, date: dateOfPosition(startDate, date) };
 }

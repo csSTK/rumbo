@@ -434,3 +434,47 @@ async def test_deleted_booking_does_not_spread_its_expense(make_actor, db_sessio
     await db_session.flush()
     by_day = await _daily(ctx)
     assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000}
+
+
+async def test_nights_follow_the_booking_timezone_not_the_utc_date(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    # 10 Nov 23:30 UTC is already 11 Nov 00:30 in Berlin (+1): local nights are
+    # 11 and 12 Nov, not 10 and 11 Nov.
+    b = await _hotel(
+        db_session,
+        trip,
+        "2026-11-10T23:30:00+00:00",
+        "2026-11-13T08:00:00+00:00",
+        tz="Europe/Berlin",
+    )
+    db_session.add(_linked(trip, me, d1["id"], 20000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d2["id"]: 10000, d3: 10000}
+
+
+async def test_nights_outside_the_trips_days_are_dropped(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    # 4 nights from 11 Nov: 11 and 12 Nov are trip days, 13 and 14 Nov are not.
+    b = await _hotel(db_session, trip, "2026-11-11T15:00:00+00:00", "2026-11-15T11:00:00+00:00")
+    db_session.add(_linked(trip, me, d1["id"], 40000, b))
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d2["id"]: 10000, d3: 10000}
+
+
+async def test_trip_without_start_date_counts_expense_whole_on_its_day_id(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+
+    ctx, trip, me, d1, d2, d3 = await _spread_ctx(make_actor, db_session)
+    trip.start_date = None
+    b = await _hotel(db_session, trip, "2026-11-10T15:00:00+00:00", "2026-11-13T11:00:00+00:00")
+    linked = _linked(trip, me, d1["id"], 30000, b)  # a multi-night booking is not spread
+    moved = _expense(trip, me, d2["id"], 2000)
+    moved.spent_on = date(2026, 11, 10)  # the date says day 1, day_id says day 2
+    db_session.add_all([linked, moved])
+    await db_session.flush()
+    by_day = await _daily(ctx)
+    assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000, d2["id"]: 2000}

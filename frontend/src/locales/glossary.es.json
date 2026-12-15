@@ -1,0 +1,159 @@
+{
+  "register": "Informal address (tú, never usted/ustedes). Button and menu labels use the infinitive, the platform convention (Guardar, Cancelar, Añadir, Eliminar, Iniciar sesión). Instructions and sentences that address the user use the informal imperative or second person singular (Añade un lugar, Introduce una clave, tu viaje). Neutral Spanish, no voseo. Avoid gendered forms for the user and for people (use neutral wording).",
+  "terms": {
+    "trip": {
+      "use": "viaje",
+      "avoid": [
+        "periplo"
+      ]
+    },
+    "stay": {
+      "use": "estancia",
+      "avoid": [
+        "permanencia"
+      ]
+    },
+    "day": {
+      "use": "día",
+      "avoid": []
+    },
+    "lodging": {
+      "use": "alojamiento",
+      "avoid": [
+        "hospedaje",
+        "hospedería"
+      ]
+    },
+    "stop": {
+      "use": "parada",
+      "avoid": [
+        "detención"
+      ]
+    },
+    "booking": {
+      "use": "reserva",
+      "avoid": [
+        "reservación"
+      ]
+    },
+    "transfer": {
+      "use": "traslado",
+      "avoid": []
+    },
+    "transport": {
+      "use": "transporte",
+      "avoid": []
+    },
+    "budget": {
+      "use": "presupuesto",
+      "avoid": []
+    },
+    "expense": {
+      "use": "gasto",
+      "avoid": [
+        "egreso",
+        "desembolso"
+      ]
+    },
+    "packing_list": {
+      "use": "lista de equipaje",
+      "avoid": [
+        "lista de empaque"
+      ]
+    },
+    "wishlist": {
+      "use": "lista de deseos",
+      "avoid": [
+        "lista de favoritos"
+      ]
+    },
+    "poll": {
+      "use": "votación",
+      "avoid": [
+        "encuesta"
+      ]
+    },
+    "vote": {
+      "use": "voto",
+      "avoid": []
+    },
+    "member": {
+      "use": "miembro",
+      "avoid": [
+        "integrante"
+      ]
+    },
+    "owner": {
+      "use": "propietario",
+      "avoid": [
+        "dueño"
+      ]
+    },
+    "editor": {
+      "use": "editor",
+      "avoid": [
+        "redactor"
+      ]
+    },
+    "viewer": {
+      "use": "lector",
+      "avoid": [
+        "espectador"
+      ]
+    },
+    "itinerary": {
+      "use": "itinerario",
+      "avoid": []
+    },
+    "draft": {
+      "use": "borrador",
+      "avoid": [
+        "boceto"
+      ]
+    },
+    "assistant": {
+      "use": "asistente",
+      "avoid": [
+        "chatbot"
+      ]
+    },
+    "sign_in": {
+      "use": "iniciar sesión",
+      "avoid": [
+        "loguearse"
+      ]
+    },
+    "offline": {
+      "use": "sin conexión",
+      "avoid": [
+        "fuera de línea"
+      ]
+    },
+    "id_card": {
+      "use": "documento de identidad",
+      "avoid": [
+        "DNI"
+      ]
+    },
+    "join_trip": {
+      "use": "unirse al viaje",
+      "avoid": [
+        "Unirme"
+      ]
+    },
+    "welcome_home": {
+      "use": "de vuelta en casa",
+      "avoid": [
+        "Bienvenido a casa"
+      ]
+    },
+    "visited": {
+      "use": "Dónde he estado",
+      "avoid": []
+    },
+    "private_only": {
+      "use": "solo tú",
+      "avoid": []
+    }
+  }
+}

@@ -21,10 +21,12 @@ let queue: Promise<unknown> = Promise.resolve()
  * A static PNG data URL of the route, from an offscreen MapLibre canvas (preserveDrawingBuffer so
  * the pixels can be read), or null when there is nothing to draw, the device is offline, the map
  * fails or takes too long. The map is always disposed. Snapshots run one after another so a long
- * trip never holds more than one WebGL context.
+ * trip never holds more than one WebGL context. An aborted `signal` (the caller moved on to newer
+ * input) skips the snapshot while it waits in the queue and stops it while it runs (null), so stale
+ * maps never hold up the newer ones.
  */
-export function snapshotRoute(input: SnapshotInput): Promise<string | null> {
-  const run = queue.then(() => render(input).catch(() => null))
+export function snapshotRoute(input: SnapshotInput, signal?: AbortSignal): Promise<string | null> {
+  const run = queue.then(() => (signal?.aborted ? null : render(input, signal).catch(() => null)))
   queue = run
   return run
 }
@@ -35,7 +37,7 @@ function colors() {
   return { land: read('--color-map-land'), water: read('--color-map-water'), road: read('--color-map-road'), route: read('--color-accent'), muted: read('--color-ink-muted'), stop: read('--color-pop') }
 }
 
-async function render(input: SnapshotInput): Promise<string | null> {
+async function render(input: SnapshotInput, signal?: AbortSignal): Promise<string | null> {
   const all = [...input.points, ...input.lines.flatMap((l) => l.coordinates)]
   if (all.length === 0 || navigator.onLine === false) return null
   // Same lazy chunk and worker setup as the interactive map.
@@ -44,6 +46,7 @@ async function render(input: SnapshotInput): Promise<string | null> {
     import('../map/mapStyle'),
     import('../map/workerUrl'),
   ])
+  if (signal?.aborted) return null
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
   host.style.cssText = `position:fixed;left:-99999px;top:0;width:${WIDTH}px;height:${HEIGHT}px;pointer-events:none`
@@ -62,6 +65,10 @@ async function render(input: SnapshotInput): Promise<string | null> {
     const palette = colors()
     const settled = new Promise<boolean>((resolve) => {
       const timer = window.setTimeout(() => resolve(false), TIMEOUT_MS)
+      signal?.addEventListener('abort', () => {
+        window.clearTimeout(timer)
+        resolve(false)
+      })
       ready.on('style.load', () => {
         ready.addSource(SOURCE, {
           type: 'geojson',

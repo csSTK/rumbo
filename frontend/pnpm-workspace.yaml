@@ -7,4 +7,4 @@
 # minimatch@10 (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4).
 # Remove once workbox-build depends on a patched glob.
 overrides:
-  glob@11: ^14.0.7
+  glob@11: ^15.0.0

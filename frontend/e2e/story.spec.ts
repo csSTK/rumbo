@@ -47,6 +47,12 @@ const d2Photos = (landscape: number) =>
     ? [photoRow('p1', 1, 1, 'Evora square', NOW)]
     : Array.from({ length: landscape }, (_, i) => photoRow(`l${i}`, 3, 2, `Evora wide ${i + 1}`, `2026-11-09T10:00:0${i}Z`))
 
+// The button is named 'Preparing…' (and disabled) until every map snapshot and image settled. With the stubbed tiles
+// each snapshot goes idle in about 1 s (it does not run into the 8 s cap of routeSnapshot.ts); measured on a quiet
+// machine: enabled 2.8 to 4.2 s after the content is visible. 15 s leaves about 3x room for a loaded run and stays
+// well below the 30 s test timeout.
+const READY = { timeout: 15_000 }
+
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length
 
 for (const role of ['owner', 'viewer'] as const) {
@@ -63,7 +69,7 @@ for (const role of ['owner', 'viewer'] as const) {
     await expect(page.getByRole('heading', { level: 2, name: 'Day 3' })).toHaveCount(0)
     await expect(page.getByText('Pasteis de nata for breakfast')).toBeVisible()
     await expect(page.getByRole('img', { name: 'Evora square' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled(READY)
 
     // Print media: no toolbar, cover and each day on their own page (3 pages).
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true })
@@ -87,7 +93,7 @@ test('the story is a photobook: cover with hero photo, day pages split over shee
   await expect(page.locator('.story__page[data-layout="one-two"] figure')).toHaveCount(3)
   await expect(page.locator('.story__page[data-layout="pair"] figure')).toHaveCount(2)
   await expect(page.getByRole('heading', { level: 2, name: 'Day 2' })).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled(READY)
 
   const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true })
   expect(pageCount(pdf)).toBe(4)
@@ -100,7 +106,7 @@ test('a long day note gets its own sheet and the photos still print on their own
   server.journal_entries.push({ ...server.journal_entries[0], id: 'e2', day_id: 'd2', text: 'Long evora note. '.repeat(80) })
   await blockTiles(page)
   await page.goto(`/trips/${TRIP_ID}/story`)
-  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeEnabled(READY)
   // Cover, day 1 text, day 2 text sheet, day 2 photo sheet.
   await expect(page.locator('.story__page')).toHaveCount(4)
   await expect(page.locator('.story__page[data-layout="one-two"] figure img')).toHaveCount(3)

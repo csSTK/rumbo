@@ -27,9 +27,14 @@ from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import require_ai
 from rumbo.auth.models import User
 from rumbo.bookings import service
-from rumbo.bookings.extraction import MAX_PDF_BYTES
+from rumbo.bookings.extraction import FILE_RUN_TIMEOUT, MAX_PDF_BYTES
 from rumbo.bookings.inbound import mail_context, read_stored_blob
-from rumbo.bookings.inbox_schemas import ConfirmDraftIn, DraftOut, InboundEmailOut
+from rumbo.bookings.inbox_schemas import (
+    ConfirmDraftIn,
+    ConfirmedBookingOut,
+    DraftOut,
+    InboundEmailOut,
+)
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.bookings.schemas import BookingOut
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
@@ -45,11 +50,10 @@ DEFAULT_STATUSES = ("pending", "needs_review", "failed")
 
 # Window during which a freshly uploaded PDF or image is "in flight": the upload sets
 # `next_attempt_at` this far ahead so the 60 s extraction job leaves the row to the run started
-# after the response. Worst case of that run: two LLM calls (one repair round) of up to two
-# provider attempts each (`max_retries=1`), each bounded only by the SDK's 10 minute request
-# timeout, so the window must be clearly longer. If the run was lost (worker kill) the job
-# recovers the row once the window has passed.
-FILE_INFLIGHT_WINDOW = timedelta(minutes=45)
+# after the response. That run is cut off after `FILE_RUN_TIMEOUT` (4 min, then backoff), so the
+# window is that plus a 2 minute margin: a lost run (worker kill) shows 'Reading...' for at most
+# 6 minutes before the job recovers the row, and the job never overlaps a live run.
+FILE_INFLIGHT_WINDOW = FILE_RUN_TIMEOUT + timedelta(minutes=2)
 AI_FILE_TYPES = ("application/pdf", "image/jpeg", "image/png", "image/webp")
 _MAX_FILE_NAME = 200
 UNSUPPORTED_MESSAGE = (
@@ -171,7 +175,7 @@ async def confirm_draft(
     storage: FileStorage,
     inbound: FileStorage,
     settings: Settings,
-) -> BookingOut:
+) -> ConfirmedBookingOut:
     """Create the booking of a draft. A file row gives each booking its own sealed copy of the
     import file as its attachment (a quota failure rolls everything back with 413); the stored
     import file is deleted once the last draft is handled."""
@@ -180,6 +184,7 @@ async def confirm_draft(
     access = await get_trip_access(db, user, body.trip_id, "editor")
     attached_key: str | None = None
     attaching = False
+    original_missing = False
     # The import file is deleted with the last open draft, so only then it stops counting.
     last_open = all(
         d.get("confirmed_booking_id") or d.get("dismissed")
@@ -200,6 +205,7 @@ async def confirm_draft(
                 data = await read_stored_blob(inbound, row.id, row.raw_object_key)
             except OSError, SecretDecryptionError, ValueError:
                 logger.warning("import file could not be read for the attachment")
+                original_missing = True
             else:
                 attaching = True
                 attached_key = await service.attach_copy(
@@ -232,7 +238,9 @@ async def confirm_draft(
     await _delete_import_blob(inbound, stale_key)
     if attached_key is not None:
         await db.refresh(booking)  # the attachment update refreshed server-side columns
-    return BookingOut.from_model(booking)
+    return ConfirmedBookingOut(
+        **BookingOut.from_model(booking).model_dump(), original_missing=original_missing
+    )
 
 
 async def _discard_attached(storage: FileStorage, key: str | None) -> None:

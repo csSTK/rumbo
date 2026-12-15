@@ -36,11 +36,14 @@ from rumbo.integrations.llm.types import (
     TextPart,
     Usage,
 )
+from rumbo.planner.prompts import LANGUAGE_NAMES
 from rumbo.trips.models import Place, Stay, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 
 TravelKind = Literal["flight", "train", "bus", "ferry", "accommodation"]
+PriceBasis = Literal["total", "per_night", "per_person"]
+MAX_NOTE = 120
 TRANSPORT_KINDS = ("flight", "train", "bus", "ferry")
 MAX_RESULTS = 6
 MAX_SEARCHES = 3
@@ -104,6 +107,8 @@ class RawTravelResult(BaseModel):
     check_out: str | None = None
     price: float | None = None
     currency: str | None = None
+    price_basis: str | None = None
+    note: str | None = None
     url: str
 
 
@@ -126,6 +131,8 @@ class TravelResult(BaseModel):
     check_out: date | None = None
     price: Decimal | None = Field(default=None, ge=0, le=MAX_PRICE, decimal_places=2)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    price_basis: PriceBasis | None = None  # what the price covers, as the page states it
+    note: str | None = Field(default=None, max_length=MAX_NOTE)  # one distinguishing fact
     price_is_estimate: Literal[True] = True
     url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)
 
@@ -144,7 +151,15 @@ class TravelResult(BaseModel):
                 data[key] = datetime.fromisoformat(value.strip()).strftime("%Y-%m-%dT%H:%M")
             else:
                 raise ValueError(f"{key} is not a local datetime")
-        for key in ("provider", "check_in", "check_out", "price", "currency"):
+        for key in (
+            "provider",
+            "check_in",
+            "check_out",
+            "price",
+            "currency",
+            "price_basis",
+            "note",
+        ):
             if data.get(key) == "":
                 data[key] = None
         if isinstance(data.get("currency"), str):
@@ -177,6 +192,9 @@ class TravelSearchOutcome:
     # Provider searches this call counts against the turn budget (at least 1, an assumption when
     # a failed attempt reported nothing).
     searches: int = 1
+    # LlmResponse.web_search_filter_applied of the call (a filter was sent; not a provider
+    # confirmation, so results are checked against the site here regardless).
+    filter_applied: bool = False
 
 
 # --- trip context ------------------------
@@ -214,6 +232,60 @@ class TravelContext:
 
 def _day_date(trip: Trip, position: int) -> date | None:
     return trip.start_date + timedelta(days=position) if trip.start_date else None
+
+
+_POSTCODE_RE = re.compile(
+    r"^\d{4,6}(?:\s+[A-Z]{2})?\s+(?P<city>[^\W\d_][^\W\d_ .'-]*(?:[ '-][^\W\d_]+)*)$"
+)
+_STREET_WORDS = frozenset(
+    "street st road rd avenue ave lane ln drive dr way boulevard blvd square sq court ct "
+    "strasse straße str platz weg allee gasse ring damm ufer chaussee "
+    "calle avenida carrer paseo plaza rue chemin place via viale piazza corso strada "
+    "rua travessa largo straat laan plein gade vej gata parkway pkwy highway hwy".split()
+)
+_SETTLEMENT_CATEGORIES = frozenset(
+    "city town village hamlet locality municipality municipal_district suburb neighbourhood "
+    "borough quarter district place joint_municipality joint_submunicipality".split()
+)
+_STREET_PREFIXES = frozenset("unter am an auf zum zur im in der den".split())
+
+
+def _is_streetish(text: str) -> bool:
+    words = [w.strip(".,").lower() for w in text.split()]
+    if len(words) > 1 and words[0] in _STREET_PREFIXES:
+        return True
+    return any(w in _STREET_WORDS or w.endswith(("strasse", "straße", "straat")) for w in words)
+
+
+def origin_locality(place: Place | None) -> str | None:
+    """The city/town of the trip origin, never a street, building or house number.
+
+    An area place (geocoder bbox and a settlement category) is a city unless its name looks like
+    a street.
+    Otherwise the locality is read from the stored address, only in an unambiguous shape both
+    geocoders produce: a "<postcode> <City>" segment (Photon "Street 5, 10115 Berlin"; MapTiler
+    "Hotel, Street 5, 10115 Berlin, Germany"). Anything else returns None and the origin is left
+    out of the context."""
+    if place is None:
+        return None
+    name = place.name.strip()
+    # The origin picker offers any place and MapTiler gives streets, POIs, landmarks and countries
+    # a bbox too: only a settlement category makes the name a locality.
+    if (
+        place.bbox is not None
+        and (place.category or "").lower() in _SETTLEMENT_CATEGORIES
+        and name
+        and not any(c.isdigit() for c in name)
+        and not _is_streetish(name)
+    ):
+        return name[:100]
+    if not place.address:
+        return None
+    for part in (p.strip() for p in place.address.split(",")):
+        m = _POSTCODE_RE.match(part)
+        if m and not _is_streetish(m["city"]):
+            return m["city"][:100]
+    return None
 
 
 async def build_travel_context(db: AsyncSession, trip_id: uuid.UUID) -> TravelContext:
@@ -256,7 +328,7 @@ async def build_travel_context(db: AsyncSession, trip_id: uuid.UUID) -> TravelCo
         start_date=trip.start_date,
         end_date=trip.end_date,
         travellers=max(int(members or 1), 1),
-        origin=places[trip.origin_place_id].name if trip.origin_place_id in places else None,
+        origin=origin_locality(places.get(trip.origin_place_id)) if trip.origin_place_id else None,
     )
     by_stay: dict[uuid.UUID, list[int]] = {}
     for d in days:
@@ -334,11 +406,18 @@ def _place_line(label: str, place: TravelPlace | None) -> str | None:
     return f"{label}: {untrusted(place.name)}{where}"
 
 
-def build_request_text(query: TravelQuery, language: str, context: TravelContext | None) -> str:
+def _language_suffix(language: str) -> str:
+    name = LANGUAGE_NAMES.get(language)
+    return f" ({name})" if name else ""
+
+
+def build_request_text(
+    query: TravelQuery, language: str, context: TravelContext | None, site: str | None = None
+) -> str:
     travellers = query.travellers or (context.travellers if context else None)
     parts = [
         f"Find {query.kind} options.",
-        f"Write titles in this language: {language}.",
+        f"Write titles in this language: {language}{_language_suffix(language)}.",
         _place_line("From", query.from_),
         _place_line("To", query.to),
         _place_line("Place", query.place),
@@ -347,6 +426,7 @@ def build_request_text(query: TravelQuery, language: str, context: TravelContext
         f"Check-in: {query.check_in}" if query.check_in else None,
         f"Check-out: {query.check_out}" if query.check_out else None,
         f"Travellers: {travellers}" if travellers else None,
+        f"Only use pages of this site: {site}" if site else None,
     ]
     text = "\n".join(p for p in parts if p)
     if context is not None:
@@ -399,10 +479,17 @@ def match_citation(url: str, citations: list[Citation]) -> str | None:
     return None
 
 
+def on_site(url: str, site: str) -> bool:
+    """True when the URL's host is `site` or one of its subdomains."""
+    host = _https_host(url)
+    return host is not None and (host == site or host.endswith("." + site))
+
+
 def validate_results(
-    raw: list[Any], kind: str, citations: list[Citation]
+    raw: list[Any], kind: str, citations: list[Citation], site: str | None = None
 ) -> tuple[list[TravelResult], int]:
-    """Validate entries one by one; return (kept up to MAX_RESULTS, number dropped)."""
+    """Validate entries one by one; return (kept up to MAX_RESULTS, number dropped). With `site`,
+    an entry whose own URL is not on that site (or a subdomain) is dropped."""
     kept: list[TravelResult] = []
     dropped = 0
     for entry in raw:
@@ -417,6 +504,9 @@ def validate_results(
             dropped += 1
             continue
         if (item.kind == "accommodation") != (kind == "accommodation"):
+            dropped += 1
+            continue
+        if site is not None and not on_site(item.url, site):
             dropped += 1
             continue
         url = match_citation(item.url, citations)
@@ -453,6 +543,7 @@ async def search_travel_options(
     language: str = "en",
     context: TravelContext | None = None,
     max_searches: int = MAX_SEARCHES,
+    site: str | None = None,
 ) -> TravelSearchOutcome:
     """Run the web-search sub-call and return validated options.
 
@@ -463,13 +554,18 @@ async def search_travel_options(
     rate-limit and connection errors propagate for the caller's usual handling.
 
     `max_searches` is the provider-search budget left (at least 1): it caps the request, and a
-    failed first attempt counts as one search, so the text retry runs only while budget remains."""
+    rejected first attempt (`LlmRequestError`) counts as none and an unusable one
+    (`LlmOutputError`) as one search, so the text retry runs only while budget remains.
+    `site` (a validated bare hostname) limits the provider search where it can and always drops
+    results from other hosts; a filtered search without matching citations is empty, never
+    retried unfiltered."""
     max_searches = max(1, max_searches)
     request = LlmRequest(
         system=TRAVEL_SEARCH_SYSTEM_PROMPT,
-        messages=[Message(role="user", content=build_request_text(query, language, context))],
+        messages=[Message(role="user", content=build_request_text(query, language, context, site))],
         web_search=True,
         web_search_max_uses=max_searches,
+        web_search_allowed_domains=[site] if site else None,
         response_schema=RawTravelResults,
         max_tokens=3000,
     )
@@ -477,8 +573,11 @@ async def search_travel_options(
     try:
         try:
             response = await client.complete(request)
-        except LlmRequestError, LlmOutputError:
-            spent = 1
+        except (LlmRequestError, LlmOutputError) as exc:
+            # A rejected request (LlmRequestError, e.g. a Gemini model refusing search together
+            # with a response schema) never searched or billed: the text retry keeps the whole
+            # budget. Unusable output (LlmOutputError) means the search ran: it is spent.
+            spent = 0 if isinstance(exc, LlmRequestError) else 1
             if max_searches - spent < 1:
                 return TravelSearchOutcome(error=ERR_MALFORMED, searches=spent)
             logger.info("travel search: structured output failed, retrying as text")
@@ -490,9 +589,11 @@ async def search_travel_options(
     except LlmWebSearchUnsupportedError:
         return TravelSearchOutcome(error=ERR_UNSUPPORTED)
     except LlmRefusalError:
-        return TravelSearchOutcome(error=ERR_REFUSED)
+        # The errors carry no count and the provider may have billed searches before refusing or
+        # truncating: assume the whole reservation is spent, like the other failures.
+        return TravelSearchOutcome(error=ERR_REFUSED, searches=max_searches)
     except LlmTruncatedError:
-        return TravelSearchOutcome(error=ERR_TRUNCATED)
+        return TravelSearchOutcome(error=ERR_TRUNCATED, searches=max_searches)
     except LlmRequestError, LlmOutputError:
         return TravelSearchOutcome(error=ERR_MALFORMED, searches=max_searches)
 
@@ -500,10 +601,13 @@ async def search_travel_options(
         citations=list(response.citations),
         usage=response.usage,
         searches=max(1, spent + response.usage.web_searches),
+        filter_applied=response.web_search_filter_applied,
     )
     entries = _entries(response)
     if entries is None:
         outcome.error = ERR_MALFORMED
         return outcome
-    outcome.results, outcome.dropped = validate_results(entries, query.kind, response.citations)
+    outcome.results, outcome.dropped = validate_results(
+        entries, query.kind, response.citations, site
+    )
     return outcome

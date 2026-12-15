@@ -5,12 +5,16 @@ with the fields the client sends (validated like the bookings API), at most once
 """
 
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
+import pytest
 from sqlalchemy import func, select
 
 from rumbo.bookings.models import Booking, InboundEmail
-from tests.bookings.conftest import new_id, new_shared_place, new_trip
+from rumbo.common.storage import FileStorage
+from tests.bookings.conftest import new_id, new_shared_place, new_trip, stored_files
+from tests.bookings.test_extraction import FakeGeocoder
 from tests.helpers.bookings import (
     BASE,
     NOW,
@@ -18,8 +22,11 @@ from tests.helpers.bookings import (
     bookings_of,
     confirm_url,
     draft,
+    fixture_bytes,
     invite,
     make_email,
+    upload_file,
+    wire_import,
 )
 
 # --- list / detail -----------------------------------------------------------------------
@@ -338,3 +345,56 @@ async def test_confirm_race_with_foreign_booking_id_is_the_invalid_id_response( 
     assert r.status_code == 422, r.text
     assert r.json() == {"code": "validation_error", "message": "Invalid booking id"}
     assert await bookings_of(db_session, trip) == []
+
+
+# --- original_missing (rumbo-11y.225) ------------------------------------------------------
+
+
+@pytest.fixture
+def inbound(tmp_path: Path) -> FileStorage:
+    return FileStorage(tmp_path / "inbound")
+
+
+async def test_confirm_reports_original_attached_for_a_file_import(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await make_actor("a@example.com")
+    wire_import(a, db_session, storage, inbound, FakeGeocoder())
+    trip = await new_trip(a)
+    out = (await upload_file(a, fixture_bytes("two_events.ics"), "t.ics", trip_id=trip)).json()
+    r = await a.post(confirm_url(out["id"], 0), body(trip))
+    assert r.status_code == 201, r.text
+    assert r.json()["has_attachment"] is True and r.json()["original_missing"] is False
+
+
+async def test_confirm_reports_original_missing_when_the_stored_blob_is_gone(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await make_actor("a@example.com")
+    wire_import(a, db_session, storage, inbound, FakeGeocoder())
+    trip = await new_trip(a)
+    out = (await upload_file(a, fixture_bytes("two_events.ics"), "t.ics", trip_id=trip)).json()
+    (blob,) = stored_files(inbound)
+    blob.unlink()
+    r = await a.post(confirm_url(out["id"], 0), body(trip))
+    assert r.status_code == 201, r.text
+    assert r.json()["has_attachment"] is False and r.json()["original_missing"] is True
+    assert len(await bookings_of(db_session, trip)) == 1
+    got = (await a.get(f"{BASE}/{out['id']}")).json()
+    assert got["drafts"][0]["confirmed_booking_id"] == r.json()["id"]
+
+
+async def test_confirm_of_an_email_row_is_not_original_missing(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    trip = await new_trip(a)
+    eid = await make_email(db_session, a)
+    r = await a.post(confirm_url(eid), body(trip))
+    assert r.status_code == 201, r.text
+    assert r.json()["original_missing"] is False
+
+
+async def test_openapi_shows_original_missing_on_confirm_only(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    schemas = a.app.openapi()["components"]["schemas"]  # the served route is off by default
+    assert "original_missing" in schemas["ConfirmedBookingOut"]["properties"]
+    assert "original_missing" not in schemas["BookingOut"]["properties"]

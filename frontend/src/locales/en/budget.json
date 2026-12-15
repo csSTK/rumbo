@@ -120,5 +120,11 @@
     "noteEv": "Charging estimate",
     "pendingPrice": "The estimate appears after the next sync, once the price is converted.",
     "noRoutes": "The estimate appears once routes between your stops are calculated."
+  },
+  "priceHints": {
+    "title": "Price level",
+    "percentOfHome": "Prices here are about {{percent}}% of home",
+    "setHome": "Set your home country",
+    "noData": "No price data"
   }
 }

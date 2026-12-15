@@ -1,0 +1,58 @@
+{
+  "menu": {
+    "duplicate": "Duplicate trip",
+    "saveAsTemplate": "Save as template",
+    "myTemplates": "My templates"
+  },
+  "duplicate": {
+    "title": "Duplicate trip",
+    "titleLabel": "Title",
+    "startDateLabel": "Start date",
+    "startDateHint": "Leave empty for a trip without dates.",
+    "submit": "Duplicate",
+    "copies": "Copies the plan, not bookings, expenses, photos or private notes."
+  },
+  "save": {
+    "title": "Save as template",
+    "titleLabel": "Template name",
+    "descriptionLabel": "Description",
+    "submit": "Save template",
+    "saved": "Template saved.",
+    "copies": "Copies the plan, not bookings, expenses, photos or private notes.",
+    "copiesShared": "Copies the plan without notes."
+  },
+  "use": {
+    "title": "Start a trip from this template",
+    "titleLabel": "Trip title",
+    "startDateLabel": "Start date",
+    "startDateHint": "Leave empty for a trip without dates.",
+    "submit": "Create trip"
+  },
+  "page": {
+    "title": "My templates",
+    "empty": "No templates yet. Save a trip as a template to reuse its plan.",
+    "useTemplate": "Use template",
+    "rename": "Rename",
+    "editDescription": "Edit description",
+    "delete": "Delete",
+    "loading": "Loading…",
+    "save": "Save",
+    "counter": "{{count}} / {{max}}",
+    "deleteConfirm": "Delete this template? Trips created from it stay as they are.",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
+  },
+  "offline": {
+    "notice": "You are offline. Your saved list is shown, and you can't save, change or use templates until you are back online."
+  },
+  "sheet": {
+    "offline": "You are offline. Connect to the internet to copy or save a plan.",
+    "cancel": "Cancel",
+    "close": "Close",
+    "working": "Working…"
+  },
+  "picker": {
+    "entry": "Start from a template",
+    "title": "Start from a template"
+  }
+}

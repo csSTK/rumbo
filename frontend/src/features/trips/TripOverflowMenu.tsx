@@ -17,9 +17,9 @@ const ROUTES = {
 const ITEMS = '[role="menuitem"]:not(:disabled)'
 
 /**
- * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner),
- * Export and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
- * Members, Packing, Wishlist, Story, Export, the offline map and Delete last (confirmed by the caller).
+ * Trip header overflow menu (docs/DESIGN.md, "Trip header overflow"). Desktop: Quick setup (editors), Members, Share (owner), Essentials,
+ * Export, Duplicate trip, Save as template and the offline map; the section links live in the rail. Phone (`sections`): Today, Edit, Quick setup, Share,
+ * Members, Packing, Wishlist, Essentials, Story, Export, Duplicate trip, Save as template, the offline map and Delete last (confirmed by the caller).
  */
 export function TripOverflowMenu({
   tripId,
@@ -30,7 +30,10 @@ export function TripOverflowMenu({
   sections = false,
   onEdit,
   onQuickSetup,
+  onImportPlan,
   onDelete,
+  onDuplicate,
+  onSaveTemplate,
   children,
 }: {
   tripId: string
@@ -44,12 +47,19 @@ export function TripOverflowMenu({
   onEdit?: () => void
   /** Opens Quick setup (places and nights); shown when set (editors and owners). */
   onQuickSetup?: () => void
+  /** Opens the Import a plan sheet; shown when set (editors and owners), disabled offline. */
+  onImportPlan?: () => void
   /** Shown when set (owner); the caller confirms. */
   onDelete?: () => void
+  /** Duplicate trip and Save as template; shown when set, for every role (the sheets explain being offline). */
+  onDuplicate?: () => void
+  onSaveTemplate?: () => void
   /** The offline map control; shown below the items. */
   children?: ReactNode
 }) {
   const { t } = useTranslation('trips')
+  const { t: tt } = useTranslation('templates')
+  const { t: te } = useTranslation('essentials')
   const [open, setOpen] = useState(false)
   const [feedOpen, setFeedOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -57,6 +67,7 @@ export function TripOverflowMenu({
   const listRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
   const hintId = useId()
+  const importHintId = useId()
   const exportLabelId = useId()
 
   // Open: focus the first item. A press outside closes the menu without moving focus.
@@ -99,6 +110,12 @@ export function TripOverflowMenu({
   const link = (key: keyof typeof ROUTES) => (
     <Link to={ROUTES[key]} params={{ tripId }} role="menuitem" className="trip-overflow__item" onClick={() => setOpen(false)}>
       {t(`page.${key}`)}
+    </Link>
+  )
+
+  const essentialsItem = (
+    <Link to="/trips/$tripId/essentials" params={{ tripId }} role="menuitem" className="trip-overflow__item" onClick={() => setOpen(false)}>
+      {te('menu')}
     </Link>
   )
 
@@ -153,11 +170,31 @@ export function TripOverflowMenu({
                   {t('page.quickSetup')}
                 </button>
               )}
+              {onImportPlan && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="trip-overflow__item"
+                    disabled={!online}
+                    aria-describedby={online ? undefined : importHintId}
+                    onClick={() => run(onImportPlan)}
+                  >
+                    {t('page.importPlan')}
+                  </button>
+                  {!online && (
+                    <p id={importHintId} className="trip-overflow__hint">
+                      {t('page.importPlanOffline')}
+                    </p>
+                  )}
+                </>
+              )}
               {sections && shareItem}
               {link('members')}
               {!sections && shareItem}
               {sections && link('checklist')}
               {sections && link('wishlist')}
+              {essentialsItem}
               {sections && link('story')}
               <div role="group" aria-labelledby={exportLabelId} className="trip-overflow__group">
                 <span id={exportLabelId} className="trip-overflow__caption">
@@ -169,6 +206,16 @@ export function TripOverflowMenu({
                   embedded={{ onDone: () => close(), onSubscribe: () => setFeedOpen(true) }}
                 />
               </div>
+              {onDuplicate && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onDuplicate)}>
+                  {tt('menu.duplicate')}
+                </button>
+              )}
+              {onSaveTemplate && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onSaveTemplate)}>
+                  {tt('menu.saveAsTemplate')}
+                </button>
+              )}
             </>
           )}
           {children && (

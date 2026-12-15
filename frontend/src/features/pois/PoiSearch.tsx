@@ -21,6 +21,7 @@ import {
   poiNearbyQuery,
 } from "./api";
 import { CHIP_DEBOUNCE_MS, useDebouncedValue } from "./useDebouncedValue";
+import { wishlistSaveStatus } from "../wishlist/saveStatus";
 import "./pois.css";
 
 export interface PoiSearchProps {
@@ -40,7 +41,7 @@ export interface PoiSearchProps {
   /** Collects a result as a candidate for a vote (editors). */
   onAddToVote?: (poi: Poi) => void;
   /** Saves a result to the trip wishlist (editors). */
-  onSaveToWishlist?: (poi: Poi) => void;
+  onSaveToWishlist?: (poi: Poi) => Promise<"saved" | "already"> | void;
   /** Result markers for the map; an empty list when the search is cleared or unmounted. */
   onMarkers: (markers: MapMarker[]) => void;
 }
@@ -62,6 +63,13 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   const [openId, setOpenId] = useState<string | null>(null);
   const [targetDayId, setTargetDayId] = useState(selected.id);
   const [added, setAdded] = useState<string | null>(null);
+  // The text of a failed wishlist save, so the status line shows it as an alert.
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  async function saveToWishlist(poi: Poi) {
+    const status = await wishlistSaveStatus(() => onSaveToWishlist?.(poi), poi.name, t);
+    setSaveFailure(status.error ? status.text : null);
+    setAdded(status.text);
+  }
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   const [lodgingFailed, setLodgingFailed] = useState(false);
   const [writingLodging, setWritingLodging] = useState(false);
@@ -222,7 +230,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
         ))}
 
       {added && (
-        <p role="status" className="day-sheet__hint">
+        <p role={added === saveFailure ? "alert" : "status"} className={added === saveFailure ? "day-sheet__notice" : "day-sheet__hint"}>
           {added}
         </p>
       )}
@@ -285,10 +293,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
                   type="button"
                   className="day-sheet__secondary"
                   aria-label={t("wishlist:saveNamed", { name: opened.name })}
-                  onClick={() => {
-                    onSaveToWishlist(opened);
-                    setAdded(t("wishlist:savedToWishlist", { name: opened.name }));
-                  }}
+                  onClick={() => void saveToWishlist(opened)}
                 >
                   {t("wishlist:saveToWishlist")}
                 </button>
@@ -310,10 +315,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
               menu.push({
                 key: "wishlist",
                 label: t("wishlist:saveToWishlist"),
-                onSelect: () => {
-                  onSaveToWishlist(p);
-                  setAdded(t("wishlist:savedToWishlist", { name: p.name }));
-                },
+                onSelect: () => void saveToWishlist(p),
               });
             if (canEdit && onAddToVote) menu.push({ key: "vote", label: t("addToVote"), onSelect: () => onAddToVote(p) });
             return (

@@ -95,7 +95,7 @@ async def test_patch_me_rejects_invalid_values_with_422(
         {"home_currency": "eur"},
         {"home_currency": "ZZZ"},
         {"home_currency": "EURO"},
-        {"locale": "fr"},
+        {"locale": "xx"},
         {"locale": "EN"},
         {"theme": "blue"},
         {"display_name": "x" * 101},
@@ -161,3 +161,98 @@ async def test_current_user_has_one_read_endpoint(
     # GET /api/auth/me is the only read; /api/me only accepts PATCH.
     await sign_in(auth_client, mailer)
     assert (await auth_client.get("/api/me")).status_code == 405
+
+
+async def test_home_country_defaults_to_null_and_can_be_set_and_cleared(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] is None
+    headers = await _csrf_headers(auth_client)
+    r = await auth_client.patch("/api/me", json={"home_country": "PT"}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["home_country"] == "PT"
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] == "PT"
+    # Other settings leave it alone.
+    r = await auth_client.patch("/api/me", json={"theme": "dark"}, headers=headers)
+    assert r.json()["home_country"] == "PT"
+    r = await auth_client.patch("/api/me", json={"home_country": None}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["home_country"] is None
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert user.home_country is None
+
+
+async def test_home_country_rejects_unknown_and_malformed_codes(
+    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    for value in ["XX", "ZZ", "de", "DEU", "", "D", 1]:
+        r = await auth_client.patch("/api/me", json={"home_country": value}, headers=headers)
+        assert r.status_code == 422, value
+    user = await db_session.scalar(select(User))
+    assert user is not None
+    await db_session.refresh(user)
+    assert user.home_country is None
+
+
+async def test_home_country_patch_needs_csrf_and_is_private_to_the_user(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer, "a@example.com")
+    r = await auth_client.patch("/api/me", json={"home_country": "DE"})
+    assert r.status_code == 403
+    await auth_client.patch(
+        "/api/me", json={"home_country": "DE"}, headers=await _csrf_headers(auth_client)
+    )
+    auth_client.cookies.clear()
+    await sign_in(auth_client, mailer, "b@example.com")
+    assert (await auth_client.get("/api/auth/me")).json()["home_country"] is None
+
+
+async def test_me_returns_locale_auto_true_for_new_user(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    r = await auth_client.get("/api/auth/me")
+    assert r.json()["locale_auto"] is True
+
+
+async def test_patch_me_accepts_es_and_fr_and_locale_alone_turns_auto_off(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    for locale in ("es", "fr"):
+        r = await auth_client.patch("/api/me", json={"locale": locale}, headers=headers)
+        assert r.status_code == 200
+        assert r.json()["locale"] == locale
+        assert r.json()["locale_auto"] is False
+
+
+async def test_patch_me_locale_with_locale_auto_true_keeps_auto_on(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    await auth_client.patch("/api/me", json={"locale": "de"}, headers=headers)
+    r = await auth_client.patch(
+        "/api/me", json={"locale_auto": True, "locale": "fr"}, headers=headers
+    )
+    assert r.status_code == 200
+    assert (r.json()["locale"], r.json()["locale_auto"]) == ("fr", True)
+    r = await auth_client.patch("/api/me", json={"theme": "dark"}, headers=headers)
+    assert r.json()["locale_auto"] is True
+
+
+async def test_patch_me_locale_auto_alone_does_not_change_locale(
+    auth_client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(auth_client, mailer)
+    headers = await _csrf_headers(auth_client)
+    await auth_client.patch("/api/me", json={"locale": "de"}, headers=headers)
+    r = await auth_client.patch("/api/me", json={"locale_auto": True}, headers=headers)
+    assert (r.json()["locale"], r.json()["locale_auto"]) == ("de", True)

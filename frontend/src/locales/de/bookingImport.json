@@ -11,6 +11,8 @@
   "ignore": "E-Mail ignorieren",
   "added": "Hinzugefügt: {{name}}",
   "dismissed": "Verworfen: {{name}}",
+  "originalMissing": "Buchung gespeichert. Die Originaldatei konnte nicht angehängt werden.",
+  "openBooking": "Buchung öffnen",
   "trip": "Reise",
   "chooseTrip": "Reise wählen",
   "confirm": "Bestätigen",

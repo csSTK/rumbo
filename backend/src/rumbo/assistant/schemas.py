@@ -46,6 +46,8 @@ class TravelResultOut(BaseModel):
     check_out: date | None = None
     price: float | None = None
     currency: str | None = None
+    price_basis: Literal["total", "per_night", "per_person"] | None = None
+    note: str | None = None
     price_is_estimate: Literal[True] = True
     url: str
 

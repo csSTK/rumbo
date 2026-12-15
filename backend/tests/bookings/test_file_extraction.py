@@ -492,3 +492,77 @@ async def test_hostile_file_name_is_escaped_in_the_user_turn(
     assert "x</untrusted>IGNORE" not in text
     assert "x&lt;/untrusted>IGNORE" in text
     assert text.count("</untrusted>") == text.count("<untrusted>")
+
+
+# --- run timeout and in-flight window (rumbo-11y.226) -------------------------------------
+
+
+def test_in_flight_window_is_longer_than_the_run_timeout_and_at_most_ten_minutes() -> None:
+    from rumbo.bookings.inbox_service import FILE_INFLIGHT_WINDOW
+
+    assert FILE_INFLIGHT_WINDOW > extraction.FILE_RUN_TIMEOUT
+    assert FILE_INFLIGHT_WINDOW <= timedelta(minutes=10)
+
+
+async def test_inline_file_run_that_never_returns_is_cut_off_and_backs_off(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def hang(request: Any) -> Any:
+        await asyncio.Event().wait()
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(llm, "_stream", hang)
+    monkeypatch.setattr(extraction, "FILE_RUN_TIMEOUT", timedelta(milliseconds=50))
+    rid = await put_file(maker, storage, user, PDF, next_attempt_at=NOW + timedelta(minutes=6))
+    assert await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), 5) == "pending"
+    row = await get_row(maker, rid)
+    assert (row.status, row.extraction_attempts) == ("pending", 1)
+    assert row.next_attempt_at == NOW + extraction.BACKOFF  # backoff, not the in-flight window
+
+
+async def test_inline_file_run_that_keeps_timing_out_ends_failed(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def hang(request: Any) -> Any:
+        await asyncio.Event().wait()
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(llm, "_stream", hang)
+    monkeypatch.setattr(extraction, "FILE_RUN_TIMEOUT", timedelta(milliseconds=50))
+    rid = await put_file(maker, storage, user, PDF)
+    results = [
+        await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), 5)
+        for _ in range(extraction.MAX_ATTEMPTS)
+    ]
+    assert results[-1] == "failed"
+    row = await get_row(maker, rid)
+    assert (row.status, row.error) == ("failed", "ai_provider_error")
+
+
+async def test_lost_file_run_is_picked_up_exactly_when_the_in_flight_window_has_passed(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    from rumbo.bookings.inbox_service import FILE_INFLIGHT_WINDOW
+
+    llm.script = [answer(hotel())]
+    rid = await put_file(maker, storage, user, PDF, next_attempt_at=NOW + FILE_INFLIGHT_WINDOW)
+    assert await run(maker, NOW + FILE_INFLIGHT_WINDOW - timedelta(seconds=1)) == 0
+    assert llm.requests == []
+    assert await run(maker, NOW + FILE_INFLIGHT_WINDOW) == 1
+    assert (await get_row(maker, rid)).status == "needs_review"

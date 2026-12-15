@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from tests.helpers.sync import _id, pull, push, seed, trip_change
+from tests.helpers.sync import _id, invite, pull, push, seed, trip_change
 from tests.sync.test_sync_trip_destination import _cached
 
 
@@ -41,7 +41,10 @@ async def test_viewer_cannot_change_origin_via_sync(make_actor, db_session) -> N
     b = await make_actor("b@example.com")
     t = _id()
     await push(a, trip_change(t))
-    await a.post(f"/api/trips/{t}/members", {"email": "b@example.com", "role": "viewer"})
+    await invite(a, t, "b@example.com", "viewer")
     place = await _cached(db_session)
     r = await push(b, trip_change(t, base=1, origin_place_id=str(place.id)))
-    assert r.json()["results"][0]["status"] == "rejected", r.text
+    result = r.json()["results"][0]
+    assert result["status"] == "rejected" and result["code"] == "forbidden", r.text
+    rows = (await pull(a))["trips"]
+    assert [x["origin_place_id"] for x in rows if x["id"] == t] == [None]

@@ -591,6 +591,22 @@ async def test_commit_charges_the_daily_place_quota(make_actor, geocoder, db_ses
     assert await db_session.scalar(select(Place).where(Place.name == "X")) is None
 
 
+async def test_a_commit_that_fails_after_the_quota_check_gives_the_units_back(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    uid = str(await _user_id(db_session, a.email))
+    quota = a.app.state.place_quota
+    before = quota.remaining(uid)
+    item = {"name": "X", "latitude": 1.0, "longitude": 2.0}
+    missing = {"place_id": str(uuid.uuid4())}
+    r = await _commit(a, trip, [item, item, missing])
+    assert r.status_code >= 400 and r.status_code != 429, r.text
+    assert quota.remaining(uid) == before
+    assert await db_session.scalar(select(Place).where(Place.name == "X")) is None
+
+
 def _kml(count: int) -> bytes:
     marks = "".join(
         f"<Placemark><name>K{i}</name><Point><coordinates>{i / 100},1.0,0</coordinates></Point>"

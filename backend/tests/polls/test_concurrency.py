@@ -74,6 +74,20 @@ async def _vote(factory: Factory, ids: Ids, option: uuid.UUID) -> PollOut:
         return await service.vote(db, access, ids[2], option)
 
 
+async def _unvote(factory: Factory, ids: Ids) -> PollOut:
+    async with factory() as db:
+        user = await db.get(User, ids[0])
+        assert user is not None
+        access = await get_trip_access(db, user, ids[1], "viewer")
+        return await service.unvote(db, access, ids[2])
+
+
+async def _seed_vote(factory: Factory, ids: Ids, option: uuid.UUID) -> None:
+    async with factory() as db:
+        db.add(PollVote(poll_id=ids[2], user_id=ids[0], option_id=option))
+        await db.commit()
+
+
 async def _close(factory: Factory, ids: Ids) -> PollOut:
     async with factory() as db:
         user = await db.get(User, ids[0])
@@ -205,3 +219,39 @@ async def test_close_then_racing_vote_is_refused_and_leaves_no_row(
     async with factory() as db:
         poll = await db.get(Poll, ids[2])
     assert poll is not None and poll.status == "closed"
+
+
+async def test_unvote_then_racing_close_tally_matches_the_vote_rows(
+    committed: tuple[Factory, Ids], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory, ids = committed
+    await _seed_vote(factory, ids, ids[3][0])
+    entered, release = _gate_after_get_poll(monkeypatch, lambda n: n == 0)
+    unvote = asyncio.create_task(_unvote(factory, ids))
+    await asyncio.wait_for(entered.wait(), 5)  # the unvote holds the poll row, not yet committed
+    close = asyncio.create_task(_close(factory, ids))
+    await _blocked_or(factory, close.done)  # the close waits on the lock (unlocked: it finishes)
+    release.set()
+    unvoted, closed = await asyncio.gather(unvote, close)
+    assert unvoted.total_votes == 0
+    assert closed.status == "closed"
+    # The close ran after the unvote committed, so its tally is the stored rows (none).
+    assert closed.total_votes == len(await _votes(factory, ids)) == 0
+    assert [o.votes for o in closed.options] == [0, 0]
+
+
+async def test_close_then_racing_unvote_is_refused_and_keeps_the_counted_vote(
+    committed: tuple[Factory, Ids], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory, ids = committed
+    await _seed_vote(factory, ids, ids[3][0])
+    entered, release = _gate_after_get_poll(monkeypatch, lambda n: n == 0)
+    close = asyncio.create_task(_close(factory, ids))
+    await asyncio.wait_for(entered.wait(), 5)  # the close holds the poll row, not yet committed
+    unvote = asyncio.create_task(_status(_unvote(factory, ids)))
+    await _blocked_or(factory, unvote.done)  # the unvote waits on the lock (unlocked: it finishes)
+    release.set()
+    closed, unvote_status = await asyncio.gather(close, unvote)
+    assert closed.status == "closed"
+    assert unvote_status == 409
+    assert closed.total_votes == len(await _votes(factory, ids)) == 1

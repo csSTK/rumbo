@@ -1,6 +1,8 @@
 """The user's locale reaches the AI prompts as trusted reply-language text (de: German, en:
 unchanged). Covers draft, reflow and wording; hints and chat have their own test files."""
 
+import pytest
+
 from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, SYSTEM_PROMPT
 from rumbo.planner.wording import numbers_subset
 from tests.helpers.ai import save_key
@@ -142,3 +144,73 @@ async def test_german_wording_with_invented_number_is_dropped(make_actor, db_ses
     r = await a.post(f"/api/trips/{t}/feasibility/explain", {})
     assert r.json()["issues"][0]["ai_message"] is None
     assert r.json()["issues"][0]["message"] == plain[0]["message"]
+
+
+def test_every_non_english_locale_has_a_language_name() -> None:
+    from rumbo.common.locales import SUPPORTED_LOCALES
+    from rumbo.planner.prompts import LANGUAGE_NAMES, with_language
+
+    for locale in SUPPORTED_LOCALES:
+        if locale == "en":
+            assert with_language("S", locale) == "S"
+        else:
+            assert locale in LANGUAGE_NAMES
+    assert LANGUAGE_NAMES["es"] == "Spanish" and LANGUAGE_NAMES["fr"] == "French"
+    assert "Reply language: French." in with_language("S", "fr")
+    assert with_language("S", "xx") == "S"
+
+
+@pytest.mark.parametrize(("locale", "name"), [("es", "Spanish"), ("fr", "French")])
+async def test_draft_prompt_names_language_for_es_fr_user(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, locale, name
+) -> None:
+    a, job, rid = await _start_with(make_actor, db_session, llm, locale)
+    llm.script = [reply(draft_json())]
+    await _run(db_session, job, FakeGeocoder(), FakeRouter(), rid)
+    system = llm.requests[0].system
+    assert system.startswith(SYSTEM_PROMPT) and name in system[len(SYSTEM_PROMPT) :]
+
+
+@pytest.mark.parametrize(("locale", "name"), [("es", "Spanish"), ("fr", "French")])
+async def test_reflow_prompt_names_language_for_es_fr_user(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, locale, name
+) -> None:
+    a, t, day, _ = await rf._setup(make_actor, db_session)
+    await _set_locale(a, locale)
+    await rf._reflow(
+        a, db_session, llm, t, day, [reply(rf.reflow_json([rf.rs("Old two", keep=1)]))]
+    )
+    system = llm.requests[0].system
+    assert name in system[len(REFLOW_SYSTEM_PROMPT) :]
+
+
+@pytest.mark.parametrize(("locale", "name"), [("es", "Spanish"), ("fr", "French")])
+async def test_wording_prompt_names_language_for_es_fr_user(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, locale, name
+) -> None:
+    from rumbo.planner import wording
+
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    await _set_locale(a, locale)
+    t = await _trip_with_two_issues(a, db_session)
+    llm.script = [_ok([])]
+    await a.post(f"/api/trips/{t}/feasibility/explain", {})
+    system = llm.requests[0].system
+    assert name in system[len(wording.SYSTEM_PROMPT) :]
+
+
+def test_numbers_guard_accepts_spanish_and_french_formats() -> None:
+    plain = "Arrival on 2026-11-14 at 14:30; 2.5 h of driving; budget 1200 EUR."
+    # decimal comma, thousands point (es) and narrow no-break space (fr), dd/mm/yyyy
+    assert numbers_subset(plain, "Llegada el 14/11/2026 a las 14:30; 2,5 h de conducción.")
+    assert numbers_subset(plain, "Presupuesto de 1.200 EUR")
+    assert numbers_subset(plain, "Arrivée le 14/11/2026 à 14:30; 2,5 h de route.")
+    assert numbers_subset(plain, "Budget de 1 200 EUR")
+    assert numbers_subset("Arrival on 2026-11-04", "Llegada el 4/11/2026")
+    # invented numbers or dates are still dropped
+    assert not numbers_subset(plain, "Llegada el 15/11/2026")
+    assert not numbers_subset(plain, "Arrivée le 14/12/2026")
+    assert not numbers_subset(plain, "Arrivée le 30/11/2026")
+    assert not numbers_subset(plain, "Conducción de 3,5 h")
+    assert not numbers_subset(plain, "Budget de 1 300 EUR")

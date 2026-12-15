@@ -3,6 +3,7 @@ import { BedDouble, Bus, ExternalLink, Plane, Ship, TrainFront } from 'lucide-re
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import type { TravelPlaceRef, TravelResult, TravelSearch } from './api'
+import { domainMatchesProvider } from './travelDomain'
 import { travelLinks, type TravelPlace, type TravelQuery } from './travelLinks'
 
 const KIND_ICON = { flight: Plane, train: TrainFront, bus: Bus, ferry: Ship, accommodation: BedDouble } as const
@@ -40,10 +41,15 @@ function ResultCard({ r }: { r: TravelResult }) {
   const { formatDateRange, formatTime, formatCurrency, formatNumber } = useFormatters()
   const Icon = KIND_ICON[r.kind]
   const link = httpsLink(r.url)
-  const domain = link?.domain ?? null
+  const domain = link && !domainMatchesProvider(r.provider, link.domain) ? link.domain : null
   // Times are local wall-clock at the place; reading them as UTC shows them unshifted.
   const at = (local: string) => `${formatDateRange(local.slice(0, 10), null)}, ${formatTime(`${local}:00Z`, 'UTC')}`
-  const price = r.price === null ? null : r.currency ? formatCurrency(r.price, r.currency) : formatNumber(r.price)
+  const price = r.price === null ? null : r.currency ? formatCurrency(r.price, r.currency, { maximumFractionDigits: 0 }) : formatNumber(Math.round(r.price))
+  const priceText = price
+    ? r.price_basis
+      ? t('travel.approxBasis', { price, basis: t(`travel.basis.${r.price_basis}`) })
+      : t('travel.approx', { price })
+    : null
   const body = (
     <>
       <span className="travel__icon">
@@ -58,8 +64,9 @@ function ResultCard({ r }: { r: TravelResult }) {
           {r.check_in && r.check_out && (
             <span>{t('travel.stayDates', { checkIn: formatDateRange(r.check_in, null), checkOut: formatDateRange(r.check_out, null) })}</span>
           )}
-          {price && <span>{t('travel.approx', { price })}</span>}
+          {priceText && <span>{priceText}</span>}
         </span>
+        {r.note && <span className="travel__note">{r.note}</span>}
         <span className="travel__meta">
           {r.provider && <span>{r.provider}</span>}
           {domain && <span>{domain}</span>}
@@ -90,11 +97,16 @@ function ResultCard({ r }: { r: TravelResult }) {
 
 function Search({ s }: { s: TravelSearch }) {
   const { t } = useTranslation('assistant')
+  const { formatDateRange } = useFormatters()
   const links = travelLinks(toQuery(s.query))
   const q = s.query
   const label = q.kind === 'accommodation' ? (q.place?.name ?? '') : [q.from?.name, q.to?.name].filter(Boolean).join(' → ')
+  // Accommodation: "Place · check-in – check-out"; transport: "From → To · date".
+  const when = q.kind === 'accommodation' ? formatDateRange(q.check_in, q.check_out) : formatDateRange(q.depart_date, null)
+  const heading = [label, when].filter(Boolean).join(' · ')
   return (
     <div className="travel__search">
+      {heading && <h3 className="travel__heading">{heading}</h3>}
       {s.mode === 'web' && s.results.length > 0 && (
         <ul className="travel__list">
           {s.results.map((r, i) => (
@@ -102,7 +114,7 @@ function Search({ s }: { s: TravelSearch }) {
           ))}
         </ul>
       )}
-      {s.error && <p className="travel__hint">{t(`travel.${s.error}`)}</p>}
+      {s.error && s.error !== 'search_limit' && <p className="travel__hint">{t(`travel.${s.error}`)}</p>}
       {s.mode === 'links' && s.reason === 'disabled' && (
         <p className="travel__hint">
           {t('travel.disabled')}{' '}
@@ -142,6 +154,7 @@ function Search({ s }: { s: TravelSearch }) {
 export function TravelCards({ searches }: { searches: TravelSearch[] }) {
   const { t } = useTranslation('assistant')
   if (searches.length === 0) return null
+  const hasLimit = searches.some((s) => s.error === 'search_limit')
   const hasResults = searches.some((s) => s.mode === 'web' && s.results.length > 0)
   return (
     <section className="travel" aria-label={t('travel.region')}>
@@ -149,6 +162,7 @@ export function TravelCards({ searches }: { searches: TravelSearch[] }) {
         <Search key={i} s={s} />
       ))}
       {hasResults && <p className="travel__hint">{t('travel.estimateNote')}</p>}
+      {hasLimit && <p className="travel__hint">{t('travel.search_limit')}</p>}
       <p className="travel__hint">{t('travel.afterBooking')}</p>
     </section>
   )

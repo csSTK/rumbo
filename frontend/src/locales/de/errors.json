@@ -1,5 +1,8 @@
 {
   "codes": {
+    "template_limit_reached": "Du hast die maximale Anzahl an Vorlagen erreicht. Lösche eine, um eine weitere zu speichern.",
+    "template_too_large": "Diese Reise ist zu groß, um sie als Vorlage zu speichern.",
+    "template_unsupported": "Diese Reise lässt sich nicht als Vorlage speichern.",
     "poll_option_unavailable": "Der Ort dieser Option ist nicht mehr in der Reise.",
     "AI_KEY_REQUIRED": "Hinterlege deinen API-Schlüssel in den KI-Einstellungen, um diese Funktion zu nutzen.",
     "AI_DAILY_LIMIT": "Das Tageslimit für diese KI-Funktion ist erreicht. Versuch es morgen wieder.",
@@ -22,6 +25,7 @@
     "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
+    "invite_link_exists": "Für diese Rolle gibt es schon einen Einladungslink. Erneuere ihn, um einen neuen zu bekommen.",
     "transit_not_configured": "Fahrplanauskünfte sind auf diesem Server nicht eingerichtet.",
     "transit_daily_limit": "Das Tageslimit für Fahrplanauskünfte ist erreicht. Versuch es später noch einmal.",
     "transit_city_trip_only": "Fahrplanauskünfte gibt es nur für Städtetrips.",
@@ -35,7 +39,18 @@
     "unauthorized": "Du bist nicht angemeldet. Melde dich an und versuch es noch einmal.",
     "validation_error": "Bitte prüfe deine Eingaben.",
     "bad_request": "Die Anfrage ist ungültig.",
-    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal."
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.",
+    "import_file_unsupported": "Es lassen sich nur .txt-, .md- und PDF-Dateien importieren.",
+    "import_file_too_large": "Diese Datei ist zu groß. Das Limit liegt bei 4 MB.",
+    "import_text_too_long": "Dieser Text ist zu lang. Kürze ihn oder teile ihn auf.",
+    "import_text_empty": "Füge zuerst einen Text ein oder wähle eine Datei.",
+    "import_pdf_encrypted": "Dieses PDF ist passwortgeschützt und lässt sich nicht lesen.",
+    "import_pdf_invalid": "Dieses PDF ließ sich nicht lesen.",
+    "import_pdf_no_text": "Dieses PDF enthält keinen lesbaren Text (ein Scan?). Rumbo liest keine gescannten Seiten.",
+    "import_pdf_too_many_pages": "Dieses PDF hat zu viele Seiten. Importiere einen kürzeren Teil.",
+    "import_text_invalid": "Dieser Text lässt sich nicht importieren.",
+    "trip_full": "Diese Reise hat das Limit für Mitglieder erreicht.",
+    "invite_link_invalid": "Dieser Einladungslink ist nicht mehr gültig."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",

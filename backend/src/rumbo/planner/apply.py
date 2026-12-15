@@ -287,6 +287,7 @@ async def _apply_reflow(
             continue
         kept = unclaimed.pop(proposed.kept_stop_id, None) if proposed.kept_stop_id else None
         plan.append((kept, proposed.place_id, proposed))
+    moved: set[uuid.UUID] = set()  # kept stops whose place really changes
     try:
         for dropped in unclaimed.values():
             await itinerary_service.delete_stop(db, access, None, dropped.id, commit=False)
@@ -295,6 +296,8 @@ async def _apply_reflow(
                 # A place_id that is sent (even unchanged) re-routes the stop's legs, so it is
                 # only sent when the kept stop really moves to another place.
                 same_place = kept.place_id == place_id
+                if not same_place:
+                    moved.add(kept.id)
                 await itinerary_service.update_stop(
                     db,
                     access,
@@ -325,7 +328,10 @@ async def _apply_reflow(
                 )
         run.applied_days = [0]
         run.status = "applied"
-        new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
+        # update_stop soft-deleted the legs of a moved kept stop; their keys are still in the
+        # snapshot, so leave those keys out to route the pairs again in this apply.
+        stale = {k for k in before if k[0] in moved or k[1] in moved}
+        new_pairs = await legs.new_pairs_to_route(db, trip_id, before - stale)
         await db.commit()
     except Exception:
         await db.rollback()

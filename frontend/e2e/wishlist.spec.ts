@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
@@ -100,4 +101,170 @@ test('viewers get the pin card without actions', async ({ page, api }) => {
   const card = page.getByRole('region', { name: 'Saved place Castelo de Sao Jorge' })
   await expect(card.getByText('Go at sunset')).toBeVisible()
   await expect(card.getByRole('button', { name: /Add to day|Remove/ })).toHaveCount(0)
+})
+
+const museum = {
+  id: 'p-museum', name: 'Gulbenkian', longitude: -9.15, latitude: 38.74, address: null, country_code: 'PT',
+  timezone: 'Europe/Lisbon', category: 'museum', opening_hours: 'Tu-Su 10:00-18:00', details: {},
+}
+
+async function blockTiles(page: Page) {
+  await page.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet')
+      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
+      : route.fulfill({ status: 200, body: '' }),
+  )
+}
+
+test('Save to wishlist from Explore nearby stores the place and shows it on the wishlist', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = backend(api)
+  server.addDay('d1', TRIP_ID, 0)
+  server.addStop('s1', 'd1', 0, 'p-castle')
+  server.addPlace('p-museum', 'Gulbenkian', -9.15, 38.74) // upserted by the real server on search
+  await page.route('**/api/places/nearby*', (route) => route.fulfill({ json: [museum] }))
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Museums' }).click()
+  await sheet.getByRole('button', { name: 'More actions for Gulbenkian' }).click()
+  await page.getByRole('menuitem', { name: 'Save to wishlist' }).click()
+  await expect(sheet.getByRole('status')).toHaveText('Gulbenkian saved to the wishlist.')
+  await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-museum' && !i.deleted_at)).toHaveLength(1)
+
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await expect(page.locator('.wishlist__name')).toHaveText(['Castelo de Sao Jorge', 'Gulbenkian'])
+})
+
+test('Save to wishlist from the day place search stores the place', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = backend(api)
+  server.addDay('d1', TRIP_ID, 0)
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('searchbox', { name: 'Search places' }).fill('ribeira')
+  await sheet.getByRole('button', { name: 'More actions for Mercado da Ribeira' }).click()
+  await page.getByRole('menuitem', { name: 'Save to wishlist' }).click()
+  await expect(sheet.getByText('Mercado da Ribeira saved to the wishlist.')).toBeVisible()
+  await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-market' && !i.deleted_at)).toHaveLength(1)
+})
+
+test('Save to wishlist from the road-trip POI search stores the place', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = backend(api)
+  server.trips[0]!.travel_style = 'road_trip'
+  server.addDay('d1', TRIP_ID, 0)
+  server.addStop('s1', 'd1', 0, 'p-castle')
+  server.addPlace('p-camp', 'Camping Orbitur', -9.2, 38.7)
+  await page.route('**/api/places/nearby*', (route) =>
+    route.fulfill({
+      json: [{ ...museum, id: 'p-camp', name: 'Camping Orbitur', category: 'campsite', opening_hours: null }],
+    }),
+  )
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Campsites', exact: true }).click()
+  await sheet.getByRole('button', { name: 'More actions for Camping Orbitur' }).click()
+  await page.getByRole('menuitem', { name: 'Save to wishlist' }).click()
+  await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-camp' && !i.deleted_at)).toHaveLength(1)
+})
+
+test('edits note and category, reorders by keyboard and removes after a confirm, all pushed to the server', async ({ page, api }) => {
+  test.setTimeout(90_000)
+  api.signedIn()
+  const server = backend(api)
+  server.wishlist_items.push({
+    id: 'w-market', version: 1, trip_id: TRIP_ID, place_id: 'p-market', note: null, category: null,
+    added_by_user_id: 'u1', position: 1, created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await expect(page.locator('.wishlist__name')).toHaveText(['Castelo de Sao Jorge', 'Mercado da Ribeira'])
+
+  await page.getByRole('button', { name: 'Edit Mercado da Ribeira' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Edit Mercado da Ribeira' })
+  await sheet.getByLabel('Note').fill('Try the pastries')
+  await sheet.getByLabel('Category').fill('food')
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Try the pastries')).toBeVisible()
+  await expect(page.locator('.wishlist__chip', { hasText: 'food' })).toBeVisible()
+  await expect.poll(() => server.wishlist_items.find((i) => i.id === 'w-market')).toMatchObject({ note: 'Try the pastries', category: 'food' })
+
+  const handle = page.getByRole('button', { name: 'Reorder Mercado da Ribeira' })
+  await handle.focus()
+  await handle.press('ArrowUp')
+  await expect(page.locator('.wishlist__name')).toHaveText(['Mercado da Ribeira', 'Castelo de Sao Jorge'])
+  await expect.poll(() => server.wishlist_items.find((i) => i.id === 'w-market')?.position).toBe(0)
+  await page.reload()
+  await expect(page.locator('.wishlist__name')).toHaveText(['Mercado da Ribeira', 'Castelo de Sao Jorge'])
+
+  await page.getByRole('button', { name: 'Remove Castelo de Sao Jorge' }).click()
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.wishlist__name')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Remove Castelo de Sao Jorge' }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.locator('.wishlist__name')).toHaveText(['Mercado da Ribeira'])
+  await expect.poll(() => server.wishlist_items.find((i) => i.id === 'w-castle')?.deleted_at).toBeTruthy()
+})
+
+test('an item whose place is a stop shows an On Day badge', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addStop('s1', 'd2', 0, 'p-castle')
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await expect(page.locator('.wishlist__chip--day')).toHaveText('On Day 2')
+})
+
+test('edits, reorders and removes offline, then syncs once back online', async ({ page, context, api }) => {
+  test.setTimeout(90_000)
+  // Offline add is not reachable from the wishlist UI (search, Explore and POI need the network), so this covers edit, reorder and remove.
+  api.signedIn()
+  const server = backend(api)
+  server.wishlist_items.push({
+    id: 'w-market', version: 1, trip_id: TRIP_ID, place_id: 'p-market', note: null, category: null,
+    added_by_user_id: 'u1', position: 1, created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+  let offline = false
+  await page.route('**/api/**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()))
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  await expect(page.locator('.wishlist__name')).toHaveText(['Castelo de Sao Jorge', 'Mercado da Ribeira'])
+  offline = true
+  await context.setOffline(true)
+
+  await page.getByRole('button', { name: 'Edit Mercado da Ribeira' }).click()
+  await page.getByRole('dialog', { name: 'Edit Mercado da Ribeira' }).getByLabel('Note').fill('Offline note')
+  await page.getByRole('dialog', { name: 'Edit Mercado da Ribeira' }).getByRole('button', { name: 'Save', exact: true }).click()
+  const handle = page.getByRole('button', { name: 'Reorder Mercado da Ribeira' })
+  await handle.focus()
+  await handle.press('ArrowUp')
+  await expect(page.locator('.wishlist__name')).toHaveText(['Mercado da Ribeira', 'Castelo de Sao Jorge'])
+  await expect(page.getByText('Offline note')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove Castelo de Sao Jorge' }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.locator('.wishlist__name')).toHaveText(['Mercado da Ribeira'])
+  expect(server.pushes).toHaveLength(0)
+
+  offline = false
+  await context.setOffline(false)
+  await expect.poll(() => server.wishlist_items.find((i) => i.id === 'w-castle')?.deleted_at).toBeTruthy()
+  expect(server.wishlist_items.find((i) => i.id === 'w-market')).toMatchObject({ note: 'Offline note', position: 0 })
+})
+
+test('the import button is disabled offline with a hint', async ({ page, context, api }) => {
+  api.signedIn()
+  backend(api)
+  await page.goto(`/trips/${TRIP_ID}/wishlist`)
+  const button = page.getByRole('button', { name: 'Import from Google Maps' })
+  await expect(button).toBeEnabled()
+  await context.setOffline(true)
+  await expect(button).toBeDisabled()
+  await expect(page.getByText('Importing needs a connection.')).toBeVisible()
+  await context.setOffline(false)
+  await expect(button).toBeEnabled()
 })

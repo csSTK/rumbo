@@ -28,19 +28,22 @@ from rumbo.journal.router import router as journal_router
 from rumbo.notifications.router import push_router
 from rumbo.notifications.router import router as notifications_router
 from rumbo.planner.router import router as planner_router
+from rumbo.pois.router import low_emission_router, tolls_router
 from rumbo.pois.router import router as places_router
-from rumbo.pois.router import tolls_router
 from rumbo.pois.router import trip_router as trip_pois_router
 from rumbo.polls.router import router as polls_router
 from rumbo.sync.router import router as sync_router
 from rumbo.sync.tables import new_place_quota
+from rumbo.templates.router import router as templates_router
 from rumbo.trips.itinerary_router import router as itinerary_router
+from rumbo.trips.join_router import router as join_router
 from rumbo.trips.matrix_router import router as matrix_router
 from rumbo.trips.router import invitations_router
 from rumbo.trips.router import router as trips_router
 from rumbo.trips.sharing_router import router as share_link_router
 from rumbo.trips.sharing_router import shared_router
 from rumbo.trips.transit_router import router as transit_router
+from rumbo.visited.router import router as visited_router
 from rumbo.wishlist.router import router as wishlist_router
 
 
@@ -94,6 +97,7 @@ def create_app() -> FastAPI:
     api.include_router(ai_settings_router)
     api.include_router(places_router)
     api.include_router(tolls_router)
+    api.include_router(low_emission_router)
     api.include_router(trip_pois_router)
     api.include_router(trips_router)
     api.include_router(invitations_router)
@@ -101,9 +105,11 @@ def create_app() -> FastAPI:
     api.include_router(transit_router)
     api.include_router(matrix_router)
     api.include_router(share_link_router)
+    api.include_router(join_router)
     api.include_router(calendar_feed_router)
     api.include_router(calendar_public_router)
     api.include_router(shared_router)
+    api.include_router(templates_router)
     api.include_router(bookings_router)
     api.include_router(journal_router)
     api.include_router(inbox_router)
@@ -112,6 +118,7 @@ def create_app() -> FastAPI:
     api.include_router(checklist_router)
     api.include_router(wishlist_router)
     api.include_router(holidays_router)
+    api.include_router(visited_router)
     api.include_router(polls_router)
     api.include_router(sync_router)
     api.include_router(assistant_router)
