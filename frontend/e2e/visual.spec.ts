@@ -215,6 +215,8 @@ test.describe('trip list', () => {
         api.signedIn()
         await page.goto('/')
         await expect(page.getByRole('heading', { level: 1, name: 'Find your course.' })).toBeVisible()
+        // The card comes after the local trips load: without this wait a baseline of the loading state keeps matching.
+        await expect(page.getByText('No trips yet')).toBeVisible()
         await shot(page, `trips-empty-${scheme}`)
       })
 

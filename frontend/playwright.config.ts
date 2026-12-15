@@ -54,10 +54,11 @@ export default defineConfig({
   ...(process.env.E2E_VISUAL ? { timeout: 120_000 } : {}),
   expect: {
     ...(process.env.E2E_VISUAL ? { timeout: 30_000 } : {}),
-    // Tolerance: the old ratio 0.01 hid a lost 44px button (two are ~0.75% of a 1280x800 shot).
-    // 0.001 (~1000 px desktop, ~330 px phone) fails on a missing or moved 44px control (~1900 px);
-    // visual.spec.ts also asserts the key controls are visible. Baselines come from one Docker
-    // image, so only small anti-aliasing noise is left to absorb.
+    // Tolerance: the old ratio 0.01 hid lost buttons. 0.001 is ~1000 px on desktop and ~330 px on
+    // phone, so it catches filled controls and moved content. It still misses small glyph-only
+    // controls on glass (a lost rail item plus the expand button is ~370 px) and low-contrast
+    // changes; assert what matters in visual.spec.ts too. `--update-snapshots` also keeps baselines
+    // below this limit: use `pnpm e2e:visual --update-snapshots=all` to rewrite every one.
     toHaveScreenshot: { maxDiffPixelRatio: 0.001, animations: 'disabled', caret: 'hide' },
   },
   projects: [
