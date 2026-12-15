@@ -56,6 +56,8 @@
   font: inherit;
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
+  /* left: 50% halves the shrink-to-fit width, so long labels (fr, es) would wrap and overfill the pill. */
+  white-space: nowrap;
   cursor: pointer;
   transition: transform var(--duration-press) var(--ease-out);
 }

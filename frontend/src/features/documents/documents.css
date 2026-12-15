@@ -230,7 +230,8 @@
   align-items: flex-end;
   justify-content: center;
   background: var(--color-scrim);
-  animation: documents-fade var(--duration-base) var(--ease-out) both;
+  /* Not `both`: a forwards-filled opacity keeps the scrim a backdrop root, and the sheet's glass then blurs nothing. */
+  animation: documents-fade var(--duration-base) var(--ease-out) backwards;
 }
 
 .documents-sheet {
