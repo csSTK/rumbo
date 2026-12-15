@@ -162,6 +162,17 @@ describe('CalendarAccountPage', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.example/c'))
   })
 
+  it.each(['en', 'de', 'es', 'fr'])('has a %s text for every error code of the calendar API', async (lng) => {
+    const { i18n } = await import('../../shared/i18n')
+    for (const code of [
+      'calendar_account_exists', 'calendar_auth_failed', 'calendar_connect_failed', 'calendar_unreachable', 'calendar_unavailable',
+      'invalid_calendar_url', 'calendar_provider_unavailable', 'calendar_reconnect_needed', 'no_calendar_account', 'unknown_calendar',
+      'calendar_link_removing', 'calendar_change_requires_disable',
+    ]) {
+      expect(i18n.exists(`errors:codes.${code}`, { lng, fallbackLng: [] }), code).toBe(true)
+    }
+  })
+
   it('shows no Reconnect for a healthy account', async () => {
     serve(CALDAV)
     await renderPage()

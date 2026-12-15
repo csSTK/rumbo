@@ -50,7 +50,19 @@
     "import_pdf_too_many_pages": "Ce PDF a trop de pages. Importes-en une partie plus courte.",
     "import_text_invalid": "Ce texte ne peut pas être importé.",
     "trip_full": "Ce voyage a atteint sa limite de membres.",
-    "invite_link_invalid": "Ce lien d’invitation n’est plus valide."
+    "invite_link_invalid": "Ce lien d’invitation n’est plus valide.",
+    "calendar_account_exists": "Un calendrier est déjà connecté. Déconnecte-le d’abord pour en connecter un autre.",
+    "calendar_auth_failed": "Le serveur de calendrier a refusé le nom d’utilisateur ou le mot de passe d’application.",
+    "calendar_connect_failed": "Cette adresse ne répond pas comme un serveur de calendrier. Vérifie l’URL du serveur.",
+    "calendar_unreachable": "Impossible de joindre le serveur de calendrier. Réessaie plus tard.",
+    "calendar_unavailable": "Le fournisseur du calendrier a renvoyé une erreur. Réessaie plus tard.",
+    "invalid_calendar_url": "Cette URL de serveur n’est pas autorisée. Utilise une adresse https publique.",
+    "calendar_provider_unavailable": "Google Agenda n’est pas disponible sur ce serveur.",
+    "calendar_reconnect_needed": "Ton calendrier doit être reconnecté dans les Réglages.",
+    "no_calendar_account": "Connecte d’abord un calendrier dans les Réglages.",
+    "unknown_calendar": "Rumbo ne peut pas écrire dans ce calendrier. Choisis-en un autre.",
+    "calendar_link_removing": "Rumbo retire encore ses événements de ton calendrier. Réessaie dans un instant.",
+    "calendar_change_requires_disable": "Désactive la synchronisation avant de choisir un autre calendrier."
   },
   "run": {
     "ai_key_removed": "Ta clé IA a été supprimée ou modifiée entre-temps, l’opération a donc été annulée. Relance-la avec ta clé actuelle.",
