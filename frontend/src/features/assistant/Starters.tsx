@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { Starter } from './starters'
+import type { Starter } from './starterPrompts'
 
 /** Suggested first messages for an empty chat; a tap sends the text. */
 export function Starters({ starters, disabled, onPick }: { starters: Starter[]; disabled: boolean; onPick: (text: string) => void }) {

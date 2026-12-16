@@ -15,7 +15,7 @@ import { computeReadiness } from "../plan/readiness";
 import { useMeId, useTripMembers } from "../members/storedMembers";
 import { localDate } from "./pickToday";
 import { useNow } from "./useNow";
-import { balanceSummary, expiringDocuments, packingProgress } from "./preTrip";
+import { balanceSummary, expiringDocuments, packingProgress } from "./preTripData";
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (

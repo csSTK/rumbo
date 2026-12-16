@@ -37,7 +37,7 @@ import { markdownToPlain } from './plainText'
 import { PreviewGate, proposalTitle } from './ProposalCard'
 import { Starters } from './Starters'
 import { TripStatusCard } from './TripStatusCard'
-import { pickStarters } from './starters'
+import { pickStarters } from './starterPrompts'
 import { toolStatusKey } from './toolStatus'
 import './chat.css'
 
