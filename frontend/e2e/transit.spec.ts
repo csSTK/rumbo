@@ -159,6 +159,33 @@ test('a 429 on the transit plan shows the try-again text', async ({ page, api })
   await expect(sheet.getByTestId('transit-summary')).toHaveCount(0)
 })
 
+test('loading the transit plan again after a 429 shows the plan and clears the error', async ({ page, api }) => {
+  let calls = 0
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, {
+    respond: () => {
+      calls += 1
+      return okPlan
+    },
+  })
+  // The fixture fixes one status per mock, so the first answer is a 429 at the network level.
+  let limited = true
+  await page.route(`**/api/trips/${TRIP_ID}/transit?*`, (route) =>
+    limited
+      ? route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Too many requests' } })
+      : route.fallback(),
+  )
+  const sheet = await openTransitDay(page, api, true)
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Try again in a minute.')
+
+  limited = false
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  await expect(sheet.getByRole('alert')).toHaveCount(0)
+  expect(calls).toBe(1)
+})
+
 test('a saved transit plan stays readable offline, flagged as saved, while loading is disabled', async ({ page, context, api }) => {
   api.mock('GET', `/api/trips/${TRIP_ID}/transit`, { body: okPlan })
   const sheet = await openTransitDay(page, api, true)
@@ -180,4 +207,48 @@ test('a saved transit plan stays readable offline, flagged as saved, while loadi
   await expect(sheet.getByTestId('transit-saved')).toBeVisible()
   await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
   await context.setOffline(false)
+})
+
+async function openDayWith(page: Page, api: Parameters<typeof serveSync>[0], overrides: Record<string, unknown>) {
+  await pinClock(page, NOW)
+  api.signedIn()
+  await blockTiles(page)
+  api.mock('GET', '/api/auth/config', {
+    body: { dev_login: false, transit_plans: true, transit_sources_url: 'https://transitous.org/sources' },
+  })
+  const role = (overrides.role as string | undefined) ?? 'owner'
+  const server = new FakeSyncServer({
+    trip: { ...trip, start_date: '2026-11-25', end_date: '2026-11-25', ...overrides },
+    role,
+  })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p-s1', 'Alfama', -9.13, 38.71)
+  server.addPlace('p-s2', 'Belem', -9.2, 38.69)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  server.addStop('s2', 'd1', 1, 'p-s2')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  return sheet
+}
+
+test('a viewer on a city trip reads the transit link and plan but gets no edit controls', async ({ page, api }) => {
+  api.mock('GET', `/api/trips/${TRIP_ID}/transit`, { body: okPlan })
+  const sheet = await openDayWith(page, api, { role: 'viewer' })
+  await expect(sheet.getByRole('link', { name: 'Take transit to Belem' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Transit plan to Belem' }).click()
+  await sheet.getByRole('button', { name: 'Load plan' }).click()
+  await expect(sheet.getByTestId('transit-summary')).toContainText('35 min')
+  // Nothing in the day offers a write to a viewer.
+  await expect(sheet.getByRole('button', { name: /^(Add|Remove|Delete|Optimise)/ })).toHaveCount(0)
+})
+
+test('a road-trip day has no take-transit link and no transit plan between stops', async ({ page, api }) => {
+  const sheet = await openDayWith(page, api, { travel_style: 'road_trip', vehicle_profile: 'car' })
+  await expect(sheet.getByText('Belem').first()).toBeVisible()
+  await expect(sheet.getByRole('link', { name: /^Take transit/ })).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: /^Transit plan/ })).toHaveCount(0)
+  await expect(sheet.getByTestId('leg-connector')).toHaveCount(0)
 })

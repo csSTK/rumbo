@@ -391,7 +391,13 @@ test('lists shared items before my private ones, reorders within the group and m
   await page.keyboard.press('ArrowDown')
   await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
   expect(priv()).toEqual(['Pegs'])
-  // The order survives a reload (sync round trip).
+  // The order survives a reload (rendered from the local store).
+  await page.reload()
+  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+  // Wipe the local store so the next reload pulls the server order like a fresh device (sync round trip).
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Storage.clearDataForOrigin', { origin: new URL(page.url()).origin, storageTypes: 'indexeddb' })
+  await cdp.detach()
   await page.reload()
   await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
 

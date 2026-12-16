@@ -231,6 +231,17 @@ export class FakeSyncServer {
         for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
         this.dropIfEmpty(row.lodging_id)
       }
+      if (c.table === 'wishlist_items') {
+        // The server closes the gap: the remaining live items are renumbered 0..n-1.
+        this.wishlist_items
+          .filter((r) => !r.deleted_at && r.trip_id === row!.trip_id)
+          .sort((x, y) => (x.position as number) - (y.position as number))
+          .forEach((r, i) => {
+            if (r.position === i) return
+            r.position = i
+            r.version += 1
+          })
+      }
       if (c.table === 'bookings') {
         // The server clears `booking_id` on lodgings that point at a deleted booking.
         for (const l of this.lodgings.filter((l) => l.booking_id === row!.id)) l.booking_id = null

@@ -177,3 +177,14 @@ test('clears booking_id on lodgings of a deleted booking', () => {
   server.push([ch('bookings', 'b1', {}, true)])
   expect(server.lodgings[0].booking_id).toBeNull()
 })
+
+test('a wishlist delete closes the position gap of the remaining items', () => {
+  const server = new FakeSyncServer({ trip })
+  const w = (id: string, position: number) => ({ ...item(id, position), place_id: 'p1', added_by_user_id: 'u1' })
+  server.wishlist_items.push(w('A', 0), w('B', 1), w('C', 2), w('D', 3))
+  server.push([{ table: 'wishlist_items', id: 'B', base_version: null, deleted: true, data: {} }])
+  const live = server.wishlist_items.filter((r) => !r.deleted_at).sort((a, b) => (a.position as number) - (b.position as number))
+  expect(live.map((r) => [r.id, r.position])).toEqual([['A', 0], ['C', 1], ['D', 2]])
+  expect(server.wishlist_items.find((r) => r.id === 'A')?.version).toBe(1)
+  expect(server.wishlist_items.find((r) => r.id === 'C')?.version).toBe(2)
+})

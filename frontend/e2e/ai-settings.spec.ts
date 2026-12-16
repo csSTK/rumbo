@@ -64,3 +64,20 @@ test('ai settings: turn on web search in chat', async ({ page, api }) => {
   await toggle.click()
   await expect(toggle).toBeChecked()
 })
+
+test('ai settings: the back link at the top returns to settings', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', {
+    body: { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'en', theme: 'system' },
+  })
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers, web_search_enabled: false, web_search_supported: false } })
+  api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
+  api.mock('GET', '/api/trips', { body: [] })
+  await page.goto('/settings/ai')
+  await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeVisible()
+  const back = page.getByRole('link', { name: 'Back', exact: true })
+  await expect(back).toBeVisible()
+  await back.click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'AI settings' })).toBeHidden()
+})
