@@ -62,6 +62,8 @@ jobs:
               # to them must run the frontend job, or the drift is only caught on the prd release.
               - 'backend/src/rumbo/assistant/chat.py'
               - 'backend/src/rumbo/assistant/tools/*.py'
+              - 'backend/src/rumbo/calendar_sync/service.py'
+              - 'backend/src/rumbo/calendar_sync/links.py'
               - 'backend/src/rumbo/checklist/categories.py'
               - 'backend/src/rumbo/integrations/zone_countries.py'
               - 'backend/src/rumbo/planner/price_levels.json'

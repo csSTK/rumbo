@@ -62,7 +62,11 @@
     "no_calendar_account": "Conecta primero un calendario en Ajustes.",
     "unknown_calendar": "Rumbo no puede escribir en este calendario. Elige otro.",
     "calendar_link_removing": "Rumbo todavía está quitando sus eventos de tu calendario. Inténtalo de nuevo en un momento.",
-    "calendar_change_requires_disable": "Desactiva la sincronización antes de elegir otro calendario."
+    "calendar_change_requires_disable": "Desactiva la sincronización antes de elegir otro calendario.",
+    "calendar_item_not_found": "Ese elemento ya no existe.",
+    "calendar_link_not_found": "Ese enlace de calendario ya no existe.",
+    "invalid_state": "Este enlace de conexión no es válido o ha caducado. Empieza de nuevo en Ajustes.",
+    "not_pending_removal": "Este elemento no está pendiente de eliminarse."
   },
   "run": {
     "ai_key_removed": "Tu clave de IA se quitó o cambió mientras tanto, así que se canceló. Vuelve a empezar con tu clave actual.",

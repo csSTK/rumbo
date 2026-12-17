@@ -62,7 +62,11 @@
     "no_calendar_account": "Connecte d’abord un calendrier dans les Réglages.",
     "unknown_calendar": "Rumbo ne peut pas écrire dans ce calendrier. Choisis-en un autre.",
     "calendar_link_removing": "Rumbo retire encore ses événements de ton calendrier. Réessaie dans un instant.",
-    "calendar_change_requires_disable": "Désactive la synchronisation avant de choisir un autre calendrier."
+    "calendar_change_requires_disable": "Désactive la synchronisation avant de choisir un autre calendrier.",
+    "calendar_item_not_found": "Cet élément n’existe plus.",
+    "calendar_link_not_found": "Ce lien de calendrier n’existe plus.",
+    "invalid_state": "Ce lien de connexion n’est pas valide ou a expiré. Recommence depuis les Réglages.",
+    "not_pending_removal": "Cet élément n’est pas en attente de suppression."
   },
   "run": {
     "ai_key_removed": "Ta clé IA a été supprimée ou modifiée entre-temps, l’opération a donc été annulée. Relance-la avec ta clé actuelle.",

@@ -62,7 +62,11 @@
     "no_calendar_account": "Verbinde zuerst einen Kalender in den Einstellungen.",
     "unknown_calendar": "Rumbo kann in diesen Kalender nicht schreiben. Wähle einen anderen.",
     "calendar_link_removing": "Rumbo entfernt noch seine Ereignisse aus deinem Kalender. Versuch es gleich noch einmal.",
-    "calendar_change_requires_disable": "Schalte den Sync aus, bevor du einen anderen Kalender wählst."
+    "calendar_change_requires_disable": "Schalte den Sync aus, bevor du einen anderen Kalender wählst.",
+    "calendar_item_not_found": "Dieser Eintrag existiert nicht mehr.",
+    "calendar_link_not_found": "Diese Kalenderverknüpfung existiert nicht mehr.",
+    "invalid_state": "Dieser Verbindungslink ist ungültig oder abgelaufen. Starte noch einmal in den Einstellungen.",
+    "not_pending_removal": "Dieser Eintrag wartet nicht auf das Entfernen."
   },
   "run": {
     "ai_key_removed": "Dein KI-Schlüssel wurde währenddessen entfernt oder geändert, deshalb wurde abgebrochen. Starte es mit deinem aktuellen Schlüssel neu.",
