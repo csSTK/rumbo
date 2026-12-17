@@ -17,6 +17,7 @@ from rumbo.assistant.travel_search import (
     build_request_text,
     build_travel_context,
     match_citation,
+    on_site,
     origin_locality,
     render_context,
     search_travel_options,
@@ -349,29 +350,60 @@ async def test_gemini_results_get_the_redirect_url() -> None:
     assert [r.url for r in out.results] == [GROUND]
 
 
-def test_result_carries_the_cited_url_for_port_and_userinfo_citations() -> None:
-    # match_citation returns the citation's own URL, so a kept result carries the cited port or
-    # userinfo, whatever the model wrote.
-    port_cite = [Citation(url="https://rail.example.org:8443/t", title="Rail")]
-    kept, dropped = validate_results(
-        [_item(kind="train", url="https://rail.example.org/t")], "train", port_cite
-    )
-    assert dropped == 0 and [r.url for r in kept] == ["https://rail.example.org:8443/t"]
-
+def test_result_urls_never_carry_userinfo_and_ports_must_match() -> None:
+    # A citation with userinfo never reaches a result (add_citation drops it); defensively
+    # match_citation ignores one too.
     userinfo_cite = [Citation(url="https://user:pw@rail.example.org/t", title="Rail")]
     kept, dropped = validate_results(
         [_item(kind="train", url="https://rail.example.org/t")], "train", userinfo_cite
     )
-    assert dropped == 0 and [r.url for r in kept] == ["https://user:pw@rail.example.org/t"]
+    assert kept == [] and dropped == 1
+    kept, _ = validate_results(
+        [_item(kind="train", url="https://user:pw@rail.example.org/t")],
+        "train",
+        [Citation(url="https://rail.example.org/t", title="Rail")],
+    )
+    assert all("@" not in r.url for r in kept)
 
-    # Reverse: a model URL with a port against a plain citation keeps the citation's own URL.
-    # This pins the current port-insensitive match (see the findings note); if the match starts
-    # to require the port, this case flips to dropped.
+    # Port: a model URL on :8443 does not match a citation without a port, nor the reverse.
     plain_cite = [Citation(url="https://rail.example.org/t", title="Rail")]
     kept, dropped = validate_results(
         [_item(kind="train", url="https://rail.example.org:8443/t")], "train", plain_cite
     )
-    assert dropped == 0 and [r.url for r in kept] == ["https://rail.example.org/t"]
+    assert kept == [] and dropped == 1
+    port_cite = [Citation(url="https://rail.example.org:8443/t", title="Rail")]
+    kept, dropped = validate_results(
+        [_item(kind="train", url="https://rail.example.org/t")], "train", port_cite
+    )
+    assert kept == [] and dropped == 1
+
+
+@pytest.mark.parametrize(
+    ("model_url", "cited"),
+    [
+        ("https://host.example/x", "https://host.example:443/x"),
+        ("https://host.example:443/x", "https://host.example/x"),
+        ("https://HOST.Example/x", "https://host.example/x"),
+        ("https://host.example/x", "https://HOST.EXAMPLE:443/x"),
+    ],
+)
+def test_match_citation_normalises_default_port_and_host_case(model_url: str, cited: str) -> None:
+    assert match_citation(model_url, [Citation(url=cited, title="T")]) == cited
+
+
+@pytest.mark.parametrize("bad", ["https://host.example:bad/x", "https://host.example:99999/x"])
+def test_invalid_port_urls_are_dropped_without_an_exception(bad: str) -> None:
+    good = [Citation(url="https://host.example/x", title="T")]
+    assert match_citation(bad, good) is None
+    # A citation with a bad port is ignored, not an error.
+    assert match_citation("https://host.example/x", [Citation(url=bad, title="T")]) is None
+    kept, dropped = validate_results([_item(kind="train", url=bad)], "train", good)
+    assert kept == [] and dropped == 1
+
+
+def test_on_site_rejects_userinfo_lookalike_hosts() -> None:
+    assert on_site("https://booking.com@evil.example/", "booking.com") is False
+    assert on_site("https://www.booking.com/x", "booking.com") is True
 
 
 def test_gemini_redirect_matches_a_title_in_other_case_and_with_www() -> None:
