@@ -23,6 +23,10 @@ public class RumboShellPlugin extends Plugin {
         boolean debuggable = (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         JSObject result = new JSObject();
         result.put("debuggable", debuggable);
+        // True only for the fallback launch after the stored server failed to load; the next launch tries it again.
+        String unreachableHost = getActivity() instanceof MainActivity ? ((MainActivity) getActivity()).unreachableHost() : null;
+        result.put("unreachable", unreachableHost != null);
+        if (unreachableHost != null) result.put("host", unreachableHost);
         call.resolve(result);
     }
 }

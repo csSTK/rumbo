@@ -145,3 +145,34 @@ describe('iOS app-bound domains and offline storage', () => {
     })
   })
 })
+
+describe('Unreachable-server fallback hooks', () => {
+  const dir = 'android/app/src/main/java/app/rumbo/trips'
+
+  it('Android: MainActivity relaunches through LoadFallback on a main-frame error and the plugin reports it', () => {
+    const activity = read(`${dir}/MainActivity.java`)
+    expect(activity).toContain('onReceivedError(WebView view, WebResourceRequest request, WebResourceError error)')
+    expect(activity).toMatch(/coldStart\.onError\(request\.isForMainFrame\(\)/)
+    expect(activity).toContain('coldStart.onPageFinished(url)')
+    expect(activity).toContain('LoadFallback.request(')
+    expect(activity).toContain('LoadFallback.take()')
+    expect(activity).toContain('recreate()')
+    const plugin = read(`${dir}/RumboShellPlugin.java`)
+    expect(plugin).toContain('result.put("unreachable"')
+    expect(plugin).toContain('result.put("host"')
+    expect(existsSync(resolve(FRONTEND, 'android/app/src/test/java/app/rumbo/trips/LoadFallbackTest.java'))).toBe(true)
+  })
+
+  it('iOS: CapacitorView.swift hooks both failure callbacks, takes the one-shot flag and reports it in info()', () => {
+    const swift = read('ios/App/App/CapacitorView.swift')
+    expect(swift).toContain('didFailProvisionalNavigation')
+    expect(swift).toContain('didFail navigation')
+    expect(swift).toContain('coldStart.onError(')
+    expect(swift).toContain('coldStart.onFinish(')
+    expect(swift).toContain('didFinish navigation')
+    expect(swift).toContain('LoadFallback.take()')
+    expect(swift).toContain('ShellState.restartNotification')
+    expect(swift).toContain('result["unreachable"] = true')
+    expect(swift).toContain('result["host"] = host')
+  })
+})
