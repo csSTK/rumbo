@@ -34,5 +34,14 @@
     "cancel": "Cancel",
     "confirm": "Sign out and change",
     "error": "Could not change the server. Try again."
+  },
+  "unreachable": {
+    "title": "Can't reach your server",
+    "text": "Rumbo could not load from {{host}}.",
+    "textNoHost": "Rumbo could not load from your server.",
+    "hint": "The app needs to reach this server once before it works offline. Check your connection and try again.",
+    "retry": "Try again",
+    "retrying": "Connecting…",
+    "change": "Change server"
   }
 }

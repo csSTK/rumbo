@@ -35,5 +35,14 @@
     "cancel": "Annuler",
     "confirm": "Se déconnecter et changer",
     "error": "Impossible de changer de serveur. Réessaie."
+  },
+  "unreachable": {
+    "title": "Impossible de joindre ton serveur",
+    "text": "Rumbo n’a pas pu se charger depuis {{host}}.",
+    "textNoHost": "Rumbo n’a pas pu se charger depuis ton serveur.",
+    "hint": "L’appli doit joindre ce serveur une fois pour fonctionner hors ligne. Vérifie ta connexion et réessaie.",
+    "retry": "Réessayer",
+    "retrying": "Connexion…",
+    "change": "Changer de serveur"
   }
 }

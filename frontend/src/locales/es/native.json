@@ -35,5 +35,14 @@
     "cancel": "Cancelar",
     "confirm": "Cerrar sesión y cambiar",
     "error": "No se pudo cambiar el servidor. Inténtalo de nuevo."
+  },
+  "unreachable": {
+    "title": "No se puede llegar a tu servidor",
+    "text": "Rumbo no se pudo cargar desde {{host}}.",
+    "textNoHost": "Rumbo no se pudo cargar desde tu servidor.",
+    "hint": "La app necesita conectarse a este servidor una vez para funcionar sin conexión. Revisa tu conexión e inténtalo de nuevo.",
+    "retry": "Reintentar",
+    "retrying": "Conectando…",
+    "change": "Cambiar de servidor"
   }
 }

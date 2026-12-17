@@ -34,5 +34,14 @@
     "cancel": "Abbrechen",
     "confirm": "Abmelden und wechseln",
     "error": "Der Server konnte nicht gewechselt werden. Versuche es erneut."
+  },
+  "unreachable": {
+    "title": "Dein Server ist nicht erreichbar",
+    "text": "Rumbo konnte nicht von {{host}} geladen werden.",
+    "textNoHost": "Rumbo konnte nicht von deinem Server geladen werden.",
+    "hint": "Die App muss diesen Server einmal erreichen, damit sie offline funktioniert. Prüfe deine Verbindung und versuche es erneut.",
+    "retry": "Erneut versuchen",
+    "retrying": "Verbindung wird aufgebaut…",
+    "change": "Server ändern"
   }
 }
