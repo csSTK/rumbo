@@ -222,6 +222,7 @@ The same web app also runs as an Android and an iOS app, built with [Capacitor](
 - Offline data survives the app being killed: the storage is requested as persistent (best effort, the OS may still evict it), and the service worker runs on the server origin.
 - A background sync pushes queued offline changes about every 30 minutes, when the device is online and you are signed in, and only if the last completed sync is at least 30 minutes old. The OS schedules it. The sync uses `@transistorsoft/capacitor-background-fetch` (MIT) on the existing sync engine. It is not headless and stops when the app is swiped away or force-stopped, on both Android and iOS; it runs again after the next app start. iOS also throttles the wakes.
 - Settings has a native-only 'Change server' row. Changing it needs a connection: it syncs pending changes, signs out, wipes the local data and returns to the server screen.
+- App data and the sign-in are not backed up or transferred (Android auto-backup and device transfer are off). On a new phone you sign in again and download your offline data again.
 
 Not in the apps: store publishing, native push notifications (Web Push stays PWA-only; the in-app notification list works), and background GPS.
 
