@@ -6,6 +6,7 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst } from 'workbox-strategies'
 import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH, createPhotoThumbGuard, handlePhotoThumbPurge } from './shared/offline/photoThumbs'
+import { shellHandler } from './sw-shell'
 import { tileJsonPlugins } from './sw-tilejson'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
 
@@ -15,7 +16,8 @@ precacheAndRoute(self.__WB_MANIFEST, { ignoreURLParametersMatching: [/^utm_/, /^
 cleanupOutdatedCaches()
 
 // App shell for navigations. /api is never answered with the shell (only photo thumbnails are cached, below).
-registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/^\/api\//] }))
+// /shared/ and /join/ get Referrer-Policy: no-referrer added to the shell (see sw-shell.ts).
+registerRoute(new NavigationRoute(shellHandler(createHandlerBoundToURL('index.html')), { denylist: [/^\/api\//] }))
 
 // Offline map: the style's TileJSON and tiles from the tile host are served from the `rumbo-tiles`
 // cache, which the app fills on demand ("Make available offline", see src/features/map/offlineTiles.ts).
