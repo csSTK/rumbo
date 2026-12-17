@@ -54,7 +54,7 @@ async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: Trave
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const days = await readDays(db, T);
   const legs = await readLegs(db, T);
-  const ui = (issues: Issue[], issuesFetchedAt?: number, dayList = days) => (
+  const ui = (issues: Issue[], issuesFetchedAt?: number, dayList = days, legList = legs) => (
     <QueryClientProvider client={client}>
       <DaySheet
         tripId={T}
@@ -63,7 +63,7 @@ async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: Trave
         onSelect={vi.fn()}
         canEdit={role !== "viewer"}
         role={role}
-        legs={legs}
+        legs={legList}
         travelStyle={style}
         issues={issues}
         issuesFetchedAt={issuesFetchedAt}
@@ -77,7 +77,7 @@ async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: Trave
     </QueryClientProvider>
   );
   const view = render(ui(opts.issues ?? [DRIVE_ISSUE]));
-  return Object.assign(fetchMock, { show: (issues: Issue[], at?: number) => view.rerender(ui(issues, at)), withExtraDay: () => view.rerender(ui(opts.issues ?? [DRIVE_ISSUE], undefined, [...days, { ...days[0], id: "d9", position: 9 }])) });
+  return Object.assign(fetchMock, { show: (issues: Issue[], at?: number) => view.rerender(ui(issues, at)), withLegs: (legList: typeof legs, at?: number) => view.rerender(ui(opts.issues ?? [DRIVE_ISSUE], at, days, legList)), withExtraDay: () => view.rerender(ui(opts.issues ?? [DRIVE_ISSUE], undefined, [...days, { ...days[0], id: "d9", position: 9 }])) });
 }
 
 const openMenu = async () => {
@@ -153,6 +153,33 @@ describe("DaySheet split this drive", () => {
     // The first preview was the only one fetched and no split dialog is open.
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("overnight-suggestions"))).toHaveLength(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the offer hidden on feasibility computed before the split days' legs were routed", async () => {
+    const view = await setup();
+    const placeholder = { from_stop_id: "a", to_stop_id: "b", status: "uncomputed" as const, mode: null, distance_m: null, duration_s: null, geometry: null, toll_countries: [] };
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    view.withLegs([placeholder]);
+    await db.outbox.clear();
+    await vi.waitFor(async () => expect(await db.getMeta<{ syncedAt: number | null }>("splitDriveHold:d1")).toHaveProperty("syncedAt", expect.any(Number)));
+    const syncedAt = (await db.getMeta<{ syncedAt: number }>("splitDriveHold:d1"))!.syncedAt;
+    const none = () => expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    // Fresh answer fetched after the sync but while a leg is still unrouted: computed from missing legs, still hidden.
+    view.withLegs([placeholder], syncedAt + 1);
+    none();
+    await new Promise((r) => setTimeout(r, 20));
+    // The legs get routed; the answer fetched before that moment is still stale.
+    view.withLegs([{ ...placeholder, status: "computed" as const }], syncedAt + 1);
+    await new Promise((r) => setTimeout(r, 20));
+    none();
+    // Fresh data after the recompute without the issue shows nothing, with it the offer returns.
+    view.show([], Date.now() + 10_000);
+    none();
+    view.show([DRIVE_ISSUE], Date.now() + 10_000);
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
   });
 
   it("keeps an open preview when the day list changes", async () => {

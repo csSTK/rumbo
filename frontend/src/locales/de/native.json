@@ -6,7 +6,8 @@
     "placeholder": "rumbo.example.org",
     "connect": "Verbinden",
     "checking": "Wird geprüft…",
-    "allowedDomains": "Diese App verbindet sich nur mit: {{domains}}"
+    "allowedDomains": "Diese App verbindet sich nur mit: {{domains}}",
+    "back": "Zurück"
   },
   "errors": {
     "empty": "Gib die Adresse deines Rumbo-Servers ein.",

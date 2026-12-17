@@ -13,7 +13,14 @@ vi.mock('../../shared/native/serverUrl', () => ({
     return calls.run()
   },
 }))
-vi.mock('./ServerSetupPage', () => ({ ServerSetupPage: () => <p>server setup</p> }))
+vi.mock('./ServerSetupPage', () => ({
+  ServerSetupPage: ({ onCancel }: { onCancel?: () => void }) => (
+    <div>
+      <p>server setup</p>
+      <button onClick={onCancel}>Back</button>
+    </div>
+  ),
+}))
 
 import { ServerUnreachablePage } from './ServerUnreachablePage'
 
@@ -61,5 +68,13 @@ describe('ServerUnreachablePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change server' }))
     expect(screen.getByText('server setup')).toBeInTheDocument()
     expect(restartShell).not.toHaveBeenCalled()
+  })
+
+  it('returns from Change server to the unreachable screen with Retry', async () => {
+    await renderWithI18n(<ServerUnreachablePage host="rumbo.example.org" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Change server' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText('server setup')).not.toBeInTheDocument()
   })
 })

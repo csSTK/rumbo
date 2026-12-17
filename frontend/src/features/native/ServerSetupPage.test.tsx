@@ -69,4 +69,14 @@ describe('ServerSetupPage', () => {
     await renderWithI18n(<ServerSetupPage />, { language: 'de' })
     expect(screen.getByRole('button', { name: 'Verbinden' })).toBeInTheDocument()
   })
+
+  it('has no Back button without onCancel and a working one with it', async () => {
+    const { unmount } = await renderWithI18n(<ServerSetupPage />)
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+    unmount()
+    const onCancel = vi.fn()
+    await renderWithI18n(<ServerSetupPage onCancel={onCancel} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
 })

@@ -223,10 +223,20 @@ export function DaySheet({
   useEffect(() => {
     for (const id of drainedHolds.split(",").filter(Boolean)) void markSplitSynced(db, id);
   }, [drainedHolds]);
+  // The server routes the split days' new pairs after the sync, so feasibility fetched before that is computed from missing legs:
+  // the hold also waits until no leg is left to compute and only data fetched after that moment lifts it.
+  const uncomputedLegs = legs.filter((l) => l.status === "uncomputed").length;
+  const [legsSettledAt, setLegsSettledAt] = useState<number | null>(null);
+  const prevUncomputed = useRef(uncomputedLegs);
+  useEffect(() => {
+    if (prevUncomputed.current > 0 && uncomputedLegs === 0) setLegsSettledAt(Date.now());
+    prevUncomputed.current = uncomputedLegs;
+  }, [uncomputedLegs]);
   const splitHeld = (dayId: string) => {
     const h = splitHolds?.get(dayId); // only a marker that was read hides the offer
     if (!h) return false;
-    return !(h.syncedAt !== null && issuesFetchedAt !== undefined && issuesFetchedAt > h.syncedAt);
+    if (uncomputedLegs > 0 || h.syncedAt === null || issuesFetchedAt === undefined) return true;
+    return !(issuesFetchedAt > Math.max(h.syncedAt, legsSettledAt ?? 0));
   };
   const canSplit = (dayId: string | null | undefined) =>
     canEdit && travelStyle === "road_trip" && !!dayId && !splitHeld(dayId) && issues.some((i) => i.code === "drive_time_exceeded" && i.day_id === dayId);

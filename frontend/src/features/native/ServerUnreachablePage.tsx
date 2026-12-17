@@ -13,7 +13,7 @@ export function ServerUnreachablePage({ host }: { host: string | null }) {
   const [busy, setBusy] = useState(false)
   const [changing, setChanging] = useState(false)
 
-  if (changing) return <ServerSetupPage />
+  if (changing) return <ServerSetupPage onCancel={() => setChanging(false)} />
 
   async function retry() {
     if (busy) return
