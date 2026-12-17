@@ -8,6 +8,7 @@ import { isTravelDay } from "../../bookings/transport";
 import { useTransportByDay } from "./useTransport";
 import { useLodgings, useOriginLegs, usePendingChanges, useStays, useTrip } from "../hooks";
 import { db } from "../../../shared/offline/db";
+import { useLive } from "../../../shared/offline/useLive";
 import { writeAddItemOutcome } from "../../wishlist/local";
 import { DayMoreMenu } from "../itinerary/DayMoreMenu";
 import { ChargerSuggestions } from "../../pois/ChargerSuggestions";
@@ -28,6 +29,7 @@ import { usePlaceZones } from "../today/usePlaceZones";
 import { OptimiseOrderSheet } from "./OptimiseOrderSheet";
 import { dayStartPoint, isPinned } from "./optimiseOrder";
 import { SplitDriveSheet, SplitUndoNotice } from "./SplitDriveSheet";
+import { markSplitSynced, readSplitHold, type SplitHoldState } from "./splitDrive";
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
@@ -50,6 +52,8 @@ interface Props {
   /** City trips walk: "walking" wording, no toll card. */
   travelStyle?: TravelStyle;
   issues: Issue[];
+  /** When `issues` was last fetched from the server (not the stored copy); lifts the Split this drive hold. */
+  issuesFetchedAt?: number;
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
   retryingLegs: boolean;
@@ -126,6 +130,7 @@ export function DaySheet({
   legs,
   travelStyle,
   issues,
+  issuesFetchedAt,
   dailyBudget,
   onRetryLegs,
   retryingLegs,
@@ -200,7 +205,31 @@ export function DaySheet({
   const [optimising, setOptimising] = useState(false);
   // The day whose Split this drive preview is open.
   const [splittingDay, setSplittingDay] = useState<string | null>(null);
-  const canSplit = (dayId: string | null | undefined) => canEdit && travelStyle === "road_trip" && !!dayId && issues.some((i) => i.code === "drive_time_exceeded" && i.day_id === dayId);
+  // After a split the old warning stays until the outbox synced and fresh feasibility data arrives: hold the offer back meanwhile.
+  const dayIds = days.map((d) => d.id).join(",");
+  const liveHolds = useLive(async () => {
+    const holds = new Map<string, SplitHoldState>();
+    for (const d of days) {
+      const h = await readSplitHold(db, d.id);
+      if (h) holds.set(d.id, h);
+    }
+    return holds;
+  }, [dayIds]);
+  // useLive reports undefined while its inputs change (a day added by a sync pull): keep the last read result meanwhile.
+  const lastHolds = useRef<Map<string, SplitHoldState> | undefined>(undefined);
+  if (liveHolds) lastHolds.current = liveHolds;
+  const splitHolds = liveHolds ?? lastHolds.current;
+  const drainedHolds = [...(splitHolds ?? [])].filter(([, h]) => h.drained && h.syncedAt === null).map(([id]) => id).join(",");
+  useEffect(() => {
+    for (const id of drainedHolds.split(",").filter(Boolean)) void markSplitSynced(db, id);
+  }, [drainedHolds]);
+  const splitHeld = (dayId: string) => {
+    const h = splitHolds?.get(dayId); // only a marker that was read hides the offer
+    if (!h) return false;
+    return !(h.syncedAt !== null && issuesFetchedAt !== undefined && issuesFetchedAt > h.syncedAt);
+  };
+  const canSplit = (dayId: string | null | undefined) =>
+    canEdit && travelStyle === "road_trip" && !!dayId && !splitHeld(dayId) && issues.some((i) => i.code === "drive_time_exceeded" && i.day_id === dayId);
   const [addingTransport, setAddingTransport] = useState<TransportDefaults | null>(null);
   const { near, bbox } = anchorOf(selected, stays?.find((s) => s.id === selected?.stay_id), destination, walking);
 
@@ -520,7 +549,7 @@ export function DaySheet({
           onClose={() => setOptimising(false)}
         />
       )}
-      {splittingDay && canSplit(splittingDay) && <SplitDriveSheet tripId={tripId} dayId={splittingDay} onClose={() => setSplittingDay(null)} />}
+      {splittingDay && canEdit && travelStyle === "road_trip" && <SplitDriveSheet tripId={tripId} dayId={splittingDay} onClose={() => setSplittingDay(null)} />}
       {addingTransport && canEdit && <AddTransportSheet tripId={tripId} defaults={addingTransport} onClose={() => setAddingTransport(null)} />}
 
       {picker && canEdit && (() => {

@@ -240,8 +240,37 @@ export async function writeSplitDrive(
       undo.touched.push({ table: e.table, id: e.id, seq: e.seq ?? null, rev: e.rev, fields });
     }
     await db.setMeta(splitUndoKey(dayId), undo);
+    const hold: SplitHold = { appliedAt: Date.now(), syncedAt: null, keys: undo.touched.map((t) => outboxKey(t.table as never, t.id)) };
+    await db.setMeta(splitHoldKey(dayId), hold);
     return { status: "applied", newDayIds: newDays };
   });
+}
+
+export const splitHoldKey = (dayId: string) => `splitDriveHold:${dayId}`;
+
+/** Marker that hides the Split offer after an apply, until feasibility data fetched after the apply synced arrives. */
+interface SplitHold {
+  appliedAt: number;
+  /** When the apply's outbox entries were first seen gone (synced); null while still queued. */
+  syncedAt: number | null;
+  keys: string[];
+}
+
+export type SplitHoldState = { drained: boolean; syncedAt: number | null };
+
+/** The hold of a day's last split, or null when there is none. `drained`: none of the apply's outbox entries is left. */
+export async function readSplitHold(db: RumboDb, dayId: string): Promise<SplitHoldState | null> {
+  const hold = await db.getMeta<SplitHold>(splitHoldKey(dayId));
+  if (!hold) return null;
+  if (hold.syncedAt !== null) return { drained: true, syncedAt: hold.syncedAt };
+  for (const key of hold.keys) if (await db.outbox.get(key)) return { drained: false, syncedAt: null };
+  return { drained: true, syncedAt: null };
+}
+
+/** Records the moment the apply's entries were seen synced; feasibility data fetched after it may lift the hold. */
+export async function markSplitSynced(db: RumboDb, dayId: string): Promise<void> {
+  const hold = await db.getMeta<SplitHold>(splitHoldKey(dayId));
+  if (hold && hold.syncedAt === null) await db.setMeta(splitHoldKey(dayId), { ...hold, syncedAt: Date.now() });
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -335,6 +364,7 @@ export async function writeUndoSplitDrive(db: RumboDb, dayId: string): Promise<b
     }
     await holdUndoSteps(db, undo);
     await db.meta.delete(splitUndoKey(dayId));
+    await db.meta.delete(splitHoldKey(dayId));
     return true;
   });
 }
