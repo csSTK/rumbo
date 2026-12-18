@@ -52,18 +52,21 @@ async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: Trave
   const fetchMock = vi.fn((_url: unknown, _init?: unknown) => Promise.resolve(Response.json(String(_url).includes("overnight-suggestions") ? SUGGESTION : { code: "nf", message: "no" }, { status: String(_url).includes("overnight-suggestions") ? 200 : 404 })));
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const days = await readDays(db, T);
+  const legs = await readLegs(db, T);
+  const ui = (issues: Issue[], issuesFetchedAt?: number, dayList = days, legList = legs) => (
     <QueryClientProvider client={client}>
       <DaySheet
         tripId={T}
-        days={await readDays(db, T)}
+        days={dayList}
         selectedId="d1"
         onSelect={vi.fn()}
         canEdit={role !== "viewer"}
         role={role}
-        legs={await readLegs(db, T)}
+        legs={legList}
         travelStyle={style}
-        issues={opts.issues ?? [DRIVE_ISSUE]}
+        issues={issues}
+        issuesFetchedAt={issuesFetchedAt}
         dailyBudget={null}
         onRetryLegs={vi.fn()}
         retryingLegs={false}
@@ -71,9 +74,10 @@ async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: Trave
         onChargerMarkers={vi.fn()}
         onPollMarkers={vi.fn()}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return fetchMock;
+  const view = render(ui(opts.issues ?? [DRIVE_ISSUE]));
+  return Object.assign(fetchMock, { show: (issues: Issue[], at?: number) => view.rerender(ui(issues, at)), withLegs: (legList: typeof legs, at?: number) => view.rerender(ui(opts.issues ?? [DRIVE_ISSUE], at, days, legList)), withExtraDay: () => view.rerender(ui(opts.issues ?? [DRIVE_ISSUE], undefined, [...days, { ...days[0], id: "d9", position: 9 }])) });
 }
 
 const openMenu = async () => {
@@ -119,6 +123,86 @@ describe("DaySheet split this drive", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Back to day" }));
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await vi.waitFor(async () => expect(await readDays(db, T)).toHaveLength(1));
+  });
+
+  it("hides both entries after the split while the old warning is still mocked, and brings them back only with fresh data that still has the issue", async () => {
+    const view = await setup();
+    const fetchMock = view;
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await vi.waitFor(async () => expect(await readDays(db, T)).toHaveLength(2));
+    const chip = screen.queryByRole("button", { name: /^Warning: / });
+    if (chip) await userEvent.click(chip);
+    await openMenu();
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    // Unsynced outbox: even data fetched later does not bring the offer back.
+    view.show([DRIVE_ISSUE], Date.now() + 10_000);
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    // The outbox synced; data fetched before that moment still holds it back.
+    await db.outbox.clear();
+    await vi.waitFor(async () => expect(await db.getMeta<{ syncedAt: number | null }>("splitDriveHold:d1")).toHaveProperty("syncedAt", expect.any(Number)));
+    view.show([DRIVE_ISSUE], 1);
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    // Fresh data without the issue shows nothing; with it the offer returns.
+    view.show([], Date.now() + 10_000);
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    view.show([DRIVE_ISSUE], Date.now() + 10_000);
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+    // The first preview was the only one fetched and no split dialog is open.
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("overnight-suggestions"))).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the offer hidden on feasibility computed before the split days' legs were routed", async () => {
+    const view = await setup();
+    const placeholder = { from_stop_id: "a", to_stop_id: "b", status: "uncomputed" as const, mode: null, distance_m: null, duration_s: null, geometry: null, toll_countries: [] };
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    view.withLegs([placeholder]);
+    await db.outbox.clear();
+    await vi.waitFor(async () => expect(await db.getMeta<{ syncedAt: number | null }>("splitDriveHold:d1")).toHaveProperty("syncedAt", expect.any(Number)));
+    const syncedAt = (await db.getMeta<{ syncedAt: number }>("splitDriveHold:d1"))!.syncedAt;
+    const none = () => expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    // Fresh answer fetched after the sync but while a leg is still unrouted: computed from missing legs, still hidden.
+    view.withLegs([placeholder], syncedAt + 1);
+    none();
+    await new Promise((r) => setTimeout(r, 20));
+    // The legs get routed; the answer fetched before that moment is still stale.
+    view.withLegs([{ ...placeholder, status: "computed" as const }], syncedAt + 1);
+    await new Promise((r) => setTimeout(r, 20));
+    none();
+    // Fresh data after the recompute without the issue shows nothing, with it the offer returns.
+    view.show([], Date.now() + 10_000);
+    none();
+    view.show([DRIVE_ISSUE], Date.now() + 10_000);
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+  });
+
+  it("keeps an open preview when the day list changes", async () => {
+    const view = await setup();
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    const radio = await screen.findByRole("radio", { name: /Camping Uno/ });
+    view.withExtraDay();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(radio).toBeInTheDocument();
+  });
+
+  it("offers the split again after Undo while the warning is present", async () => {
+    await setup();
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await vi.waitFor(async () => expect(await readDays(db, T)).toHaveLength(1));
+    await openMenu();
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
   });
 
   it.each([

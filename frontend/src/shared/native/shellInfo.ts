@@ -8,6 +8,10 @@ export type ShellInfo = {
   debuggable: boolean
   /** iOS only: hosts the build allows ("host" or "*.host"). Empty means the build allows no server at all. */
   allowedDomains: string[]
+  /** The stored server failed to load at cold start and the shell fell back to the bundled origin (one launch only). */
+  unreachable: boolean
+  /** Host of the stored server when `unreachable`, else null. */
+  host: string | null
 }
 
 /** Asks the shell. A shell that cannot answer (older build) gives the strict defaults: release rules, no list. */
@@ -15,13 +19,21 @@ export async function getShellInfo(): Promise<ShellInfo> {
   const platform = nativePlatform()
   try {
     const { registerPlugin } = await import('@capacitor/core')
-    const info = await registerPlugin<{ info(): Promise<{ debuggable?: boolean; domains?: unknown }> }>('RumboShell').info()
+    const info = await registerPlugin<{ info(): Promise<{ debuggable?: boolean; domains?: unknown; unreachable?: unknown; host?: unknown }> }>('RumboShell').info()
     const domains = Array.isArray(info.domains)
       ? info.domains.filter((d): d is string => typeof d === 'string').map((d) => d.trim().toLowerCase()).filter(Boolean)
       : []
-    return { platform, debuggable: info.debuggable === true, allowedDomains: platform === 'ios' ? domains : [] }
+    const unreachable = info.unreachable === true
+    const host = typeof info.host === 'string' && info.host.trim() ? info.host.trim().toLowerCase() : null
+    return {
+      platform,
+      debuggable: info.debuggable === true,
+      allowedDomains: platform === 'ios' ? domains : [],
+      unreachable,
+      host: unreachable ? host : null,
+    }
   } catch {
-    return { platform, debuggable: false, allowedDomains: [] }
+    return { platform, debuggable: false, allowedDomains: [], unreachable: false, host: null }
   }
 }
 

@@ -33,7 +33,7 @@ function serve(initial: CalendarAccount, overrides: Record<string, (init?: Reque
   })
 }
 
-async function renderPage(entry = '/settings/calendar') {
+async function renderPage(entry = '/settings/calendar', language: 'en' | 'de' = 'en') {
   const root = createRootRoute()
   const page = createRoute({
     getParentRoute: () => root,
@@ -51,6 +51,7 @@ async function renderPage(entry = '/settings/calendar') {
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
+    { language },
   )
   return router
 }
@@ -160,6 +161,23 @@ describe('CalendarAccountPage', () => {
     await renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Reconnect' }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.example/c'))
+  })
+
+  it.each([
+    ['calendar_auth_failed', 'Der Kalenderserver hat den Benutzernamen oder das App-Passwort abgelehnt.'],
+    ['calendar_connect_failed', 'Diese Adresse antwortet nicht wie ein Kalenderserver. Prüfe die Server-URL.'],
+  ])('shows the German text for the CalDAV connect failure %s under the de locale', async (code, text) => {
+    serve(NONE, {
+      'POST /me/calendar-account/caldav': () => {
+        throw new ApiError(400, { code, message: 'English server message' })
+      },
+    })
+    await renderPage('/settings/calendar', 'de')
+    await userEvent.type(await screen.findByLabelText('Server-URL'), 'https://caldav.icloud.com')
+    await userEvent.type(screen.getByLabelText('Benutzername'), 'ada')
+    await userEvent.type(screen.getByLabelText('App-Passwort'), 'wrong')
+    await userEvent.click(screen.getByRole('button', { name: 'CalDAV verbinden' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
   })
 
   it.each(['en', 'de', 'es', 'fr'])('has a %s text for every error code of the calendar API', async (lng) => {

@@ -93,6 +93,12 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+.server-setup__button--quiet {
+  background: var(--color-surface-tint);
+  color: var(--color-accent);
+  border: thin solid var(--color-glass-border);
+}
+
 .server-setup__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
