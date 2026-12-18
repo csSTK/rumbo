@@ -20,7 +20,11 @@ export interface NotificationList {
 export interface PushConfig {
   configured: boolean
   public_key: string | null
+  /** Which native push platforms this server has credentials for (absent on older servers). */
+  native?: { android: boolean; ios: boolean }
 }
+
+export type NativePlatform = 'android' | 'ios'
 
 export interface PushSubscriptionBody {
   endpoint: string
@@ -79,6 +83,12 @@ export const registerSubscription = (body: PushSubscriptionBody) =>
 
 export const removeSubscription = (endpoint: string) =>
   apiFetch<void>('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) })
+
+export const registerNativeSubscription = (body: { platform: NativePlatform; token: string }) =>
+  apiFetch<unknown>('/push/native-subscriptions', { method: 'POST', body: JSON.stringify(body) })
+
+export const removeNativeSubscription = (token: string) =>
+  apiFetch<void>('/push/native-subscriptions', { method: 'DELETE', body: JSON.stringify({ token }) })
 
 export const PUSH_GROUPS = ['train_status', 'booking_import', 'settle_up', 'document_expiry', 'poll_closed', 'trip_invite', 'reminders'] as const
 export type PushGroup = (typeof PUSH_GROUPS)[number]

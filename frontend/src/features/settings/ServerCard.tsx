@@ -7,6 +7,7 @@ import { syncEngine } from '../../shared/offline/instance'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { wipeLocalData } from '../../shared/offline/wipe'
 import { isNative } from '../../shared/native/platform'
+import { signOutNativePush } from '../../shared/native/pushNotifications'
 import { clearServerUrl } from '../../shared/native/serverUrl'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { logout } from '../auth/api'
@@ -32,6 +33,7 @@ function ServerCardBody() {
   const dialogRef = useRef<HTMLDivElement>(null)
   const change = useMutation({
     mutationFn: async () => {
+      await signOutNativePush() // best effort, while the session can still authorize the DELETE
       // A 401 means the session is already gone: that is a sign-out too.
       await logout().catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 401)) throw error

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { isNative, nativePlatform } from '../../shared/native/platform'
+import {
+  disableNativePush,
+  enableNativePush,
+  nativePushState,
+  type NativePermission,
+} from '../../shared/native/pushNotifications'
 import { pushConfigQuery, registerSubscription, removeSubscription, type PushSubscriptionBody } from './api'
 
 /** Decodes a url-safe base64 VAPID public key into the bytes `pushManager.subscribe` expects. */
@@ -38,11 +45,20 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 }
 
 /**
- * Push state of this device. The permission prompt only happens in `enable` (on a tap); "on" is
- * read from the browser's own subscription (`pushManager.getSubscription`), not from the server.
+ * Push state of this device. The permission prompt only happens in `enable` (on a tap). In the browser "on" is
+ * read from the browser's own subscription (`pushManager.getSubscription`), not from the server; in the native
+ * app it is the local switch flag plus the OS permission, and the token goes to the native subscription API.
+ * `native` tells which of the two is in use (the hints differ).
  */
 export function usePushSubscription() {
-  const blocked = isIos() && !isStandalone() ? 'ios-install' : !isSupported() ? 'unsupported' : null
+  const native = isNative()
+  const web = useWebPushSubscription(!native)
+  const app = useNativePushSubscription(native)
+  return native ? { ...app, native } : { ...web, native }
+}
+
+function useWebPushSubscription(active: boolean) {
+  const blocked = !active ? 'unsupported' : isIos() && !isStandalone() ? 'ios-install' : !isSupported() ? 'unsupported' : null
   const config = useQuery({ ...pushConfigQuery, enabled: blocked === null })
   const [subscribed, setSubscribed] = useState<boolean | null>(null)
   const [denied, setDenied] = useState(false)
@@ -108,6 +124,71 @@ export function usePushSubscription() {
         setSubscribed(false)
         await removeSubscription(sub.endpoint)
       } else setSubscribed(false)
+    } catch {
+      setFailed('disable')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  return { status, busy, failed, enable, disable }
+}
+
+type NativeState = { permission: NativePermission; enabled: boolean }
+
+function useNativePushSubscription(active: boolean) {
+  const platform = nativePlatform()
+  const config = useQuery({ ...pushConfigQuery, enabled: active })
+  const [state, setState] = useState<NativeState | null>(null)
+  const [denied, setDenied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<'enable' | 'disable' | null>(null)
+
+  useEffect(() => {
+    if (!active) return
+    let live = true
+    void nativePushState()
+      .then((next) => live && setState(next))
+      .catch(() => live && setState({ permission: 'prompt', enabled: false }))
+    return () => {
+      live = false
+    }
+  }, [active])
+
+  const configured = platform ? config.data?.native?.[platform] : false
+  const on = state?.enabled === true && state.permission === 'granted'
+  let status: PushStatus
+  if (!platform) status = 'unsupported'
+  else if (config.isPending && !config.isError) status = 'checking'
+  else if (config.data && configured !== true) status = 'not-configured'
+  else if (state === null) status = 'checking'
+  else if (!on && (denied || state.permission === 'denied')) status = 'denied'
+  else status = on ? 'on' : 'off'
+
+  const enable = useCallback(async () => {
+    if (!platform) return
+    setBusy(true)
+    setFailed(null)
+    try {
+      if ((await enableNativePush(platform)) === 'denied') {
+        setDenied(true)
+        return
+      }
+      setDenied(false)
+      setState({ permission: 'granted', enabled: true })
+    } catch {
+      setFailed('enable')
+    } finally {
+      setBusy(false)
+    }
+  }, [platform])
+
+  const disable = useCallback(async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await disableNativePush()
+      setState((old) => ({ permission: old?.permission ?? 'granted', enabled: false }))
     } catch {
       setFailed('disable')
     } finally {

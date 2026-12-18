@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
+import { signOutNativePush } from '../../shared/native/pushNotifications'
 import { syncEngine } from '../../shared/offline/instance'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { logout } from './api'
@@ -21,10 +22,12 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const signOut = useMutation({
     // A 401 means the session is already gone: that is a sign-out too.
-    mutationFn: () =>
-      logout().catch((error: unknown) => {
+    mutationFn: async () => {
+      await signOutNativePush() // best effort, while the session can still authorize the DELETE
+      return logout().catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 401)) throw error
-      }),
+      })
+    },
     onSuccess: () => {
       client.clear()
       clearCodePending()

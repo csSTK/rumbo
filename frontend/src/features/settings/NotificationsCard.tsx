@@ -22,8 +22,9 @@ const HINTS: Partial<Record<PushStatus, string>> = {
 export function NotificationsCard() {
   const { t } = useTranslation('notifications')
   const online = useOnlineStatus()
-  const { status, busy, failed, enable, disable } = usePushSubscription()
-  const hint = HINTS[status]
+  const { status, busy, failed, enable, disable, native } = usePushSubscription()
+  const nativeHint = status === 'denied' ? 'push.deniedNative' : status === 'not-configured' ? 'push.notConfiguredNative' : undefined
+  const hint = (native && nativeHint) || HINTS[status]
   const usable = (status === 'on' || status === 'off') && online && !busy
   return (
     <div className="settings__card">

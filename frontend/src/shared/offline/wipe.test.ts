@@ -11,6 +11,8 @@ vi.mock('../../features/map/offlineTiles', () => ({
   clearOfflineTiles: () => clearTiles(),
   abortTileDownloads: async () => undefined,
 }))
+const dropNativePushLocal = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('../native/pushNotifications', () => ({ dropNativePushLocal }))
 vi.mock('./instance', () => ({ syncEngine: { start: vi.fn(), stop: vi.fn(async () => undefined) } }))
 
 beforeEach(async () => {
@@ -19,6 +21,11 @@ beforeEach(async () => {
 })
 
 describe('wipeLocalData', () => {
+  it('drops the native push registration locally (no request: the session may be gone)', async () => {
+    await wipeLocalData()
+    expect(dropNativePushLocal).toHaveBeenCalledOnce()
+  })
+
   it('empties the upload store and never starts a queued upload', async () => {
     let finish!: () => void
     uploadApi.uploadPhoto.mockImplementation(() => new Promise<void>((r) => (finish = r)))

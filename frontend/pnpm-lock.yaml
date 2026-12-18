@@ -20,6 +20,9 @@ importers:
       '@capacitor/preferences':
         specifier: ^9.0.2
         version: 9.0.2(@capacitor/core@9.2.0)
+      '@capacitor/push-notifications':
+        specifier: ^9.0.2
+        version: 9.0.2(@capacitor/core@9.2.0)
       '@fontsource/plus-jakarta-sans':
         specifier: ^5.3.1
         version: 5.3.1
@@ -676,6 +679,11 @@ packages:
 
   '@capacitor/preferences@9.0.2':
     resolution: {integrity: sha512-erygUSk9qOgDEmaKlxPGCtKjbVDnaO+EOBeNJCIycS5ohGKMipMz2pfCqPNQwqFT+DUVMVIZU11nq9t/h+k9pQ==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/push-notifications@9.0.2':
+    resolution: {integrity: sha512-OIQ84EOjeUSX8ioPu9cZ8X6sh2+phWrQ6oFt6U4/+VbhZwfvz5F+eZBol5hd6++P2P3/2N4iqwPNpGrA73X7XA==}
     peerDependencies:
       '@capacitor/core': '>=9.0.0'
 
@@ -3810,6 +3818,10 @@ snapshots:
       '@capacitor/core': 9.2.0
 
   '@capacitor/preferences@9.0.2(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+
+  '@capacitor/push-notifications@9.0.2(@capacitor/core@9.2.0)':
     dependencies:
       '@capacitor/core': 9.2.0
 
