@@ -66,6 +66,10 @@ from rumbo.integrations.url_safety import (
 )
 
 log = logging.getLogger(__name__)
+# httpx logs every request URL at INFO and httpcore at DEBUG; calendar URLs carry the account's
+# principal id, so both stay at WARNING (same as the other adapters).
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 TIMEOUT = 20.0
 MAX_REDIRECTS = 5

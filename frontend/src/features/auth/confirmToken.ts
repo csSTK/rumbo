@@ -34,6 +34,14 @@ export function rememberShownCode(answer: ShownCode): void {
   )
 }
 
+/** Drop the shown code from this history entry (after a successful sign-in), keeping other state keys. */
+export function forgetShownCode(): void {
+  const state: unknown = window.history.state
+  if (typeof state !== 'object' || state === null || !(SHOWN_CODE_KEY in state)) return
+  const { [SHOWN_CODE_KEY]: _dropped, ...rest } = state as Record<string, unknown>
+  window.history.replaceState(rest, '')
+}
+
 export function readShownCode(): ShownCode | null {
   const value: unknown = window.history.state?.[SHOWN_CODE_KEY]
   if (typeof value !== 'object' || value === null) return null

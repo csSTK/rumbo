@@ -13,17 +13,16 @@ import { homeMarkers, originRoutes } from '../trips/originRoutes'
 import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedStay, type SharedTrip } from './api'
 import { SaveTemplateSheet } from '../templates/SaveTemplateSheet'
 import { rememberReturnTo } from './returnTo'
+import { applyNoReferrer, clearNoReferrer } from '../../shared/referrer/noReferrer'
 import '../trips/create-trip-sheet.css'
 import './sharing.css'
 
 function useNoReferrer() {
-  // The token is in the URL: never send this page's address to anyone else (tiles, outbound links).
+  // The token is in the URL: never send this page's address to anyone else. The route already set it
+  // before loading this code (app/router.tsx); applying is idempotent.
   useLayoutEffect(() => {
-    const meta = document.createElement('meta')
-    meta.name = 'referrer'
-    meta.content = 'no-referrer'
-    document.head.appendChild(meta)
-    return () => meta.remove()
+    applyNoReferrer()
+    return clearNoReferrer
   }, [])
 }
 

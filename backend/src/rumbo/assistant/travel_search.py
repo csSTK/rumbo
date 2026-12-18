@@ -437,7 +437,9 @@ def build_request_text(
 def _norm_url(url: str) -> str:
     parts = urlsplit(url.strip())
     path = parts.path.rstrip("/")
-    return f"{parts.scheme.lower()}://{(parts.hostname or '').lower()}{path}" + (
+    scheme = parts.scheme.lower()
+    port = parts.port or (443 if scheme == "https" else 80 if scheme == "http" else None)
+    return f"{scheme}://{(parts.hostname or '').lower()}:{port}{path}" + (
         f"?{parts.query}" if parts.query else ""
     )
 
@@ -447,7 +449,16 @@ def _https_host(url: str) -> str | None:
         parts = urlsplit(url)
     except ValueError:
         return None
-    if parts.scheme != "https" or not parts.hostname or re.search(r"\s", url):
+    try:
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        return None
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or "@" in parts.netloc
+        or re.search(r"\s", url)
+    ):
         return None
     return parts.hostname.lower()
 
