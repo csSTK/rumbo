@@ -111,6 +111,26 @@ class PushSubscription(IdTimestampMixin, Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
+class NativePushSubscription(IdTimestampMixin, Base):
+    """One installed Capacitor app (FCM token on Android, APNs device token on iOS) that receives
+    native push for a user. Bound to the login session of that device: signing out or an expired
+    session deletes the row. `token` is unique across users and never logged or returned.
+    Deleted with its user or its session."""
+
+    __tablename__ = "native_push_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("token", name="uq_native_push_subscriptions_token"),
+        Index("ix_native_push_subscriptions_user_id", "user_id"),
+        CheckConstraint(_in("platform", ("android", "ios")), name="platform"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
+    platform: Mapped[str] = mapped_column(Text)
+    token: Mapped[str] = mapped_column(Text)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
 class PushMute(IdTimestampMixin, Base):
     """A push kind group a user turned off (only muted groups are stored; no row = push on).
     The in-app notification is created regardless. Deleted with its user."""
