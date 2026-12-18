@@ -10,17 +10,16 @@ import { meQuery } from '../auth/api'
 import { formatDateRange } from '../trips/api'
 import { joinPreviewQuery, joinTrip } from './joinApi'
 import { rememberReturnTo } from './returnTo'
+import { applyNoReferrer, clearNoReferrer } from '../../shared/referrer/noReferrer'
 import '../trips/create-trip-sheet.css'
 import './join.css'
 
 function useNoReferrer() {
-  // The token is in the URL: never send this page's address to anyone else.
+  // The token is in the URL: never send this page's address to anyone else. The route already set it
+  // before loading this code (app/router.tsx); applying is idempotent.
   useLayoutEffect(() => {
-    const meta = document.createElement('meta')
-    meta.name = 'referrer'
-    meta.content = 'no-referrer'
-    document.head.appendChild(meta)
-    return () => meta.remove()
+    applyNoReferrer()
+    return clearNoReferrer
   }, [])
 }
 

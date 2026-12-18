@@ -5,6 +5,7 @@ from __future__ import annotations
 import abc
 import logging
 from typing import Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -113,9 +114,16 @@ class LlmClient(abc.ABC):
 
 
 def add_citation(citations: list[Citation], url: object, title: object) -> None:
-    """Append a citation when ``url`` is an https URL not yet listed (adapters call this with
-    provider citation metadata only)."""
+    """Append a citation when ``url`` is an https URL without userinfo not yet listed (adapters
+    call this with provider citation metadata only)."""
     if not isinstance(url, str) or not url.startswith("https://") or len(url) < 9:
+        return
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        return
+    if "@" in parts.netloc:  # userinfo: https://booking.com@evil.example/ looks like booking.com
         return
     if any(c.url == url for c in citations):
         return

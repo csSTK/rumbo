@@ -104,6 +104,37 @@ describe('ConfirmSignInPage on another device', () => {
   })
 })
 
+describe('ConfirmSignInPage code cleanup', () => {
+  const answer = { status: 'code' as const, code: '482913', device_hint: null, requested_at: '2026-12-06T10:00:00Z' }
+
+  it('removes the shown code from history.state after signing in anyway, keeping other keys', async () => {
+    window.history.replaceState({ __TSR_index: 3, key: 'abc' }, '', '/login/confirm')
+    vi.spyOn(api, 'confirmLink').mockResolvedValueOnce(answer).mockResolvedValueOnce(undefined)
+    let stateAtNavigation: unknown = null
+    const onSignedIn = vi.fn(() => {
+      stateAtNavigation = window.history.state
+    })
+    setup('tok-1', { onSignedIn })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('482913')
+    expect(window.history.state.rumboLoginCode.code).toBe('482913')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in on this device anyway' }))
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1))
+    expect(stateAtNavigation).toEqual({ __TSR_index: 3, key: 'abc' })
+    expect(window.history.state).toEqual({ __TSR_index: 3, key: 'abc' })
+    expect(window.location.pathname).toBe('/login/confirm')
+  })
+
+  it('keeps the code when signing in anyway fails', async () => {
+    vi.spyOn(api, 'confirmLink').mockResolvedValueOnce(answer).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    setup('tok-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in on this device anyway' }))
+    await screen.findByRole('alert')
+    expect(window.history.state.rumboLoginCode.code).toBe('482913')
+  })
+})
+
 describe('ConfirmSignInPage after a reload of the code screen', () => {
   const answer = { status: 'code' as const, code: '482913', device_hint: 'Firefox on Windows', requested_at: '2026-12-06T10:00:00Z' }
 

@@ -9,8 +9,7 @@ import {
   useNavigate,
   type RouterHistory,
 } from '@tanstack/react-router'
-import { SharedTripPage } from '../features/sharing/SharedTripPage'
-import { JoinPage } from '../features/sharing/JoinPage'
+import { applyNoReferrer, clearNoReferrer } from '../shared/referrer/noReferrer'
 import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
@@ -43,6 +42,11 @@ import { queryClient as appQueryClient } from '../shared/api/queryClient'
 
 // Own chunk: the page and its map code load when the route opens, not with the entry.
 const VisitedPage = lazy(() => import('../features/visited/VisitedPage').then((m) => ({ default: m.VisitedPage })))
+
+// Own chunks for the public token pages. Their route sets the no-referrer meta in beforeLoad, before these
+// imports start, so the chunk requests do not send /shared/<token> or /join/<token> as Referer.
+const SharedTripPage = lazy(() => import('../features/sharing/SharedTripPage').then((m) => ({ default: m.SharedTripPage })))
+const JoinPage = lazy(() => import('../features/sharing/JoinPage').then((m) => ({ default: m.JoinPage })))
 
 function TripListRoute() {
   const navigate = useNavigate()
@@ -267,15 +271,19 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const sharedRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/shared/$token',
+    beforeLoad: applyNoReferrer,
+    onLeave: clearNoReferrer,
     component: function Shared() {
       const { token } = sharedRoute.useParams()
       const navigate = useNavigate()
       return (
-        <SharedTripPage
-          token={token}
-          onCopied={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
-          onNeedSignIn={() => void navigate({ to: '/login' })}
-        />
+        <Suspense fallback={<div aria-busy="true" />}>
+          <SharedTripPage
+            token={token}
+            onCopied={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+            onNeedSignIn={() => void navigate({ to: '/login' })}
+          />
+        </Suspense>
       )
     },
   })
@@ -284,15 +292,19 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const joinRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/join/$token',
+    beforeLoad: applyNoReferrer,
+    onLeave: clearNoReferrer,
     component: function Join() {
       const { token } = joinRoute.useParams()
       const navigate = useNavigate()
       return (
-        <JoinPage
-          token={token}
-          onJoined={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
-          onNeedSignIn={() => void navigate({ to: '/login' })}
-        />
+        <Suspense fallback={<div aria-busy="true" />}>
+          <JoinPage
+            token={token}
+            onJoined={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+            onNeedSignIn={() => void navigate({ to: '/login' })}
+          />
+        </Suspense>
       )
     },
   })

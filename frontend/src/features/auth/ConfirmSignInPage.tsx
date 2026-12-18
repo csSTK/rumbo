@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { useFormatters } from '../../shared/i18n'
 import { confirmLink, type CodeAnswer } from './api'
-import { readShownCode, rememberShownCode } from './confirmToken'
+import { forgetShownCode, readShownCode, rememberShownCode } from './confirmToken'
 import './login.css'
 
 interface ConfirmSignInPageProps {
@@ -39,7 +39,10 @@ export function ConfirmSignInPage({ token, onSignedIn, onNewLink }: ConfirmSignI
         rememberShownCode(result)
         setAnswer(result)
       }
-      else onSignedIn()
+      else {
+        forgetShownCode()
+        onSignedIn()
+      }
     },
   })
   const showingCode = answer !== null
