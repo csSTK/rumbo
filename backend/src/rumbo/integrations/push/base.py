@@ -33,3 +33,15 @@ class PushSender(ABC):
 
     @abstractmethod
     async def aclose(self) -> None: ...
+
+
+class NativePushSender(ABC):
+    """Delivers one notification to a native app install (FCM for Android, APNs for iOS)."""
+
+    @abstractmethod
+    async def send(self, token: str, title: str, body: str, url: str, tag: str) -> PushResult:
+        """Deliver to a device token; never raises. ``url`` is an app path, ``tag`` collapses
+        repeats of the same notification."""
+
+    @abstractmethod
+    async def aclose(self) -> None: ...
