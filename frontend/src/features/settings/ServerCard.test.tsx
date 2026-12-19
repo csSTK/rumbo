@@ -9,6 +9,7 @@ const clearServerUrl = vi.hoisted(() => vi.fn(async () => void order.push('clear
 const wipe = vi.hoisted(() => vi.fn(async () => void order.push('wipe')))
 
 vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl }))
+vi.mock('../../shared/native/pushNotifications', () => ({ signOutNativePush: async () => undefined }))
 vi.mock('../../shared/offline/wipe', () => ({ wipeLocalData: wipe }))
 vi.mock('../../shared/offline/instance', () => ({ syncEngine: { syncNow: async () => undefined } }))
 

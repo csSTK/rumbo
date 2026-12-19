@@ -96,6 +96,8 @@
     "iosInstall": "Sur iPhone et iPad, le push ne fonctionne que dans l’app installée. Ajoute Rumbo à ton écran d’accueil, ouvre-la de là et active cette option.",
     "notConfigured": "Le push n’est pas configuré sur ce serveur. La liste dans l’app fonctionne toujours.",
     "denied": "Les notifications sont bloquées dans les réglages de ton navigateur. Autorise-les pour Rumbo là-bas, puis reviens activer cette option.",
+    "deniedNative": "Les notifications sont bloquées pour Rumbo. Ouvre les réglages système de ton téléphone, autorise les notifications de Rumbo, puis reviens activer cette option.",
+    "notConfiguredNative": "Ce serveur n’est pas configuré pour envoyer des notifications push à ce téléphone. La liste dans l’app fonctionne toujours.",
     "offline": "Tu es hors ligne. Activer ou désactiver les notifications nécessite une connexion.",
     "enableError": "Impossible d’activer les notifications. Réessaie.",
     "disableError": "Impossible de désactiver les notifications. Réessaie.",

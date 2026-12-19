@@ -71,6 +71,7 @@ SECRETS = [
     "IOS_CERTIFICATE_PASSWORD",
     "IOS_PROVISIONING_PROFILE_BASE64",
     "IOS_TEAM_ID",
+    "GOOGLE_SERVICES_JSON_BASE64",
 ]
 
 
@@ -313,3 +314,53 @@ def test_ios_signing_paths_are_set_first_from_runner_temp(native: dict[str, Any]
         ("CERT_PATH", "rumbo-cert.p12"),
     ):
         assert f'echo "{var}=$RUNNER_TEMP/{name}" >> "$GITHUB_ENV"' in first["run"]
+
+
+def test_google_services_json_is_written_only_when_the_secret_is_set(
+    native: dict[str, Any],
+) -> None:
+    steps = [
+        s for s in native["jobs"]["android"]["steps"] if "google-services.json" in s.get("run", "")
+    ]
+    assert len(steps) == 1
+    step = steps[0]
+    assert step["env"] == {
+        "GOOGLE_SERVICES_JSON_BASE64": "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}"
+    }
+    script = step["run"]
+    assert re.search(r'if \[ -n "\$GOOGLE_SERVICES_JSON_BASE64" \]', script)
+    assert script.index("if [") < script.index("base64 --decode")
+    assert "android/app/google-services.json" in script
+    names = [s.get("name") for s in native["jobs"]["android"]["steps"]]
+    sync = next(
+        i
+        for i, s in enumerate(native["jobs"]["android"]["steps"])
+        if s.get("run") == "pnpm exec cap sync android"
+    )
+    build = next(
+        i
+        for i, s in enumerate(native["jobs"]["android"]["steps"])
+        if s.get("name") == "Build debug APK"
+    )
+    assert sync < names.index(step["name"]) < build
+
+
+def test_ios_builds_select_the_push_entitlements_only_when_the_variable_is_set(
+    native: dict[str, Any],
+) -> None:
+    job = native["jobs"]["ios"]
+    assert job["env"]["RUMBO_IOS_APS_ENVIRONMENT"] == "${{ vars.RUMBO_IOS_APS_ENVIRONMENT }}"
+    builds = [
+        s
+        for s in job["steps"]
+        if "xcodebuild archive" in s.get("run", "") or "xcodebuild build" in s.get("run", "")
+    ]
+    assert len(builds) == 2
+    for step in builds:
+        run = step["run"]
+        assert (
+            "${RUMBO_IOS_APS_ENVIRONMENT:+CODE_SIGN_ENTITLEMENTS=App/AppPush.entitlements}" in run
+        )
+        assert 'RUMBO_IOS_APS_ENVIRONMENT="${RUMBO_IOS_APS_ENVIRONMENT:-}"' in run
+        # The push entitlements are never selected unconditionally.
+        assert run.count("AppPush.entitlements") == 1

@@ -12,16 +12,22 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.auth.models import User
+from rumbo.auth.models import Session, User
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.push.hosts import is_known_push_endpoint
 from rumbo.notifications.models import (
     PUSH_KIND_GROUPS,
+    NativePushSubscription,
     Notification,
     PushMute,
     PushSubscription,
 )
-from rumbo.notifications.schemas import PushPreference, PushPreferencesUpdate, PushSubscriptionIn
+from rumbo.notifications.schemas import (
+    NativeSubscriptionIn,
+    PushPreference,
+    PushPreferencesUpdate,
+    PushSubscriptionIn,
+)
 
 MAX_SUBSCRIPTIONS = 10
 MAX_ENDPOINT = 2048
@@ -32,6 +38,15 @@ class PushNotConfigured(CodedHTTPException):
 
     def __init__(self) -> None:
         super().__init__(503, "push_not_configured", "Push notifications are not set up")
+
+
+class NativePushNotConfigured(CodedHTTPException):
+    """503 native_push_not_configured: the host has no credentials for that platform."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503, "native_push_not_configured", "Push notifications for this app are not set up"
+        )
 
 
 def create_notification(
@@ -189,3 +204,69 @@ async def update_push_preferences(
         )
     await session.commit()
     return await get_push_preferences(session, user)
+
+
+async def register_native(
+    session: AsyncSession, user: User, login: Session, body: NativeSubscriptionIn
+) -> NativePushSubscription:
+    """Upsert by token. A token that belongs to another user or session (same device, new
+    login) moves to this user and session. At most MAX_SUBSCRIPTIONS native devices per user:
+    the oldest are deleted to make room. The token is never logged."""
+    now = func.now()
+    await session.execute(
+        pg_insert(NativePushSubscription)
+        .values(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            session_id=login.id,
+            platform=body.platform,
+            token=body.token,
+        )
+        .on_conflict_do_update(
+            index_elements=[NativePushSubscription.token],
+            set_={
+                "user_id": user.id,
+                "session_id": login.id,
+                "platform": body.platform,
+                "updated_at": now,
+            },
+        )
+    )
+    sub = await session.scalar(
+        select(NativePushSubscription)
+        .where(NativePushSubscription.token == body.token)
+        .execution_options(populate_existing=True)
+    )
+    if sub is None:  # pragma: no cover - the upsert above guarantees the row
+        raise RuntimeError("native subscription vanished")
+    others = list(
+        (
+            await session.scalars(
+                select(NativePushSubscription.id)
+                .where(
+                    NativePushSubscription.user_id == user.id, NativePushSubscription.id != sub.id
+                )
+                .order_by(
+                    NativePushSubscription.created_at.desc(), NativePushSubscription.id.desc()
+                )
+                .offset(MAX_SUBSCRIPTIONS - 1)
+            )
+        ).all()
+    )
+    if others:
+        await session.execute(
+            delete(NativePushSubscription).where(NativePushSubscription.id.in_(others))
+        )
+    await session.commit()
+    await session.refresh(sub)
+    return sub
+
+
+async def unregister_native(session: AsyncSession, user: User, token: str) -> None:
+    """Idempotent; only ever removes the caller's own row."""
+    await session.execute(
+        delete(NativePushSubscription).where(
+            NativePushSubscription.user_id == user.id, NativePushSubscription.token == token
+        )
+    )
+    await session.commit()

@@ -31,7 +31,11 @@ async def test_requires_session(client) -> None:  # type: ignore[no-untyped-def]
 async def test_public_key_configured(make_actor, settings) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     body = (await a.get("/api/push/public-key")).json()
-    assert body == {"configured": True, "public_key": settings.vapid_public_key}
+    assert body == {
+        "configured": True,
+        "public_key": settings.vapid_public_key,
+        "native": {"android": False, "ios": False},
+    }
 
 
 async def test_not_configured_blocks_subscribe(make_actor, settings) -> None:  # type: ignore[no-untyped-def]
@@ -41,6 +45,7 @@ async def test_not_configured_blocks_subscribe(make_actor, settings) -> None:  #
     assert (await a.get("/api/push/public-key")).json() == {
         "configured": False,
         "public_key": None,
+        "native": {"android": False, "ios": False},
     }
     r = await a.post("/api/push/subscriptions", sub())
     assert r.status_code == 503

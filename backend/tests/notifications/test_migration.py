@@ -2,9 +2,11 @@
 import asyncio
 import uuid
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
 from tests.helpers.migrations import BACKEND_DIR, _run, _tables
 
@@ -130,3 +132,76 @@ def test_member_joined_kind_migration_upgrades_and_downgrades(database_url: str)
     )
     command.downgrade(config, "0070")
     assert asyncio.run(_run(url, "SELECT kind FROM notifications")) == ["trip_invite"]
+
+
+def test_native_push_subscriptions_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "head")
+    assert "native_push_subscriptions" in _tables(url)
+    found = _constraints(url)
+    assert {
+        "uq_native_push_subscriptions_token",
+        "ck_native_push_subscriptions_platform",
+        "fk_native_push_subscriptions_user_id_users",
+        "fk_native_push_subscriptions_session_id_sessions",
+    } <= found, sorted(found)
+
+    uid, sid = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            f"INSERT INTO users (id, email, inbox_token) VALUES ('{uid}', 'm@example.com', 'tok')",
+        )
+    )
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO sessions (id, user_id, session_hash, expires_at) "
+            f"VALUES ('{sid}', '{uid}', 'h', now() + interval '1 day')",
+        )
+    )
+
+    def insert(token: str, platform: str = "android") -> None:
+        asyncio.run(
+            _run(
+                url,
+                "INSERT INTO native_push_subscriptions (id, user_id, session_id, platform, token)"
+                f" VALUES ('{uuid.uuid4()}', '{uid}', '{sid}', '{platform}', '{token}')",
+            )
+        )
+
+    def count() -> int:
+        return int(asyncio.run(_run(url, "SELECT count(*) FROM native_push_subscriptions"))[0])
+
+    insert("t1")
+    for bad in (lambda: insert("t1"), lambda: insert("t2", "web")):
+        with pytest.raises(IntegrityError):
+            bad()
+    assert count() == 1
+    asyncio.run(_run(url, f"DELETE FROM sessions WHERE id = '{sid}'"))
+    assert count() == 0  # session cascade
+
+    sid2 = uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO sessions (id, user_id, session_hash, expires_at) "
+            f"VALUES ('{sid2}', '{uid}', 'h2', now() + interval '1 day')",
+        )
+    )
+    sid = sid2
+    insert("t3")
+    assert count() == 1
+    asyncio.run(_run(url, f"DELETE FROM users WHERE id = '{uid}'"))
+    assert count() == 0  # user cascade
+
+    command.downgrade(config, "0079")
+    assert "native_push_subscriptions" not in _tables(url)
+    command.upgrade(config, "head")
+    assert "native_push_subscriptions" in _tables(url)

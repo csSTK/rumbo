@@ -8,6 +8,8 @@ import * as api from './api'
 import { SignOutButton } from './SignOutButton'
 
 const syncNow = vi.hoisted(() => vi.fn(async () => 'ok'))
+const signOutNativePush = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('../../shared/native/pushNotifications', () => ({ signOutNativePush }))
 vi.mock('../../shared/offline/instance', () => ({ syncEngine: { syncNow } }))
 
 async function addPending(n: number) {
@@ -45,6 +47,14 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('SignOutButton', () => {
+  it('unregisters native push before the session ends', async () => {
+    const { logout, onSignedOut } = setup()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
+    expect(signOutNativePush).toHaveBeenCalledOnce()
+    expect(signOutNativePush.mock.invocationCallOrder[0]).toBeLessThan(logout.mock.invocationCallOrder[0])
+  })
+
   it('forgets a pending login code so the next sign-in starts at the email form', async () => {
     sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
     const { onSignedOut } = setup()

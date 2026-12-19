@@ -4,14 +4,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.auth.models import User
-from rumbo.common.auth import current_user
+from rumbo.auth.models import Session, User
+from rumbo.common.auth import current_session, current_user
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
+from rumbo.integrations.push import get_native_senders
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.notifications import service
 from rumbo.notifications.schemas import (
+    NativeConfigured,
+    NativeSubscriptionDelete,
+    NativeSubscriptionIn,
+    NativeSubscriptionOut,
     NotificationOut,
     NotificationPage,
     PushPreferences,
@@ -27,6 +32,7 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 Db = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(current_user)]
+CurrentSession = Annotated[Session, Depends(current_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 _SUBSCRIBE_LIMIT = 20
 _SUBSCRIBE_WINDOW_SECONDS = 3600.0
@@ -55,10 +61,21 @@ async def _public_key(settings: Settings) -> str | None:
         await sender.aclose()
 
 
+async def _native_configured(settings: Settings) -> NativeConfigured:
+    senders = get_native_senders(settings)
+    try:
+        return NativeConfigured(android="android" in senders, ios="ios" in senders)
+    finally:
+        for sender in senders.values():
+            await sender.aclose()
+
+
 @push_router.get("/public-key")
 async def public_key(_: CurrentUser, settings: AppSettings) -> PushPublicKey:
     key = await _public_key(settings)
-    return PushPublicKey(configured=key is not None, public_key=key)
+    return PushPublicKey(
+        configured=key is not None, public_key=key, native=await _native_configured(settings)
+    )
 
 
 @push_router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
@@ -80,6 +97,28 @@ async def subscribe(
 @push_router.delete("/subscriptions", status_code=status.HTTP_204_NO_CONTENT)
 async def unsubscribe(body: PushSubscriptionDelete, user: CurrentUser, db: Db) -> Response:
     await service.unsubscribe(db, user, body.endpoint)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@push_router.post("/native-subscriptions", status_code=status.HTTP_201_CREATED)
+async def register_native(
+    body: NativeSubscriptionIn,
+    request: Request,
+    user: CurrentUser,
+    login: CurrentSession,
+    db: Db,
+    settings: AppSettings,
+) -> NativeSubscriptionOut:
+    if not getattr(await _native_configured(settings), body.platform):
+        raise service.NativePushNotConfigured()
+    _rate_limit_subscribe(request, user.id)
+    sub = await service.register_native(db, user, login, body)
+    return NativeSubscriptionOut.model_validate(sub)
+
+
+@push_router.delete("/native-subscriptions", status_code=status.HTTP_204_NO_CONTENT)
+async def unregister_native(body: NativeSubscriptionDelete, user: CurrentUser, db: Db) -> Response:
+    await service.unregister_native(db, user, body.token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

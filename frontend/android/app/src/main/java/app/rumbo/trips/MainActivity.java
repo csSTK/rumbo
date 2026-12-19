@@ -1,5 +1,7 @@
 package app.rumbo.trips;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebResourceError;
@@ -46,6 +48,20 @@ public class MainActivity extends BridgeActivity {
             bridge.setWebViewClient(new FallbackClient(bridge));
         }
         EdgeToEdge.enable(this);
+        createDefaultNotificationChannel();
+    }
+
+    /** The channel named by the FCM default_notification_channel_id meta-data; minSdk 26 always has channels. */
+    private void createDefaultNotificationChannel() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        manager.createNotificationChannel(
+            new NotificationChannel(
+                getString(R.string.default_notification_channel_id),
+                getString(R.string.default_notification_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        );
     }
 
     /** Host of the stored server when this launch is the fallback launch, else null (read by RumboShell.info()). */

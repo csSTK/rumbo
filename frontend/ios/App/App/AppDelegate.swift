@@ -6,6 +6,16 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    // Push token hand-over: SwiftUI's lifecycle still calls these on the delegate adaptor. Capacitor's
+    // @capacitor/push-notifications listens to these two names and reports the token (or the failure) to the web layer.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,

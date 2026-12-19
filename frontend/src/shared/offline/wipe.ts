@@ -3,6 +3,7 @@ import { abortTileDownloads, clearOfflineTiles } from '../../features/map/offlin
 import { stopAttachmentSync } from './attachments'
 import { db } from './db'
 import { syncEngine } from './instance'
+import { dropNativePushLocal } from '../native/pushNotifications'
 import { clearPhotoThumbs } from './photoThumbs'
 
 let pending: Promise<void> | null = null
@@ -15,6 +16,7 @@ let pending: Promise<void> | null = null
 export function wipeLocalData(): Promise<void> {
   if (pending) return pending
   const run = (async () => {
+    void dropNativePushLocal() // native app: unregister with the OS and clear the switch flag; no request (the session may be gone)
     resetUploadStore() // the previous user's file names, errors and queued uploads
     await Promise.all([syncEngine.stop(), stopAttachmentSync()])
     // A running tile download would re-create cache/index entries after the wipe.

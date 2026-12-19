@@ -274,6 +274,19 @@ class Settings(BaseSettings):
     )
     vapid_subject: str | None = Field(default=None, validation_alias="RUMBO_VAPID_SUBJECT")
 
+    # Native push for the Capacitor apps (FCM for Android, APNs for iOS). Each platform is
+    # optional and only enabled when its settings are complete; secrets never leave the server.
+    fcm_service_account_json: SecretStr | None = Field(
+        default=None, validation_alias="FCM_SERVICE_ACCOUNT_JSON"
+    )
+    apns_key_id: str | None = Field(default=None, validation_alias="APNS_KEY_ID")
+    apns_team_id: str | None = Field(default=None, validation_alias="APNS_TEAM_ID")
+    apns_key_p8: SecretStr | None = Field(default=None, validation_alias="APNS_KEY_P8")
+    apns_bundle_id: str | None = Field(default=None, validation_alias="APNS_BUNDLE_ID")
+    apns_environment: Literal["production", "sandbox"] = Field(
+        default="production", validation_alias="APNS_ENVIRONMENT"
+    )
+
     # Daily AI limits per user (UTC day). They only guard against runaway loops and abuse;
     # the user pays for their own key.
     ai_daily_limit_drafts: int = Field(default=30, ge=0, validation_alias="RUMBO_AI_LIMIT_DRAFTS")

@@ -38,6 +38,8 @@
     "iosInstall": "Auf iPhone und iPad funktioniert Push nur in der installierten App. Füge Rumbo zum Home-Bildschirm hinzu, öffne es von dort und schalte das hier ein.",
     "notConfigured": "Push ist auf diesem Server nicht eingerichtet. Die Liste in der App funktioniert trotzdem.",
     "denied": "Benachrichtigungen sind in deinen Browser-Einstellungen blockiert. Erlaube sie dort für Rumbo und schalte das dann hier ein.",
+    "deniedNative": "Benachrichtigungen sind für Rumbo blockiert. Öffne die Systemeinstellungen deines Handys, erlaube dort Benachrichtigungen für Rumbo und schalte das dann hier ein.",
+    "notConfiguredNative": "Dieser Server ist nicht dafür eingerichtet, Push-Benachrichtigungen an dieses Handy zu senden. Die Liste in der App funktioniert weiterhin.",
     "offline": "Du bist offline. Zum Ein- und Ausschalten brauchst du eine Verbindung.",
     "enableError": "Benachrichtigungen konnten nicht aktiviert werden. Versuche es erneut.",
     "disableError": "Benachrichtigungen konnten nicht deaktiviert werden. Versuche es erneut.",

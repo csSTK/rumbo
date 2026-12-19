@@ -1,10 +1,11 @@
-"""Job that sends unpushed notifications as Web Push (every 30 s).
+"""Job that sends unpushed notifications as Web Push and native push (FCM, APNs) (every 30 s).
 
 At-most-once: a push is never sent twice, even after a crash. Each notification goes through
 three steps, none of which holds a row lock while talking to the network:
 1. Claim (own short transaction): select one candidate FOR UPDATE SKIP LOCKED and set
    `pushed_at = now` as the claim; commit. Concurrent runs skip claimed rows.
-2. Send to all of the user's subscriptions, outside any transaction.
+2. Send to all of the user's web and native subscriptions, outside any transaction. A native
+   device whose platform has no configured sender is skipped (no request, not a failure).
 3. Outcome (own short transaction): GONE (404/410) deletes the subscription; at least one OK
    updates `last_success_at` and keeps `pushed_at`; all GONE counts as done; otherwise (all
    failed) `pushed_at` is reset to NULL, `push_attempts` + 1 and `next_push_at` = now +
@@ -16,7 +17,8 @@ a round where another device got the push are not retried.
 Candidates: `pushed_at IS NULL`, created within 24 h, `push_attempts < MAX_ATTEMPTS`,
 `next_push_at` null or due. A user without subscriptions, or who muted the kind's group
 (`PushMute`): the claim stands, nothing is sent and it is never retried (the in-app row stays).
-No-op without VAPID keys. The job opens its own sessions; the runner's session only holds the
+No-op when neither VAPID keys nor a native sender are configured. The job opens its own
+sessions; the runner's session only holds the
 per-job advisory lock for the whole run (one worker at a time). Push text is rendered in the
 recipient's language; the payload carries no secrets.
 """
@@ -24,6 +26,7 @@ recipient's language; the payload carries no secrets.
 import asyncio
 import logging
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -34,13 +37,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from rumbo.auth.models import User
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import get_settings
-from rumbo.integrations.push.base import PushResult, PushSender
+from rumbo.integrations.push import get_native_senders
+from rumbo.integrations.push.base import NativePushSender, PushResult, PushSender
 from rumbo.integrations.push.base import PushSubscription as SenderSubscription
 from rumbo.integrations.push.hosts import is_known_push_endpoint
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.jobs.runner import Job
 from rumbo.notifications.models import (
     PUSH_KIND_GROUPS,
+    NativePushSubscription,
     Notification,
     PushMute,
     PushSubscription,
@@ -63,6 +68,8 @@ class _Device:
     endpoint: str
     p256dh: str
     auth: str
+    platform: str | None = None  # None = a web subscription, else the native platform
+    token: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,25 +126,48 @@ async def _claim(maker: async_sessionmaker[AsyncSession], now: datetime) -> _Cla
                 select(PushSubscription).where(PushSubscription.user_id == notification.user_id)
             )
         ).all()
+        natives = (
+            await session.scalars(
+                select(NativePushSubscription).where(
+                    NativePushSubscription.user_id == notification.user_id
+                )
+            )
+        ).all()
+        devices = [_Device(s.id, s.endpoint, s.p256dh, s.auth) for s in subs]
+        devices += [_Device(n.id, "", "", "", n.platform, n.token) for n in natives]
         return _Claim(
             id=notification.id,
             kind=notification.kind,
             payload=dict(notification.payload),
             locale=locale,
             attempts=notification.push_attempts,
-            devices=[_Device(s.id, s.endpoint, s.p256dh, s.auth) for s in subs],
+            devices=devices,
         )
 
 
-async def _send_all(sender: PushSender, claim: _Claim) -> list[PushResult]:
+async def _send_all(
+    sender: PushSender | None,
+    native_senders: Mapping[str, NativePushSender],
+    claim: _Claim,
+) -> list[PushResult | None]:
+    """One result per device; None = skipped (no sender for it), neither success nor failure."""
     payload = render_push(claim.kind, claim.payload, claim.locale, tag=f"n-{claim.id}")
 
-    async def one(device: _Device) -> PushResult:
-        if not is_known_push_endpoint(device.endpoint):
-            # Saved before the allowlist existed: never POST there, drop the subscription.
-            logger.warning("push subscription of an unknown service dropped")
-            return PushResult.GONE
+    async def one(device: _Device) -> PushResult | None:
         try:
+            if device.platform is not None:
+                native = native_senders.get(device.platform)
+                if native is None:
+                    return None
+                return await native.send(
+                    device.token, payload["title"], payload["body"], payload["url"], payload["tag"]
+                )
+            if sender is None:
+                return None
+            if not is_known_push_endpoint(device.endpoint):
+                # Saved before the allowlist existed: never POST there, drop the subscription.
+                logger.warning("push subscription of an unknown service dropped")
+                return PushResult.GONE
             return await sender.send(
                 SenderSubscription(device.endpoint, device.p256dh, device.auth), payload
             )
@@ -151,21 +181,23 @@ async def _send_all(sender: PushSender, claim: _Claim) -> list[PushResult]:
 async def _record(
     maker: async_sessionmaker[AsyncSession],
     claim: _Claim,
-    results: list[PushResult],
+    results: list[PushResult | None],
     now: datetime,
 ) -> None:
-    gone = [d.id for d, r in zip(claim.devices, results, strict=True) if r is PushResult.GONE]
-    ok = [d.id for d, r in zip(claim.devices, results, strict=True) if r is PushResult.OK]
+    pairs = list(zip(claim.devices, results, strict=True))
+    gone = [d for d, r in pairs if r is PushResult.GONE]
+    ok = [d for d, r in pairs if r is PushResult.OK]
     retry = not ok and any(r is PushResult.FAILED for r in results)
     async with maker() as session, session.begin():
-        if gone:
-            await session.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
-        if ok:
-            await session.execute(
-                update(PushSubscription)
-                .where(PushSubscription.id.in_(ok))
-                .values(last_success_at=now)
-            )
+        for model, native in ((PushSubscription, False), (NativePushSubscription, True)):
+            gone_ids = [d.id for d in gone if (d.platform is not None) is native]
+            ok_ids = [d.id for d in ok if (d.platform is not None) is native]
+            if gone_ids:
+                await session.execute(delete(model).where(model.id.in_(gone_ids)))
+            if ok_ids:
+                await session.execute(
+                    update(model).where(model.id.in_(ok_ids)).values(last_success_at=now)
+                )
         if retry:
             attempts = claim.attempts + 1
             if attempts >= MAX_ATTEMPTS:
@@ -182,11 +214,16 @@ async def _record(
 
 
 async def deliver_pushes(
-    maker: async_sessionmaker[AsyncSession], now: datetime, sender: PushSender | None
+    maker: async_sessionmaker[AsyncSession],
+    now: datetime,
+    sender: PushSender | None,
+    native_senders: Mapping[str, NativePushSender] | None = None,
 ) -> int:
-    """Run one delivery pass (up to BATCH notifications) with `sender` (None = push not
-    configured). Returns the number of notifications handled."""
-    if sender is None:
+    """Run one delivery pass (up to BATCH notifications) with the Web Push `sender` and the native
+    senders per platform (None / empty = not configured). Returns the number of notifications
+    handled."""
+    native_senders = native_senders or {}
+    if sender is None and not native_senders:
         return 0
     handled = 0
     for _ in range(BATCH):
@@ -196,20 +233,27 @@ async def deliver_pushes(
         handled += 1
         if not claim.devices:
             continue
-        results = await _send_all(sender, claim)
+        results = await _send_all(sender, native_senders, claim)
         await _record(maker, claim, results, now)
     return handled
 
 
 async def run_push_delivery(session: AsyncSession, now: datetime) -> int:
     # `session` only holds the runner's advisory lock; the work uses its own short transactions.
-    sender = get_push_sender(get_settings())
-    if sender is None:
+    settings = get_settings()
+    sender = get_push_sender(settings)
+    native_senders: dict[str, NativePushSender] = {
+        k: v for k, v in get_native_senders(settings).items()
+    }
+    if sender is None and not native_senders:
         return 0
     try:
-        return await deliver_pushes(get_sessionmaker(), now, sender)
+        return await deliver_pushes(get_sessionmaker(), now, sender, native_senders)
     finally:
-        await sender.aclose()
+        if sender is not None:
+            await sender.aclose()
+        for native in native_senders.values():
+            await native.aclose()
 
 
 JOB = Job(name="push_delivery", func=run_push_delivery, interval_seconds=INTERVAL_SECONDS)
