@@ -149,7 +149,7 @@ Editors can import an itinerary from pasted text or one file (.txt, .md or a tex
 
 ## Push notifications
 
-Rumbo keeps an in-app notification list for everyone; Web Push to devices is optional. Generate a VAPID key pair once (the one-liner is in `.env.example`, run it from `backend/`) and set `RUMBO_VAPID_PUBLIC_KEY`, `RUMBO_VAPID_PRIVATE_KEY` and `RUMBO_VAPID_SUBJECT` (a `mailto:` or `https:` contact) in `.env`. The worker sends pending notifications every 30 seconds, so it must be running. Without the keys the in-app list still works and the settings switch explains that push is not set up. Keep the key pair stable: a new pair invalidates every device subscription. Push works in installed PWAs, on iOS 16.4+ only after "Add to Home Screen". Push subscriptions are only accepted for the known browser push services (FCM `fcm.googleapis.com`, Mozilla `*.push.services.mozilla.com`, Apple `*.push.apple.com`, Windows `*.notify.windows.com`; the list is `integrations/push/hosts.py`), so the server never POSTs to a host a user picked; subscriptions saved earlier for other hosts are dropped at the next delivery.
+Rumbo keeps an in-app notification list for everyone; Web Push to devices is optional. Generate a VAPID key pair once (the one-liner is in `.env.example`, run it from `backend/`) and set `RUMBO_VAPID_PUBLIC_KEY`, `RUMBO_VAPID_PRIVATE_KEY` and `RUMBO_VAPID_SUBJECT` (a `mailto:` or `https:` contact) in `.env`. The worker sends pending notifications every 30 seconds, so it must be running. Without the keys the in-app list still works and the settings switch explains that push is not set up. Keep the key pair stable: a new pair invalidates every device subscription. Push works in installed PWAs, on iOS 16.4+ only after "Add to Home Screen". The Android and iOS apps receive the same notifications through FCM and APNs when their settings are set (see Native apps > Push notifications). Push subscriptions are only accepted for the known browser push services (FCM `fcm.googleapis.com`, Mozilla `*.push.services.mozilla.com`, Apple `*.push.apple.com`, Windows `*.notify.windows.com`; the list is `integrations/push/hosts.py`), so the server never POSTs to a host a user picked; subscriptions saved earlier for other hosts are dropped at the next delivery.
 
 ## Live train status
 
@@ -224,7 +224,34 @@ The same web app also runs as an Android and an iOS app, built with [Capacitor](
 - Settings has a native-only 'Change server' row. Changing it needs a connection: it syncs pending changes, signs out, wipes the local data and returns to the server screen.
 - App data and the sign-in are not backed up or transferred (Android auto-backup and device transfer are off). On a new phone you sign in again and download your offline data again.
 
-Not in the apps: store publishing, native push notifications (Web Push stays PWA-only; the in-app notification list works), and background GPS.
+Push notifications reach the apps too (FCM on Android, APNs on iOS) when the server and the build are set up for them; see Push notifications below.
+
+Not in the apps: store publishing, silent background pushes (sync is unchanged), rich notifications, and background GPS.
+
+### Push notifications
+
+The apps get the same notifications as the PWA (reminders, train delays, invites, polls, imports to review) with the same per-kind switches. The server sends them directly to FCM (Android) and APNs (iOS); no third-party push service is involved. Native push is optional. Without the server settings below the app keeps the in-app list only, and nothing breaks.
+
+Server settings (in `.env`, see `.env.example`; each platform is on only when all its settings are set, a partial or malformed setting disables that platform with one warning in the log, and the api and the worker keep running):
+
+- `FCM_SERVICE_ACCOUNT_JSON` (Android): the Firebase service-account JSON on one line, with `project_id`, `client_email` and `private_key`.
+- `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8` and `APNS_BUNDLE_ID` (iOS): the token-based APNs key (the `.p8` PEM with its newlines written as `\n`), its key id, your Apple team id and the app's bundle id (the `RUMBO_APP_ID` of the iOS build).
+- `APNS_ENVIRONMENT` (iOS): `production` (default) or `sandbox`. Use the value that matches how the iOS build is signed. A wrong value shows as APNs `BadDeviceToken`: those sends count as failed, the device token is kept, and a warning is logged.
+
+Build settings, read at build time:
+
+- Android: put the Firebase `google-services.json` in `frontend/android/app/` before you build. The file is git-ignored and never committed. The Google services plugin is applied only when the file exists and is not empty, so the APK builds without it, just without push. CI writes it from the optional repository secret `GOOGLE_SERVICES_JSON_BASE64` (the base64 of the file), read by `native.yml` and forwarded by `release.yml`.
+- iOS: `App/App.entitlements` has no push entitlement. The push entitlement is in `App/AppPush.entitlements` (`aps-environment` from `RUMBO_IOS_APS_ENVIRONMENT`). A local build selects it with `CODE_SIGN_ENTITLEMENTS=App/AppPush.entitlements RUMBO_IOS_APS_ENVIRONMENT=development` (or `production`) and needs a provisioning profile with Push Notifications. `native.yml` selects it the same way only when the repository variable `RUMBO_IOS_APS_ENVIRONMENT` is set to `development` or `production`.
+
+The app asks for permission when you turn on the device switch in Settings > Notifications and registers the device then; turning the switch off unregisters it. Tokens are removed on sign-out, on the 401 wipe and when the provider reports them as gone. Deep links open only same-app paths, so a tap opens the trip, day or booking the notification points at.
+
+Manual checks: CI has no emulator or device, so run these by hand on an Android emulator (with a `google-services.json` build) and on an iOS device (with a signed build using `CODE_SIGN_ENTITLEMENTS` as above):
+
+1. Install the build, sign in, turn on the device switch in Settings and allow notifications.
+2. Trigger a reminder (for example a flight check-in, 24 hours before departure), a train-delay alert, and a trip invite sent from a second account.
+3. Each one arrives as a system notification with the text in your language.
+4. Tap it with the app in the background and again after a kill: the app opens the trip, day or booking it points at.
+5. Turn that kind's switch off in Settings and trigger it again: no push arrives, and the in-app list still shows it.
 
 ### Build your own
 
@@ -272,7 +299,7 @@ On the command line, pass `RUMBO_APP_ID` the same way as `RUMBO_APP_LINK_HOST` (
 - `rumbo-android-debug-apk`: `app-debug.apk`.
 - `rumbo-ios-build`: a development-signed `.ipa` when the iOS signing secrets are set, otherwise `Rumbo-simulator.app.zip`, an unsigned simulator build.
 
-Without the Android keystore secrets the APK carries the debug key. The workflow reads these repository variables: `RUMBO_APP_ID`, `RUMBO_APP_LINK_HOST`, `RUMBO_IOS_SERVER_DOMAINS` and `RUMBO_IOS_APPLINK_DOMAINS`. Signing material comes from these secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and `IOS_TEAM_ID`. The iOS build is signed only when all four iOS secrets are set.
+Without the Android keystore secrets the APK carries the debug key. The workflow reads these repository variables: `RUMBO_APP_ID`, `RUMBO_APP_LINK_HOST`, `RUMBO_IOS_SERVER_DOMAINS`, `RUMBO_IOS_APPLINK_DOMAINS` and `RUMBO_IOS_APS_ENVIRONMENT` (optional: `development` or `production` adds push to the iOS build, see Push notifications). Signing material comes from these secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and `IOS_TEAM_ID`. The iOS build is signed only when all four iOS secrets are set. The optional secret `GOOGLE_SERVICES_JSON_BASE64` (the base64 of the Firebase `google-services.json`) adds FCM push to the APK.
 
 The debug APK is downloadable by anyone with read access to the repository. The Android keystore must therefore be a development or test key, never the Play Store upload or release key.
 
@@ -301,7 +328,7 @@ Background sync:
 4. iOS: enable Background App Refresh for the app and run it from Xcode, then choose Debug > Simulate Background Fetch.
 5. The change reaches the server. Background sync stops when the app is swiped away or force-stopped, on both platforms, so open the app again before relying on it; iOS also throttles the wakes.
 
-Out of scope: store publishing, native push notifications, and background GPS tracking.
+Out of scope: store publishing, silent background pushes, and background GPS tracking. Push has its own manual checks above.
 
 ## Production deployment
 
@@ -391,6 +418,7 @@ Copying the example keeps the development values active. Before going live, edit
 | `RUMBO_SIGNUP_ALLOWED_EMAILS` | empty (open signup) | on a public instance a comma list of emails and `@domain` entries that may create an account; existing users and pending trip invites always work. An account is created when the login link is used, not when it is requested; `RUMBO_MAGIC_LINK_HOURLY_LIMIT` (default 300) caps login mails per hour for the whole instance |
 | `RUMBO_SESSION_MAX_DAYS` | unset (90) | days after which a session ends however often it is used; a person can end all their sessions with Settings > Sign out on all devices |
 | `RUMBO_VAPID_*` | empty | only if you want Web Push: generate the key pair as described in `.env.example`, and keep it stable |
+| `FCM_SERVICE_ACCOUNT_JSON`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8`, `APNS_BUNDLE_ID`, `APNS_ENVIRONMENT` | empty (`APNS_ENVIRONMENT` `production`) | only if the Capacitor apps should get native push: each platform needs all its settings, see Native apps > Push notifications |
 
 Also set the optional API keys you want (`MAPTILER_KEY`, `ORS_KEY`, the train status keys). `ORS_URL` is the OpenRouteService base URL and defaults to the HeiGIT hosted service (`https://api.heigit.org/openrouteservice`); set it only for your own ORS instance. Also set the IMAP settings if you want booking import. The shared upstream quotas are protected by instance-wide daily caps (`GEOCODING_DAILY_LIMIT` 3000, `ROUTING_DAILY_LIMIT` 2000, `ROUTING_MATRIX_DAILY_LIMIT` 500, `POI_DAILY_LIMIT` 5000 requests per 24 h, in memory and per process, so a restart or the worker process starts a fresh window). The defaults match the free tiers; raise them for a paid plan or your own ORS/Overpass. Over a cap the app shows a clear message and the travel-time matrix falls back to straight-line distance.
 
