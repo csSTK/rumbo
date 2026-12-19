@@ -9,7 +9,7 @@ import './native.css'
  * First-run screen of the app shell, shown on the bundled origin instead of the router: asks for the address of
  * the Rumbo server, checks it and only then stores it and restarts the WebView on it.
  */
-export function ServerSetupPage() {
+export function ServerSetupPage({ onCancel }: { onCancel?: () => void } = {}) {
   const { t } = useTranslation('native')
   const [value, setValue] = useState('')
   const [error, setError] = useState<ServerError | 'save' | null>(null)
@@ -78,6 +78,11 @@ export function ServerSetupPage() {
         <button type="submit" className="server-setup__button" disabled={busy}>
           {busy ? t('setup.checking') : t('setup.connect')}
         </button>
+        {onCancel && (
+          <button type="button" className="server-setup__button server-setup__button--quiet" disabled={busy} onClick={onCancel}>
+            {t('setup.back')}
+          </button>
+        )}
       </form>
     </main>
   )
