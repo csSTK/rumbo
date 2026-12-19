@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "pnpm@11.29.0",
+  "packageManager": "pnpm@11.29.1",
   "engines": {
     "node": ">=20.19"
   },
@@ -31,7 +31,7 @@
     "@transistorsoft/capacitor-background-fetch": "8.2.0",
     "dexie": "^4.4.7",
     "i18next": "^27.2.11",
-    "lucide-react": "1.89.0",
+    "lucide-react": "1.93.0",
     "maplibre-gl": "^6.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
