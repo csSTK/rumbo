@@ -25,6 +25,8 @@ on:
         required: false
       IOS_TEAM_ID:
         required: false
+      GOOGLE_SERVICES_JSON_BASE64:
+        required: false
 
 permissions:
   contents: read
@@ -61,6 +63,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec cap sync android
+
+      # Firebase config for FCM push. Optional: without the secret the APK builds without it and cannot
+      # receive push. The file is git-ignored and only lives in the runner's workspace.
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          fi
       - name: Build debug APK
         working-directory: frontend/android
         run: ./gradlew assembleDebug
@@ -122,6 +134,8 @@ jobs:
       RUMBO_APP_ID: ${{ vars.RUMBO_APP_ID || 'app.rumbo.trips' }}
       RUMBO_IOS_SERVER_DOMAINS: ${{ vars.RUMBO_IOS_SERVER_DOMAINS }}
       RUMBO_IOS_APPLINK_DOMAINS: ${{ vars.RUMBO_IOS_APPLINK_DOMAINS }}
+      # Optional: development or production selects App/AppPush.entitlements (adds aps-environment); empty = App.entitlements without it.
+      RUMBO_IOS_APS_ENVIRONMENT: ${{ vars.RUMBO_IOS_APS_ENVIRONMENT }}
     steps:
       # The runner context is not available in job-level env, so the signing paths are set here for
       # every later step (including the always() cleanup). This step runs before checkout, so it
@@ -207,7 +221,9 @@ jobs:
             RUMBO_IOS_TEAM_ID="$TEAM_ID" \
             RUMBO_IOS_PROFILE_SPECIFIER="$PROFILE_NAME" \
             RUMBO_IOS_SERVER_DOMAINS="${RUMBO_IOS_SERVER_DOMAINS:-}" \
-            RUMBO_IOS_APPLINK_DOMAINS="${RUMBO_IOS_APPLINK_DOMAINS:-rumbo.invalid}"
+            RUMBO_IOS_APPLINK_DOMAINS="${RUMBO_IOS_APPLINK_DOMAINS:-rumbo.invalid}" \
+            ${RUMBO_IOS_APS_ENVIRONMENT:+CODE_SIGN_ENTITLEMENTS=App/AppPush.entitlements} \
+            RUMBO_IOS_APS_ENVIRONMENT="${RUMBO_IOS_APS_ENVIRONMENT:-}"
 
       - name: Export development-signed IPA
         if: steps.signing.outputs.signed == 'true'
@@ -250,7 +266,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             RUMBO_APP_ID="$RUMBO_APP_ID" \
             RUMBO_IOS_SERVER_DOMAINS="${RUMBO_IOS_SERVER_DOMAINS:-}" \
-            RUMBO_IOS_APPLINK_DOMAINS="${RUMBO_IOS_APPLINK_DOMAINS:-rumbo.invalid}"
+            RUMBO_IOS_APPLINK_DOMAINS="${RUMBO_IOS_APPLINK_DOMAINS:-rumbo.invalid}" \
+            ${RUMBO_IOS_APS_ENVIRONMENT:+CODE_SIGN_ENTITLEMENTS=App/AppPush.entitlements} \
+            RUMBO_IOS_APS_ENVIRONMENT="${RUMBO_IOS_APS_ENVIRONMENT:-}"
           mkdir -p "$GITHUB_WORKSPACE/native-out"
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app" \

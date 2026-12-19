@@ -4,4 +4,6 @@
     <string name="title_activity_main">Rumbo</string>
     <string name="package_name">app.rumbo.trips</string>
     <string name="custom_url_scheme">app.rumbo.trips</string>
+    <string name="default_notification_channel_id">rumbo_default</string>
+    <string name="default_notification_channel_name">Rumbo</string>
 </resources>
