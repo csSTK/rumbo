@@ -316,18 +316,32 @@ def test_ios_signing_paths_are_set_first_from_runner_temp(native: dict[str, Any]
         assert f'echo "{var}=$RUNNER_TEMP/{name}" >> "$GITHUB_ENV"' in first["run"]
 
 
-def test_google_services_json_is_written_only_when_the_secret_is_set(native: dict[str, Any]) -> None:
-    steps = [s for s in native["jobs"]["android"]["steps"] if "google-services.json" in s.get("run", "")]
+def test_google_services_json_is_written_only_when_the_secret_is_set(
+    native: dict[str, Any],
+) -> None:
+    steps = [
+        s for s in native["jobs"]["android"]["steps"] if "google-services.json" in s.get("run", "")
+    ]
     assert len(steps) == 1
     step = steps[0]
-    assert step["env"] == {"GOOGLE_SERVICES_JSON_BASE64": "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}"}
+    assert step["env"] == {
+        "GOOGLE_SERVICES_JSON_BASE64": "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}"
+    }
     script = step["run"]
     assert re.search(r'if \[ -n "\$GOOGLE_SERVICES_JSON_BASE64" \]', script)
     assert script.index("if [") < script.index("base64 --decode")
     assert "android/app/google-services.json" in script
     names = [s.get("name") for s in native["jobs"]["android"]["steps"]]
-    sync = next(i for i, s in enumerate(native["jobs"]["android"]["steps"]) if s.get("run") == "pnpm exec cap sync android")
-    build = next(i for i, s in enumerate(native["jobs"]["android"]["steps"]) if s.get("name") == "Build debug APK")
+    sync = next(
+        i
+        for i, s in enumerate(native["jobs"]["android"]["steps"])
+        if s.get("run") == "pnpm exec cap sync android"
+    )
+    build = next(
+        i
+        for i, s in enumerate(native["jobs"]["android"]["steps"])
+        if s.get("name") == "Build debug APK"
+    )
     assert sync < names.index(step["name"]) < build
 
 
