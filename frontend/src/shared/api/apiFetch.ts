@@ -72,7 +72,7 @@ function requestHeaders(init: RequestInit): Headers {
  */
 function referrerOptions(): RequestInit {
   const { pathname } = window.location
-  return /^\/(shared|join)\//i.test(pathname)
+  return /^\/+(shared|join)\//i.test(pathname)
     ? { referrerPolicy: 'no-referrer' }
     : {}
 }

@@ -123,6 +123,8 @@ describe('nginx security headers', () => {
     expect(policy('/join/abc123?x=1')).toBe('no-referrer')
     expect(policy('/Shared/abc123')).toBe('no-referrer')
     expect(policy('/JOIN/abc123')).toBe('no-referrer')
+    expect(policy('//shared/abc123')).toBe('no-referrer')
+    expect(policy('///JOIN/abc123?x=1')).toBe('no-referrer')
     expect(policy('/trips/1')).toBe('strict-origin-when-cross-origin')
     expect(policy('/api/shared/abc123')).toBe('strict-origin-when-cross-origin')
     expect(policy('/api/join/abc123')).toBe('strict-origin-when-cross-origin')

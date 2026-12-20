@@ -13,7 +13,7 @@ export function applyNoReferrer(): void {
   document.head.appendChild(meta)
 }
 
-const TOKEN_PATH = /^\/(shared|join)\//i
+const TOKEN_PATH = /^\/+(shared|join)\//i
 let currentPathname: () => string = () => window.location.pathname
 
 /** The router tells where it is going, so leaving one token page for another keeps the tag. */

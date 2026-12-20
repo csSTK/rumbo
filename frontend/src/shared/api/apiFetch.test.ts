@@ -34,8 +34,8 @@ describe('apiFetch referrer on the public share page', () => {
     expect(fn.mock.calls[1]![1]?.referrerPolicy).toBe('no-referrer')
   })
 
-  it.each(['/Shared/tok', '/JOIN/tok'])('sends no referrer from %s (the router matches case-insensitively)', async (path) => {
-    window.history.replaceState(null, '', path)
+  it.each(['/Shared/tok', '/JOIN/tok', '//shared/tok', '///JOIN/tok'])('sends no referrer from %s (the router matches case-insensitively)', async (path) => {
+    window.history.replaceState(null, '', `${window.location.origin}${path}`)
     const fn = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(Response.json({})))
     vi.stubGlobal('fetch', fn)
     await apiFetch('/auth/me')
