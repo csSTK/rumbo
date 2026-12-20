@@ -311,10 +311,20 @@ async def verify_code(
     return None
 
 
-async def create_session(db: AsyncSession, user: User) -> str:
-    """Returns the session cookie value (the CSRF token is derived from it)."""
+async def create_session(db: AsyncSession, user: User, replaces: str | None = None) -> str:
+    """Returns the session cookie value (the CSRF token is derived from it). `replaces` is the
+    session cookie value the signing-in request itself presented: the live session it names ends
+    in the same transaction (its push subscriptions go by cascade), so a device used by someone
+    else no longer receives the previous account's notifications. Looked up by hash only, like
+    `current_session`; an unknown, expired or empty value changes nothing."""
     token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
+    if replaces:
+        await db.execute(
+            delete(Session).where(
+                Session.session_hash == hash_token(replaces), Session.expires_at > now
+            )
+        )
     db.add(
         Session(
             user_id=user.id,
@@ -349,7 +359,7 @@ async def update_settings(db: AsyncSession, user: User, changes: dict[str, Any])
     return user
 
 
-async def dev_login(db: AsyncSession, email: str) -> str:
+async def dev_login(db: AsyncSession, email: str, replaces: str | None = None) -> str:
     """Dev only: find or create the user and open a session, skipping the magic link."""
     user = await get_or_create_user(db, email)
-    return await create_session(db, user)
+    return await create_session(db, user, replaces)

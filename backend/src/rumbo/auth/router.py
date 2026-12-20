@@ -18,6 +18,7 @@ from rumbo.auth.schemas import (
     VerifyRequest,
 )
 from rumbo.common.auth import (
+    SESSION_COOKIE,
     clear_session_cookies,
     current_session,
     current_user,
@@ -145,7 +146,7 @@ async def confirm_link(
             code=result.code, device_hint=result.device_hint, requested_at=result.requested_at
         )
         return JSONResponse(out.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
-    session_token = await service.create_session(db, result)
+    session_token = await service.create_session(db, result, request.cookies.get(SESSION_COOKIE))
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
     _clear_nonce(response, settings)
@@ -184,7 +185,7 @@ async def sign_in_with_code(
         raise CodedHTTPException(
             status.HTTP_400_BAD_REQUEST, "invalid_code", "This code is invalid or expired"
         )
-    session_token = await service.create_session(db, user)
+    session_token = await service.create_session(db, user, request.cookies.get(SESSION_COOKIE))
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
     _clear_nonce(response, settings)
@@ -213,10 +214,11 @@ def require_dev_login(settings: Annotated[Settings, Depends(get_settings)]) -> N
 )
 async def dev_login(
     body: LinkRequest,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
-    session_token = await service.dev_login(db, body.email)
+    session_token = await service.dev_login(db, body.email, request.cookies.get(SESSION_COOKIE))
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
     return response
