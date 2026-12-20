@@ -49,6 +49,18 @@ const loaded = {
 }
 
 describe('ChatSheet polish', () => {
+  it('shows a neutral route phrase while a route leg is checked, without driving wording', async () => {
+    const live = liveStream()
+    stubApi({ ...loaded, 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('how far?')
+    live.push('tool', { id: 't1', name: 'get_route_leg', status: 'running' })
+    expect(await screen.findByText('Checking the route…')).toBeInTheDocument()
+    expect(screen.queryByText(/drive/i)).not.toBeInTheDocument()
+    live.push('done', { message_id: 'a1', limit_reached: false })
+    live.close()
+  })
+
   it('shows a friendly phrase for a running tool, never its name', async () => {
     const live = liveStream()
     stubApi({ ...loaded, 'POST /api/chat-sessions/s1/messages': () => live.response })
