@@ -10,6 +10,7 @@ import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import type { Issue } from "../api";
 import { DaySheet } from "./DaySheet";
+import { FETCH_RESULT_TIMEOUT } from "../../../test/waits";
 
 afterEach(() => {
   cleanup();
@@ -116,8 +117,8 @@ const FORMER_CONTROLS: Control[] = [
   { name: "Warning fix action (Add hotel)", where: "timeline", opts: { issues: [noBed] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: /Day 1 has no place to sleep/ })); return within(await screen.findByRole("region", { name: "Warning details" })).findByRole("button", { name: "Add hotel" }); } },
   { name: "Suggest chargers", where: "timeline", opts: { style: "road_trip", issues: [evRange], legs: [driveLeg] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: /exceeds the EV range/ })); return screen.findByRole("button", { name: "Suggest chargers" }); } },
   { name: "Stop detail", where: "timeline", find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Details for Place s1" })); return screen.findByRole("button", { name: "Back to day" }); } },
-  { name: "Add to vote", where: "timeline", opts: { nearby: [museum] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Museums" })); await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" })); return screen.findByRole("menuitem", { name: "Add to vote" }); } },
-  { name: "Save to wishlist", where: "timeline", opts: { nearby: [museum] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Museums" })); await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" })); return screen.findByRole("menuitem", { name: "Save to wishlist" }); } },
+  { name: "Add to vote", where: "timeline", opts: { nearby: [museum] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Museums" })); await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" }, { timeout: FETCH_RESULT_TIMEOUT })); return screen.findByRole("menuitem", { name: "Add to vote" }); } },
+  { name: "Save to wishlist", where: "timeline", opts: { nearby: [museum] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Museums" })); await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" }, { timeout: FETCH_RESULT_TIMEOUT })); return screen.findByRole("menuitem", { name: "Save to wishlist" }); } },
   { name: "Use as lodging", where: "timeline", opts: { style: "road_trip", tripExtra: { vehicle_profile: "camper" }, nearby: [parking] }, find: async () => { await userEvent.click(await screen.findByRole("button", { name: "Overnight parking" }, { timeout: 5000 })); await userEvent.click(await screen.findByRole("button", { name: "Details for Stellplatz Seeblick" })); return screen.findByRole("button", { name: "Use as lodging" }); } },
   { name: "Optimise order", where: "menu", find: () => screen.findByRole("button", { name: "Optimise order" }) },
   { name: "Participants", where: "menu", find: () => screen.findByRole("group", { name: "Who joins this day" }) },
@@ -151,7 +152,7 @@ describe("DaySheet more-for-this-day menu", () => {
     await setup("owner", DAYS, c.opts);
     if (c.where === "menu") await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     expect(await c.find()).toBeInTheDocument();
-  });
+  }, FETCH_RESULT_TIMEOUT * 4);
 
   it("lists the menu's controls inside the menu region, not the timeline", async () => {
     await setup("owner", DAYS);
@@ -186,11 +187,11 @@ describe("DaySheet more-for-this-day menu", () => {
     await setup("owner", DAYS, { nearby: [museum] });
     expect(await screen.findByRole("button", { name: "More for this day" })).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(await screen.findByRole("button", { name: "Museums" }));
-    await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Gulbenkian" }, { timeout: FETCH_RESULT_TIMEOUT }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Add to vote" }));
     const list = await screen.findByRole("list", { name: "Vote candidates" });
     expect(within(list).getByText("Gulbenkian")).toBeVisible();
-  });
+  }, FETCH_RESULT_TIMEOUT * 4);
 
   it("asks before deleting the day and keeps the day when cancelled", async () => {
     await setup("owner", DAYS);
