@@ -428,6 +428,7 @@
     "charger": "Charger nearby",
     "apply": "Split the drive",
     "cancel": "Cancel",
+    "retry": "Try again",
     "done": "Drive split into several days.",
     "undo": "Undo",
     "category": {
@@ -443,7 +444,7 @@
       "no_route": "The route of this day is not computed yet. Try again in a moment.",
       "too_many_nights": "This drive would need too many nights to split here.",
       "not_road_trip": "Splitting a drive is only for road trips.",
-      "rate": "Too many searches. Try again in a minute.",
+      "rate": "The place search is busy right now. Try again in a minute.",
       "provider": "The place search is not available right now. Try again later."
     },
     "refused": {

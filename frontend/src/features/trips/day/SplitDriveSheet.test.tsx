@@ -130,7 +130,7 @@ describe("SplitDriveSheet", () => {
     [422, "no_route", "The route of this day is not computed yet. Try again in a moment."],
     [422, "too_many_nights", "This drive would need too many nights to split here."],
     [422, "not_road_trip", "Splitting a drive is only for road trips."],
-    [429, "rate_limited", "Too many searches. Try again in a minute."],
+    [429, "rate_limited", "The place search is busy right now. Try again in a minute."],
     [502, "bad_gateway", "The place search is not available right now. Try again later."],
   ])("shows the text for %i %s", async (status, code, text) => {
     await renderSheet(fail(status, code));
@@ -141,6 +141,51 @@ describe("SplitDriveSheet", () => {
   it("shows a network message when the request cannot be sent", async () => {
     await renderSheet(() => Promise.reject(new TypeError("Failed to fetch")));
     expect(await screen.findByText("Could not reach the server. Check your connection and try again.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [429, "rate_limited"],
+    [502, "bad_gateway"],
+  ])("offers Try again after %i and loads the suggestions again on click", async (status, code) => {
+    let calls = 0;
+    const { fetchMock } = await renderSheet(() => (++calls === 1 ? fail(status, code)() : ok()()));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("group", { name: "Night 1" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("offers Try again after a network error", async () => {
+    let calls = 0;
+    await renderSheet(() => (++calls === 1 ? Promise.reject(new TypeError("Failed to fetch")) : ok()()));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("group", { name: "Night 1" })).toBeInTheDocument();
+  });
+
+  it("offers no Try again for a 422 code", async () => {
+    await renderSheet(fail(422, "within_limit"));
+    await screen.findByText("This day is already within your daily driving limit.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("shows a busy state, fires one request per press and keeps focus in the sheet", async () => {
+    let calls = 0;
+    let release: (response: Response) => void = () => undefined;
+    const { fetchMock } = await renderSheet(() => {
+      calls += 1;
+      if (calls === 1) return fail(429, "rate_limited")();
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Looking for places to sleep…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    release(Response.json(SUGGESTION));
+    expect(await screen.findByRole("group", { name: "Night 1" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("disables Apply and says so when a night has no candidates", async () => {

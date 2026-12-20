@@ -439,6 +439,7 @@
     "charger": "Borne de recharge à proximité",
     "apply": "Scinder le trajet",
     "cancel": "Annuler",
+    "retry": "Réessayer",
     "done": "Trajet réparti sur plusieurs jours.",
     "undo": "Défaire",
     "category": {
@@ -454,7 +455,7 @@
       "no_route": "L’itinéraire de ce jour n’est pas encore calculé. Réessaie dans un instant.",
       "too_many_nights": "Ce trajet demanderait trop de nuits pour être scindé ici.",
       "not_road_trip": "Scinder un trajet n’est possible que pour les road trips.",
-      "rate": "Trop de recherches. Réessaie dans une minute.",
+      "rate": "La recherche de lieux est saturée pour le moment. Réessaie dans une minute.",
       "provider": "La recherche de lieux n’est pas disponible pour le moment. Réessaie plus tard."
     },
     "refused": {

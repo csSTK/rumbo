@@ -428,6 +428,7 @@
     "charger": "Ladesäule in der Nähe",
     "apply": "Fahrt aufteilen",
     "cancel": "Abbrechen",
+    "retry": "Erneut versuchen",
     "done": "Fahrt auf mehrere Tage aufgeteilt.",
     "undo": "Rückgängig",
     "category": {
@@ -443,7 +444,7 @@
       "no_route": "Die Route für diesen Tag ist noch nicht berechnet. Versuche es gleich noch einmal.",
       "too_many_nights": "Diese Fahrt bräuchte zu viele Nächte, um sie hier aufzuteilen.",
       "not_road_trip": "Eine Fahrt aufteilen geht nur bei Roadtrips.",
-      "rate": "Zu viele Suchen. Versuche es in einer Minute noch einmal.",
+      "rate": "Die Ortssuche ist gerade ausgelastet. Versuche es in einer Minute noch einmal.",
       "provider": "Die Ortssuche ist gerade nicht verfügbar. Versuche es später noch einmal."
     },
     "refused": {

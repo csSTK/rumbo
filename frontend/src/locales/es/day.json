@@ -439,6 +439,7 @@
     "charger": "Cargador cerca",
     "apply": "Dividir el trayecto",
     "cancel": "Cancelar",
+    "retry": "Reintentar",
     "done": "Trayecto dividido en varios días.",
     "undo": "Deshacer",
     "category": {
@@ -454,7 +455,7 @@
       "no_route": "La ruta de este día aún no está calculada. Inténtalo de nuevo en un momento.",
       "too_many_nights": "Dividir este trayecto aquí requeriría demasiadas noches.",
       "not_road_trip": "Dividir un trayecto solo está disponible en road trips.",
-      "rate": "Demasiadas búsquedas. Inténtalo de nuevo en un minuto.",
+      "rate": "La búsqueda de lugares está saturada ahora mismo. Inténtalo de nuevo en un minuto.",
       "provider": "La búsqueda de lugares no está disponible ahora mismo. Inténtalo más tarde."
     },
     "refused": {
