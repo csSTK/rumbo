@@ -17,6 +17,20 @@ describe('EssentialsCard', () => {
     expect(screen.getByLabelText(/Price level/)).toBeInTheDocument()
   })
 
+  it('hides the emergency row for a country with no published number', async () => {
+    await renderWithI18n(<EssentialsCard code="SS" />)
+    expect(screen.getByText('230 V')).toBeInTheDocument()
+    expect(screen.queryByText('Emergency')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Call/ })).not.toBeInTheDocument()
+  })
+
+  it('shows an international emergency number readably and dials it', async () => {
+    await renderWithI18n(<EssentialsCard code="LR" />)
+    const link = screen.getByRole('link', { name: /Call Police \+231 770 800 911/ })
+    expect(link).toHaveAttribute('href', 'tel:+231770800911')
+    expect(link).toHaveTextContent('Police +231 770 800 911')
+  })
+
   it('links the official travel advice in a new tab', async () => {
     await renderWithI18n(<EssentialsCard code="TH" />)
     const link = screen.getByRole('link', { name: 'Official travel advice (opens in a new tab)' })

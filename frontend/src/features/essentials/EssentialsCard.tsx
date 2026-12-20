@@ -38,21 +38,23 @@ export function EssentialsCard({ code }: { code: string }) {
             <dt>{t('voltage')}</dt>
             <dd>{t('voltageValue', { volts: basics.voltage })}</dd>
           </div>
-          <div className="essentials-card__row">
-            <dt>{t('emergency')}</dt>
-            <dd className="essentials-card__numbers">
-              {basics.emergency.map((e) => (
-                <a
-                  key={`${e.kind}-${e.number}`}
-                  className="essentials-card__number"
-                  href={`tel:${e.number}`}
-                  aria-label={t('emergencyCall', { kind: t(`emergencyKind.${e.kind}`), number: e.number })}
-                >
-                  {t(`emergencyKind.${e.kind}`)} {e.number}
-                </a>
-              ))}
-            </dd>
-          </div>
+          {basics.emergency.length > 0 && (
+            <div className="essentials-card__row">
+              <dt>{t('emergency')}</dt>
+              <dd className="essentials-card__numbers">
+                {basics.emergency.map((e) => (
+                  <a
+                    key={`${e.kind}-${e.number}`}
+                    className="essentials-card__number"
+                    href={`tel:${e.number}`}
+                    aria-label={t('emergencyCall', { kind: t(`emergencyKind.${e.kind}`), number: e.display ?? e.number })}
+                  >
+                    {t(`emergencyKind.${e.kind}`)} {e.display ?? e.number}
+                  </a>
+                ))}
+              </dd>
+            </div>
+          )}
           <div className="essentials-card__row">
             <dt>{t('driving')}</dt>
             <dd>{t(`drivingSide.${basics.driving}`)}</dd>
