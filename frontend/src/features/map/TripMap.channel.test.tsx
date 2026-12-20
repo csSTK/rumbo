@@ -36,6 +36,7 @@ describe('TripMap assistant channel', () => {
   it('adds preview layers, ghost markers and a fading marker, and removes them on null', () => {
     render(<TripMap markers={[lisbon, porto]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     act(() => setPreview(preview))
     expect(map.sources.preview.data.features.length).toBe(1)
     expect(map.layers.map((l) => l.id)).toContain('preview-route')
@@ -55,6 +56,7 @@ describe('TripMap assistant channel', () => {
   it('redraws the preview layers after a restyle', () => {
     render(<TripMap markers={[lisbon]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     act(() => setPreview(preview))
     map.resetStyle()
     map.emit('style.load')
@@ -98,6 +100,7 @@ describe('TripMap assistant channel', () => {
     expect(getSnapshot().preview).toBe(preview)
     render(<TripMap markers={[lisbon]} />)
     const map = MockMap.instances[1]
+    map.emit('style.load')
     expect(screen.getByRole('img', { name: 'Cafe Sol' })).toHaveAttribute('data-place')
     expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
     expect(map.layers.map((l) => l.id)).toContain('preview-route')

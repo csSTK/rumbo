@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMapChannel, type MapPreview } from '../assistant/mapChannel'
 import './workerUrl'
+import { trackStyleReady } from './styleReady'
 import { buildMapStyle, PREVIEW_LAYER_IDS, PREVIEW_SOURCE, previewLayers, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
 import { lngLatBounds } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
@@ -180,9 +181,10 @@ export default function TripMap({
       attributionControl: { compact: true },
     })
     mapRef.current = map
+    const styleState = trackStyleReady(map)
 
     drawRoutes.current = () => {
-      if (!map.isStyleLoaded()) return
+      if (!styleState.ready()) return
       const data = routeData(routesRef.current)
       const lines = transportData(transportRef.current)
       const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined
@@ -198,7 +200,7 @@ export default function TripMap({
       transportLayers(colors).forEach((layer) => map.addLayer(layer))
     }
     drawPreview.current = () => {
-      if (!map.isStyleLoaded()) return
+      if (!styleState.ready()) return
       const preview = previewRef.current
       if (!preview) {
         PREVIEW_LAYER_IDS.forEach((id) => map.getLayer(id) && map.removeLayer(id))
@@ -220,7 +222,7 @@ export default function TripMap({
       drawPreview.current()
     })
 
-    const restyle = () => map.setStyle(buildMapStyle(readMapColors()))
+    const restyle = () => styleState.restyle(buildMapStyle(readMapColors()))
     const observer = new MutationObserver(restyle)
     observer.observe(document.documentElement, {
       attributes: true,

@@ -407,6 +407,7 @@ describe('SharedTripPage origin', () => {
     await waitFor(() => expect(document.querySelector('[data-home]')).not.toBeNull())
     // The map chunk is lazy: wait for the instance before reading its sources.
     await waitFor(() => expect(MockMap.instances[0]).toBeDefined(), { timeout: LAZY_CHUNK_TIMEOUT })
+    MockMap.instances[0].emit('style.load')
     const lines = JSON.stringify(MockMap.instances[0].sources)
     expect(lines).toContain('"computed":true')
     expect(lines).toContain('"computed":false')

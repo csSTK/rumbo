@@ -164,6 +164,7 @@ describe('TripMap', () => {
       />,
     )
     const map = MockMap.instances[0]
+    map.emit('style.load')
     expect(map.sources.route.data.features).toHaveLength(2)
     const solid = map.layers.find((l) => l.id === 'route-line')!
     const dashed = map.layers.find((l) => l.id === 'route-line-estimate')!
@@ -175,6 +176,7 @@ describe('TripMap', () => {
   it('updates the route data when the legs change and re-adds layers after a restyle', async () => {
     const { rerender } = render(<TripMap markers={[lisbon]} routes={[]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     rerender(
       <TripMap markers={[lisbon]} routes={[{ id: 'x', coordinates: [[0, 0], [1, 1]], computed: true }]} />,
     )
@@ -239,6 +241,7 @@ describe('TripMap transport', () => {
   it('draws an arc layer for flights and a dashed line layer for trains, with number labels', () => {
     render(<TripMap markers={[]} transport={[flight, train]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     const features = map.sources.transport.data.features
     expect(features.filter((f: any) => f.geometry.type === 'MultiLineString')).toHaveLength(2)
     expect(features.filter((f: any) => f.geometry.type === 'Point').map((f: any) => f.properties.label)).toEqual(['LH720', 'ICE 1'])
@@ -253,6 +256,7 @@ describe('TripMap transport', () => {
   it('updates the transport data when the shown transport changes', () => {
     const { rerender } = render(<TripMap markers={[]} transport={[flight, train]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     rerender(<TripMap markers={[]} transport={[train]} />)
     expect(map.sources.transport.data.features.filter((f: any) => f.geometry.type === 'MultiLineString')).toHaveLength(1)
   })
@@ -323,5 +327,45 @@ describe('TripMap antimeridian fit', () => {
     const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
     expect(bounds[0][0]).toBeCloseTo(139.69)
     expect(bounds[1][0]).toBeCloseTo(241.76)
+  })
+})
+
+describe('TripMap style readiness', () => {
+  const route = (id: string) => ({ id, coordinates: [[0, 0], [1, 1]] as [number, number][], computed: true })
+
+  it('adds nothing before style.load, and the sources and layers once it fired while tiles still load', () => {
+    render(<TripMap markers={[lisbon]} routes={[route('a')]} />)
+    const map = MockMap.instances[0]
+    expect(map.isStyleLoaded()).toBe(false)
+    expect(map.addSource).not.toHaveBeenCalled()
+    map.emit('style.load')
+    expect(map.isStyleLoaded()).toBe(false)
+    expect(map.sources.route.data.features).toHaveLength(1)
+    expect(map.layers.map((l) => l.id)).toContain('route-line')
+  })
+
+  it('sends data that changes after style.load to the sources', () => {
+    const { rerender } = render(<TripMap markers={[lisbon]} routes={[route('a')]} />)
+    const map = MockMap.instances[0]
+    map.emit('style.load')
+    rerender(<TripMap markers={[lisbon]} routes={[route('a'), route('b')]} />)
+    expect(map.sources.route.data.features).toHaveLength(2)
+  })
+
+  it('rebuilds the style on a theme change and draws the current data at its style.load, not before', async () => {
+    const { rerender } = render(<TripMap markers={[lisbon]} routes={[route('a')]} />)
+    const map = MockMap.instances[0]
+    map.emit('style.load')
+    await act(async () => {
+      document.documentElement.dataset.theme = 'dark'
+    })
+    expect(map.setStyle.mock.calls.at(-1)![1]).toEqual({ diff: false })
+    map.resetStyle()
+    const adds = map.addSource.mock.calls.length
+    rerender(<TripMap markers={[lisbon]} routes={[route('a'), route('b')]} />)
+    expect(map.addSource.mock.calls.length).toBe(adds)
+    map.emit('style.load')
+    expect(map.sources.route.data.features).toHaveLength(2)
+    expect(map.layers.map((l) => l.id)).toContain('route-line')
   })
 })

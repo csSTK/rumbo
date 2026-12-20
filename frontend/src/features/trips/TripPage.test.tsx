@@ -934,6 +934,7 @@ describe('route lines, stats and warnings', () => {
     expect(within(stats).getByText('40 km')).toBeInTheDocument()
 
     const map = MockMap.instances.at(-1)!
+    map.emit('style.load')
     await waitFor(() => expect(map.sources.route?.data.features).toHaveLength(1))
     expect(map.sources.route.data.features[0].geometry.coordinates).toHaveLength(3)
     expect(map.sources.route.data.features[0].properties.computed).toBe(true)
@@ -1045,6 +1046,7 @@ describe('route lines, stats and warnings', () => {
     expect(await within(stats).findByText('Drive time unknown', {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.queryByTestId('drive-leg')).not.toBeInTheDocument()
     const map = MockMap.instances.at(-1)!
+    map.emit('style.load')
     await waitFor(() => {
       const f = map.sources.route.data.features[0]
       expect(f.properties.computed).toBe(false)
@@ -1690,6 +1692,7 @@ describe('TripPage transport on the map', () => {
     renderPage({ overview: true })
     await screen.findByRole('heading', { name: 'Portugal' })
     await waitFor(() => {
+      MockMap.instances.at(-1)?.emit('style.load')
       const features = MockMap.instances.at(-1)?.sources.transport?.data.features ?? []
       expect(features.filter((f: { geometry: { type: string } }) => f.geometry.type === 'MultiLineString')).toHaveLength(2)
     })
@@ -1705,6 +1708,7 @@ describe('TripPage transport on the map', () => {
     renderPage({ overview: true })
     await userEvent.click(await screen.findByRole('button', { name: 'Day 3' }))
     await waitFor(() => {
+      MockMap.instances.at(-1)?.emit('style.load')
       const features = MockMap.instances.at(-1)?.sources.transport?.data.features ?? []
       const lines = features.filter((f: { geometry: { type: string } }) => f.geometry.type === 'MultiLineString')
       expect(lines.map((f: { properties: { id: string } }) => f.properties.id)).toEqual(['t'])
