@@ -1,4 +1,4 @@
-import type { TransportRole, TransportRow } from '../../bookings/transport'
+import { coversNight, type TransportRole, type TransportRow } from '../../bookings/transport'
 import type { Day, PlaceBrief, Stay } from '../api'
 import { gapDefaults, type TransportDefaults } from '../day/transportDefaults'
 
@@ -42,7 +42,7 @@ const lastPos = (s: Stay) => Math.max(...s.days.map((d) => d.position))
 
 /** Whether the night after a day has a place to sleep (lodging, overnight stop, sleep stop or overnight transport). */
 export const isNightCovered = (d: Day, rows: TransportRow[]) =>
-  d.lodging_id != null || d.overnight_stop_id != null || d.stops.some((s) => s.kind === 'sleep') || rows.some((r) => r.role === 'overnight')
+  d.lodging_id != null || d.overnight_stop_id != null || d.stops.some((s) => s.kind === 'sleep') || coversNight(rows)
 
 /**
  * The day positions a transfer sits between: the last day of the stay before `next` (null: the trip origin
