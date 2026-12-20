@@ -6,13 +6,13 @@ import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { seedItinerary } from '../trips/testSeed'
 import { getSnapshot, resetMapChannel } from './mapChannel'
-import { writeAddItem } from '../wishlist/local'
+import { writeAddItemOutcome } from '../wishlist/local'
 import { PlaceCards } from './PlaceCards'
 
-// Wraps the real writeAddItem so a test can hold one call open.
+// Wraps the real writeAddItemOutcome so a test can hold one call open.
 vi.mock('../wishlist/local', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../wishlist/local')>()
-  return { ...actual, writeAddItem: vi.fn(actual.writeAddItem) }
+  return { ...actual, writeAddItemOutcome: vi.fn(actual.writeAddItemOutcome) }
 })
 
 const TRIP = 't1'
@@ -162,17 +162,34 @@ describe('PlaceCards', () => {
     await seed()
     const actual = await vi.importActual<typeof import('../wishlist/local')>('../wishlist/local')
     let release!: () => void
-    vi.mocked(writeAddItem).mockImplementationOnce(
-      (...args) => new Promise((resolve) => (release = () => resolve(actual.writeAddItem(...args)))),
+    vi.mocked(writeAddItemOutcome).mockImplementationOnce(
+      (...args) => new Promise((resolve) => (release = () => resolve(actual.writeAddItemOutcome(...args)))),
     )
     render(<PlaceCards {...base} places={[place('p1', 'Cervejaria')]} onAdd={vi.fn()} />)
     const save = await screen.findByRole('button', { name: 'Save Cervejaria to wishlist' })
     await userEvent.dblClick(save)
-    expect(writeAddItem).toHaveBeenCalledTimes(1)
+    expect(writeAddItemOutcome).toHaveBeenCalledTimes(1)
     expect(save).toBeDisabled()
     expect(save).toHaveAttribute('aria-busy', 'true')
     release()
     expect(await screen.findByText('On the wishlist')).toBeInTheDocument()
+  })
+
+  it('says so when the save fails and keeps the Save button', async () => {
+    await seed()
+    vi.mocked(writeAddItemOutcome).mockRejectedValueOnce(new Error('boom'))
+    render(<PlaceCards {...base} places={[place('p1', 'Cervejaria')]} onAdd={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Save Cervejaria to wishlist' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Cervejaria to the wishlist.')
+    expect(screen.getByRole('button', { name: 'Save Cervejaria to wishlist' })).toBeEnabled()
+  })
+
+  it('says already on the wishlist when the save finds a duplicate', async () => {
+    await seed()
+    vi.mocked(writeAddItemOutcome).mockResolvedValueOnce({ id: 'w1', already: true })
+    render(<PlaceCards {...base} places={[place('p1', 'Cervejaria')]} onAdd={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Save Cervejaria to wishlist' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Cervejaria is already on the wishlist.')
   })
 
   it('disables Add and Add all offline and says why', async () => {

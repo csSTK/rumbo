@@ -118,6 +118,47 @@ describe('wishlist page', () => {
     await waitFor(() => expect(screen.queryByText(/already on the wishlist/)).toBeNull())
   })
 
+  it('shows a translated alert when saving a searched place fails', async () => {
+    await setup('editor')
+    const local = await import('./local')
+    vi.spyOn(local, 'writeAddItem').mockRejectedValue(new Error('boom'))
+    vi.spyOn(local, 'writeAddItemOutcome').mockRejectedValue(new Error('boom'))
+    renderPage()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search places' }), 'ribeira')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save Mercado da Ribeira' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Mercado da Ribeira to the wishlist.')
+  })
+
+  it('keeps a failure alert when the list changes', async () => {
+    await setup('editor', [{ id: 'Castle', position: 0 }])
+    const local = await import('./local')
+    vi.spyOn(local, 'writeAddItemOutcome').mockRejectedValue(new Error('boom'))
+    renderPage()
+    await screen.findByText('Castle')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'ribeira')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save Mercado da Ribeira' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await db.wishlist_items.update('Castle', { note: 'changed' } as never)
+    await db.wishlist_items.put({
+      id: 'Other', version: 1, deleted_at: null, trip_id: TRIP, place_id: 'p-Castle', note: null, category: null, added_by_user_id: 'u2', position: 5,
+    } as never)
+    await waitFor(() => expect(screen.getAllByText('Castle')).toHaveLength(2))
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save Mercado da Ribeira to the wishlist.')
+    expect(screen.getByRole('alert')).toHaveClass('wishlist__notice')
+  })
+
+  it('saves once on a double tap and does not claim it was already saved', async () => {
+    await setup('editor')
+    const local = await import('./local')
+    const spy = vi.spyOn(local, 'writeAddItemOutcome')
+    renderPage()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search places' }), 'ribeira')
+    await userEvent.dblClick(await screen.findByRole('button', { name: 'Save Mercado da Ribeira' }))
+    expect(spy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(names()).toEqual(['Mercado da Ribeira']))
+    expect(screen.queryByText(/already on the wishlist/)).toBeNull()
+  })
+
   it('disables Add to day with a hint when the trip has no days', async () => {
     await setup('owner', [{ id: 'Castle', position: 0 }])
     renderPage()

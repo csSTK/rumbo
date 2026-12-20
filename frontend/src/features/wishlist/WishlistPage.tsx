@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CalendarPlus, GripVertical, Pencil, Trash2 } from 'lucide-react'
-import { useEffect, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -21,7 +21,8 @@ import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
 import { AddToDaySheet } from './AddToDaySheet'
 import { ImportButton } from './ImportSheet'
 import { useWishlist } from './hooks'
-import { writeAddItem, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
+import { wishlistSaveStatus, type SaveStatus } from './saveStatus'
+import { writeAddItemOutcome, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
 import { wishlistDayNumbers } from './wishlistMarkers'
 import './wishlist.css'
 
@@ -39,7 +40,8 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const [removing, setRemoving] = useState<WishlistItem | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
   const [planning, setPlanning] = useState<WishlistItem | null>(null)
-  const [already, setAlready] = useState<string | null>(null)
+  const pending = useRef(new Set<string>())
+  const [notice, setNotice] = useState<SaveStatus | null>(null)
 
   const canEdit = canEditTrip(trip.data)
 
@@ -51,15 +53,27 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   const bbox = trip.data?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null
   // The 'already on the wishlist' notice belongs to the list it was shown for: any change clears it.
   const listKey = all.map((i) => i.id).join(',')
-  useEffect(() => setAlready(null), [listKey])
+  useEffect(() => setNotice((n) => (n?.outcome === 'already' ? null : n)), [listKey])
   const noDays = days !== undefined && days.length === 0
   const placeName = (item: WishlistItem) => item.place?.name ?? t('unknownPlace')
   const city = (item: WishlistItem) =>
     item.place ? placeCity(item.place.name, item.address, item.place.country_code, i18n.language) : null
 
-  function add(place: PlaceResult) {
-    setAlready(all.some((i) => i.place_id === place.id) ? place.name : null)
-    void writeAddItem(db, tripId, place)
+  async function add(place: PlaceResult) {
+    if (pending.current.has(place.id)) return
+    pending.current.add(place.id)
+    setNotice(null)
+    try {
+      const status = await wishlistSaveStatus(
+        async () => ((await writeAddItemOutcome(db, tripId, place)).already ? 'already' : 'saved'),
+        place.name,
+        t,
+      )
+      // A fresh save shows in the list itself; only a duplicate or a failure needs words.
+      if (status.outcome !== 'saved') setNotice(status)
+    } finally {
+      pending.current.delete(place.id)
+    }
   }
 
   function openEdit(item: WishlistItem) {
@@ -121,11 +135,11 @@ export function WishlistPage({ tripId }: { tripId: string }) {
           {t('tripLoadError')}
         </p>
       )}
-      {canEdit && <AddStop near={near} bbox={bbox} onPick={add} label={t('addLabel')} resultLabel={(name) => t('addResult', { name })} />}
+      {canEdit && <AddStop near={near} bbox={bbox} onPick={(place) => void add(place)} label={t('addLabel')} resultLabel={(name) => t('addResult', { name })} />}
       {canEdit && <ImportButton tripId={tripId} near={near} bbox={bbox} />}
-      {already && (
-        <p role="status" className="wishlist__meta">
-          {t('alreadySaved', { name: already })}
+      {notice && (
+        <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'wishlist__notice' : 'wishlist__meta'}>
+          {notice.text}
         </p>
       )}
       {canEdit && noDays && all.length > 0 && (

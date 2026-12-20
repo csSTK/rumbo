@@ -9,8 +9,9 @@ import { POI_CHIP_LABEL } from '../pois/api'
 import { haversine, dayStartPoint } from '../trips/day/optimiseOrder'
 import { formatDistance } from '../trips/day/stats'
 import { useDays, useLodgings, useStays } from '../trips/hooks'
-import { writeAddItem } from '../wishlist/local'
+import { writeAddItemOutcome } from '../wishlist/local'
 import { useWishlist } from '../wishlist/hooks'
+import { wishlistSaveStatus, type SaveStatus } from '../wishlist/saveStatus'
 import type { ChatPlace } from './api'
 import { flyTo, setPlaceMarkers } from './mapChannel'
 
@@ -63,6 +64,7 @@ export function PlaceCards({ tripId, places, canEdit, openDayId, onAdd }: PlaceC
   const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<SaveStatus | null>(null)
   const [savedNow, setSavedNow] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState<Set<string>>(new Set())
   const online = useOnlineStatus()
@@ -85,6 +87,7 @@ export function PlaceCards({ tripId, places, canEdit, openDayId, onAdd }: PlaceC
     if (!dayId) return
     setBusy(true)
     setError(null)
+    setSaveNotice(null)
     try {
       await onAdd(ids, dayId)
     } catch (err) {
@@ -97,11 +100,15 @@ export function PlaceCards({ tripId, places, canEdit, openDayId, onAdd }: PlaceC
     if (saving.has(p.place_id)) return
     setSaving((s) => new Set(s).add(p.place_id))
     setError(null)
+    setSaveNotice(null)
     try {
-      await writeAddItem(db, tripId, toPlaceResult(p))
-      setSavedNow((s) => new Set(s).add(p.place_id))
-    } catch (err) {
-      setError(anyErrorText(err))
+      const status = await wishlistSaveStatus(
+        async () => ((await writeAddItemOutcome(db, tripId, toPlaceResult(p))).already ? 'already' : 'saved'),
+        p.name,
+        t,
+      )
+      if (!status.error) setSavedNow((s) => new Set(s).add(p.place_id))
+      if (status.outcome !== 'saved') setSaveNotice(status)
     } finally {
       setSaving((s) => {
         const next = new Set(s)
@@ -203,6 +210,11 @@ export function PlaceCards({ tripId, places, canEdit, openDayId, onAdd }: PlaceC
         </button>
       )}
       {canAdd && !online && <p className="places__hint">{t('places.offline')}</p>}
+      {saveNotice && (
+        <p role={saveNotice.error ? 'alert' : 'status'} className={saveNotice.error ? 'chat__error' : 'places__hint'}>
+          {saveNotice.text}
+        </p>
+      )}
       {error && (
         <p role="alert" className="chat__error">
           {error}

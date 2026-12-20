@@ -3,6 +3,8 @@ import type { TFunction } from 'i18next'
 export interface SaveStatus {
   text: string
   error: boolean
+  /** What happened, so callers need not compare translated text. */
+  outcome: 'saved' | 'already' | 'failed'
 }
 
 /**
@@ -16,8 +18,9 @@ export async function wishlistSaveStatus(
 ): Promise<SaveStatus> {
   try {
     const outcome = await save()
-    return { text: t(outcome === 'already' ? 'wishlist:alreadySaved' : 'wishlist:savedToWishlist', { name }), error: false }
+    const kind = outcome === 'already' ? 'already' : 'saved'
+    return { text: t(kind === 'already' ? 'wishlist:alreadySaved' : 'wishlist:savedToWishlist', { name }), error: false, outcome: kind }
   } catch {
-    return { text: t('wishlist:saveFailed', { name }), error: true }
+    return { text: t('wishlist:saveFailed', { name }), error: true, outcome: 'failed' }
   }
 }
