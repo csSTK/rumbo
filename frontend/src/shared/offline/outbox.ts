@@ -18,7 +18,7 @@ export function nextSeq(): number {
 
 /** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
-  !!entry.quarantined && !!entry.after?.length && (entry.deleted || deleting)
+  !!entry.quarantined && !!entry.after?.length && entry.heldByRefusal !== false && (entry.deleted || deleting)
 
 /**
  * Entries waiting on `key` via `after` must not go out once it has left the outbox unacknowledged (rejected, 'theirs' chosen,
@@ -38,7 +38,7 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
       gone.add(e.key)
       held.push(e.key)
       grew = true
-      if (!e.quarantined) await db.outbox.put({ ...e, quarantined: true })
+      if (!e.quarantined || e.heldByRefusal !== true) await db.outbox.put({ ...e, quarantined: true, heldByRefusal: true })
     }
   }
   return held
@@ -47,7 +47,7 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
 function withoutFailures(entry: OutboxEntry): OutboxEntry {
-  const { failures: _failures, quarantined: _quarantined, ...rest } = entry
+  const { failures: _failures, quarantined: _quarantined, heldByRefusal: _held, ...rest } = entry
   return rest
 }
 

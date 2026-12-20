@@ -413,7 +413,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (!current || current.rev !== entry.rev) return // edited meanwhile: start over
       const failures = (current.failures ?? 0) + 1
       const quarantined = failures >= MAX_ENTRY_FAILURES
-      await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true } : {}) })
+      await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true, heldByRefusal: false } : {}) })
     })
   }
 

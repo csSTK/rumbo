@@ -43,6 +43,8 @@ export interface OutboxEntry {
   failures?: number
   /** Set after repeated 4xx: held back from pushes (like a conflict) until the row is edited again. */
   quarantined?: boolean
+  /** true: held because an entry it waits for (`after`) was refused or dropped; false: quarantined by its own 4xx answers. Missing on entries stored by older versions: those count as held when they have `after`. Dropped by a new edit that releases the entry. */
+  heldByRefusal?: boolean
 }
 
 /** An opt-in offline copy of a vault document: its metadata and decrypted bytes. Cleared on sign-out. */

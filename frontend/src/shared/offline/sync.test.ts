@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange } from './outbox'
+import { enqueueChange, isHeldDeletion } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -2320,6 +2320,53 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
       await rejectStopA()
       await enqueueChange(db, 'days', 'd2', {}, { deleted: true })
       expect((await db.outbox.get('days:d2'))?.quarantined).toBe(true)
+    })
+
+    it('a delete refused three times by the server itself (after already acknowledged) is not held behind a refused step and an edit releases it', async () => {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'] })
+      route({
+        post: (body) =>
+          body.changes.some((c) => c.id === 'd3')
+            ? new Response('bad', { status: 422 })
+            : Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } })) }),
+      })
+      for (let i = 0; i < 6; i++) await engine.syncNow()
+      const refused = await db.outbox.get('days:d3')
+      expect(refused?.quarantined).toBe(true)
+      expect(refused?.after).toEqual(['stops:a'])
+      expect(isHeldDeletion(refused!)).toBe(false)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBeUndefined()
+    })
+
+    it('an entry stored without the marker (older version) that is quarantined with after counts as held and stays held on edit', async () => {
+      await seed([])
+      await db.outbox.put({ key: 'days:d3', table: 'days', id: 'd3', base_version: 1, deleted: true, data: {}, rev: 1, quarantined: true, failures: 3, after: ['stops:gone'] })
+      expect(isHeldDeletion((await db.outbox.get('days:d3'))!)).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+    })
+
+    it('a delete already quarantined by its own refusals becomes held when its predecessor is refused later, stays held on edit, is never pushed and is cleared by discard', async () => {
+      // Seeded: through the engine a waiting entry is not pushed, so it cannot collect its own refusals first.
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'], quarantined: true, failures: 3, heldByRefusal: false })
+      expect(isHeldDeletion((await db.outbox.get('days:d3'))!)).toBe(false)
+      const pushes = await rejectStopA()
+      const d3 = await db.outbox.get('days:d3')
+      expect(d3?.heldByRefusal).toBe(true)
+      expect(isHeldDeletion(d3!)).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+      for (let i = 0; i < 3; i++) await engine.syncNow()
+      expect(pushes.flat()).not.toContain('days:d3')
+      await engine.discardChange('days:d3')
+      expect(await db.outbox.get('days:d3')).toBeUndefined()
     })
 
     it('a delete quarantined only by repeated 4xx (no after) is still released by an edit', async () => {

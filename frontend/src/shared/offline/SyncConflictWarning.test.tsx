@@ -78,6 +78,16 @@ describe('SyncConflictWarning quarantine', () => {
     await db.delete()
   })
 
+  it('shows the normal text for a deletion the server itself refused, although it keeps its after list', async () => {
+    const db = new RumboDb('warn-own-refusal-delete')
+    await db.outbox.put({ ...quarantined, deleted: true, after: ['places:p1'], heldByRefusal: false })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    expect(alert).not.toHaveTextContent(/earlier change was refused/i)
+    await db.delete()
+  })
+
   it('dismiss hides it for this session', async () => {
     const db = new RumboDb('warn-quarantine-dismiss')
     await db.outbox.put(quarantined)

@@ -1060,7 +1060,7 @@ export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Pro
   // (the renumbered data stays). Only the user's own later edit may release it.
   for (const [key, after] of held) {
     const e = await db.outbox.get(key);
-    if (e) await db.outbox.put({ ...e, quarantined: true, after });
+    if (e) await db.outbox.put({ ...e, quarantined: true, heldByRefusal: true, after });
   }
 }
 
