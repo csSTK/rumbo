@@ -1696,11 +1696,16 @@ describe('TripPage transport on the map', () => {
       const features = MockMap.instances.at(-1)?.sources.transport?.data.features ?? []
       expect(features.filter((f: { geometry: { type: string } }) => f.geometry.type === 'MultiLineString')).toHaveLength(2)
     })
-    const [bounds] = MockMap.instances.at(-1)!.fitBounds.mock.calls.at(-1)!
-    expect(bounds[0][0]).toBeLessThanOrEqual(9.99)
-    expect(bounds[1][0]).toBeGreaterThanOrEqual(116.4)
-    expect(bounds[0][1]).toBeLessThanOrEqual(40.08)
-    expect(bounds[1][1]).toBeGreaterThanOrEqual(53.63)
+    // The fit runs in an effect after the transport arrives; style.load can draw the sources
+    // before it, so wait for the last fit to contain both cities.
+    await waitFor(() => {
+      const bounds = MockMap.instances.at(-1)?.fitBounds.mock.calls.at(-1)?.[0]
+      expect(bounds).toBeDefined()
+      expect(bounds[0][0]).toBeLessThanOrEqual(9.99)
+      expect(bounds[1][0]).toBeGreaterThanOrEqual(116.4)
+      expect(bounds[0][1]).toBeLessThanOrEqual(40.08)
+      expect(bounds[1][1]).toBeGreaterThanOrEqual(53.63)
+    })
   })
 
   it('shows only the selected day\'s transport', async () => {
