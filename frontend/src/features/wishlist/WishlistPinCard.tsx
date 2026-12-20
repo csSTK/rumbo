@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
@@ -25,11 +26,37 @@ export function WishlistPinCard({
 }) {
   const { t } = useTranslation('wishlist')
   const desktop = useDesktopLayout()
+  const card = useRef<HTMLElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  // Not a modal (no trap): focus moves in on open, and Escape or Close hands it back to the pin.
+  useEffect(() => {
+    const active = document.activeElement
+    // Never the card itself (switching straight from one pin's card to another's) nor body.
+    opener.current =
+      active instanceof HTMLElement && active !== document.body && !card.current?.contains(active) ? active : null
+    card.current?.focus({ preventScroll: true })
+  }, [item.id])
+  const close = () => {
+    const first = opener.current
+    onClose()
+    // The map may have rebuilt its markers: use the old pin if it is still there, else find it again by id.
+    const pin = first?.isConnected ? first : document.querySelector<HTMLElement>(`[data-marker-id="wish-${CSS.escape(item.id)}"]`)
+    pin?.focus({ preventScroll: true })
+  }
   return (
-    <section className="wishlist-pin" data-layout={desktop ? 'desktop' : 'phone'} aria-label={t('pin.label', { name: item.place?.name ?? t('unknownPlace') })}>
+    <section
+      ref={card}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.stopPropagation() // closes only this card, not the sheet or chat behind it
+        e.nativeEvent.stopImmediatePropagation()
+        close()
+      }}
+      className="wishlist-pin" data-layout={desktop ? 'desktop' : 'phone'} aria-label={t('pin.label', { name: item.place?.name ?? t('unknownPlace') })}>
       <div className="wishlist-pin__head">
         <h2 className="wishlist-pin__name">{item.place?.name ?? t('unknownPlace')}</h2>
-        <button type="button" className="wishlist__icon" aria-label={t('pin.close')} onClick={onClose}>
+        <button type="button" className="wishlist__icon" aria-label={t('pin.close')} onClick={close}>
           <X size={20} strokeWidth={2} />
         </button>
       </div>

@@ -37,6 +37,87 @@ describe('WishlistPinCard', () => {
   })
 })
 
+describe('WishlistPinCard focus and Escape', () => {
+  const renderCard = (onClose = vi.fn()) =>
+    renderWithI18n(
+      <WishlistPinCard item={item} dayNumber={null} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={onClose} />,
+    )
+
+  it('moves focus into the card when it opens', async () => {
+    await renderCard()
+    expect(screen.getByRole('region', { name: /Pasteis de Belem/ })).toHaveFocus()
+  })
+
+  it('closes on Escape and returns focus to the pin, found again by its id after a rebuild', async () => {
+    const onClose = vi.fn()
+    const pin = document.createElement('div')
+    pin.setAttribute('data-marker-id', 'wish-w1')
+    pin.tabIndex = 0
+    document.body.appendChild(pin)
+    pin.focus()
+    await renderCard(onClose)
+    pin.remove() // the map rebuilt its markers meanwhile
+    const rebuilt = document.createElement('div')
+    rebuilt.setAttribute('data-marker-id', 'wish-w1')
+    rebuilt.tabIndex = 0
+    document.body.appendChild(rebuilt)
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(rebuilt).toHaveFocus()
+    rebuilt.remove()
+  })
+
+  it('does not let Escape reach listeners behind the card', async () => {
+    const behind = vi.fn()
+    document.addEventListener('keydown', behind)
+    await renderCard()
+    await userEvent.keyboard('{Escape}')
+    document.removeEventListener('keydown', behind)
+    expect(behind).not.toHaveBeenCalled()
+  })
+
+  it('is not a modal: Tab leaves the card', async () => {
+    await renderWithI18n(
+      <>
+        <WishlistPinCard item={item} dayNumber={null} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />
+        <button type="button">Behind</button>
+      </>,
+    )
+    const card = screen.getByRole('region', { name: /Pasteis de Belem/ })
+    for (let i = 0; i < 4; i++) await userEvent.tab() // close, Remove, Add to day, then out
+    expect(screen.getByRole('button', { name: 'Behind' })).toHaveFocus()
+    expect(card).not.toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it('focuses the pin without scrolling the map container', async () => {
+    const pin = document.createElement('div')
+    pin.setAttribute('data-marker-id', 'wish-w1')
+    pin.tabIndex = 0
+    document.body.appendChild(pin)
+    const spy = vi.spyOn(pin, 'focus')
+    await renderCard()
+    await userEvent.keyboard('{Escape}')
+    expect(spy).toHaveBeenCalledWith({ preventScroll: true })
+    pin.remove()
+  })
+
+  it('when switching straight to another pin, Escape finds the new pin by id, not the card', async () => {
+    const pinB = document.createElement('div')
+    pinB.setAttribute('data-marker-id', 'wish-w2')
+    pinB.tabIndex = 0
+    document.body.appendChild(pinB)
+    const itemB = { ...item, id: 'w2' }
+    const onClose = vi.fn()
+    const view = await renderWithI18n(
+      <WishlistPinCard item={item} dayNumber={null} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={onClose} />,
+    )
+    view.rerender(<WishlistPinCard item={itemB} dayNumber={null} canEdit onAddToDay={vi.fn()} onRemove={vi.fn()} onClose={onClose} />)
+    await userEvent.keyboard('{Escape}')
+    expect(pinB).toHaveFocus()
+    pinB.remove()
+  })
+})
+
 describe('WishlistPinCard in German', () => {
   it('shows the German labels', async () => {
     await renderWithI18n(

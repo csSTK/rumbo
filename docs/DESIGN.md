@@ -140,6 +140,8 @@ MapLibre with a custom style built at runtime from the `--color-map-*` tokens (l
 
 **Transport on the map:** flight bookings with start and end places are drawn as great-circle arcs (computed on the device, split at the antimeridian), train, bus and ferry as straight dashed lines, each with the number as a small bold label at the midpoint. They use `--color-ink` (no new token) at 75% opacity and 2 px, so they read apart from the accent route lines and sit above them. A selected day shows only its transport, the overview shows all, and the overview fit includes the transport endpoints.
 
+**Wishlist pins:** on the trip map a tapped wishlist pin (role button, Enter/Space) opens the pin card: focus moves into the card, Escape or Close closes only the card and returns focus to the pin (found again by its id when the map rebuilt its markers, focus without scrolling the map); after Remove or a successful Add to day the pin is gone, so focus goes to the trip title (synchronously, via a callback from the trip page); it is not a modal, so there is no focus trap. On the desktop overview map (non-index trip routes, `useOverviewMap`) the pins are display-only: role img, no tabindex, no card, because the card belongs to the Plan screen's sheets; open Plan to act on a wishlist place.
+
 ## Not decided yet
 
 - App icon and logo mark.

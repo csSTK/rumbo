@@ -186,6 +186,10 @@
   overflow-wrap: anywhere;
 }
 
+.trip-page__title:focus {
+  outline: none; /* a heading that only receives focus programmatically (after a wishlist pin is gone) */
+}
+
 .trip-page__meta {
   margin: 0;
   font-size: var(--text-body-size);
