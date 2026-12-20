@@ -11,6 +11,8 @@ export interface IcsOptions {
   stays?: Stay[]
   /** The trip's lodgings: an all-day event each, from the first night to the check-out date. */
   lodgings?: Lodging[]
+  /** Place id to its street address (from the local store): a lodging's LOCATION, else its name. */
+  addresses?: Map<string, string>
   /** DTSTAMP; defaults to now. */
   now?: Date
 }
@@ -112,9 +114,10 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
         `DTSTAMP:${stamp}`,
         `DTSTART;VALUE=DATE:${dateValue(trip.start_date as string, Math.min(...idx))}`,
         `DTEND;VALUE=DATE:${dateValue(trip.start_date as string, Math.max(...idx) + 1)}`,
-        `SUMMARY:${escapeText(i18n.t('export:ics.lodging', { place: l.place.name }))}`,
+        `SUMMARY:${escapeText(i18n.t('export:ics.lodging', { place: l.place.name.trim() || i18n.t('export:gpx.lodgingFallback') }))}`,
       )
-      if (l.place.name.trim()) lines.push(`LOCATION:${escapeText(l.place.name)}`)
+      const where = opts.addresses?.get(l.place.id)?.trim() || l.place.name.trim()
+      if (where) lines.push(`LOCATION:${escapeText(where)}`)
       lines.push('END:VEVENT')
     }
   }

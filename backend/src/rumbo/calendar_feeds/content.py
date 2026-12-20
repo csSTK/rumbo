@@ -116,9 +116,15 @@ async def load_calendar_content(
         if r[3] is not None:
             lodging_days[r[3]].append(r[0])
     lodgings = [
-        CalLodging(id=lid, place_name=name, day_ids=lodging_days[lid], updated_at=max(a, b))
-        for lid, name, a, b in await db.execute(
-            select(Lodging.id, Place.name, Lodging.updated_at, Place.updated_at)
+        CalLodging(
+            id=lid,
+            place_name=name,
+            place_address=address,
+            day_ids=lodging_days[lid],
+            updated_at=max(a, b),
+        )
+        for lid, name, address, a, b in await db.execute(
+            select(Lodging.id, Place.name, Place.address, Lodging.updated_at, Place.updated_at)
             .join(Place, Place.id == Lodging.place_id)
             .where(
                 Lodging.trip_id == trip_id,

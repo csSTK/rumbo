@@ -44,6 +44,18 @@ function fileStem(title: string): string {
   return name || i18n.t('export:gpx.tripFallback')
 }
 
+/** Street addresses of the lodgings' places from the local store (db.places), for their events' LOCATION. */
+async function lodgingAddresses(lodgings: Lodging[]): Promise<Map<string, string>> {
+  const ids = [...new Set(lodgings.map((l) => l.place.id))]
+  const rows = await db.places.bulkGet(ids)
+  const addresses = new Map<string, string>()
+  rows.forEach((r, i) => {
+    const address = (r?.address as string | null | undefined)?.trim()
+    if (r && !r.deleted_at && address) addresses.set(ids[i], address)
+  })
+  return addresses
+}
+
 /**
  * Booking places (LOCATION, time zone) by place id: the stops, stays, lodgings and the trip's origin and
  * destination, plus any place a booking points to that the local store holds.
@@ -200,7 +212,12 @@ export function ExportMenu({
     if (kind === 'ics') {
       const bookings = await readBookings(db, tripId)
       if (!hasCalendarEvents(trip, days, bookings)) return
-      const ics = buildIcs(trip, days, bookings, { places: await placesOf(trip, days, stays, lodgings, bookings), stays, lodgings })
+      const ics = buildIcs(trip, days, bookings, {
+        places: await placesOf(trip, days, stays, lodgings, bookings),
+        stays,
+        lodgings,
+        addresses: await lodgingAddresses(lodgings),
+      })
       download(`${base}.ics`, 'text/calendar', ics)
       return
     }

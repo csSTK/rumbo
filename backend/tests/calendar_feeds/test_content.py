@@ -209,6 +209,26 @@ async def test_hides_names_of_soft_deleted_places(db_session: AsyncSession) -> N
     assert "Kept Place" in ics
 
 
+async def test_lodging_carries_the_place_address_into_the_feed(db_session: AsyncSession) -> None:
+    user, trip = await _setup(db_session)
+    hotel = await _place(db_session, "Hotel Sol")
+    await db_session.execute(
+        update(Place).where(Place.id == hotel.id).values(address="Calle Mayor 1, Madrid")
+    )
+    lodging = Lodging(trip_id=trip.id, place_id=hotel.id)
+    db_session.add(lodging)
+    await db_session.flush()
+    db_session.add(Day(trip_id=trip.id, position=0, lodging_id=lodging.id))
+    await db_session.flush()
+
+    content = await load_calendar_content(db_session, trip.id, user.id)
+    assert content is not None
+    assert [(x.place_name, x.place_address) for x in content.lodgings] == [
+        ("Hotel Sol", "Calle Mayor 1, Madrid")
+    ]
+    assert "LOCATION:Calle Mayor 1\\, Madrid" in build_ics(content)
+
+
 async def test_day_updated_at_does_not_decrease_when_a_stop_is_deleted(
     db_session: AsyncSession,
 ) -> None:
