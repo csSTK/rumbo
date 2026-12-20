@@ -61,6 +61,17 @@ describe('BudgetIdeas', () => {
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-hostel' }), 'sleep')
   })
 
+  it('announces an added option with the POI search status text', async () => {
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null } as never)
+    await db.days.bulkPut([
+      { id: 'd0', version: 1, deleted_at: null, trip_id: 't1', position: 0 } as never,
+      { id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 1 } as never,
+    ])
+    setup({})
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Sintra Hostel as stop' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Added Sintra Hostel to Day 2.')
+  })
+
   it('does not offer adding to viewers', async () => {
     setup({}, false)
     await screen.findByText('Sintra Hostel')
