@@ -49,7 +49,8 @@ function toBbox(value: unknown): Bbox | undefined {
   return minLon < maxLon && minLat < maxLat ? [minLon, minLat, maxLon, maxLat] : undefined;
 }
 
-function toPlaceBrief(p: SyncedRow): PlaceBrief {
+/** A place row as the UI's PlaceBrief (shared with the wishlist join). */
+export function toPlaceBrief(p: SyncedRow): PlaceBrief {
   const bbox = toBbox(p.bbox);
   return {
     ...(bbox ? { bbox } : {}),

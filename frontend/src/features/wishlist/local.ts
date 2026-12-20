@@ -1,7 +1,7 @@
 import type { RumboDb, SyncedRow } from '../../shared/offline/db'
 import { enqueueChange } from '../../shared/offline/outbox'
-import type { PlaceBrief, PlaceResult } from '../trips/api'
-import { guardedTransaction } from '../trips/local'
+import type { PlaceResult } from '../trips/api'
+import { guardedTransaction, toPlaceBrief } from '../trips/local'
 import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
 
 /**
@@ -14,17 +14,6 @@ import { CATEGORY_MAX, NOTE_MAX, type WishlistItem } from './api'
 
 const live = (row: SyncedRow) => !row.deleted_at
 
-function toBrief(p: SyncedRow): PlaceBrief {
-  return {
-    id: p.id,
-    name: p.name as string,
-    longitude: p.longitude as number,
-    latitude: p.latitude as number,
-    country_code: p.country_code as string,
-    timezone: (p.timezone as string | null | undefined) ?? null,
-  }
-}
-
 /** The trip's live items in list order, joined with their (live) place. Empty for a missing or deleted trip. */
 export async function readWishlist(db: RumboDb, tripId: string): Promise<WishlistItem[]> {
   const trip = await db.trips.get(tripId)
@@ -33,7 +22,7 @@ export async function readWishlist(db: RumboDb, tripId: string): Promise<Wishlis
   const places = new Map(
     (await db.places.bulkGet([...new Set(rows.map((r) => r.place_id as string))]))
       .filter((p): p is SyncedRow => p !== undefined && live(p))
-      .map((p) => [p.id, { brief: toBrief(p), address: (p.address as string | null | undefined) ?? null }] as const),
+      .map((p) => [p.id, { brief: toPlaceBrief(p), address: (p.address as string | null | undefined) ?? null }] as const),
   )
   return rows
     .map((row) => {
