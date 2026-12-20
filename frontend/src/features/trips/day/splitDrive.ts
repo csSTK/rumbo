@@ -240,7 +240,7 @@ export async function writeSplitDrive(
       undo.touched.push({ table: e.table, id: e.id, seq: e.seq ?? null, rev: e.rev, fields });
     }
     await db.setMeta(splitUndoKey(dayId), undo);
-    const hold: SplitHold = { appliedAt: Date.now(), syncedAt: null, keys: undo.touched.map((t) => outboxKey(t.table as never, t.id)) };
+    const hold: SplitHold = { appliedAt: Date.now(), syncedAt: null, dayIds: partDays, keys: undo.touched.map((t) => outboxKey(t.table as never, t.id)) };
     await db.setMeta(splitHoldKey(dayId), hold);
     return { status: "applied", newDayIds: newDays };
   });
@@ -253,18 +253,22 @@ interface SplitHold {
   appliedAt: number;
   /** When the apply's outbox entries were first seen gone (synced); null while still queued. */
   syncedAt: number | null;
+  /** The split day and the days the split created; absent in holds stored by older versions. */
+  dayIds?: string[];
   keys: string[];
 }
 
-export type SplitHoldState = { drained: boolean; syncedAt: number | null };
+/** `dayIds`: the days whose legs the hold waits for; null for a hold stored before they were recorded (it then waits for every leg). */
+export type SplitHoldState = { drained: boolean; syncedAt: number | null; dayIds: string[] | null };
 
 /** The hold of a day's last split, or null when there is none. `drained`: none of the apply's outbox entries is left. */
 export async function readSplitHold(db: RumboDb, dayId: string): Promise<SplitHoldState | null> {
   const hold = await db.getMeta<SplitHold>(splitHoldKey(dayId));
   if (!hold) return null;
-  if (hold.syncedAt !== null) return { drained: true, syncedAt: hold.syncedAt };
-  for (const key of hold.keys) if (await db.outbox.get(key)) return { drained: false, syncedAt: null };
-  return { drained: true, syncedAt: null };
+  const dayIds = hold.dayIds ?? null;
+  if (hold.syncedAt !== null) return { drained: true, syncedAt: hold.syncedAt, dayIds };
+  for (const key of hold.keys) if (await db.outbox.get(key)) return { drained: false, syncedAt: null, dayIds };
+  return { drained: true, syncedAt: null, dayIds };
 }
 
 /** Records the moment the apply's entries were seen synced; feasibility data fetched after it may lift the hold. */

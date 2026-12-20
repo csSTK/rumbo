@@ -183,6 +183,29 @@ describe("DaySheet split this drive", () => {
     expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
   });
 
+  const unrelated = { from_stop_id: "x", to_stop_id: "y", status: "uncomputed" as const, mode: null, distance_m: null, duration_s: null, geometry: null, toll_countries: [] };
+
+  it("offers the split on fresh data although an unrelated leg of the trip stays uncomputed", async () => {
+    const view = await setup();
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await db.outbox.clear();
+    await vi.waitFor(async () => expect(await db.getMeta<{ syncedAt: number | null }>("splitDriveHold:d1")).toHaveProperty("syncedAt", expect.any(Number)));
+    expect((await db.getMeta<{ dayIds: string[] }>("splitDriveHold:d1"))!.dayIds).toHaveLength(2);
+    view.withLegs([unrelated], Date.now() + 10_000);
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+  });
+
+  it("keeps waiting for every uncomputed leg with a hold stored before the split days were recorded", async () => {
+    const view = await setup({ hold: { appliedAt: Date.now() - 5000, syncedAt: Date.now() - 4000, keys: [] } });
+    view.withLegs([unrelated], Date.now() + 10_000);
+    await openMenu();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+  });
+
   // Holds the read of the stored hold markers on a promise; every other key passes through.
   const holdMarkerRead = () => {
     let release!: () => void;

@@ -226,7 +226,18 @@ export function DaySheet({
   }, [drainedHolds]);
   // The server routes the split days' new pairs after the sync, so feasibility fetched before that is computed from missing legs:
   // the hold also waits until no leg is left to compute and only data fetched after that moment lifts it.
-  const uncomputedLegs = legs.filter((l) => l.status === "uncomputed").length;
+  // Only the legs of the split day and the days it created count: an unrouted pair elsewhere (no route, routing down) never settles.
+  const heldDayIds = new Set<string>();
+  let holdsWithoutDays = false;
+  for (const [id, h] of splitHolds ?? []) {
+    if (h.dayIds) h.dayIds.forEach((d) => heldDayIds.add(d));
+    else {
+      holdsWithoutDays = true; // stored before the days were recorded: wait for every leg as before
+      heldDayIds.add(id);
+    }
+  }
+  const heldStopIds = new Set(days.filter((d) => heldDayIds.has(d.id)).flatMap((d) => (d.stops ?? []).map((s) => s.id)));
+  const uncomputedLegs = legs.filter((l) => l.status === "uncomputed" && (holdsWithoutDays || heldStopIds.has(l.from_stop_id) || heldStopIds.has(l.to_stop_id))).length;
   const [legsSettledAt, setLegsSettledAt] = useState<number | null>(null);
   const prevUncomputed = useRef(uncomputedLegs);
   useEffect(() => {
