@@ -9,7 +9,7 @@ import { PlusIcon } from "../day/icons";
 import type { LodgingPickerMode } from "../day/LodgingPicker";
 import { dateOfPosition, gapDefaults, type TransportDefaults } from "../day/transportDefaults";
 import type { useDayEdits } from "../day/useDayEdits";
-import { computeReadiness, gapBounds, gapRows } from "../plan/readiness";
+import { computeReadiness, gapBounds, transferRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
 import { useActiveStay } from "./activeStay";
 import { dateAt, dayMeta } from "./dayMeta";
@@ -143,7 +143,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     return (
       <TransferBar
         cheapTransport={betweenStays ? { date: dateOfPosition(startDate, to) } : undefined}
-        items={transferItems(gapRows(days, transport ?? new Map(), from, to), days, startDate)}
+        items={transferItems(transferRows(days, transport ?? new Map(), stays, next), days, startDate)}
         defaults={gapDefaults(stays, next, origin, startDate)}
         canEdit={canEdit}
         onAdd={onAddTransport}

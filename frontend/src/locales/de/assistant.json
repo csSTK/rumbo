@@ -192,6 +192,8 @@
     "routeStay_other": "{{name}} {{count}} Nächte",
     "nightsOpen_one": "{{name}}: {{count}} Nacht ohne Schlafplatz",
     "nightsOpen_other": "{{name}}: {{count}} Nächte ohne Schlafplatz",
+    "nightsOpenOutside_one": "{{count}} Nacht ohne Schlafplatz außerhalb deiner Aufenthalte",
+    "nightsOpenOutside_other": "{{count}} Nächte ohne Schlafplatz außerhalb deiner Aufenthalte",
     "transfersOpen_one": "{{count}} Transfer ohne Transport",
     "transfersOpen_other": "{{count}} Transfers ohne Transport",
     "emptyDays_one": "{{count}} Tag ohne Stopps",

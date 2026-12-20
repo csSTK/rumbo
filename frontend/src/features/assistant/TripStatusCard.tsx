@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type { TransportRow } from '../bookings/transport'
 import { type DayHolidays, holidayNames } from '../holidays/api'
 import type { Day, PlaceBrief, Stay } from '../trips/api'
-import { computeReadiness, isNightCovered } from '../trips/plan/readiness'
+import { computeReadiness } from '../trips/plan/readiness'
 
 export interface TripStatusCardProps {
   days: Day[]
@@ -30,7 +30,6 @@ export function TripStatusCard({ days, stays, transport, origin, startDate, holi
   const readiness = computeReadiness({ days, stays, transport, origin, startDate })
   const ordered = [...days].sort((a, b) => a.position - b.position)
   const numberOf = (dayId: string) => ordered.findIndex((d) => d.id === dayId) + 1
-  const lastPosition = ordered.length > 0 ? ordered[ordered.length - 1].position : -1
   const placed = stays.filter((s) => s.days.length > 0).sort((a, b) => Math.min(...a.days.map((d) => d.position)) - Math.min(...b.days.map((d) => d.position)))
 
   const open = (dayId: string) => (onOpenDay ? () => onOpenDay(dayId) : undefined)
@@ -40,17 +39,15 @@ export function TripStatusCard({ days, stays, transport, origin, startDate, holi
   if (!readiness.hasStays) {
     lines.push({ key: 'route', text: t('status.noRoute'), action: send('route'), sends: true })
   }
-  for (const s of placed) {
-    const openDays = [...s.days].sort((a, b) => a.position - b.position).filter((d) => d.position !== lastPosition && !isNightCovered(d, transport.get(d.id) ?? []))
-    if (openDays.length > 0) {
-      lines.push({ key: `nights-${s.id}`, text: t('status.nightsOpen', { name: s.place.name, count: openDays.length }), action: open(openDays[0].id) })
-    }
+  for (const { stay, days: openDays } of readiness.openNights) {
+    lines.push({ key: `nights-${stay.id}`, text: t('status.nightsOpen', { name: stay.place.name, count: openDays.length }), action: open(openDays[0].id) })
   }
+  const outside = readiness.openNightsOutsideStays
+  if (readiness.hasStays && outside.length > 0) lines.push({ key: 'nights-outside', text: t('status.nightsOpenOutside', { count: outside.length }), action: open(outside[0].id) })
   if (readiness.transfersOpen > 0) {
     lines.push({ key: 'transfers', text: t('status.transfersOpen', { count: readiness.transfersOpen }), action: send('transfers'), sends: true })
   }
-  const empty = ordered.filter((d) => d.stops.length === 0)
-  if (empty.length > 0) lines.push({ key: 'empty', text: t('status.emptyDays', { count: empty.length }), action: open(empty[0].id) })
+  if (readiness.emptyDays > 0) lines.push({ key: 'empty', text: t('status.emptyDays', { count: readiness.emptyDays }), action: open(readiness.emptyDayIds[0]) })
   for (const row of holidays) {
     const n = numberOf(row.day_id)
     if (n === 0 || row.holidays.length === 0) continue

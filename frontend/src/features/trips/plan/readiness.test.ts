@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Booking } from '../../bookings/api'
 import type { TransportRow } from '../../bookings/transport'
 import type { Day, PlaceBrief, Stay } from '../api'
-import { computeReadiness, gapBounds, gapRows } from './readiness'
+import { computeReadiness, gapBounds, gapRows, transferRows } from './readiness'
 
 const place = (id: string, name: string): PlaceBrief => ({ id, name, latitude: 0, longitude: 0, country_code: 'CN', timezone: null })
 const home = place('home', 'Berlin')
@@ -13,8 +13,8 @@ function day(position: number, extra: Partial<Day> = {}): Day {
 function stay(id: string, name: string, days: Day[]): Stay {
   return { id, trip_id: 't', place_id: id, place: place(id, name), position: 0, nights: days.length, notes: null, version: 1, days }
 }
-const row = (role: TransportRow['role']): TransportRow => ({ booking: { id: `b-${role}` } as Booking, role, localTime: '10:00', zone: null, dayOffset: 0, number: null, fromName: null, toName: null })
-const rowsOf = (entries: Record<string, TransportRow['role'][]>) => new Map(Object.entries(entries).map(([id, roles]) => [id, roles.map(row)]))
+const row = (role: TransportRow['role'], ends: { start?: string; end?: string } = {}): TransportRow => ({ booking: { id: `b-${role}`, start_place_id: ends.start ?? null, end_place_id: ends.end ?? null } as Booking, role, localTime: '10:00', zone: null, dayOffset: 0, number: null, fromName: null, toName: null })
+const rowsOf = (entries: Record<string, TransportRow['role'][]>) => new Map(Object.entries(entries).map(([id, roles]) => [id, roles.map((r) => row(r))]))
 
 describe('computeReadiness', () => {
   it('is 100% for a complete trip', () => {
@@ -88,6 +88,73 @@ describe('computeReadiness', () => {
     const d = [day(0, { lodging_id: 'l' }), day(1), day(2), day(3, { lodging_id: 'm' }), day(4)]
     const r = computeReadiness({ days: d, stays: [stay('a', 'X', d)], transport: new Map(), origin: null, startDate: null })
     expect(r.firstUncoveredNight).toEqual({ first: 'd1', last: 'd2' })
+  })
+})
+
+describe('origin transfers (strict)', () => {
+  // d0 travel day (no stay), Beijing d1-d2, d3 Xian (last), d4 travel day after; origin Berlin.
+  const d = [0, 1, 2, 3, 4].map((p) => day(p, { lodging_id: 'l' }))
+  const stays = [stay('a', 'Beijing', [d[1], d[2]]), stay('b', 'Xian', [d[3]])]
+  const calc = (transport: Map<string, TransportRow[]>, days = d, st = stays) => computeReadiness({ days, stays: st, transport, origin: home, startDate: null })
+  const at = (id: string, rows: TransportRow[]) => new Map([[id, rows]])
+
+  it('does not count a day-trip ferry on the travel day before the first stay as the outbound transfer', () => {
+    const r = calc(at('d0', [row('departs', { start: 'x', end: 'y' }), row('arrives', { start: 'x', end: 'y' })]))
+    expect(r.transfers).toBe(3)
+    expect(r.transfersCovered).toBe(0)
+  })
+
+  it('counts an arrival on the first stay first day', () => {
+    const r = calc(at('d1', [row('arrives', { end: 'zzz' })]))
+    expect(r.transfersCovered).toBe(1)
+  })
+
+  it('counts an arrival at the first stay place on an earlier travel day', () => {
+    const r = calc(at('d0', [row('arrives', { end: 'a' })]))
+    expect(r.transfersCovered).toBe(1)
+  })
+
+  it('does not count a departure on the first stay first day as the outbound transfer', () => {
+    const r = calc(at('d1', [row('departs', { end: 'a' })]))
+    expect(r.transfersCovered).toBe(0)
+  })
+
+  it('does not count an unrelated arrival after the last stay as the return', () => {
+    const r = calc(at('d4', [row('arrives', { start: 'q', end: 'b' }), row('overnight')]))
+    expect(r.transfersCovered).toBe(0)
+  })
+
+  it('counts a departure on the last stay last day for the return', () => {
+    expect(calc(at('d3', [row('departs', { start: 'zzz' })])).transfersCovered).toBe(1)
+  })
+
+  it('counts a departure from the last stay place on a later travel day', () => {
+    expect(calc(at('d4', [row('departs', { start: 'b' })])).transfersCovered).toBe(1)
+  })
+
+  it('does not count a day-trip ferry on a travel day after the last stay as the return', () => {
+    expect(calc(at('d4', [row('departs', { start: 'x', end: 'y' })])).transfersCovered).toBe(0)
+  })
+
+  it('covers both ends for a trip whose first stay starts on day 1', () => {
+    const e = [day(0, { lodging_id: 'l' }), day(1, { lodging_id: 'l' })]
+    const r = calc(new Map([['d0', [row('arrives')]], ['d1', [row('departs')]]]), e, [stay('a', 'Beijing', e)])
+    expect(r.transfers).toBe(2)
+    expect(r.transfersCovered).toBe(2)
+  })
+})
+
+describe('transferRows', () => {
+  const d = [0, 1, 2].map((p) => day(p))
+  const stays = [stay('a', 'Beijing', [d[1]])]
+  it('keeps every row between stays but only matching rows on the origin gaps', () => {
+    const two = [stay('a', 'A', [d[0]]), stay('b', 'B', [d[1], d[2]])]
+    const t = new Map([['d0', [row('departs'), row('overnight')]], ['d1', [row('arrives')]]])
+    expect(transferRows(d, t, two, two[1]).map((r) => r.row.role)).toEqual(['departs', 'overnight', 'arrives'])
+    const ferry = new Map([['d0', [row('departs', { start: 'x', end: 'y' })]], ['d2', [row('arrives', { end: 'a' }), row('departs', { start: 'x' })]]])
+    expect(transferRows(d, ferry, stays, stays[0])).toEqual([])
+    expect(transferRows(d, ferry, stays, null)).toEqual([])
+    expect(transferRows(d, new Map([['d1', [row('arrives', { end: 'q' })]]]), stays, stays[0]).map((r) => r.day.id)).toEqual(['d1'])
   })
 })
 

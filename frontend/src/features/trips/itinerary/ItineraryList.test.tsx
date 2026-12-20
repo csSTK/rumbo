@@ -393,6 +393,21 @@ describe("trip origin in the itinerary", () => {
     expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("keeps an unrelated ferry on the travel day after the last stay out of the return transfer but lists it under Travel days", async () => {
+    await setup("owner", { origin: true });
+    await db.places.bulkPut([{ ...place("p-a", "Setúbal"), timezone: "Europe/Lisbon" }, { ...place("p-b", "Tróia"), timezone: "Europe/Lisbon" }] as never[]);
+    await db.bookings.put({
+      id: "b-ferry", version: 1, trip_id: T, stop_id: null, type: "ferry", provider: null, confirmation_code: null,
+      starts_at: "2026-12-04T09:00:00Z", ends_at: "2026-12-04T09:30:00Z", start_place_id: "p-a", end_place_id: "p-b",
+      price_minor: null, currency: null, details: { route_number: "F1" }, has_attachment: false, source: "manual", deleted_at: null,
+    } as never);
+    const travel = await screen.findByRole("group", { name: "Travel days" });
+    expect((await within(travel).findAllByText(/F1/)).length).toBeGreaterThan(0);
+    const bar = screen.getByRole("group", { name: "Transfer from Porto to Hamburg" });
+    expect(bar).toHaveTextContent("No transport booked");
+    expect(bar).not.toHaveTextContent("F1");
+  });
+
   it("shows no bar before the first stay with days when there is no origin, as readiness counts no gap there", async () => {
     await setup("owner");
     await db.stays.put(stayRow("Z", "p-faro", -1, 0) as never);
