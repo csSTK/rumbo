@@ -13,16 +13,18 @@ FCM_TOKEN = "fcm-TOKEN_secret:APA91bH-x_y" + "z" * 100
 APNS_TOKEN = "ab12" * 16
 
 
-class _FakeSender:
-    async def aclose(self) -> None:
-        return None
+def _flags(*, android: bool = False, ios: bool = False):  # type: ignore[no-untyped-def]
+    async def fake(_settings):  # type: ignore[no-untyped-def]
+        return {"android": android, "ios": ios}
+
+    return fake
 
 
 @pytest.fixture(autouse=True)
 def both_platforms(monkeypatch):  # type: ignore[no-untyped-def]
     monkeypatch.setattr(
-        "rumbo.notifications.router.get_native_senders",
-        lambda _settings: {"android": _FakeSender(), "ios": _FakeSender()},
+        "rumbo.notifications.router.native_configured",
+        _flags(android=True, ios=True),
     )
 
 
@@ -154,8 +156,8 @@ async def test_accepts_real_looking_tokens(make_actor) -> None:  # type: ignore[
 
 async def test_unconfigured_platform_gives_503(make_actor, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setattr(
-        "rumbo.notifications.router.get_native_senders",
-        lambda _settings: {"android": _FakeSender()},
+        "rumbo.notifications.router.native_configured",
+        _flags(android=True),
     )
     a = await make_actor("a@example.com")
     r = await a.post("/api/push/native-subscriptions", body(APNS_TOKEN, "ios"))
@@ -207,8 +209,8 @@ async def test_public_key_reports_native_flags(make_actor, monkeypatch) -> None:
     r = await a.get("/api/push/public-key")
     assert r.json()["native"] == {"android": True, "ios": True}
     monkeypatch.setattr(
-        "rumbo.notifications.router.get_native_senders",
-        lambda _settings: {"ios": _FakeSender()},
+        "rumbo.notifications.router.native_configured",
+        _flags(ios=True),
     )
     assert (await a.get("/api/push/public-key")).json()["native"] == {
         "android": False,

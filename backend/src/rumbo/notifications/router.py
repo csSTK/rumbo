@@ -9,7 +9,7 @@ from rumbo.common.auth import current_session, current_user
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
-from rumbo.integrations.push import get_native_senders
+from rumbo.integrations.push import native_configured
 from rumbo.integrations.push.webpush import get_push_sender
 from rumbo.notifications import service
 from rumbo.notifications.schemas import (
@@ -63,12 +63,8 @@ async def _public_key(settings: Settings) -> str | None:
 
 
 async def _native_configured(settings: Settings) -> NativeConfigured:
-    senders = get_native_senders(settings)
-    try:
-        return NativeConfigured(android="android" in senders, ios="ios" in senders)
-    finally:
-        for sender in senders.values():
-            await sender.aclose()
+    flags = await native_configured(settings)
+    return NativeConfigured(android=flags["android"], ios=flags["ios"])
 
 
 @push_router.get("/public-key")
