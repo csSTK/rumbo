@@ -200,6 +200,29 @@ describe('AssistantLauncher', () => {
       expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     })
 
+    it('keeps the trip page when the launcher unmounts with the chat open and returns on the same page', async () => {
+      window.history.pushState(null, '', '/before-trip')
+      window.history.pushState(null, '', '/trip')
+      setup(settings('anthropic', 'valid'))
+      await open()
+      await screen.findByRole('region', { name: 'Assistant' })
+      // The trip vanishes (membership removed, then restored by a sync): the launcher unmounts and remounts in place.
+      cleanup()
+      setup(settings('anthropic', 'valid'))
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(window.location.pathname).toBe('/trip')
+      expect(window.history.state).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+      // One more back leaves the trip, as without the chat.
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      expect(window.location.pathname).toBe('/before-trip')
+    })
+
     it('does not cancel a running reply when closed and shows it again on reopen', async () => {
       const live = liveStream()
       let signal: AbortSignal | undefined
