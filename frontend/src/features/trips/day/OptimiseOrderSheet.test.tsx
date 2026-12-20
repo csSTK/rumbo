@@ -60,7 +60,7 @@ describe("OptimiseOrderSheet", () => {
     expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.getByText("Current order").nextSibling).toHaveTextContent(/^334 km$/);
     expect(screen.getByText("New order").nextSibling).toHaveTextContent(/^222 km$/);
-    await vi.waitFor(() => expect(screen.queryByText("Checking travel times…")).not.toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.queryByText("Checking travel time…")).not.toBeInTheDocument());
     expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -75,7 +75,8 @@ describe("OptimiseOrderSheet", () => {
     const { fetchMock } = renderSheet(UNSORTED, () =>
       Promise.resolve(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: d })),
     );
-    expect(await screen.findByText("Basis: travel time (ORS)")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: travel time")).toBeInTheDocument();
+    expect(screen.queryByText(/ORS/)).not.toBeInTheDocument();
     expect(screen.getByText("Current order").nextSibling).toHaveTextContent("1 h 50 min");
     expect(screen.getByText("New order").nextSibling).toHaveTextContent("20 min");
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -89,7 +90,7 @@ describe("OptimiseOrderSheet", () => {
       [600, 600, 0],
     ];
     renderSheet(UNSORTED, () => Promise.resolve(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: d })));
-    await vi.waitFor(() => expect(screen.queryByText("Checking travel times…")).not.toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.queryByText("Checking travel time…")).not.toBeInTheDocument());
     expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.getByText("New order").nextSibling).toHaveTextContent(/km$/);
   });
@@ -118,7 +119,7 @@ describe("OptimiseOrderSheet", () => {
   it("disables Apply while the travel-time check is pending, so the shown order is the applied one", async () => {
     let resolve: (r: Response) => void = () => {};
     const { onApply } = renderSheet(UNSORTED, () => new Promise<Response>((r) => (resolve = r)));
-    expect(screen.getByText("Checking travel times…")).toBeInTheDocument();
+    expect(screen.getByText("Checking travel time…")).toBeInTheDocument();
     const apply = screen.getByRole("button", { name: "Apply" });
     expect(apply).toBeDisabled();
     await userEvent.click(apply);
