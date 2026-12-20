@@ -17,6 +17,8 @@ interface SheetProps {
   /** Accessible name of the dialog. */
   label: string
   onClose: () => void
+  /** False (while a save runs): Escape, the backdrop and a swipe do nothing; a swipe springs back. Default true. */
+  dismissible?: boolean
   /** Element that gets focus first; defaults to the first focusable element. */
   initialFocus?: React.RefObject<HTMLElement | null>
   children: ReactNode
@@ -27,7 +29,7 @@ interface SheetProps {
  * closes it, and a grabber that drags the sheet down to dismiss. The drag follows the pointer
  * 1:1 downwards, rubber-bands upwards and settles with a spring (instantly under reduced motion).
  */
-export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
+export function Sheet({ label, onClose, dismissible = true, initialFocus, children }: SheetProps) {
   const panel = useRef<HTMLDivElement>(null)
   const drag = useRef<{ startY: number; offset: number; velocity: number; time: number } | null>(
     null,
@@ -35,7 +37,7 @@ export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
   const cancel = useRef<(() => void) | null>(null)
   const offsetRef = useRef(0)
 
-  useDialogFocus(panel, { onClose, initialFocus })
+  useDialogFocus(panel, { onClose: () => dismissible && onClose(), initialFocus })
 
   function apply(offset: number) {
     offsetRef.current = offset
@@ -64,7 +66,7 @@ export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
     if (!d) return
     const height = panel.current?.offsetHeight ?? 0
     const projected = offsetRef.current + project(d.velocity)
-    const dismiss = projected > height * DISMISS_FRACTION && offsetRef.current > 0
+    const dismiss = dismissible && projected > height * DISMISS_FRACTION && offsetRef.current > 0
     const target = dismiss ? Math.max(height, 1) : 0
     if (reducedMotion()) {
       if (dismiss) onClose()
@@ -86,7 +88,7 @@ export function Sheet({ label, onClose, initialFocus, children }: SheetProps) {
   // Portal to body: a fixed ancestor (the desktop trip panel) forms a stacking context that would
   // keep the backdrop below rail, map controls and toasts.
   return createPortal(
-    <div className="sheet-backdrop" onClick={onClose}>
+    <div className="sheet-backdrop" onClick={() => dismissible && onClose()}>
       <div
         ref={panel}
         className="sheet"

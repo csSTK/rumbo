@@ -70,6 +70,7 @@
     "confirm_other": "Add {{count}} places",
     "cancel": "Cancel",
     "adding": "Adding…",
+    "slow": "This is taking longer than usual. Your places may still be added: check the list before you try again.",
     "noRows": "Nothing left to add.",
     "errors": {
       "wishlist_import_unsupported_format": "This file type is not supported. Use the CSV or KML file from Google Takeout.",

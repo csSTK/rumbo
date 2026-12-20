@@ -16,7 +16,7 @@ function stubReducedMotion() {
   }))
 }
 
-function Host({ onClosed }: { onClosed?: () => void }) {
+function Host({ onClosed, dismissible }: { onClosed?: () => void; dismissible?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -24,6 +24,7 @@ function Host({ onClosed }: { onClosed?: () => void }) {
       {open && (
         <Sheet
           label="Demo sheet"
+          dismissible={dismissible}
           onClose={() => {
             onClosed?.()
             setOpen(false)
@@ -106,6 +107,24 @@ describe('Sheet', () => {
     drag(screen.getByTestId('sheet-grabber'), 100, 110)
     expect(onClosed).not.toHaveBeenCalled()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+describe('Sheet dismissible=false', () => {
+  it('ignores Escape, the backdrop and a long swipe, and springs the panel back', async () => {
+    stubReducedMotion()
+    const onClosed = vi.fn()
+    const user = userEvent.setup()
+    render(<Host onClosed={onClosed} dismissible={false} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = screen.getByRole('dialog')
+    Object.defineProperty(dialog, 'offsetHeight', { value: 600 })
+    await user.keyboard('{Escape}')
+    await user.click(dialog.parentElement!)
+    drag(screen.getByTestId('sheet-grabber'), 100, 500)
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(dialog.style.transform).toBe('translateY(0px)')
   })
 })
 

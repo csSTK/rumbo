@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../../shared/i18n'
@@ -293,6 +293,113 @@ describe('ImportButton accessibility and busy state', () => {
     expect(within(row('Castelo')).getByRole('checkbox')).toBeDisabled()
     release(Response.json([]))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('keeps the sheet open and ignores picks in an open Find panel while the commit runs', async () => {
+    let release: (r: Response) => void = () => undefined
+    commitResult = () => new Promise<Response>((resolve) => { release = resolve }) as never
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Secret beach' })
+    await user.click(within(row('Secret beach')).getByRole('button', { name: 'Find' }))
+    const hit = await screen.findByRole('button', { name: 'Use Praia do Guincho' })
+    await user.click(screen.getByRole('button', { name: 'Add 2 places' }))
+    expect(screen.getByRole('button', { name: 'Close search' })).toBeDisabled()
+    fireEvent.click(hit)
+    expect(within(row('Secret beach')).getByRole('checkbox')).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled()
+    // Every way of closing is ignored until the result.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    fireEvent.click(document.querySelector('.sheet-backdrop')!)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    release(Response.json([]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('shows the failure and lets the user close after a failed commit', async () => {
+    commitResult = () => Response.json({ code: 'boom' }, { status: 500 })
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Castelo' })
+    await user.click(screen.getByRole('button', { name: 'Add 2 places' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The import failed. Try again.')
+    expect(screen.getByRole('heading', { name: 'Import from Google Maps' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('announces the commit politely and keeps focus on that status instead of the disabled Add button', async () => {
+    commitResult = () => new Promise<Response>(() => undefined) as never
+    const user = userEvent.setup()
+    renderButton()
+    await upload(user)
+    await screen.findByRole('listitem', { name: 'Castelo' })
+    await user.click(screen.getByRole('button', { name: 'Add 2 places' }))
+    const status = within(screen.getByRole('dialog')).getByRole('status')
+    expect(status).toHaveTextContent('Adding…')
+    expect(status).toHaveFocus()
+  })
+
+  describe('when the commit has no answer', () => {
+    async function slowCommit() {
+      let answer: (r: Response) => void = () => undefined
+      commitResult = () => new Promise<Response>((resolve) => { answer = resolve }) as never
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderButton()
+      await upload(user)
+      await screen.findByRole('listitem', { name: 'Castelo' })
+      await user.click(screen.getByRole('button', { name: 'Add 2 places' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      return { user, answer: (r: Response) => answer(r) }
+    }
+    afterEach(() => vi.useRealTimers())
+
+    it('says the outcome is unknown, keeps adding off and lets the user close', async () => {
+      const { user } = await slowCommit()
+      expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent('Your places may still be added')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(commits()).toHaveLength(1)
+    })
+
+    it('closes as usual when the late answer is a success', async () => {
+      const { answer } = await slowCommit()
+      answer(Response.json([]))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('never closes or changes a newer sheet when the late success of a closed one arrives', async () => {
+      const { user, answer } = await slowCommit()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      commitResult = () => Response.json([])
+      await upload(user)
+      await screen.findByRole('listitem', { name: 'Castelo' })
+      answer(Response.json([{}, {}]))
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByRole('listitem', { name: 'Castelo' })).toBeInTheDocument()
+      expect(screen.getByText('2 places added to the wishlist.')).toBeInTheDocument()
+    })
+
+    it('moves focus to the heading when the late answer is an error', async () => {
+      const { answer } = await slowCommit()
+      answer(Response.json({ code: 'boom' }, { status: 500 }))
+      await screen.findByRole('alert')
+      expect(screen.getByRole('heading', { name: 'Import from Google Maps' })).toHaveFocus()
+    })
+
+    it('shows the failure and enables Add again when the late answer is an error', async () => {
+      const { answer } = await slowCommit()
+      answer(Response.json({ code: 'boom' }, { status: 500 }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The import failed. Try again.')
+      expect(screen.getByRole('button', { name: 'Add 2 places' })).toBeEnabled()
+    })
   })
 })
 
