@@ -8,31 +8,16 @@ import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
 import { isHeldDeletion } from './outbox'
 import type { SyncEngine } from './sync'
+import { refusalReason, tableLabel } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
 type T = TFunction<'offline'>
 
-const TABLES = [
-  'trips',
-  'places',
-  'stays',
-  'lodgings',
-  'days',
-  'stops',
-  'bookings',
-  'route_legs',
-  'expenses',
-]
-
-function tableLabel(table: string, t: T): string {
-  return TABLES.includes(table) ? t(`tables.${table}`) : table
-}
-
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
 function refusedText(error: SyncError, t: T): string {
   if (error.code === 'booking_expense_exists') return t('bookingExpenseExists')
-  return t('notSaved', { label: tableLabel(error.table, t), code: error.code })
+  return t('notSaved', { label: tableLabel(error.table, t), reason: refusalReason(error.code, t) })
 }
 
 /** Bookkeeping columns that never count as a difference. */

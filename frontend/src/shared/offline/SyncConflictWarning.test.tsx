@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
-import { RumboDb } from './db'
+import { RumboDb, SYNC_TABLES } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
 import { addSyncErrors, clearSyncErrors } from './syncState'
@@ -60,7 +60,7 @@ describe('SyncConflictWarning quarantine', () => {
     const db = new RumboDb('warn-quarantine')
     await db.outbox.put(quarantined)
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/change \(stop\) could not be synced and is on hold/i)
     const { quarantined: _q, failures: _f, ...released } = quarantined
     await db.outbox.put(released)
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
@@ -83,7 +83,7 @@ describe('SyncConflictWarning quarantine', () => {
     await db.outbox.put({ ...quarantined, deleted: true, after: ['places:p1'], heldByRefusal: false })
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    expect(alert).toHaveTextContent(/change \(stop\) could not be synced and is on hold/i)
     expect(alert).not.toHaveTextContent(/earlier change was refused/i)
     await db.delete()
   })
@@ -108,7 +108,7 @@ describe('SyncConflictWarning quarantine', () => {
     await db.outbox.put({ ...released, rev: 2 })
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await db.outbox.put({ ...quarantined, rev: 2, failures: 3, quarantined: true })
-    expect(await screen.findByRole('alert')).toHaveTextContent(/stop change could not be synced and is on hold/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/change \(stop\) could not be synced and is on hold/i)
     await db.delete()
   })
 })
@@ -439,12 +439,90 @@ describe('SyncConflictWarning refused rows', () => {
     await db.delete()
   })
 
-  it('keeps the generic text with the code for other refusals', async () => {
-    addSyncErrors([{ table: 'trips', id: 't1', code: 'forbidden' }])
-    const db = new RumboDb('warn-generic-code')
+  it('shows a translated reason for known refusal codes without the raw code', async () => {
+    addSyncErrors([
+      { table: 'checklist_items', id: 'c1', code: 'forbidden' },
+      { table: 'trips', id: 't1', code: 'not_found' },
+      { table: 'trips', id: 't2', code: 'invalid' },
+    ])
+    const db = new RumboDb('warn-known-codes')
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('A trip change was not saved (forbidden).')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('A change (packing item) was not saved: you are not allowed to make this change.')
+    expect(alert).toHaveTextContent('A change (trip) was not saved: it no longer exists.')
+    expect(alert).toHaveTextContent('A change (trip) was not saved: the server did not accept the values.')
+    for (const code of ['forbidden', 'not_found', 'invalid', 'checklist_items']) expect(alert).not.toHaveTextContent(code)
     clearSyncErrors()
     await db.delete()
+  })
+
+  it('keeps the code only as a fallback for unknown refusals and unknown tables', async () => {
+    addSyncErrors([{ table: 'future_things' as never, id: 'x1', code: 'weird_code' }])
+    const db = new RumboDb('warn-unknown-code')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('A change (item) was not saved: unknown reason (weird_code).')
+    expect(alert).not.toHaveTextContent('future_things')
+    clearSyncErrors()
+    await db.delete()
+  })
+})
+
+// Every code a push can reject with (backend/src/rumbo/sync and the services its handlers call), plus the
+// fallback codes of the sync endpoint itself. booking_expense_exists keeps its own row text.
+const PUSH_CODES = [
+  'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
+  'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
+]
+
+describe('SyncConflictWarning every push refusal code', () => {
+  it('shows a reason for each code the server can send, never the raw code', async () => {
+    addSyncErrors(PUSH_CODES.map((code, i) => ({ table: 'expenses', id: `e${i}`, code })))
+    const db = new RumboDb('warn-all-codes')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).not.toHaveTextContent('unknown reason')
+    for (const code of PUSH_CODES) expect(alert).not.toHaveTextContent(code)
+    expect(alert).toHaveTextContent('it clashes with the current data')
+    expect(alert).toHaveTextContent('try again later')
+    clearSyncErrors()
+    await db.delete()
+  })
+})
+
+describe('sync labels', () => {
+  const locales = ['en', 'de', 'es', 'fr']
+  const catalog = (l: string) =>
+    JSON.parse(readFileSync(`src/locales/${l}/offline.json`, 'utf8')) as {
+      tables: Record<string, string>
+      refusals: Record<string, string>
+      notSaved: string
+    }
+
+  it.each(locales)('labels every synced table in %s', (l) => {
+    for (const table of SYNC_TABLES) expect(catalog(l).tables[table], `${l}: ${table}`).toBeTruthy()
+  })
+
+  it.each(locales)('has a fallback label and every refusal reason in %s', (l) => {
+    const c = catalog(l)
+    expect(c.tables.other).toBeTruthy()
+    for (const k of [...PUSH_CODES, 'unknown']) expect(c.refusals[k], `${l}: ${k}`).toBeTruthy()
+  })
+
+  it('has no refusal text for a code that is not in the list above (keeps the list honest)', () => {
+    expect(Object.keys(catalog('en').refusals).sort()).toEqual([...PUSH_CODES, 'unknown'].sort())
+  })
+
+  it('labels exactly the tables of the backend sync registry', () => {
+    // Read from the file so a table added there fails here until the frontend and the labels follow.
+    const source = readFileSync('../backend/src/rumbo/sync/tables.py', 'utf8')
+    const backend = [...source.matchAll(/SyncTable\(\s*"(\w+)"/g)].map((m) => m[1]).sort()
+    expect(backend.length).toBeGreaterThan(10)
+    expect([...SYNC_TABLES].sort()).toEqual(backend)
+  })
+
+  it('writes the French colon before a reason with a no-break space', () => {
+    expect(catalog('fr').notSaved).toContain('\u00a0: {{reason}}')
   })
 })
