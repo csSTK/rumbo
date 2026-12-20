@@ -668,3 +668,333 @@ async def test_oversized_answers_are_refused_early_and_while_streaming(
     assert pulled < 10
     with pytest.raises(Exception, match="too large"):
         await safe_provider(NEXTCLOUD_URL, transport=declared).list_calendars()
+
+
+# -- listing without downloading foreign events -------------------------------------------
+
+FOREIGN_ICS = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{n}\r\nDTSTART:20260901T100000Z\r\nDTEND:20260901T110000Z\r\nSUMMARY:Foreign {n}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+
+def with_foreign(server: Server, count: int = 30) -> None:
+    for i in range(count):
+        server.calendars[0].events[f"other-{i}.ics"] = (1000 + i, FOREIGN_ICS.format(n=i))
+
+
+async def test_a_pull_with_a_token_never_downloads_foreign_event_bodies() -> None:
+    server = nextcloud()
+    p = provider(server)
+    await p.create_event(CAL_URL, day_event("day:1"))
+    await p.create_event(CAL_URL, day_event("day:2"))
+    token = (await p.list_changes(CAL_URL, None)).next_token
+    with_foreign(server)
+    await p.update_event(
+        CAL_URL, CAL_URL + "rumbo-day-2.ics", day_event("day:2", title="Moved"), None
+    )
+    server.served_ics.clear()
+    again = await p.list_changes(CAL_URL, token)
+    assert [e.rumbo_id for e in again.changed] == ["day:2"]
+    assert server.served_ics == ["rumbo-day-2.ics"]
+    assert again.deleted == []
+
+
+async def test_a_first_listing_finds_a_rumbo_event_the_server_renamed() -> None:
+    server = nextcloud()
+    p = provider(server)
+    server.calendars[0].events["server-chose-this.ics"] = (5, event_to_ics(day_event("day:1"), NOW))
+    first = await p.list_changes(CAL_URL, None)
+    assert [e.rumbo_id for e in first.changed] == ["day:1"]
+    # and it stays tracked afterwards
+    server.calendars[0].ctag += 1
+    again = await p.list_changes(CAL_URL, first.next_token)
+    assert (again.changed, again.deleted) == ([], [])
+
+
+async def test_large_calendars_are_fetched_in_multiget_batches() -> None:
+    from rumbo.integrations.calendar import caldav
+
+    server = nextcloud()
+    p = provider(server)
+    for i in range(caldav.MULTIGET_BATCH + 5):
+        await p.create_event(CAL_URL, day_event(f"day:{i}"))
+    token = (await p.list_changes(CAL_URL, None)).next_token
+    for i in range(caldav.MULTIGET_BATCH + 5):
+        name = f"rumbo-day-{i}.ics"
+        n, ics = server.calendars[0].events[name]
+        server.calendars[0].events[name] = (n + 1000, ics)
+    server.calendars[0].ctag += 1
+    server.requests.clear()
+    changes = await p.list_changes(CAL_URL, token)
+    assert len(changes.changed) == caldav.MULTIGET_BATCH + 5
+    multigets = [r for r in server.requests if b"calendar-multiget" in r.content]
+    assert len(multigets) == 2
+
+
+async def test_unparseable_rumbo_resource_is_reported_deleted() -> None:
+    server = nextcloud()
+    p = provider(server)
+    a = await p.create_event(CAL_URL, day_event("day:1"))
+    token = (await p.list_changes(CAL_URL, None)).next_token
+    cancelled = (
+        server.calendars[0]
+        .events["rumbo-day-1.ics"][1]
+        .replace("SUMMARY:", "STATUS:CANCELLED\r\nSUMMARY:")
+    )
+    server.calendars[0].events["rumbo-day-1.ics"] = (77, cancelled)
+    server.calendars[0].ctag += 1
+    changes = await p.list_changes(CAL_URL, token)
+    assert (changes.changed, changes.deleted) == ([], [a.remote_id])
+
+
+async def test_renamed_rumbo_resource_stays_tracked_once_known() -> None:
+    server = nextcloud()
+    p = provider(server)
+    # a server that stored the event under its own name; an old token already knows it
+    ics = event_to_ics(day_event("day:1"), NOW)
+    server.calendars[0].events["abc123.ics"] = (5, ics)
+    href = CAL_URL + "abc123.ics"
+    from rumbo.integrations.calendar.caldav import _encode_token
+
+    token = _encode_token("ctag-0", {href: '"4"'})
+    changes = await p.list_changes(CAL_URL, token)
+    assert [e.remote_id for e in changes.changed] == [href]
+    assert changes.deleted == []
+
+
+@pytest.mark.parametrize("mode", ["etag", "multiget", "all"])
+async def test_servers_rejecting_the_light_queries_still_sync(mode: str) -> None:
+    server = nextcloud(reject_reports=mode)
+    p = provider(server)
+    await p.create_event(CAL_URL, day_event("day:1"))
+    with_foreign(server, 3)
+    first = await p.list_changes(CAL_URL, None)
+    assert [e.rumbo_id for e in first.changed] == ["day:1"]
+    await p.create_event(CAL_URL, day_event("day:2"))
+    second = await p.list_changes(CAL_URL, first.next_token)
+    assert [e.rumbo_id for e in second.changed] == ["day:2"]
+
+
+async def test_hrefs_outside_the_collection_are_ignored() -> None:
+    server = nextcloud()
+    inner = server.__call__
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "REPORT":
+            from tests.integrations.calendar.caldav_server import entry, ms
+
+            return ms(
+                entry(
+                    "/remote.php/dav/calendars/alice/work/rumbo-day-9.ics",
+                    '<D:getetag>"1"</D:getetag>',
+                ),
+                entry("https://evil.example.org/x/rumbo-day-8.ics", '<D:getetag>"1"</D:getetag>'),
+            )
+        return inner(request)
+
+    changes = await safe_provider(NEXTCLOUD_URL, transport=handler).list_changes(CAL_URL, None)
+    assert changes.changed == []
+
+
+# -- doubt never means deleted ------------------------------------------------------------
+
+
+async def two_events() -> tuple[Server, CalDavProvider, str]:
+    server = nextcloud()
+    p = provider(server)
+    await p.create_event(CAL_URL, day_event("day:1"))
+    await p.create_event(CAL_URL, day_event("day:2"))
+    token = (await p.list_changes(CAL_URL, None)).next_token or ""
+    return server, p, token
+
+
+def touch(server: Server, *names: str) -> None:
+    cal = server.calendars[0]
+    for name in names:
+        n, ics = cal.events[name]
+        cal.events[name] = (n + 1000, ics)
+    cal.ctag += 1
+
+
+@pytest.mark.parametrize("code", [403, 500, 507])
+async def test_a_multiget_error_for_one_href_keeps_it_and_retries_next_pull(code: int) -> None:
+    server, p, token = await two_events()
+    touch(server, "rumbo-day-1.ics", "rumbo-day-2.ics")
+    server.href_status["rumbo-day-1.ics"] = code
+    partial = await p.list_changes(CAL_URL, token)
+    assert [e.rumbo_id for e in partial.changed] == ["day:2"]
+    assert partial.deleted == []
+    server.href_status.clear()
+    retry = await p.list_changes(CAL_URL, partial.next_token)  # same ctag as before
+    assert [e.rumbo_id for e in retry.changed] == ["day:1"]
+    assert retry.deleted == []
+
+
+@pytest.mark.parametrize("code", [404, 410])
+async def test_a_multiget_404_or_410_is_unsure_and_the_next_listing_reports_the_deletion(
+    code: int,
+) -> None:
+    server, p, token = await two_events()
+    touch(server, "rumbo-day-1.ics")
+    server.href_status["rumbo-day-1.ics"] = code
+    first = await p.list_changes(CAL_URL, token)
+    assert (first.changed, first.deleted) == ([], [])
+    del server.calendars[0].events["rumbo-day-1.ics"]  # it really is gone now
+    server.href_status.clear()
+    server.calendars[0].ctag += 1
+    second = await p.list_changes(CAL_URL, first.next_token)
+    assert second.deleted == [CAL_URL + "rumbo-day-1.ics"]
+    third = await p.list_changes(CAL_URL, second.next_token)
+    assert third.deleted == []
+
+
+@pytest.mark.parametrize("mode", ["etag", "multiget", "etag+multiget"])
+async def test_a_token_pull_on_a_fresh_provider_names_the_collection_in_every_fetch(
+    mode: str,
+) -> None:
+    server, p, token = await two_events()
+    touch(server, "rumbo-day-1.ics")
+    server.reject_reports = mode
+    server.requests.clear()
+    changes = await provider(server).list_changes(CAL_URL, token)
+    assert [e.rumbo_id for e in changes.changed] == ["day:1"]
+    assert changes.deleted == []
+    fetches = [r for r in server.requests if r.method == "GET" or b"multiget" in r.content]
+    assert fetches
+    for r in fetches:
+        assert PERSONAL + "rumbo-day-1.ics" in (
+            r.url.path if r.method == "GET" else r.content.decode()
+        )
+
+
+@pytest.mark.parametrize("mode", [None, "etag", "multiget", "etag+multiget"])
+async def test_one_provider_used_for_two_calendars_in_turn_keeps_them_apart(
+    mode: str | None,
+) -> None:
+    work = "/remote.php/dav/calendars/alice/work/"
+    work_url = f"https://cloud.example.test{work}"
+    server, p, token = await two_events()
+    await p.create_event(work_url, day_event("day:7"))
+    work_token = (await p.list_changes(work_url, None)).next_token
+    touch(server, "rumbo-day-1.ics")
+    n, ics = server.calendars[1].events["rumbo-day-7.ics"]
+    server.calendars[1].events["rumbo-day-7.ics"] = (n + 1000, ics)
+    server.calendars[1].ctag += 1
+    server.reject_reports = mode
+    fresh = provider(server)
+    first = await fresh.list_changes(work_url, work_token)
+    second = await fresh.list_changes(CAL_URL, token)
+    assert [e.rumbo_id for e in first.changed] == ["day:7"]
+    assert [e.rumbo_id for e in second.changed] == ["day:1"]
+    assert first.deleted == second.deleted == []
+
+
+async def test_an_href_omitted_from_the_multiget_answer_is_not_deleted() -> None:
+    server, p, token = await two_events()
+    touch(server, "rumbo-day-1.ics")
+    server.omit.add("rumbo-day-1.ics")
+    changes = await p.list_changes(CAL_URL, token)
+    assert (changes.changed, changes.deleted) == ([], [])
+    server.omit.clear()
+    retry = await p.list_changes(CAL_URL, changes.next_token)
+    assert [e.rumbo_id for e in retry.changed] == ["day:1"]
+
+
+async def test_a_new_event_whose_multiget_fails_is_not_in_the_token() -> None:
+    server, p, token = await two_events()
+    await p.create_event(CAL_URL, day_event("day:3"))
+    server.href_status["rumbo-day-3.ics"] = 500
+    changes = await p.list_changes(CAL_URL, token)
+    assert (changes.changed, changes.deleted) == ([], [])
+    server.href_status.clear()
+    retry = await p.list_changes(CAL_URL, changes.next_token)
+    assert [e.rumbo_id for e in retry.changed] == ["day:3"]
+
+
+async def test_differently_encoded_hrefs_match_the_same_resources() -> None:
+    server, p, token = await two_events()
+    server.encode_hrefs = True
+    touch(server, "rumbo-day-1.ics")
+    changes = await p.list_changes(CAL_URL, token)
+    assert [e.remote_id for e in changes.changed] == [CAL_URL + "rumbo-day-1.ics"]
+    assert changes.deleted == []
+
+
+async def test_a_calendar_that_moved_behind_a_redirect_is_still_matched() -> None:
+    server, p, token = await two_events()
+    inner = server.__call__
+    old = "/remote.php/dav/calendars/alice/old/"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == old:
+            return httpx.Response(
+                301, headers={"Location": f"https://cloud.example.test{PERSONAL}"}
+            )
+        return inner(request)
+
+    touch(server, "rumbo-day-1.ics")
+    moved = provider_with(handler)
+    changes = await moved.list_changes(f"https://cloud.example.test{old}", token)
+    assert changes.deleted == []
+    assert [e.rumbo_id for e in changes.changed] == ["day:1"]
+
+
+def provider_with(handler):  # type: ignore[no-untyped-def]
+    return CalDavProvider(
+        NEXTCLOUD_URL,
+        USER,
+        SecretStr(PASSWORD),
+        transport=httpx.MockTransport(handler),
+        resolver=public_resolver,
+        clock=lambda: NOW,
+    )
+
+
+async def test_an_answer_with_no_matching_resource_falls_back_to_the_full_query() -> None:
+    server, p, token = await two_events()
+    touch(server, "rumbo-day-1.ics")
+    inner = server.__call__
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "REPORT" and b"calendar-data" not in request.content:
+            from tests.integrations.calendar.caldav_server import entry, ms
+
+            return ms(entry("/elsewhere/rumbo-day-1.ics", '<D:getetag>"1"</D:getetag>'))
+        return inner(request)
+
+    changes = await provider_with(handler).list_changes(CAL_URL, token)
+    assert changes.deleted == []
+    assert [e.rumbo_id for e in changes.changed] == ["day:1"]
+
+
+async def test_an_empty_listing_with_known_events_falls_back_to_the_full_query() -> None:
+    server, p, token = await two_events()
+    server.calendars[0].ctag += 1
+    inner = server.__call__
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "REPORT" and b"calendar-data" not in request.content:
+            from tests.integrations.calendar.caldav_server import ms
+
+            return ms()
+        return inner(request)
+
+    changes = await provider_with(handler).list_changes(CAL_URL, token)
+    assert (changes.changed, changes.deleted) == ([], [])
+
+
+async def test_a_token_written_by_the_previous_version_still_works() -> None:
+    from rumbo.integrations.calendar.caldav import _encode_token
+
+    server, p, _ = await two_events()
+    cal = server.calendars[0]
+    server.calendars[0].events["server-chose-this.ics"] = (5, event_to_ics(day_event("day:9"), NOW))
+    old = _encode_token(
+        "ctag-0",
+        {
+            CAL_URL + "rumbo-day-1.ics": cal.events["rumbo-day-1.ics"]
+            and f'"{cal.events["rumbo-day-1.ics"][0]}"',
+            CAL_URL + "rumbo-day-2.ics": f'"{cal.events["rumbo-day-2.ics"][0]}"',
+            CAL_URL + "server-chose-this.ics": '"5"',
+        },
+    )
+    changes = await p.list_changes(CAL_URL, old)
+    assert (changes.changed, changes.deleted) == ([], [])
