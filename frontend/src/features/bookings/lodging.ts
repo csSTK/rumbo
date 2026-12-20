@@ -1,3 +1,4 @@
+import { calendarDate, tripDate } from '../../shared/dates/calendar'
 import type { RumboDb } from '../../shared/offline/db'
 import type { Day, Lodging, PlaceResult } from '../trips/api'
 import { writeAddLodging, writeUpdateLodging } from '../trips/local'
@@ -8,23 +9,6 @@ export const LODGING_BOOKING_TYPES = ['accommodation', 'campsite']
 
 export const isLodgingBooking = (b: Pick<Booking, 'type'>) => LODGING_BOOKING_TYPES.includes(b.type)
 
-const DAY_MS = 86_400_000
-
-/** The calendar date (YYYY-MM-DD) of an instant in a time zone (the device's when none). */
-function dateIn(iso: string, timeZone: string | null): string {
-  const d = new Date(iso)
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone ?? undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-  } catch {
-    return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-  }
-}
-
-/** Date of a trip day: the trip's start date plus its position. */
-function dayDate(startDate: string, position: number): string {
-  return new Date(Date.parse(`${startDate}T00:00:00Z`) + position * DAY_MS).toISOString().slice(0, 10)
-}
-
 /**
  * The days a booking sleeps: dates in [check-in date, check-out date). A booking that reaches
  * outside the trip gets only the overlapping days. Empty without a start date, a check-in or a
@@ -32,10 +16,10 @@ function dayDate(startDate: string, position: number): string {
  */
 export function lodgingDays(booking: Pick<Booking, 'starts_at' | 'ends_at'>, startDate: string | null, days: Day[], timeZone: string | null = null): Day[] {
   if (!startDate || !booking.starts_at || !booking.ends_at) return []
-  const from = dateIn(booking.starts_at, timeZone)
-  const to = dateIn(booking.ends_at, timeZone)
+  const from = calendarDate(booking.starts_at, timeZone)
+  const to = calendarDate(booking.ends_at, timeZone)
   return days.filter((d) => {
-    const date = dayDate(startDate, d.position)
+    const date = tripDate(startDate, d.position)
     return date >= from && date < to
   })
 }

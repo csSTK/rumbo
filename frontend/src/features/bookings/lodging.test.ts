@@ -94,3 +94,11 @@ describe('writeUseAsLodging (offline, local writes)', () => {
     expect(await readLodgings(db, T)).toEqual([])
   })
 })
+
+describe('lodgingDays zone fallback (pins the current behaviour)', () => {
+  it('reads the device zone for an unknown zone, like no zone', () => {
+    const booking = { starts_at: '2027-03-10T23:30:00Z', ends_at: '2027-03-12T10:00:00Z' }
+    const days = [0, 1, 2].map((position) => ({ id: `d${position}`, position }) as Day)
+    expect(lodgingDays(booking, '2027-03-10', days, 'Not/AZone')).toEqual(lodgingDays(booking, '2027-03-10', days, null))
+  })
+})
