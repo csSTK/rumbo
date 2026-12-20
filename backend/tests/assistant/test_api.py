@@ -46,6 +46,17 @@ async def test_create_list_newest_first_and_no_ai_key_needed(make_actor, db_sess
     s2 = await _create(a, tid)
     assert s1["title"] == "First" and s2["title"] is None
     assert s1["trip_id"] == tid
+    # Both rows got the test transaction's frozen now(): a tie that only the random id would
+    # break. Give them distinct past times so the order below can't depend on the clock.
+    for sid, hours in ((s1["id"], 2), (s2["id"], 1)):
+        await db_session.execute(
+            text(
+                "UPDATE chat_sessions SET last_message_at = now() - make_interval(hours => :h) "
+                "WHERE id = :id"
+            ),
+            {"h": hours, "id": uuid.UUID(sid)},
+        )
+    db_session.expire_all()
     # appending to the older session makes it the newest
     sess = await db_session.get(ChatSession, uuid.UUID(s1["id"]))
     assert sess is not None
