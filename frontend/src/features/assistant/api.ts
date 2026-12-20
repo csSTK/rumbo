@@ -90,7 +90,7 @@ export interface UndoChange {
 export interface ProposalApplied {
   op_indexes: number[]
   undo: UndoChange[] | null
-  days: { day_id: string; version: number; lodging_id: string | null; stops: { id: string; version: number }[] }[]
+  days: { day_id: string; version: number; lodging_id: string | null; lodging_version?: number | null; stops: { id: string; version: number }[] }[]
 }
 
 export interface ChatMessage {

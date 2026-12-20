@@ -87,6 +87,9 @@ class AppliedDay(BaseModel):
     day_id: uuid.UUID
     version: int
     lodging_id: uuid.UUID | None
+    # The lodging row's version after the confirm; None for plans stored before it was recorded
+    # (or no lodging), so those still load.
+    lodging_version: int | None = None
     stops: list[AppliedStop]
 
 

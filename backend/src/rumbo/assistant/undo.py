@@ -382,11 +382,15 @@ async def _applied_days(
     stop_versions = await _versions(
         db, Stop, {s for s, row in after.stops.items() if row["day_id"] in live}
     )
+    lodging_versions = await _versions(
+        db, Lodging, {lid for d in live if (lid := after.days[d]["lodging_id"]) is not None}
+    )
     return [
         AppliedDay(
             day_id=d,
             version=day_versions[d],
             lodging_id=after.days[d]["lodging_id"],
+            lodging_version=lodging_versions.get(after.days[d]["lodging_id"]),
             stops=[
                 AppliedStop(id=s, version=stop_versions[s])
                 for s, row in sorted(after.stops.items(), key=lambda kv: kv[1]["position"])

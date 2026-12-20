@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { onOutboxWrite } from '../../shared/offline/outbox'
+import { enqueueChange, onOutboxWrite } from '../../shared/offline/outbox'
 import { RumboDb, type SyncedRow } from '../../shared/offline/db'
 import type { ProposalApplied } from './api'
 import { readUndoState, runUndo, undoMetaKey } from './undo'
@@ -57,6 +57,60 @@ describe('readUndoState', () => {
   it('is hidden after the day got another lodging', async () => {
     await db.days.update('d1', { lodging_id: 'l1' })
     expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('is hidden when a lodging of the undo plan changed place since the confirm (split drive)', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    await db.lodgings.put({ id: 'l1', trip_id: 't1', version: 4, place_id: 'part1-place', deleted_at: null } as SyncedRow)
+    const a: ProposalApplied = {
+      ...applied([{ table: 'lodgings', id: 'l1', base_version: 2, data: { place_id: 'old' } }]),
+      days: [{ day_id: 'd1', version: 3, lodging_id: 'l1', stops: [{ id: 's1', version: 2 }, { id: 's2', version: 5 }] }],
+    }
+    expect(await readUndoState(db, 'm1', a)).toBe('hidden')
+  })
+
+  it('is hidden while a queued edit changes the place of the day lodging (plan has no lodging change)', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    await db.lodgings.put({ id: 'l1', trip_id: 't1', version: 2, place_id: 'p', deleted_at: null } as SyncedRow)
+    await enqueueChange(db, 'lodgings', 'l1', { place_id: 'part1-place' })
+    const a: ProposalApplied = {
+      ...applied(deleteS2),
+      days: [{ day_id: 'd1', version: 3, lodging_id: 'l1', stops: [{ id: 's1', version: 2 }, { id: 's2', version: 5 }] }],
+    }
+    expect(await readUndoState(db, 'm1', a)).toBe('hidden')
+  })
+
+  const withLodging = (lodging_version?: number | null): ProposalApplied => ({
+    ...applied(deleteS2),
+    days: [{ day_id: 'd1', version: 3, lodging_id: 'l1', ...(lodging_version === undefined ? {} : { lodging_version }), stops: [{ id: 's1', version: 2 }, { id: 's2', version: 5 }] }],
+  })
+
+  it('is hidden when the day lodging has another version than right after the confirm (synced split drive)', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    await db.lodgings.put({ id: 'l1', trip_id: 't1', version: 5, place_id: 'part1-place', deleted_at: null } as SyncedRow)
+    expect(await readUndoState(db, 'm1', withLodging(4))).toBe('hidden')
+  })
+
+  it('stays available when the day lodging still has the version of the confirm (also one the confirm itself created or changed)', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    await db.lodgings.put({ id: 'l1', trip_id: 't1', version: 4, place_id: 'p', deleted_at: null } as SyncedRow)
+    expect(await readUndoState(db, 'm1', withLodging(4))).toBe('available')
+  })
+
+  it('keeps today\'s behaviour for an old plan without lodging_version', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    await db.lodgings.put({ id: 'l1', trip_id: 't1', version: 9, place_id: 'p', deleted_at: null } as SyncedRow)
+    expect(await readUndoState(db, 'm1', withLodging())).toBe('available')
+    expect(await readUndoState(db, 'm1', withLodging(null))).toBe('available')
+  })
+
+  it('is hidden when the day lodging row is gone locally', async () => {
+    await db.days.update('d1', { lodging_id: 'l1' })
+    const a: ProposalApplied = {
+      ...applied(deleteS2),
+      days: [{ day_id: 'd1', version: 3, lodging_id: 'l1', stops: [{ id: 's1', version: 2 }, { id: 's2', version: 5 }] }],
+    }
+    expect(await readUndoState(db, 'm1', a)).toBe('hidden')
   })
 
   it('is hidden when an undo row has another version locally', async () => {

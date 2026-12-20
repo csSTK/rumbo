@@ -43,6 +43,15 @@ export async function readUndoState(db: RumboDb, messageId: string, applied: Pro
       affected.add(`stops:${s.id}`)
     }
     affected.add(`days:${d.day_id}`)
+    // The day's lodging row must still be there and untouched: a split drive rewrites its place without touching
+    // this day's version. The plan records no lodging version, so a synced change cannot be told apart; a queued one can.
+    if (d.lodging_id) {
+      const lodging = await db.lodgings.get(d.lodging_id)
+      if (!isLive(lodging)) return 'hidden'
+      // Version right after the confirm (absent on older plans): a later change, e.g. a synced split drive, hides Undo.
+      if (d.lodging_version != null && lodging.version !== d.lodging_version) return 'hidden'
+      affected.add(`lodgings:${d.lodging_id}`)
+    }
   }
   for (const c of firstPerRow(applied.undo)) {
     affected.add(`${c.table}:${c.id}`)
@@ -76,7 +85,7 @@ export async function runUndo(
   // One transaction for the check, every local row, every outbox entry and the 'undone' marker: a write that
   // throws rolls all of it back (nothing half reverted, nothing queued). enqueueChange nests in it and tells
   // the outbox listeners only after the commit. No await on anything but Dexie in here.
-  const tables = new Set<string>(['days', 'stops', 'outbox', 'meta'])
+  const tables = new Set<string>(['days', 'stops', 'lodgings', 'outbox', 'meta'])
   for (const c of undo) if (isTable(c.table)) tables.add(c.table)
   return db.transaction('rw', [...tables].map((n) => db.table(n)), async () => {
     if ((await readUndoState(db, messageId, applied)) !== 'available') return false

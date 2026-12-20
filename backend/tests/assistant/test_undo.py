@@ -323,10 +323,54 @@ async def test_applied_days_hold_the_post_apply_state(make_actor, db_session) ->
             "day_id": d["id"],
             "version": d["version"],
             "lodging_id": d["lodging_id"],
+            "lodging_version": None,
             "stops": [{"id": s["id"], "version": s["version"]} for s in d["stops"]],
         }
         for d in days
     ]
+
+
+async def test_applied_days_carry_the_lodging_version_after_the_confirm(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.trips.models import Lodging
+
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    d1, d2, d3, d4 = await _four_days(a, tid, d1, d2)
+    made = await a.post(
+        f"/api/trips/{tid}/lodgings", {"place_id": str(place.id), "day_ids": [d1["id"], d2["id"]]}
+    )
+    lid = made.json()["id"]
+    # the confirm itself changes the lodging (moves it), so the version is the one after it
+    op = {
+        "op": "set_lodging",
+        "lodging_id": lid,
+        "place_id": str(place.id),
+        "day_ids": [d3["id"], d4["id"]],
+    }
+    applied = await confirm(a, db_session, sid, [op])
+    row = (
+        await db_session.execute(
+            select(Lodging)
+            .where(Lodging.id == uuid.UUID(lid))
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert applied["days"], applied
+    linked = [d for d in applied["days"] if d["lodging_id"] is not None]
+    assert {d["day_id"] for d in linked} == {d3["id"], d4["id"]}
+    assert {d["lodging_id"] for d in linked} == {lid}
+    assert {d["lodging_version"] for d in linked} == {row.version}
+    assert all(d["lodging_version"] is None for d in applied["days"] if d["lodging_id"] is None)
+
+
+async def test_applied_days_without_a_lodging_carry_no_lodging_version(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    op = {"op": "add_stop", "day_id": d1["id"], "place_id": str(place.id), "position": 0}
+    applied = await confirm(a, db_session, sid, [op])
+    assert [d["lodging_version"] for d in applied["days"]] == [None]
 
 
 async def test_undo_after_another_member_changed_the_row_is_a_conflict(  # type: ignore[no-untyped-def]
