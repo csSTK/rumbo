@@ -64,4 +64,23 @@ describe('no-referrer on public token routes', () => {
     expect(await screen.findByText('join page', {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(seen.join).toBe('no-referrer')
   })
+
+  it('stays set across shared -> shared and shared -> join navigations', async () => {
+    const router = await startAt('/shared/a')
+    expect(await screen.findByText('shared page', {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(metaNow()).toBe('no-referrer')
+    await act(async () => {
+      await router.navigate({ to: '/shared/$token', params: { token: 'b' } })
+    })
+    expect(metaNow()).toBe('no-referrer')
+    await act(async () => {
+      await router.navigate({ to: '/join/$token', params: { token: 'b' } })
+    })
+    expect(await screen.findByText('join page', {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(metaNow()).toBe('no-referrer')
+    await act(async () => {
+      await router.navigate({ to: '/login' })
+    })
+    expect(metaNow()).toBeNull()
+  })
 })

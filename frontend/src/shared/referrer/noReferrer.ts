@@ -13,6 +13,16 @@ export function applyNoReferrer(): void {
   document.head.appendChild(meta)
 }
 
+const TOKEN_PATH = /^\/(shared|join)\//i
+let currentPathname: () => string = () => window.location.pathname
+
+/** The router tells where it is going, so leaving one token page for another keeps the tag. */
+export function setNoReferrerPathSource(source: () => string): void {
+  currentPathname = source
+}
+
+/** Removes the tag unless the app is on (or heading to) a token page; one owner for routes and pages. */
 export function clearNoReferrer(): void {
+  if (TOKEN_PATH.test(currentPathname())) return
   document.head.querySelectorAll(SELECTOR).forEach((m) => m.remove())
 }

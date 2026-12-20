@@ -9,7 +9,7 @@ import {
   useNavigate,
   type RouterHistory,
 } from '@tanstack/react-router'
-import { applyNoReferrer, clearNoReferrer } from '../shared/referrer/noReferrer'
+import { applyNoReferrer, clearNoReferrer, setNoReferrerPathSource } from '../shared/referrer/noReferrer'
 import { takeReturnTo } from '../features/sharing/returnTo'
 import { redirectIfSignedIn, requireSession } from '../features/auth/guard'
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage'
@@ -355,12 +355,14 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     },
   })
 
-  return createRouter({
+  const appRouter = createRouter({
     routeTree: rootRoute.addChildren([homeRoute, tripRoute.addChildren([tripIndexRoute, todayRoute, membersRoute, bookingsRoute, budgetRoute, checklistRoute, wishlistRoute, essentialsRoute, storyRoute, newBookingRoute, bookingRoute]), inboxRoute, settingsRoute, aiSettingsRoute, calendarSyncRoute, documentsRoute, templatesRoute, visitedRoute, sharedRoute, joinRoute, loginRoute, confirmRoute]),
     history,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,
   })
+  setNoReferrerPathSource(() => appRouter.latestLocation.pathname)
+  return appRouter
 }
 
 export const router = createAppRouter(appQueryClient)
