@@ -6,6 +6,7 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst } from 'workbox-strategies'
 import { PHOTO_THUMB_CACHE, PHOTO_THUMB_PATH, createPhotoThumbGuard, handlePhotoThumbPurge } from './shared/offline/photoThumbs'
+import { COUNTRIES_CACHE, countriesPlugins, isCountriesChunk } from './sw-countries'
 import { shellHandler } from './sw-shell'
 import { tileJsonPlugins } from './sw-tilejson'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
@@ -48,6 +49,18 @@ registerRoute(
     cacheName: 'rumbo-tiles',
     plugins: [new CacheableResponsePlugin({ headers: { 'x-rumbo-never-cached': '1' } })],
     matchOptions: { ignoreVary: true },
+  }),
+)
+
+// "Where I've been": the Natural Earth countries chunk stays out of the precache (vite.config.ts) and is
+// cached at runtime when the page loads it online, so the country fill also paints offline. Cache-first
+// (the file name has a content hash); older hashed versions are deleted when a new one is stored. Public
+// geometry, no user data: sign-out does not need to wipe it.
+registerRoute(
+  ({ url }) => isCountriesChunk(url, self.location.origin),
+  new CacheFirst({
+    cacheName: COUNTRIES_CACHE,
+    plugins: [new CacheableResponsePlugin({ statuses: [200] }), ...countriesPlugins(() => caches.open(COUNTRIES_CACHE))],
   }),
 )
 
