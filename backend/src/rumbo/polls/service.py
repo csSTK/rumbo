@@ -349,7 +349,8 @@ async def close_poll(
             db, access, None, day.id, StopCreate(place_id=winner.place_id), commit=False
         )
         poll.status = "closed"
-        await _notify_members(db, access, "poll_closed", poll.day_id)
+        # The winner's day (validated by _live_day) decides the link, not poll.day_id.
+        await _notify_members(db, access, "poll_closed", day.id)
         new_pairs = await legs.new_pairs_to_route(db, trip_id, before)
         await db.commit()
     except Exception:

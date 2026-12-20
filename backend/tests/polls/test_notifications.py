@@ -113,6 +113,23 @@ async def test_day_poll_closed_links_to_its_day(make_actor, db_session) -> None:
         assert r.payload == {"trip": "Portugal", "url": f"/trips/{t}?day={day['id']}"}
 
 
+async def test_trip_wide_poll_closed_into_a_day_links_to_that_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    from tests.helpers.trips import _day
+
+    a, e, v, o, t, ps = await _setup(make_actor, db_session)
+    day = await _day(a, t)
+    poll = await _poll(a, t, ps[:2])  # trip-wide: no day_id of its own
+    r = await a.post(
+        f"/api/trips/{t}/polls/{poll['id']}/close",
+        {"add_winner_to_day": True, "option_id": _opt(poll, ps[0]), "day_id": day["id"]},
+    )
+    assert r.status_code == 200, r.text
+    rows = await _rows(db_session)
+    assert len(rows) == 2  # e and v, not the closer a
+    for row in rows:
+        assert row.payload == {"trip": "Portugal", "url": f"/trips/{t}?day={day['id']}"}
+
+
 async def test_trip_wide_poll_notifications_keep_the_trip_url(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, e, v, o, t, ps = await _setup(make_actor, db_session)
     poll = await _poll(a, t, ps[:2])
