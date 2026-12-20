@@ -126,9 +126,10 @@ enum LoadFallback {
 
         func onError(mainFrame: Bool, failingURL: URL?, errorDomain: String, errorCode: Int) -> Bool {
             guard armed else { return false }
-            if mainFrame { mainFrameFailed = true }
-            return LoadFallback.shouldFallback(mainFrame: mainFrame, failingURL: failingURL, storedOrigin: storedOrigin,
-                                               errorDomain: errorDomain, errorCode: errorCode)
+            let fallback = LoadFallback.shouldFallback(mainFrame: mainFrame, failingURL: failingURL, storedOrigin: storedOrigin,
+                                                       errorDomain: errorDomain, errorCode: errorCode)
+            if fallback { mainFrameFailed = true }
+            return fallback
         }
 
         func onFinish(url: URL?) {

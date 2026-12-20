@@ -95,8 +95,11 @@ final class LoadFallback {
         /** A load error: true when it should relaunch on the bundled app. */
         boolean onError(boolean mainFrame, String failingUrl, int errorCode) {
             if (!armed) return false;
-            if (mainFrame) mainFrameFailed = true;
-            return shouldFallback(mainFrame, failingUrl, storedOrigin, errorCode);
+            boolean fallback = shouldFallback(mainFrame, failingUrl, storedOrigin, errorCode);
+            // Only a network failure of the stored origin keeps the cold start armed; a cancelled or superseded
+            // navigation (ERROR_UNKNOWN) must not, or a later clean load could never disarm it.
+            if (fallback) mainFrameFailed = true;
+            return fallback;
         }
 
         /** A finished main-frame page: the first clean load of the stored origin ends the cold start. */

@@ -105,6 +105,15 @@ public class LoadFallbackTest {
     }
 
     @Test
+    public void coldStartDisarmsAfterANonNetworkMainFrameErrorFollowedByACleanLoad() {
+        LoadFallback.ColdStart cold = new LoadFallback.ColdStart(STORED);
+        assertFalse(cold.onError(true, "https://rumbo.example.com/", -1)); // ERROR_UNKNOWN, a superseded navigation
+        cold.onPageFinished("https://rumbo.example.com/trips");
+        assertFalse(cold.armed());
+        assertFalse("a later offline reload stays on the page", cold.onError(true, "https://rumbo.example.com/trips", DNS));
+    }
+
+    @Test
     public void rebuildsOriginAndHost() {
         assertEquals("https://a.b", LoadFallback.originOf("https://A.b:443/p?q#f"));
         assertEquals("http://localhost:8000", LoadFallback.originOf("http://localhost:8000/x"));
