@@ -138,50 +138,54 @@ async def load_calendar_content(
 
     start_place = aliased(Place)
     end_place = aliased(Place)
-    bookings = [
-        CalBooking(
-            id=r[0],
-            type=r[1],
-            provider=r[2],
-            starts_at=r[3],
-            ends_at=r[4],
-            location=r[5] or r[8] or r[9] or None,
-            start_zone=r[6] or r[11],
-            end_zone=r[7],
-            updated_at=max(x for x in (r[10], r[12], r[13]) if x is not None),
+    bookings: list[CalBooking] = []
+    for row in await db.execute(
+        select(
+            Booking.id,
+            Booking.type,
+            Booking.provider,
+            Booking.starts_at,
+            Booking.ends_at,
+            start_place.name,
+            start_place.timezone,
+            end_place.timezone,
+            Booking.details["address"].as_string(),
+            Booking.details["pickup_location"].as_string(),
+            Booking.updated_at,
+            Booking.timezone,
+            start_place.updated_at,
+            end_place.updated_at,
         )
-        for r in await db.execute(
-            select(
-                Booking.id,
-                Booking.type,
-                Booking.provider,
-                Booking.starts_at,
-                Booking.ends_at,
-                start_place.name,
-                start_place.timezone,
-                end_place.timezone,
-                Booking.details["address"].as_string(),
-                Booking.details["pickup_location"].as_string(),
-                Booking.updated_at,
-                Booking.timezone,
-                start_place.updated_at,
-                end_place.updated_at,
-            )
-            .outerjoin(
-                start_place,
-                (start_place.id == Booking.start_place_id) & start_place.deleted_at.is_(None),
-            )
-            .outerjoin(
-                end_place, (end_place.id == Booking.end_place_id) & end_place.deleted_at.is_(None)
-            )
-            .where(
-                Booking.trip_id == trip_id,
-                Booking.deleted_at.is_(None),
-                Booking.starts_at.is_not(None),
-            )
-            .order_by(Booking.starts_at, Booking.id)
+        .outerjoin(
+            start_place,
+            (start_place.id == Booking.start_place_id) & start_place.deleted_at.is_(None),
         )
-    ]
+        .outerjoin(
+            end_place, (end_place.id == Booking.end_place_id) & end_place.deleted_at.is_(None)
+        )
+        .where(
+            Booking.trip_id == trip_id,
+            Booking.deleted_at.is_(None),
+            Booking.starts_at.is_not(None),
+        )
+        .order_by(Booking.starts_at, Booking.id)
+    ):
+        # The query above filters `starts_at IS NOT NULL`, so a row without a start is never
+        # loaded and the column's `datetime | None` type narrows to `datetime` here.
+        assert row[3] is not None  # noqa: S101
+        bookings.append(
+            CalBooking(
+                id=row[0],
+                type=row[1],
+                provider=row[2],
+                starts_at=row[3],
+                ends_at=row[4],
+                location=row[5] or row[8] or row[9] or None,
+                start_zone=row[6] or row[11],
+                end_zone=row[7],
+                updated_at=max(x for x in (row[10], row[12], row[13]) if x is not None),
+            )
+        )
     return CalendarContent(
         trip=trip, locale=locale, days=days, lodgings=lodgings, bookings=bookings
     )
