@@ -103,6 +103,7 @@ async def mark_read(session: AsyncSession, user: User, notification_id: uuid.UUI
         notification.read_at = func.now()
         await session.flush()
         await session.refresh(notification)
+        await session.commit()
     return notification
 
 
@@ -112,6 +113,7 @@ async def mark_all_read(session: AsyncSession, user: User) -> None:
         .where(Notification.user_id == user.id, Notification.read_at.is_(None))
         .values(read_at=func.now())
     )
+    await session.commit()
 
 
 def _validate_endpoint(endpoint: str) -> None:
@@ -163,6 +165,7 @@ async def subscribe(
     if others:
         await session.execute(delete(PushSubscription).where(PushSubscription.id.in_(others)))
     await session.refresh(sub)
+    await session.commit()
     return sub
 
 
@@ -173,6 +176,7 @@ async def unsubscribe(session: AsyncSession, user: User, endpoint: str) -> None:
             PushSubscription.user_id == user.id, PushSubscription.endpoint == endpoint
         )
     )
+    await session.commit()
 
 
 async def get_push_preferences(session: AsyncSession, user: User) -> list[PushPreference]:
