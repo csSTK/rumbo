@@ -335,7 +335,7 @@ export interface Issue {
 }
 
 /** The warnings as the query returns them; `fromCache` is set when it is the stored copy, not a fresh answer. */
-export type CachedIssues = Issue[] & { fromCache?: boolean };
+export type CachedIssues = Issue[] & { fromCache?: boolean; requestedAt?: number };
 
 const feasibilityMetaKey = (tripId: string) => `feasibility:${tripId}`;
 
@@ -349,10 +349,11 @@ export function feasibilityQuery(tripId: string) {
     queryKey: ["trips", tripId, "feasibility"],
     queryFn: async (): Promise<CachedIssues> => {
       const key = feasibilityMetaKey(tripId);
+      const requestedAt = Date.now(); // `requestedAt`: when the request started, so a response that was in flight during a sync is recognisable
       try {
         const data = await apiFetch<Issue[]>(`/trips/${tripId}/feasibility`);
         await db.setMeta(key, data).catch(() => undefined); // storage unavailable: the fresh answer still counts
-        return data;
+        return Object.assign(data, { requestedAt });
       } catch (error) {
         if (error instanceof ApiError) throw error;
         const stored = await db.getMeta<Issue[]>(key).catch(() => undefined);

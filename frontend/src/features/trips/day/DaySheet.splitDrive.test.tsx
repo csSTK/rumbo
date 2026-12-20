@@ -43,12 +43,13 @@ const SUGGESTION = {
   last_part_stop_ids: ["b"],
 };
 
-async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: TravelStyle; issues?: Issue[] } = {}) {
+async function setup(opts: { role?: "owner" | "editor" | "viewer"; style?: TravelStyle; issues?: Issue[]; hold?: unknown } = {}) {
   const role = opts.role ?? "editor";
   const style = opts.style ?? "road_trip";
   await seedItinerary({ id: T, title: "Trip", start_date: null, end_date: null, travel_style: style, version: 1, created_at: NOW, updated_at: NOW }, role, [
     { id: "d1", trip_id: T, position: 0, title: null, notes: null, overnight_stop_id: null, version: 1, stops: [stop("a", 0), stop("b", 1)] },
   ]);
+  if (opts.hold) await db.setMeta("splitDriveHold:d1", opts.hold);
   const fetchMock = vi.fn((_url: unknown, _init?: unknown) => Promise.resolve(Response.json(String(_url).includes("overnight-suggestions") ? SUGGESTION : { code: "nf", message: "no" }, { status: String(_url).includes("overnight-suggestions") ? 200 : 404 })));
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -179,6 +180,65 @@ describe("DaySheet split this drive", () => {
     view.show([], Date.now() + 10_000);
     none();
     view.show([DRIVE_ISSUE], Date.now() + 10_000);
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+  });
+
+  // Holds the read of the stored hold markers on a promise; every other key passes through.
+  const holdMarkerRead = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = db.getMeta.bind(db);
+    vi.spyOn(db, "getMeta").mockImplementation(async (key: string) => {
+      if (key.startsWith("splitDriveHold:")) await gate;
+      return real(key);
+    });
+    return release;
+  };
+
+  it("never shows the offer on a cold mount with a stored hold marker, not before the marker is read nor after", async () => {
+    const release = holdMarkerRead();
+    await setup({ hold: { appliedAt: Date.now() - 5000, syncedAt: Date.now() - 4000, keys: [] } });
+    await openMenu(); // the marker read is still pending
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+  });
+
+  it("offers the split once the marker read resolves when there is no stored marker", async () => {
+    const release = holdMarkerRead();
+    await setup();
+    await openMenu();
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    release();
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+  });
+
+  it("offers the split when reading the marker fails instead of hiding it for good", async () => {
+    const real = db.getMeta.bind(db);
+    vi.spyOn(db, "getMeta").mockImplementation(async (key: string) => {
+      if (key.startsWith("splitDriveHold:")) throw new Error("storage unavailable");
+      return real(key);
+    });
+    await setup();
+    await openMenu();
+    expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the offer hidden for a response whose request started before the sync", async () => {
+    const view = await setup();
+    await userEvent.click(await screen.findByRole("button", { name: /^Warning: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Split this drive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split the drive" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await db.outbox.clear();
+    await vi.waitFor(async () => expect(await db.getMeta<{ syncedAt: number | null }>("splitDriveHold:d1")).toHaveProperty("syncedAt", expect.any(Number)));
+    const syncedAt = (await db.getMeta<{ syncedAt: number }>("splitDriveHold:d1"))!.syncedAt;
+    // The request started before the sync (stamp = request start) but its response arrives after it.
+    view.show([DRIVE_ISSUE], syncedAt - 5);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Split this drive" })).not.toBeInTheDocument();
+    view.show([DRIVE_ISSUE], syncedAt + 5);
     expect((await screen.findAllByRole("button", { name: "Split this drive" })).length).toBeGreaterThan(0);
   });
 

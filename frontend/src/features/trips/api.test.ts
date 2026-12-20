@@ -118,6 +118,19 @@ describe("feasibilityQuery", () => {
     expect(stored.fromCache).toBe(true);
   });
 
+  it("stamps a fresh answer with the time its request started, not when it finished", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", vi.fn(async () => { await gate; return Response.json(issues); }));
+    const pending = read();
+    now.mockReturnValue(5000); // the response arrives later
+    release();
+    const result = await pending;
+    now.mockRestore();
+    expect(result.requestedAt).toBe(1000);
+  });
+
   it("does not mark a fresh answer as fromCache", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(issues)));
     expect((await read()).fromCache).toBeUndefined();

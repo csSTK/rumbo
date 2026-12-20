@@ -52,7 +52,7 @@ interface Props {
   /** City trips walk: "walking" wording, no toll card. */
   travelStyle?: TravelStyle;
   issues: Issue[];
-  /** When `issues` was last fetched from the server (not the stored copy); lifts the Split this drive hold. */
+  /** When the request of `issues` started (not when it finished): only a request started after the split synced lifts the hold. */
   issuesFetchedAt?: number;
   dailyBudget: { minor: number; currency: string } | null;
   onRetryLegs: () => void;
@@ -210,7 +210,8 @@ export function DaySheet({
   const liveHolds = useLive(async () => {
     const holds = new Map<string, SplitHoldState>();
     for (const d of days) {
-      const h = await readSplitHold(db, d.id);
+      // An unreadable marker counts as none, so a storage failure cannot hide the offer for good.
+      const h = await readSplitHold(db, d.id).catch(() => null);
       if (h) holds.set(d.id, h);
     }
     return holds;
@@ -233,7 +234,8 @@ export function DaySheet({
     prevUncomputed.current = uncomputedLegs;
   }, [uncomputedLegs]);
   const splitHeld = (dayId: string) => {
-    const h = splitHolds?.get(dayId); // only a marker that was read hides the offer
+    if (!splitHolds) return true; // the stored markers are not read yet (cold mount): no offer until they are
+    const h = splitHolds.get(dayId);
     if (!h) return false;
     if (uncomputedLegs > 0 || h.syncedAt === null || issuesFetchedAt === undefined) return true;
     return !(issuesFetchedAt > Math.max(h.syncedAt, legsSettledAt ?? 0));

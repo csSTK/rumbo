@@ -458,7 +458,7 @@ export function TripPage({
           legs={legs}
           travelStyle={data.travel_style}
           issues={issuesResult.data ?? []}
-          issuesFetchedAt={issuesResult.data?.fromCache ? undefined : issuesResult.dataUpdatedAt}
+          issuesFetchedAt={issuesResult.data?.fromCache ? undefined : issuesResult.data?.requestedAt}
           dailyBudget={
             data && data.daily_budget_minor !== null && data.daily_budget_currency
               ? { minor: data.daily_budget_minor, currency: data.daily_budget_currency }
