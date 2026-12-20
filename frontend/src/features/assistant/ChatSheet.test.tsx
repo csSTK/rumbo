@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedItinerary } from '../trips/testSeed'
@@ -503,6 +503,69 @@ describe('ChatSheet', () => {
         await screen.findByText('Plan day 1')
         expect(screen.queryByText('The answer was interrupted. Send your message again.')).toBeNull()
         expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+      })
+
+      describe('history loaded offline, then the device comes back online', () => {
+        const goOnline = (spy: { mockReturnValue: (v: boolean) => unknown }, on: boolean) => {
+          spy.mockReturnValue(on)
+          act(() => void window.dispatchEvent(new Event(on ? 'online' : 'offline')))
+        }
+        const ALERT = 'The answer was interrupted. Send your message again.'
+
+        it('shows the alert and puts the question in the input once', async () => {
+          const spy = vi.spyOn(navigator, 'onLine', 'get')
+          spy.mockReturnValue(false)
+          stored()
+          renderSheet()
+          await screen.findByText('Plan day 1')
+          expect(screen.queryByRole('alert')).toBeNull()
+          goOnline(spy, true)
+          expect(await screen.findByRole('alert')).toHaveTextContent(ALERT)
+          const box = screen.getByRole('textbox', { name: 'Message' })
+          await waitFor(() => expect(box).toHaveValue('Plan day 1'))
+          await userEvent.clear(box)
+          goOnline(spy, false)
+          goOnline(spy, true)
+          expect(box).toHaveValue('')
+        })
+
+        it('keeps text the user typed while offline', async () => {
+          const spy = vi.spyOn(navigator, 'onLine', 'get')
+          spy.mockReturnValue(false)
+          stored()
+          renderSheet()
+          await screen.findByText('Plan day 1')
+          const box = screen.getByRole('textbox', { name: 'Message' })
+          await userEvent.type(box, 'my own text')
+          goOnline(spy, true)
+          expect(box).toHaveValue('my own text')
+          expect(screen.queryByRole('alert')).toBeNull()
+        })
+
+        it('does nothing for a viewer', async () => {
+          const spy = vi.spyOn(navigator, 'onLine', 'get')
+          spy.mockReturnValue(false)
+          stored()
+          renderSheet({ canConfirm: false })
+          await screen.findByText('Plan day 1')
+          goOnline(spy, true)
+          expect(screen.queryByRole('alert')).toBeNull()
+          expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+        })
+
+        it('does nothing while the turn is running', async () => {
+          const spy = vi.spyOn(navigator, 'onLine', 'get')
+          spy.mockReturnValue(false)
+          stubApi({
+            [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: true }]),
+            'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })]),
+          })
+          renderSheet()
+          await screen.findByText('Plan day 1')
+          goOnline(spy, true)
+          expect(screen.queryByText(ALERT)).toBeNull()
+          expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+        })
       })
     })
 
