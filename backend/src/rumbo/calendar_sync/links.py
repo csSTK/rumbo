@@ -10,13 +10,14 @@ from datetime import datetime, timedelta
 
 from fastapi import status
 from sqlalchemy import and_, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
 from rumbo.calendar_sync import service
 from rumbo.calendar_sync.accounts import CalendarProviders
 from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
-from rumbo.calendar_sync.schemas import CalendarItemOut, CalendarLinkOut
+from rumbo.calendar_sync.schemas import CalendarInfoOut, CalendarItemOut, CalendarLinkOut
 from rumbo.common.errors import CodedHTTPException
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess
@@ -46,6 +47,23 @@ async def get_link(
     )
 
 
+def _confirm_existing(link: TripCalendarLink, chosen: CalendarInfoOut) -> None:
+    if link.status == "removing":
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT,
+            "calendar_link_removing",
+            "The previous calendar link is still being removed",
+        )
+    if link.calendar_id != chosen.id:
+        # The events already created would stay behind in the old calendar.
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT,
+            "calendar_change_requires_disable",
+            "Turn the sync off before choosing another calendar",
+        )
+    link.calendar_name = chosen.name
+
+
 async def enable(
     db: AsyncSession,
     trip_id: uuid.UUID,
@@ -69,22 +87,7 @@ async def enable(
             "The calendar is not one of your writable calendars",
         )
     link = await get_link(db, trip_id, user_id)
-    if link is not None:
-        if link.status == "removing":
-            raise CodedHTTPException(
-                status.HTTP_409_CONFLICT,
-                "calendar_link_removing",
-                "The previous calendar link is still being removed",
-            )
-        if link.calendar_id != calendar_id:
-            # The events already created would stay behind in the old calendar.
-            raise CodedHTTPException(
-                status.HTTP_409_CONFLICT,
-                "calendar_change_requires_disable",
-                "Turn the sync off before choosing another calendar",
-            )
-        link.calendar_name = chosen.name
-    else:
+    if link is None:
         link = TripCalendarLink(
             trip_id=trip_id,
             user_id=user_id,
@@ -92,7 +95,18 @@ async def enable(
             calendar_id=chosen.id,
             calendar_name=chosen.name,
         )
-        db.add(link)
+        try:
+            async with db.begin_nested():
+                db.add(link)
+        except IntegrityError:
+            # A concurrent first PUT of the same member won the unique (trip, user) key: confirm
+            # its row like any existing link instead of failing.
+            link = await get_link(db, trip_id, user_id)
+            if link is None:
+                raise
+            _confirm_existing(link, chosen)
+    else:
+        _confirm_existing(link, chosen)
     await db.commit()
     return link
 

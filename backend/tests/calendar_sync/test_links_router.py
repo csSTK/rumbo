@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 import pytest
@@ -206,3 +207,73 @@ async def test_requires_session(make_actor) -> None:  # type: ignore[no-untyped-
 
 async def text_free_put(a, tid):  # type: ignore[no-untyped-def]
     return await a.client.put(url(tid), json={"calendar_id": "x"})
+
+
+async def test_two_concurrent_first_enables_both_succeed_with_one_row(
+    database_url: str, providers: FakeProviders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both callers read 'no link yet' before either inserts (forced with events)."""
+    from sqlalchemy import delete, func
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from rumbo.calendar_sync import links
+    from rumbo.trips.models import Trip
+
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as db:
+        user = User(email=f"{uuid.uuid4().hex[:8]}@example.com")
+        trip = Trip(title="T", travel_style="road_trip")
+        db.add_all([user, trip])
+        await db.flush()
+        db.add(
+            CalendarAccount(
+                user_id=user.id,
+                provider="caldav",
+                credentials_encrypted=accounts.encrypt_caldav_credentials("u", SecretStr("pw")),
+                hint="u@dav.example.com",
+                caldav_url="https://dav.example.com/",
+                status="active",
+            )
+        )
+        await db.commit()
+        uid, tid = user.id, trip.id
+
+    real = links.get_link
+    arrived = 0
+    both = asyncio.Event()
+
+    async def gated(db, trip_id, user_id):  # type: ignore[no-untyped-def]
+        nonlocal arrived
+        link = await real(db, trip_id, user_id)
+        arrived += 1
+        if arrived == 2:
+            both.set()
+        if arrived <= 2:
+            await both.wait()  # neither has inserted yet
+        return link
+
+    monkeypatch.setattr(links, "get_link", gated)
+
+    async def call() -> TripCalendarLink:
+        async with factory() as db:
+            async with asyncio.timeout(30):
+                return await links.enable(db, tid, uid, "cal-a", providers)  # type: ignore[arg-type]
+
+    try:
+        first, second = await asyncio.gather(call(), call())
+        assert first.calendar_id == second.calendar_id == "cal-a"
+        async with factory() as db:
+            count = await db.scalar(
+                select(func.count())
+                .select_from(TripCalendarLink)
+                .where(TripCalendarLink.trip_id == tid)
+            )
+        assert count == 1
+    finally:
+        async with factory() as db:
+            await db.execute(delete(Trip).where(Trip.id == tid))
+            await db.execute(delete(User).where(User.id == uid))
+            await db.commit()
+        await engine.dispose()
