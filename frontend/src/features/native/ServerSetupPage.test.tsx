@@ -50,6 +50,24 @@ describe('ServerSetupPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
   })
 
+  it('announces the check through a status region that exists before it changes and keeps the button focusable', async () => {
+    let finish: (value: { ok: false; error: 'not_rumbo' }) => void = () => undefined
+    validate.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await renderWithI18n(<ServerSetupPage />)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    await userEvent.type(screen.getByLabelText('Server address'), 'example.org')
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    const busy = await screen.findByRole('button', { name: 'Checking…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(busy).toHaveFocus()
+    expect(screen.getByRole('status')).toHaveTextContent('Checking…')
+    await userEvent.click(busy)
+    expect(validate).toHaveBeenCalledTimes(1)
+    finish({ ok: false, error: 'not_rumbo' })
+    await screen.findByRole('alert')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('names the allowed domains of an iOS build', async () => {
     shell.domains = ['rumbo.example.org']
     await renderWithI18n(<ServerSetupPage />)

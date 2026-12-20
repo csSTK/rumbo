@@ -46,9 +46,13 @@ describe('ServerUnreachablePage', () => {
     let finish: () => void = () => undefined
     calls.run = () => new Promise<void>((resolve) => (finish = resolve))
     await renderWithI18n(<ServerUnreachablePage host="rumbo.example.org" />)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement() // the live region exists before it changes
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     const busy = await screen.findByRole('button', { name: 'Connecting…' })
-    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(busy).toHaveFocus() // stays focusable, so a screen reader user is not thrown out of the button
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting…')
+    await userEvent.click(busy)
     expect(restartShell).toHaveBeenCalledTimes(1)
     finish()
   })

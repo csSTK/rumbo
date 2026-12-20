@@ -99,11 +99,12 @@
   border: thin solid var(--color-glass-border);
 }
 
-.server-setup__button:active:not(:disabled) {
+.server-setup__button:active:not([aria-disabled='true']) {
   transform: scale(var(--press-scale));
 }
 
-.server-setup__button:disabled {
+.server-setup__button:disabled,
+.server-setup__button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: default;
 }
@@ -123,4 +124,14 @@
   .server-setup__button {
     transition: none;
   }
+}
+
+/* Live region for the busy state; visually hidden, present before its text changes. */
+.server-setup__status {
+  position: absolute;
+  width: var(--space-1);
+  height: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
