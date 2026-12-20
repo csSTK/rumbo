@@ -553,11 +553,16 @@ def check_leg_hazards(
         end = by_id.get(leg.to_stop_id) if leg.to_stop_id else None
         origin = {"from": _label(start) if start else "Start", "to": _label(end) if end else "Back"}
         # Params stay language-neutral: the origin side is empty and `origin_end` names it.
+        # An unnamed stop is "…" plus a *_unnamed flag (the client words it); never English text.
         base: Params = {
             "day": day_no[stop.day_id],
-            "from": _label(start) if start else "",
-            "to": _label(end) if end else "",
+            "from": (start.name or "…") if start else "",
+            "to": (end.name or "…") if end else "",
         }
+        if start and not start.name:
+            base["from_unnamed"] = 1
+        if end and not end.name:
+            base["to_unnamed"] = 1
         if leg.origin_end:
             base["origin_end"] = leg.origin_end
         if leg.unpaved_m is not None and leg.unpaved_m > UNPAVED_WARN_M:
@@ -781,7 +786,7 @@ def check_driving_after_dark(
         sun = sun_times(end.lat, end.lon, arrival.date(), str(end_tz))
         name = _label(end)
         clock = f"{arrival:%H:%M}"
-        base: Params = {"day": _day_no(end_day), "name": name, "arrival": clock}
+        base: Params = {"day": _day_no(end_day), "name": end.name or "", "arrival": clock}
         if sun.polar == "night":
             issues.append(
                 Issue(

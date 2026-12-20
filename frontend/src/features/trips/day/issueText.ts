@@ -108,12 +108,16 @@ export function useIssueText(): (issue: IssueLike) => string {
         });
       case "unpaved_road":
       case "ferry_on_leg": {
-        // The server sends "" for the trip origin and English "A stop" for an unnamed stop.
-        const side = (name: unknown) => (name === "" ? t("trips:origin.label") : name === "A stop" ? t(key("aStop")) : String(name));
-        return t(key(issue.code), { day: p.day, from: side(p.from), to: side(p.to), km: hours(p.km) });
+        // "" is the trip origin; an unnamed stop carries a `*_unnamed` flag (older servers sent the
+        // English "A stop" instead, still accepted).
+        const phrase = (kind: "legFrom" | "legTo", name: unknown, unnamed: unknown) =>
+          unnamed || name === "A stop"
+            ? t(key(`${kind}Unnamed`))
+            : t(key(kind), { name: name === "" ? t("trips:origin.label") : String(name) });
+        return t(key(issue.code), { day: p.day, from: phrase("legFrom", p.from, p.from_unnamed), to: phrase("legTo", p.to, p.to_unnamed), km: hours(p.km) });
       }
       case "driving_after_dark": {
-        // The server sends the English "A stop" (or "") for an unnamed stop.
+        // The server sends "" for an unnamed stop (older ones the English "A stop", still accepted).
         const unnamed = !p.name || p.name === "A stop";
         const polar = p.polar_night !== undefined;
         if (!polar && p.minutes_after_sunset === undefined) return issue.message;
