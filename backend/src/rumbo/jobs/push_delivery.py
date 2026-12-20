@@ -14,6 +14,9 @@ three steps, none of which holds a row lock while talking to the network:
 A crash between claim and outcome loses that one push, never repeats it. Devices that failed in
 a round where another device got the push are not retried.
 
+Devices: only those whose session is still valid (same rule as `current_session`, at the job's
+`now`); expired ones are left for the auth cleanup and count as no device.
+
 Candidates: `pushed_at IS NULL`, created within 24 h, `push_attempts < MAX_ATTEMPTS`,
 `next_push_at` null or due. A user without subscriptions, or who muted the kind's group
 (`PushMute`): the claim stands, nothing is sent and it is never retried (the in-app row stays).
@@ -34,7 +37,7 @@ from typing import Any
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from rumbo.auth.models import User
+from rumbo.auth.models import Session, User
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import get_settings
 from rumbo.integrations.push import get_native_senders
@@ -121,16 +124,24 @@ async def _claim(maker: async_sessionmaker[AsyncSession], now: datetime) -> _Cla
                 attempts=notification.push_attempts,
                 devices=[],
             )
+        # Only devices whose session is still valid by the rule of common/auth.current_session
+        # (not expired, within the absolute session age), judged at the job's `now`.
+        valid = (
+            Session.expires_at > now,
+            Session.created_at > now - timedelta(days=get_settings().session_max_days),
+        )
         subs = (
             await session.scalars(
-                select(PushSubscription).where(PushSubscription.user_id == notification.user_id)
+                select(PushSubscription)
+                .join(Session, Session.id == PushSubscription.session_id)
+                .where(PushSubscription.user_id == notification.user_id, *valid)
             )
         ).all()
         natives = (
             await session.scalars(
-                select(NativePushSubscription).where(
-                    NativePushSubscription.user_id == notification.user_id
-                )
+                select(NativePushSubscription)
+                .join(Session, Session.id == NativePushSubscription.session_id)
+                .where(NativePushSubscription.user_id == notification.user_id, *valid)
             )
         ).all()
         devices = [_Device(s.id, s.endpoint, s.p256dh, s.auth) for s in subs]

@@ -326,3 +326,85 @@ async def test_native_sent_at_most_once_per_device(maker: Maker) -> None:
     await deliver_pushes(maker, NOW, None, {"android": fcm})
     await deliver_pushes(maker, NOW + timedelta(hours=1), None, {"android": fcm})
     assert len(fcm.sent) == 1
+
+
+async def _dead_session(
+    maker: Maker, user: User, *, expires_in: timedelta, created_ago: timedelta = timedelta(0)
+) -> uuid.UUID:
+    async with maker() as s:
+        session = Session(
+            user_id=user.id,
+            session_hash=uuid.uuid4().hex + uuid.uuid4().hex,
+            expires_at=NOW + expires_in,
+            created_at=NOW - created_ago,
+        )
+        s.add(session)
+        await s.commit()
+        return session.id
+
+
+async def _devices_on(
+    maker: Maker, user: User, session_id: uuid.UUID, platform: str = "android"
+) -> tuple[str, str]:
+    async with maker() as s:
+        endpoint = f"{EP}{uuid.uuid4().hex[:8]}"
+        token = f"tok-{uuid.uuid4().hex[:8]}"
+        s.add(
+            PushSubscription(
+                user_id=user.id, session_id=session_id, endpoint=endpoint, p256dh="p", auth="a"
+            )
+        )
+        s.add(
+            NativePushSubscription(
+                user_id=user.id, session_id=session_id, platform=platform, token=token
+            )
+        )
+        await s.commit()
+        return endpoint, token
+
+
+@pytest.mark.parametrize(
+    ("expires_in", "created_ago"),
+    [
+        (timedelta(0), timedelta(0)),  # expires exactly now
+        (-timedelta(minutes=1), timedelta(days=1)),  # expired but not cleaned up yet
+        (timedelta(days=5), timedelta(days=3650)),  # past the absolute session age
+    ],
+)
+async def test_devices_of_a_dead_session_get_nothing_and_the_notification_is_done(
+    maker: Maker, expires_in: timedelta, created_ago: timedelta
+) -> None:
+    user = await _user(maker)
+    sid = await _dead_session(maker, user, expires_in=expires_in, created_ago=created_ago)
+    endpoint, token = await _devices_on(maker, user, sid)
+    nid = await _note(maker, user)
+    web, native = FakePushSender(), FakeNativeSender()
+
+    handled = await deliver_pushes(maker, NOW, web, {"android": native})
+
+    assert handled == 1
+    assert web.sent == [] and native.sent == []
+    n = await _get(maker, nid)
+    # Same end state as a user without devices: claimed, never retried.
+    assert n.pushed_at == NOW and n.push_attempts == 0 and n.next_push_at is None
+    assert await _tokens(maker, user) == {token: None}
+    async with maker() as s:
+        assert await s.scalar(
+            select(PushSubscription.id).where(PushSubscription.endpoint == endpoint)
+        )
+
+
+async def test_only_devices_with_a_valid_session_are_sent_to(maker: Maker) -> None:
+    user = await _user(maker)
+    dead = await _dead_session(maker, user, expires_in=-timedelta(hours=1))
+    await _devices_on(maker, user, dead)
+    live_token = await _native(maker, user, "android")
+    live_endpoint = await _web(maker, user)
+    nid = await _note(maker, user)
+    web, native = FakePushSender(), FakeNativeSender()
+
+    await deliver_pushes(maker, NOW, web, {"android": native})
+
+    assert [s.endpoint for s, _ in web.sent] == [live_endpoint]
+    assert [t[0] for t in native.sent] == [live_token]
+    assert (await _get(maker, nid)).pushed_at == NOW
