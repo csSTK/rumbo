@@ -18,7 +18,12 @@ const EXCLUDED = new Set(['/login'])
 const SEARCH_ALLOWLIST: { path: RegExp; params: Record<string, (value: string) => boolean> }[] = [
   {
     path: /^\/trips\/[A-Za-z0-9_-]+$/,
-    params: { overview: (v) => v === 'true', view: (v) => v === 'map' },
+    params: {
+      overview: (v) => v === 'true',
+      view: (v) => v === 'map',
+      // A day id (UUID): plain id characters only, so it can never carry `&`, `#`, `/` or `%`.
+      day: (v) => /^[A-Za-z0-9_-]{1,64}$/.test(v),
+    },
   },
 ]
 

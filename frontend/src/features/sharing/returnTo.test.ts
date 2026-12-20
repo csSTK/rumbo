@@ -72,6 +72,49 @@ describe('returnTo open-redirect protection', () => {
   })
 })
 
+describe('returnTo day param', () => {
+  const id = '3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b'
+
+  it('keeps a plain day id on a trip link', () => {
+    rememberReturnTo('/trips/abc', { day: id, overview: true })
+    expect(takeReturnTo()).toEqual({ path: '/trips/abc', search: { day: id, overview: 'true' } })
+  })
+
+  it.each([
+    '',
+    123,
+    null,
+    ['a'],
+    { a: 1 },
+    'a&next=https://evil.com',
+    'a#frag',
+    '../../evil',
+    'a/b',
+    '//evil.com',
+    'a%26b',
+    'a b',
+    'x'.repeat(65),
+  ])('drops day %j', (day) => {
+    rememberReturnTo('/trips/abc', { day })
+    expect(takeReturnTo()).toEqual({ path: '/trips/abc', search: {} })
+  })
+
+  it('cannot add params or change the path through day', () => {
+    rememberReturnTo('/trips/abc', { day: `${id}&view=map&x=1` })
+    expect(takeReturnTo()).toEqual({ path: '/trips/abc', search: {} })
+    localStorage.setItem(
+      'rumbo.returnTo',
+      JSON.stringify({ path: '/trips/abc', search: { day: `${id}/../../evil?x=1`, x: '1' }, at: Date.now() }),
+    )
+    expect(takeReturnTo()).toEqual({ path: '/trips/abc', search: {} })
+  })
+
+  it('does not keep day on other routes', () => {
+    rememberReturnTo('/settings/ai', { day: id })
+    expect(takeReturnTo()).toEqual({ path: '/settings/ai', search: {} })
+  })
+})
+
 describe('returnTo join links', () => {
   it('accepts /join/<token> once', () => {
     rememberReturnTo('/join/abc_DEF-1')
