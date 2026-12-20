@@ -107,14 +107,14 @@ Decided 2026-11-11. Mock: direction B, phone "B · Start" and desktop "B · Star
 - **Next-up card:** the nearest trip whose `end_date` is today or later. It shows a route preview (the `RoutePreview` SVG line through the trip's stop coordinates from the local store, no map tiles), title, dates, style, stop count and a countdown: "N days to go" in tabular figures, or "Today" / "On the road" while the trip is ongoing.
 - **Later:** a list of the other upcoming trips. Trips without dates go into Later.
 - **Past trips:** a single "Past trips" toggle (with count, only when there are past trips) that reveals the past trips in place.
-- **Primary action:** "Plan a new trip", a 44 px accent button (`--size-touch`) in the bottom half of the phone screen. It opens the New trip sheet.
+- **Primary action:** "Plan a new trip", a 44 px accent button (`--size-touch`) in the bottom half of the phone screen. It opens the New trip sheet. On phones it comes last in the tab and reading order (after Next up, Later and the Past toggle), matching its place at the bottom; on desktop it stays in the headline column.
 - **Empty state:** with no trips the Next-up card is replaced by a clear call to action to plan the first trip.
 - **Offline:** all content comes from the local store, so the screen works without a connection.
 - **Desktop (≥ 1024 px):** a centered max-width column (`--content-wide`, 64rem). The headline sits left and the Next-up card right; Later is laid out as a grid.
 
 ## New trip
 
-Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · New trip · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. "New trip" and "Plan a new trip" open the **"Where to?"** sheet over a full-bleed map: the destination comes first, the rest is optional.
+Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · New trip · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. "New trip" and "Plan a new trip" open the **"Where to?"** sheet over a full-bleed map: the destination comes first, the rest is optional. The sheet is the `?new` search param of the start screen: opening it adds one history entry, so browser and Android back close it; Cancel, Escape, the backdrop and a swipe remove that entry again, a created trip replaces it, and a reload or shared link with `?new` opens the sheet.
 
 - **Surface:** phone, a glass bottom sheet over the map. Desktop, the form sits in the 400 px left panel over the map, using the same panel pattern as the trip page.
 - **Where to?:** place search, reusing the existing place search used by stop add. It shows clear "not configured" and offline messages; offline there is no place search. Results are listed, and the map fits to and pins the picked place.
