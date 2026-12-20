@@ -202,3 +202,27 @@ describe('session loss and sign-out', () => {
     expect(unregister).not.toHaveBeenCalled()
   })
 })
+
+// Last on purpose: a plugin mock that never settles stays in the module registry for the rest of the file.
+describe('clean-up with a broken push plugin import', () => {
+  it.each([
+    ['rejects', () => Promise.reject(new Error('chunk failed'))],
+    ['never settles', () => new Promise<never>(() => undefined)],
+  ])('removes both keys although the push plugin import %s', async (_name, pluginFactory) => {
+    prefsStore.set(ENABLED_KEY, '1')
+    prefsStore.set(TOKEN_KEY, 'tok-1')
+    expect(prefsStore.size).toBe(2)
+    vi.resetModules()
+    vi.doMock('@capacitor/push-notifications', pluginFactory)
+    const fresh = await import('./pushNotifications')
+    vi.useFakeTimers()
+    try {
+      const done = fresh.dropNativePushLocal()
+      await vi.advanceTimersByTimeAsync(fresh.LOCAL_CLEAR_TIMEOUT_MS)
+      await expect(done).resolves.toBeUndefined()
+      expect(prefsStore.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
