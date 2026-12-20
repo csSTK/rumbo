@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Day, Leg } from '../api'
-import { formatBudget, formatDistance, formatDuration, legsForDay, summarize } from './stats'
+import { formatBudget, formatDistance, formatDuration, legsForDay, summarize, withPlaceholderLegs } from './stats'
 
 const stop = (id: string) => ({ id }) as Day['stops'][number]
 const day = (id: string, ids: string[]) => ({ id, stops: ids.map(stop) }) as Day
@@ -62,5 +62,32 @@ describe('formatBudget exponents', () => {
   })
   it('treats JPY minor units as whole yen', () => {
     expect(formatBudget(5000, 'JPY', 2)).toBe('¥10,000 / 2 days')
+  })
+})
+
+describe('withPlaceholderLegs city transfers', () => {
+  const at = (id: string, longitude: number, latitude: number) =>
+    ({ id, place: { longitude, latitude } }) as Day['stops'][number]
+  const cityDay = (id: string, stayId: string | null, stops: Day['stops']) => ({ id, stay_id: stayId, stops }) as Day
+
+  it('marks a new pair more than 20 km apart as a transfer for a city trip', () => {
+    const days = [cityDay('d1', 's1', [at('a', -9.14, 38.72), at('b', -8.61, 41.15)])]
+    const [placeholder] = withPlaceholderLegs(days, [], true, true)
+    expect(placeholder.status).toBe('not_applicable')
+  })
+
+  it('marks a pair across two stays as a transfer even when it is close', () => {
+    const days = [cityDay('d1', 's1', [at('a', 0, 0)]), cityDay('d2', 's2', [at('b', 0.009, 0)])]
+    expect(withPlaceholderLegs(days, [], true, true)[0].status).toBe('not_applicable')
+  })
+
+  it('leaves a close pair of one stay uncomputed for a city trip', () => {
+    const days = [cityDay('d1', 's1', [at('a', -9.14, 38.72), at('b', -9.15, 38.73)])]
+    expect(withPlaceholderLegs(days, [], true, true)[0].status).toBe('uncomputed')
+  })
+
+  it('leaves a far pair uncomputed on a road trip', () => {
+    const days = [cityDay('d1', 's1', [at('a', -9.14, 38.72), at('b', -8.61, 41.15)])]
+    expect(withPlaceholderLegs(days, [], true, false)[0].status).toBe('uncomputed')
   })
 })

@@ -717,6 +717,17 @@ describe('day sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Resize sheet' })).toBeInTheDocument()
   })
 
+  it('shows the Transfer row, not the unknown walking time, for a new city-trip pair over 20 km without a synced leg', async () => {
+    const far = day('d1', 0, [stop('s1', 'Lisbon', -9.14, 38.72, 0), stop('s2', 'Porto', -8.61, 41.15, 1)])
+    await setup([far], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Day 1' }))
+    const connector = await within(sheet).findByTestId('leg-connector')
+    await waitFor(() => expect(connector).toHaveTextContent('Transfer'))
+    expect(connector).not.toHaveTextContent('Walking time unknown')
+  })
+
   it('adds a day, selects it and queues it for sync', async () => {
     await setup([twoStopDay()])
     renderPage()
@@ -1003,7 +1014,8 @@ describe('route lines, stats and warnings', () => {
   })
 
   it('says walking time unknown for an uncomputed city trip leg, not "add a vehicle"', async () => {
-    await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
+    const close = day('d1', 0, [stop('s1', 'Lisbon', -9.14, 38.72, 0), stop('s2', 'Alfama', -9.13, 38.71, 1)])
+    await setup([close], 'owner', { legs: [], issues: [] }, { travel_style: 'city_trip' })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     expect((await screen.findAllByText('Walking time unknown')).length).toBeGreaterThan(0)

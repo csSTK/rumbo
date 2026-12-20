@@ -169,7 +169,7 @@ export function TripPage({
   const legs = useMemo(
     () =>
       dayList && syncedLegs
-        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null || data?.travel_style === "city_trip")
+        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null || data?.travel_style === "city_trip", data?.travel_style === "city_trip")
         : NO_LEGS,
     [dayList, syncedLegs, data?.vehicle_profile, data?.travel_style],
   );

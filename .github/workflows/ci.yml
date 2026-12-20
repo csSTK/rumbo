@@ -71,6 +71,7 @@ jobs:
               - 'backend/src/rumbo/pois/emission_stickers.py'
               - 'backend/src/rumbo/sync/tables.py'
               - 'backend/tests/planner/sun_reference.json'
+              - 'backend/tests/trips/transfer_reference.json'
               - 'backend/tests/planner/opening_hours_reference.json'
             docker:
               - 'backend/Dockerfile'

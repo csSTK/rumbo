@@ -163,7 +163,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
   const legs = useMemo(
-    () => (days && syncedLegs ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null || trip?.travel_style === "city_trip") : []),
+    () => (days && syncedLegs ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null || trip?.travel_style === "city_trip", trip?.travel_style === "city_trip") : []),
     [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   );
 
