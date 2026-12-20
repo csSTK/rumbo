@@ -731,6 +731,8 @@ describe('push', () => {
     expect(await db.expenses.get(E1)).toBeUndefined()
     expect(await db.expenses.get(E2)).toBeDefined()
     expect(getSyncErrors()[0]).toMatchObject({ table: 'expenses', id: E1, code: 'booking_expense_exists' })
+    // The dropped expense's booking and trip travel with the error, nothing else of it.
+    expect(getSyncErrors()[0]).toEqual({ table: 'expenses', id: E1, code: 'booking_expense_exists', bookingId: B1, tripId: T1 })
     const urls = fetchMock.mock.calls.map((c) => String(c[0]))
     expect(urls.some((u) => u.includes(`full_trips=${T1}`))).toBe(true)
   })

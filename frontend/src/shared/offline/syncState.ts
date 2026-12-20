@@ -7,6 +7,9 @@ export interface SyncError {
   id: string
   code: string
   message?: string
+  /** A refused expense create (`booking_expense_exists`): the booking it was for and its trip, kept because the local expense is dropped. Absent on older errors. */
+  bookingId?: string
+  tripId?: string
 }
 
 let errors: SyncError[] = []

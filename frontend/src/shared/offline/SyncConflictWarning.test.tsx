@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
@@ -617,6 +617,77 @@ describe('SyncConflictWarning names the item', () => {
     expect(alert.querySelector('b')).toBeNull()
     const css = readFileSync('src/shared/offline/sync-warning.css', 'utf8')
     expect(css).toMatch(/\.sync-warning__text\s*\{[^}]*overflow-wrap:\s*anywhere/)
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning booking expense refusal', () => {
+  const refused = { table: 'expenses' as const, id: 'e1', code: 'booking_expense_exists' }
+  const booking = { id: 'b1', version: 1, trip_id: 't1', type: 'hotel', provider: 'Hotel Lux' } satisfies Partial<Booking>
+
+  it('names the booking, says what to do and links to it', async () => {
+    addSyncErrors([{ ...refused, bookingId: 'b1', tripId: 't1' }])
+    const db = new RumboDb('warn-booking-link')
+    await db.bookings.put(booking)
+    const navigate = vi.fn()
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} navigate={navigate} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('“Hotel Lux” already has an expense, so yours wasn\'t saved. If your amount or split differed, edit the expense that was kept.'))
+    const link = screen.getByRole('link', { name: 'Open booking' })
+    expect(link).toHaveAttribute('href', '/trips/t1/bookings/b1')
+    await userEvent.click(link)
+    expect(navigate).toHaveBeenCalledWith({ to: '/trips/$tripId/bookings/$bookingId', params: { tripId: 't1', bookingId: 'b1' } })
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('leaves modified clicks to the browser and does not intercept without a navigate prop', async () => {
+    addSyncErrors([{ ...refused, bookingId: 'b1', tripId: 't1' }])
+    const db = new RumboDb('warn-booking-click')
+    await db.bookings.put(booking)
+    const navigate = vi.fn()
+    const { unmount } = render(<SyncConflictWarning db={db} engine={{} as SyncEngine} navigate={navigate} />)
+    const link = await screen.findByRole('link', { name: 'Open booking' })
+    link.addEventListener('click', (e) => e.preventDefault()) // jsdom would otherwise try to navigate
+    fireEvent.click(link, { ctrlKey: true })
+    fireEvent.click(link, { button: 1 })
+    expect(navigate).not.toHaveBeenCalled()
+    unmount()
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const plain = await screen.findByRole('link', { name: 'Open booking' })
+    // The document sees the event after React's root handler: read whether the panel prevented it.
+    let prevented: boolean | null = null
+    const seen = (e: Event) => {
+      prevented = e.defaultPrevented
+      e.preventDefault() // keep jsdom from trying to navigate
+    }
+    document.addEventListener('click', seen)
+    await userEvent.click(plain)
+    document.removeEventListener('click', seen)
+    expect(prevented).toBe(false)
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('shows the generic text without a link when the booking is gone locally or the error has no booking', async () => {
+    addSyncErrors([{ ...refused, bookingId: 'gone', tripId: 't1' }, { ...refused, id: 'e2' }])
+    const db = new RumboDb('warn-booking-gone')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} navigate={vi.fn()} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This booking already has an expense, so yours wasn\'t saved. If your amount or split differed, edit the expense that was kept.')
+    expect(screen.queryByRole('link')).toBeNull()
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('keeps other refusals without the new fields working', async () => {
+    addSyncErrors([{ table: 'trips', id: 't9', code: 'forbidden' }])
+    const db = new RumboDb('warn-old-error')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} navigate={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('A change (trip) was not saved: you are not allowed')
+    expect(screen.queryByRole('link')).toBeNull()
+    clearSyncErrors()
     await db.delete()
   })
 })

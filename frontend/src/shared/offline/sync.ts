@@ -348,6 +348,9 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             id: entry.id,
             code: result.code ?? 'rejected',
             message: result.message ?? undefined,
+            ...(entry.table === 'expenses' && result.code === 'booking_expense_exists' && typeof entry.data.booking_id === 'string' && typeof refusedTrip === 'string'
+              ? { bookingId: entry.data.booking_id, tripId: refusedTrip }
+              : {}),
           })
         }
       }

@@ -17,8 +17,10 @@ import './sync-warning.css'
 type T = TFunction<'offline'>
 
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
-function refusedText(error: SyncError, t: T, name?: string | null): string {
-  if (error.code === 'booking_expense_exists') return t('bookingExpenseExists')
+function refusedText(error: SyncError, t: T, name?: string | null, bookingName?: string | null): string {
+  if (error.code === 'booking_expense_exists') {
+    return bookingName ? t('bookingExpenseExistsNamed', { name: bookingName }) : t('bookingExpenseExists')
+  }
   return t('notSaved', { label: labelWithName(error.table, name, t), reason: refusalReason(error.code, t) })
 }
 
@@ -87,6 +89,11 @@ function entityName(entry: OutboxEntry, row: SyncedRow | undefined, t: T, placeN
   }
   // Expenses and settlements carry no name of their own.
   return pick('name') ?? pick('title')
+}
+
+interface BookingTarget {
+  to: '/trips/$tripId/bookings/$bookingId'
+  params: { tripId: string; bookingId: string }
 }
 
 /** Vertical margins of the panel (its box height excludes them). */
@@ -182,9 +189,12 @@ const isReal = (v: ConflictView) =>
 export function SyncConflictWarning({
   db = appDb,
   engine = syncEngine,
+  navigate,
 }: {
   db?: RumboDb
   engine?: SyncEngine
+  /** Opens a route; the panel sits outside the router, so App passes it. Without it a link click is left to the browser. */
+  navigate?: (target: BookingTarget) => void
 }) {
   const { t, i18n } = useTranslation('offline')
   const formatters = useFormatters()
@@ -241,6 +251,8 @@ export function SyncConflictWarning({
     const targets = [
       ...held.map((e) => [`held:${e.key}`, e] as const),
       ...errors.map((e) => [`error:${e.table}:${e.id}`, bare(e.table, e.id)] as const),
+      // A refused booking expense is described by the booking it clashed with.
+      ...errors.flatMap((e) => (e.bookingId ? [[`booking:${e.table}:${e.id}`, bare('bookings', e.bookingId)] as const] : [])),
     ]
     void Promise.all(targets.map(async ([id, entry]) => [id, (await nameOf(db, entry, t)).name] as const)).then(
       (all) => live && setNames(Object.fromEntries(all)),
@@ -250,6 +262,7 @@ export function SyncConflictWarning({
       live = false
     }
   }, [held, errors, db, t])
+  const bookingNameOf = (error: SyncError) => (error.bookingId && error.tripId ? names[`booking:${error.table}:${error.id}`] : null)
   const conflicts = views.filter(isReal)
   const fieldLabel = (field: string) => (i18n.exists(`offline:fields.${field}`) ? t(`fields.${field}`) : t('fieldOther'))
 
@@ -393,12 +406,26 @@ export function SyncConflictWarning({
         {errors.map((error) => (
           <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
             <p className="sync-warning__text">
-              {refusedText(error, t, names[`error:${error.table}:${error.id}`])}
+              {refusedText(error, t, names[`error:${error.table}:${error.id}`], bookingNameOf(error))}
             </p>
             <div className="sync-warning__actions">
               <button type="button" className="sync-warning__button" onClick={() => dismissSyncError(error)}>
                 {t('dismiss')}
               </button>
+              {error.bookingId && error.tripId && bookingNameOf(error) && (
+                <a
+                  className="sync-warning__button sync-warning__link"
+                  href={`/trips/${error.tripId}/bookings/${error.bookingId}`}
+                  onClick={(event) => {
+                    // A plain click goes through the router; modified clicks keep the browser's behaviour.
+                    if (!navigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                    event.preventDefault()
+                    navigate({ to: '/trips/$tripId/bookings/$bookingId', params: { tripId: error.tripId!, bookingId: error.bookingId! } })
+                  }}
+                >
+                  {t('openBooking')}
+                </a>
+              )}
             </div>
           </li>
         ))}
