@@ -28,6 +28,7 @@
     "heading": "Serveur",
     "current": "Connecté à {{host}}",
     "change": "Changer de serveur",
+    "offline": "Connecte-toi à internet pour changer de serveur.",
     "confirmTitle": "Changer de serveur ?",
     "confirmText": "Tu seras déconnecté·e et les données enregistrées sur cet appareil seront supprimées. Ensuite, tu pourras saisir un autre serveur.",
     "unsynced_one": "{{count}} modification n’est pas synchronisée et sera perdue.",

@@ -28,6 +28,7 @@
     "heading": "Server",
     "current": "Verbunden mit {{host}}",
     "change": "Server wechseln",
+    "offline": "Verbinde dich mit dem Internet, um den Server zu wechseln.",
     "confirmTitle": "Server wechseln?",
     "confirmText": "Du wirst abgemeldet und die auf diesem Gerät gespeicherten Daten werden entfernt. Danach kannst du einen anderen Server eingeben.",
     "unsynced_one": "{{count}} Änderung ist nicht synchronisiert und geht verloren.",

@@ -69,6 +69,7 @@ function ServerCardBody() {
         type="button"
         className="settings__button"
         disabled={!online || checking || change.isPending}
+        aria-describedby={online ? undefined : 'change-server-offline'}
         onClick={() => {
           change.reset()
           void ask()
@@ -76,6 +77,11 @@ function ServerCardBody() {
       >
         {t('server.change')}
       </button>
+      {!online && (
+        <p id="change-server-offline" className="settings__hint">
+          {t('server.offline')}
+        </p>
+      )}
       {pending !== null && (
         <div className="sign-out-confirm__backdrop">
           <div

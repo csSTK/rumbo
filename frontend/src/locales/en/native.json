@@ -28,6 +28,7 @@
     "heading": "Server",
     "current": "Connected to {{host}}",
     "change": "Change server",
+    "offline": "Connect to the internet to change the server.",
     "confirmTitle": "Change server?",
     "confirmText": "You will be signed out and the data saved on this device will be removed. Then you can enter another server.",
     "unsynced_one": "{{count}} change has not been synced and will be lost.",

@@ -33,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   delete win.Capacitor
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('ServerCard', () => {
@@ -73,6 +74,26 @@ describe('ServerCard', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(clearServerUrl).not.toHaveBeenCalled()
+  })
+
+  it('explains why the change is disabled offline and ties the hint to the button', async () => {
+    win.Capacitor = { isNativePlatform: () => true }
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await renderWithI18n(ui())
+    const button = screen.getByRole('button', { name: 'Change server' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('Connect to the internet to change the server.')).toBeInTheDocument()
+    expect(button).toHaveAccessibleDescription('Connect to the internet to change the server.')
+  })
+
+  it('shows no offline hint and keeps the button enabled online', async () => {
+    win.Capacitor = { isNativePlatform: () => true }
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    await renderWithI18n(ui())
+    const button = screen.getByRole('button', { name: 'Change server' })
+    expect(button).toBeEnabled()
+    expect(screen.queryByText('Connect to the internet to change the server.')).not.toBeInTheDocument()
+    expect(button).not.toHaveAccessibleDescription()
   })
 
   it('does not clear the server when sign-out fails', async () => {
