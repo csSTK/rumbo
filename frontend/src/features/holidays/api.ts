@@ -139,18 +139,6 @@ export function holidayNames(h: HolidayName, country: string, language: string):
   return [local, english];
 }
 
-/** The holidays of one day; none for a day without holidays, an unknown day or no day. */
-export function pickDayHolidays(rows: DayHolidays[] | undefined, dayId: string | null): HolidayName[] {
-  if (!dayId) return [];
-  return rows?.find((r) => r.day_id === dayId)?.holidays ?? [];
-}
-
-/** The public holidays of one day, or an empty list. */
-export function useDayHolidays(tripId: string, dayId: string | null): HolidayName[] {
-  const rows = useTripHolidays(tripId).data?.rows;
-  return pickDayHolidays(rows, dayId);
-}
-
 /** The holiday rows kept on this device for a trip (no request); empty when none were ever fetched. */
 export async function readStoredHolidays(tripId: string): Promise<DayHolidays[]> {
   const stored = await db.getMeta<unknown>(metaKey(tripId)).catch(() => undefined);

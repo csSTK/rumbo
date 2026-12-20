@@ -4,7 +4,7 @@ import { type ReactNode, createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
-import { type DayHolidays, holidaysQuery, pickDayHolidays, useDayHolidays } from './api'
+import { type DayHolidays, holidaysQuery, pickDayHolidayRow, useDayHolidayRow } from './api'
 
 const apiFetch = vi.hoisted(() => vi.fn())
 vi.mock('../../shared/api/apiFetch', async (orig) => ({
@@ -64,15 +64,15 @@ describe('holidaysQuery', () => {
   })
 })
 
-describe('pickDayHolidays', () => {
-  it('returns the holidays of the day', () => {
-    expect(pickDayHolidays(ROWS, 'd1')).toEqual(ROWS[0].holidays)
+describe('pickDayHolidayRow', () => {
+  it('returns the row of the day, with its country', () => {
+    expect(pickDayHolidayRow(ROWS, 'd1')).toEqual(ROWS[0])
   })
 
   it('returns none for a day without holidays, an unknown day or no day', () => {
-    expect(pickDayHolidays(ROWS, 'd2')).toEqual([])
-    expect(pickDayHolidays(ROWS, null)).toEqual([])
-    expect(pickDayHolidays(undefined, 'd1')).toEqual([])
+    expect(pickDayHolidayRow(ROWS, 'd2')).toBeUndefined()
+    expect(pickDayHolidayRow(ROWS, null)).toBeUndefined()
+    expect(pickDayHolidayRow(undefined, 'd1')).toBeUndefined()
   })
 })
 
@@ -85,7 +85,7 @@ describe('holiday refetch on local changes', () => {
     await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'T' })
     await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 0, stay_id: null })
     apiFetch.mockResolvedValue(ROWS)
-    renderHook(() => useDayHolidays('t1', 'd1'), { wrapper })
+    renderHook(() => useDayHolidayRow('t1', 'd1'), { wrapper })
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
     await new Promise((r) => setTimeout(r, 50))
     expect(apiFetch).toHaveBeenCalledTimes(1) // loading the store is no change
