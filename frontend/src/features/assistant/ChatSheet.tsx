@@ -395,8 +395,11 @@ export function ChatSheet({
           if (stored) {
             const next = toItems(stored)
             setItems(next)
-            // Stored when the chat now holds more user messages than before this send (never on 409).
-            const echoed = !busy && (reuse ? accepted : next.filter((i) => i.role === 'user').length > userCountBefore)
+            // Stored when the server answered the POST, or (normal send) the history now proves it: one more
+            // user message than before, and the last one is this text. Never on 409.
+            const users = next.filter((i) => i.role === 'user')
+            const proven = !reuse && users.length > userCountBefore && users[users.length - 1].text === message
+            const echoed = !busy && (accepted || proven)
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
@@ -407,7 +410,7 @@ export function ChatSheet({
             if (!echoed) {
               setText(message)
               setRestored(true)
-              if (reuse && !busy) setError(t('unreachable')) // the reused question is stored, but this send never arrived
+              if (!busy) setError(t('unreachable')) // this send never arrived
             } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
               setText(message)

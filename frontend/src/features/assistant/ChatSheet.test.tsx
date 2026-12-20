@@ -347,6 +347,74 @@ describe('ChatSheet', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('ok')
     })
 
+    it('says the assistant is unreachable when a normal send never arrived', async () => {
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () =>
+          json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'ok' }] }), msg({ id: 'a', content: [{ type: 'text', text: 'Fine.' }] })]),
+        'POST /api/chat-sessions/s1/messages': () => {
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('ok')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the assistant.')
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('ok')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('keeps a stored question whose response was lost: no alert, reply shown', async () => {
+      let posted = false
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () => json(posted ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'hello' }] }), msg({ id: 'a', content: [{ type: 'text', text: 'Hi there.' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posted = true
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('hello')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled())
+      expect((await screen.findAllByText('Hi there.')).length).toBeGreaterThan(0)
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+    })
+
+    it('says interrupted when the lost-response question has no reply', async () => {
+      let posted = false
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () => json(posted ? [msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'hello' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posted = true
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('hello')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled())
+      expect(await screen.findByRole('alert')).toHaveTextContent('The answer was interrupted.')
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('hello')
+    })
+
+    it('says unreachable when another device added a different message', async () => {
+      let posted = false
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+        'GET /api/chat-sessions/s1/messages': () => json(posted ? [msg({ id: 'o', role: 'user', content: [{ type: 'text', text: 'from another device' }] })] : []),
+        'POST /api/chat-sessions/s1/messages': () => {
+          posted = true
+          throw new TypeError('network error')
+        },
+      })
+      renderSheet()
+      await send('hello')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled())
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the assistant.')
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('hello')
+    })
+
     it('shows no recovery when no chat could be created', async () => {
       const calls = stubApi({
         [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([]),
