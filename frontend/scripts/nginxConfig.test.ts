@@ -10,8 +10,8 @@ const logFormat = /log_format\s+(\w+)\s+([\s\S]*?);\n/.exec(conf)
 // Applies the map like nginx: first matching regex wins, else default.
 function redact(uri: string): string {
   for (const line of mapBlock.split('\n')) {
-    const m = /^\s*~(\S+)\s+(\S+);/.exec(line)
-    if (m && new RegExp(m[1]).test(uri)) return m[2]
+    const m = /^\s*~(\*?)(\S+)\s+(\S+);/.exec(line)
+    if (m && new RegExp(m[2]!, m[1] ? 'i' : '').test(uri)) return m[3]!
   }
   return uri
 }
@@ -22,6 +22,11 @@ describe('nginx access log redaction', () => {
     expect(redact('/api/shared/abc123')).toBe('/api/shared/[redacted]')
     expect(redact('/api/shared/abc123/copy')).toBe('/api/shared/[redacted]/copy')
     expect(redact('/api/calendar/abc123.ics')).toBe('/api/calendar/[redacted].ics')
+  })
+
+  it('redacts page tokens case-insensitively like the router', () => {
+    expect(redact('/Shared/abc123')).toBe('/shared/[redacted]')
+    expect(redact('/JOIN/abc123')).toBe('/join/[redacted]')
   })
 
   it('redacts group invite (join) tokens', () => {
@@ -106,16 +111,18 @@ describe('nginx security headers', () => {
     expect(headers.match(/add_header\s+Referrer-Policy\b/g)).toHaveLength(1)
     expect(headers).toMatch(/add_header\s+Referrer-Policy\s+\$referrer_policy\s+always;/)
     expect(conf).not.toMatch(/add_header\s+Referrer-Policy/)
-    const rules = [...(/map \$request_uri \$referrer_policy \{([\s\S]*?)\n\}/.exec(conf)?.[1] ?? '').matchAll(/^\s*(~\S+|default)\s+(\S+);/gm)]
+    const rules = [...(/map \$request_uri \$referrer_policy \{([\s\S]*?)\n\}/.exec(conf)?.[1] ?? '').matchAll(/^\s*(~\*?\S+|default)\s+(\S+);/gm)]
     const policy = (uri: string) => {
       for (const [, key, value] of rules) {
-        if (key === 'default' || new RegExp(key!.slice(1)).test(uri)) return value
+        if (key === 'default' || new RegExp(key!.replace(/^~\*?/, ''), key!.startsWith('~*') ? 'i' : '').test(uri)) return value
       }
     }
     expect(policy('/shared/abc123')).toBe('no-referrer')
     expect(policy('/shared/abc123?x=1')).toBe('no-referrer')
     expect(policy('/join/abc123')).toBe('no-referrer')
     expect(policy('/join/abc123?x=1')).toBe('no-referrer')
+    expect(policy('/Shared/abc123')).toBe('no-referrer')
+    expect(policy('/JOIN/abc123')).toBe('no-referrer')
     expect(policy('/trips/1')).toBe('strict-origin-when-cross-origin')
     expect(policy('/api/shared/abc123')).toBe('strict-origin-when-cross-origin')
     expect(policy('/api/join/abc123')).toBe('strict-origin-when-cross-origin')

@@ -3,7 +3,8 @@
 // so for the secret-bearing pages /shared/<token> and /join/<token> (which nginx maps to no-referrer on
 // a direct load) the worker adds the header itself: every asset fetched before the page mounts would
 // otherwise send the token path as Referer.
-const NO_REFERRER_PATH = /^\/(shared|join)\//
+// Case-insensitive: the client router serves /Shared/<token> too.
+const NO_REFERRER_PATH = /^\/(shared|join)\//i
 
 export function needsNoReferrer(url: URL): boolean {
   return NO_REFERRER_PATH.test(url.pathname)
