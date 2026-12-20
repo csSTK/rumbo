@@ -62,7 +62,7 @@ export async function syncPanelStaysReachableUnderSheet(page: Page, api: ApiMock
   await sheet.getByLabel('Notes').fill('My note')
   await sheet.getByRole('button', { name: 'Save' }).click()
 
-  const panel = page.getByRole('alert', { name: 'Sync problems' })
+  const panel = page.getByRole('region', { name: 'Sync problems' })
   await expect(panel).toContainText('Their note')
 
   await page.getByRole('link', { name: 'All trips' }).first().click()

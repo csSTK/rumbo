@@ -1,5 +1,5 @@
 import { liveQuery } from 'dexie'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
@@ -15,6 +15,9 @@ import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
 type T = TFunction<'offline'>
+
+/** A name lookup that has not answered by then no longer holds its row back. */
+const LOOKUP_TIMEOUT_MS = 2000
 
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
 function refusedText(error: SyncError, t: T, name?: string | null, bookingName?: string | null): string {
@@ -197,6 +200,8 @@ export function SyncConflictWarning({
   navigate?: (target: BookingTarget) => void
 }) {
   const { t, i18n } = useTranslation('offline')
+  const uid = useId()
+  const textId = (key: string) => `${uid}-${key}`
   const formatters = useFormatters()
   // Stop kinds and lodging kinds share the field name; a code with no label is shown as is.
   const kindLabel = useCallback(
@@ -206,17 +211,19 @@ export function SyncConflictWarning({
   const [entries, setEntries] = useState<OutboxEntry[]>([])
   const [views, setViews] = useState<ConflictView[]>([])
   const [held, setHeld] = useState<OutboxEntry[]>([])
+  // Names of held rows and refused changes. A present key means the lookup settled (the name, or null when none is known,
+  // the read failed or it took too long); a row is shown only then, so a screen reader hears it once, with its name.
   const [names, setNames] = useState<Record<string, string | null>>({})
   const [confirming, setConfirming] = useState<string | null>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
-  const discardRef = useRef<HTMLButtonElement>(null)
-  const returnFocus = useRef(false)
-  // Opening the confirm moves focus to the safe choice; cancelling hands it back to "Discard change".
+  const discardRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const returnFocus = useRef<string | null>(null)
+  // Opening the confirm moves focus to the safe choice; cancelling hands it back to that row's "Discard change".
   useEffect(() => {
     if (confirming !== null) cancelRef.current?.focus()
-    else if (returnFocus.current) {
-      returnFocus.current = false
-      discardRef.current?.focus()
+    else if (returnFocus.current !== null) {
+      discardRefs.current.get(returnFocus.current)?.focus()
+      returnFocus.current = null
     }
   }, [confirming])
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
@@ -254,12 +261,19 @@ export function SyncConflictWarning({
       // A refused booking expense is described by the booking it clashed with.
       ...errors.flatMap((e) => (e.bookingId ? [[`booking:${e.table}:${e.id}`, bare('bookings', e.bookingId)] as const] : [])),
     ]
+    const ids: string[] = targets.map(([id]) => id)
+    // A row that is gone and comes back (dismissed and refused again, released and held again) is looked up afresh.
+    setNames((prev) => (Object.keys(prev).every((k) => ids.includes(k)) ? prev : Object.fromEntries(Object.entries(prev).filter(([k]) => ids.includes(k)))))
+    // Whatever is still unsettled shows with its label alone: the database closed (sign-out, unmount), a read failed or it hangs.
+    const settleRest = () => live && setNames((prev) => ({ ...Object.fromEntries(ids.map((id) => [id, null])), ...prev }))
+    const timer = setTimeout(settleRest, LOOKUP_TIMEOUT_MS)
     void Promise.all(targets.map(async ([id, entry]) => [id, (await nameOf(db, entry, t)).name] as const)).then(
-      (all) => live && setNames(Object.fromEntries(all)),
-      () => undefined, // the database closed (sign-out, unmount): the label alone stays
+      (all) => live && setNames((prev) => ({ ...prev, ...Object.fromEntries(all) })),
+      settleRest,
     )
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [held, errors, db, t])
   const bookingNameOf = (error: SyncError) => (error.bookingId && error.tripId ? names[`booking:${error.table}:${error.id}`] : null)
@@ -280,9 +294,11 @@ export function SyncConflictWarning({
     }
   }, [views, engine])
 
+  const quarantined = held.filter((e) => !dismissed.has(episodeId(e)) && `held:${e.key}` in names)
+  const refused = errors.filter((e) => `error:${e.table}:${e.id}` in names)
+  const visible = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
   // Fixed layers of the trip screens start below the panel instead of under it.
   const panelRef = useRef<HTMLElement>(null)
-  const visible = conflicts.length > 0 || errors.length > 0 || held.some((e) => !dismissed.has(episodeId(e)))
   useEffect(() => {
     const root = document.documentElement
     const panel = panelRef.current
@@ -300,11 +316,10 @@ export function SyncConflictWarning({
     }
   })
 
-  const quarantined = held.filter((e) => !dismissed.has(episodeId(e)))
-  if (conflicts.length === 0 && errors.length === 0 && quarantined.length === 0) return null
+  if (!visible) return null
 
   return (
-    <section ref={panelRef} className="sync-warning" role="alert" aria-label={t('problems')}>
+    <section ref={panelRef} className="sync-warning" role="region" aria-label={t('problems')}>
       {conflicts.length > 0 && (
         <p className="sync-warning__title">
           {t('conflictTitle', { count: conflicts.length })}
@@ -315,7 +330,7 @@ export function SyncConflictWarning({
           const label = tableLabel(entry.table, t)
           return (
             <li key={entry.key} className="sync-warning__row">
-              <p className="sync-warning__text">
+              <p id={textId(`c:${entry.key}`)} role="alert" className="sync-warning__text">
                 <strong>{name ? t('entity', { label, name }) : label}</strong>
                 {entry.deleted && <span className="sync-warning__line">{t('youDeleted')}</span>}
                 {!entry.deleted && entry.conflict?.row?.deleted_at && (
@@ -333,6 +348,7 @@ export function SyncConflictWarning({
               <div className="sync-warning__actions">
                 <button
                   type="button"
+                  aria-describedby={textId(`c:${entry.key}`)}
                   className="sync-warning__button"
                   onClick={() => void engine.resolveConflict(entry.key, 'theirs')}
                 >
@@ -340,6 +356,7 @@ export function SyncConflictWarning({
                 </button>
                 <button
                   type="button"
+                  aria-describedby={textId(`c:${entry.key}`)}
                   className="sync-warning__button sync-warning__button--primary"
                   onClick={() => void engine.resolveConflict(entry.key, 'mine')}
                 >
@@ -351,7 +368,7 @@ export function SyncConflictWarning({
         })}
         {quarantined.map((entry) => (
           <li key={`quarantined:${entry.key}`} className="sync-warning__row">
-            <p className="sync-warning__text">
+            <p id={textId(`q:${entry.key}`)} role="alert" className="sync-warning__text">
               {confirming === entry.key
                 ? t('discardConfirm', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })
                 : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })}
@@ -362,9 +379,10 @@ export function SyncConflictWarning({
                   <button
                     ref={cancelRef}
                     type="button"
+                    aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button"
                     onClick={() => {
-                      returnFocus.current = true
+                      returnFocus.current = entry.key
                       setConfirming(null)
                     }}
                   >
@@ -372,6 +390,7 @@ export function SyncConflictWarning({
                   </button>
                   <button
                     type="button"
+                    aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button sync-warning__button--danger"
                     onClick={() => {
                       setConfirming(null)
@@ -385,14 +404,16 @@ export function SyncConflictWarning({
                 <>
                   <button
                     type="button"
+                    aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button"
                     onClick={() => setDismissed((d) => new Set(d).add(episodeId(entry)))}
                   >
                     {t('dismiss')}
                   </button>
                   <button
-                    ref={discardRef}
+                    ref={(el) => void discardRefs.current.set(entry.key, el)}
                     type="button"
+                    aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button"
                     onClick={() => setConfirming(entry.key)}
                   >
@@ -403,17 +424,23 @@ export function SyncConflictWarning({
             </div>
           </li>
         ))}
-        {errors.map((error) => (
+        {refused.map((error) => (
           <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
-            <p className="sync-warning__text">
+            <p id={textId(`e:${error.table}:${error.id}:${error.code}`)} role="alert" className="sync-warning__text">
               {refusedText(error, t, names[`error:${error.table}:${error.id}`], bookingNameOf(error))}
             </p>
             <div className="sync-warning__actions">
-              <button type="button" className="sync-warning__button" onClick={() => dismissSyncError(error)}>
+              <button
+                type="button"
+                aria-describedby={textId(`e:${error.table}:${error.id}:${error.code}`)}
+                className="sync-warning__button"
+                onClick={() => dismissSyncError(error)}
+              >
                 {t('dismiss')}
               </button>
               {error.bookingId && error.tripId && bookingNameOf(error) && (
                 <a
+                  aria-describedby={textId(`e:${error.table}:${error.id}:${error.code}`)}
                   className="sync-warning__button sync-warning__link"
                   href={`/trips/${error.tripId}/bookings/${error.bookingId}`}
                   onClick={(event) => {

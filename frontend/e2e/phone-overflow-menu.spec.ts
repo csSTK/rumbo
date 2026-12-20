@@ -60,7 +60,7 @@ async function openMenu(page: Page, api: ApiMock, conflict = false) {
     await sheet.getByRole('button', { name: 'Edit' }).click()
     await sheet.getByLabel('Notes').fill('My note')
     await sheet.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('alert', { name: 'Sync problems' })).toContainText('Their note')
+    await expect(page.getByRole('region', { name: 'Sync problems' })).toContainText('Their note')
   }
   await page.getByRole('button', { name: 'More' }).click()
   const menu = page.getByRole('menu', { name: 'Trip actions' })
