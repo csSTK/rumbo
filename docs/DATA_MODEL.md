@@ -508,13 +508,14 @@ Online only, never synced. Indexes: `(user_id, created_at DESC)` for the list, `
 | --- | --- | --- |
 | id | uuid | |
 | user_id | uuid | FK users, cascade |
+| session_id | uuid | FK sessions, cascade, NOT NULL, indexed: the login session that subscribed (migration 0081). Signing out, 'sign out everywhere' and an expired session delete the row; subscribing again from the same browser (also another user's login) rebinds it |
 | endpoint | text, unique | Web Push endpoint |
 | p256dh, auth | text | subscription keys |
 | user_agent | text, nullable | to show "this device" in settings |
 | last_success_at | timestamptz, nullable | last successful push to this endpoint |
 | created_at / updated_at | timestamptz | |
 
-Online only, never synced. A user can have one subscription per device.
+Online only, never synced. A user can have one subscription per device. `POST /api/push/subscriptions/check` tells the browser whether its endpoint is still bound to the calling session.
 
 ### PushMute (`notification_push_mutes`)
 | Field | Type | Notes |

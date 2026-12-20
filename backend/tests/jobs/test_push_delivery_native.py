@@ -19,7 +19,7 @@ from rumbo.notifications.models import (
     PushMute,
     PushSubscription,
 )
-from tests.helpers.push import FakePushSender
+from tests.helpers.push import FakePushSender, login_session_id
 
 Maker = async_sessionmaker[AsyncSession]
 NOW = datetime(2026, 11, 13, 12, tzinfo=UTC)
@@ -73,7 +73,15 @@ async def _native(maker: Maker, user: User, platform: str) -> str:
 async def _web(maker: Maker, user: User) -> str:
     async with maker() as s:
         endpoint = f"{EP}{uuid.uuid4().hex[:8]}"
-        s.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh="p", auth="a"))
+        s.add(
+            PushSubscription(
+                user_id=user.id,
+                session_id=await login_session_id(s, user.id),
+                endpoint=endpoint,
+                p256dh="p",
+                auth="a",
+            )
+        )
         await s.commit()
         return endpoint
 

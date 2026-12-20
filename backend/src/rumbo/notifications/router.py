@@ -22,6 +22,7 @@ from rumbo.notifications.schemas import (
     PushPreferences,
     PushPreferencesUpdate,
     PushPublicKey,
+    PushSubscriptionCheck,
     PushSubscriptionDelete,
     PushSubscriptionIn,
     PushSubscriptionOut,
@@ -83,6 +84,7 @@ async def subscribe(
     body: PushSubscriptionIn,
     request: Request,
     user: CurrentUser,
+    login: CurrentSession,
     db: Db,
     settings: AppSettings,
     user_agent: Annotated[str | None, Header()] = None,
@@ -90,8 +92,19 @@ async def subscribe(
     if await _public_key(settings) is None:
         raise service.PushNotConfigured()
     _rate_limit_subscribe(request, user.id)
-    sub = await service.subscribe(db, user, body, user_agent)
+    sub = await service.subscribe(db, user, login, body, user_agent)
     return PushSubscriptionOut.model_validate(sub)
+
+
+@push_router.post("/subscriptions/check")
+async def check_subscription(
+    body: PushSubscriptionDelete, login: CurrentSession, db: Db
+) -> PushSubscriptionCheck:
+    """Whether this login session still owns the browser's subscription (it does not after a
+    sign-out and a new sign-in), so the settings switch can show the real state."""
+    return PushSubscriptionCheck(
+        subscribed=await service.has_subscription(db, login, body.endpoint)
+    )
 
 
 @push_router.delete("/subscriptions", status_code=status.HTTP_204_NO_CONTENT)

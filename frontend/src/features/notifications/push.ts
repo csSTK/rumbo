@@ -7,7 +7,7 @@ import {
   nativePushState,
   type NativePermission,
 } from '../../shared/native/pushNotifications'
-import { pushConfigQuery, registerSubscription, removeSubscription, type PushSubscriptionBody } from './api'
+import { checkSubscription, pushConfigQuery, registerSubscription, removeSubscription, type PushSubscriptionBody } from './api'
 
 /** Decodes a url-safe base64 VAPID public key into the bytes `pushManager.subscribe` expects. */
 export function urlBase64ToUint8Array(value: string): Uint8Array {
@@ -46,7 +46,8 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 
 /**
  * Push state of this device. The permission prompt only happens in `enable` (on a tap). In the browser "on" is
- * read from the browser's own subscription (`pushManager.getSubscription`), not from the server; in the native
+ * the browser's own subscription (`pushManager.getSubscription`) that the server still knows for this login
+ * (it is bound to the session, so it is gone after a sign-out); in the native
  * app it is the local switch flag plus the OS permission, and the token goes to the native subscription API.
  * `native` tells which of the two is in use (the hints differ).
  */
@@ -69,8 +70,17 @@ function useWebPushSubscription(active: boolean) {
   useEffect(() => {
     if (blocked !== null || configured !== true) return
     let live = true
-    void currentSubscription()
-      .then((sub) => live && setSubscribed(sub !== null && Notification.permission === 'granted'))
+    void (async () => {
+      const sub = await currentSubscription()
+      if (sub === null || Notification.permission !== 'granted') return false
+      // The server binds a subscription to the login session. After signing out and in again it no longer
+      // knows this browser: show off and drop the browser's subscription instead of re-subscribing silently
+      // (a different user may be signed in now). If the server can't be asked, trust the browser.
+      const known = await checkSubscription(sub.endpoint).then((r) => r.subscribed, () => true)
+      if (!known) await sub.unsubscribe().catch(() => undefined)
+      return known
+    })()
+      .then((on) => live && setSubscribed(on))
       .catch(() => live && setSubscribed(false))
     return () => {
       live = false

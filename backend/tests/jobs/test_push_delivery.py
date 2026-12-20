@@ -14,7 +14,7 @@ from rumbo.jobs import push_delivery
 from rumbo.jobs.push_delivery import BACKOFF, MAX_ATTEMPTS, deliver_pushes
 from rumbo.jobs.registry import JOBS
 from rumbo.notifications.models import Notification, PushMute, PushSubscription
-from tests.helpers.push import FakePushSender
+from tests.helpers.push import FakePushSender, login_session_id
 
 Maker = async_sessionmaker[AsyncSession]
 # Committed data (the delivery job uses its own sessions); the `maker` fixture deletes users
@@ -38,7 +38,11 @@ async def _user(maker: Maker, locale: str = "en") -> User:
 async def _sub(maker: Maker, user: User, name: str) -> PushSubscription:
     async with maker() as s:
         sub = PushSubscription(
-            user_id=user.id, endpoint=f"{EP}{uuid.uuid4().hex[:6]}{name}", p256dh="p", auth="a"
+            user_id=user.id,
+            session_id=await login_session_id(s, user.id),
+            endpoint=f"{EP}{uuid.uuid4().hex[:6]}{name}",
+            p256dh="p",
+            auth="a",
         )
         s.add(sub)
         await s.commit()
@@ -129,7 +133,11 @@ async def test_stored_endpoint_of_an_unknown_service_is_dropped_without_a_reques
     async with maker() as s:
         s.add(
             PushSubscription(
-                user_id=user.id, endpoint="https://attacker.example/collect", p256dh="p", auth="a"
+                user_id=user.id,
+                session_id=await login_session_id(s, user.id),
+                endpoint="https://attacker.example/collect",
+                p256dh="p",
+                auth="a",
             )
         )
         await s.commit()

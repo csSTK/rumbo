@@ -94,16 +94,21 @@ class Notification(IdTimestampMixin, Base):
 
 class PushSubscription(IdTimestampMixin, Base):
     """One browser or installed PWA that receives Web Push for a user. `endpoint` is unique
-    across all users. `last_success_at` is the last successful push to this endpoint. Deleted
-    with its user; expired endpoints (410) are deleted by the delivery job."""
+    across all users. `last_success_at` is the last successful push to this endpoint. Bound to
+    the login session that subscribed it: signing out, 'sign out everywhere' or an expired
+    session deletes the row, so a signed-out browser stops getting that account's pushes.
+    Deleted with its user or its session; expired endpoints (410) are deleted by the delivery
+    job."""
 
     __tablename__ = "push_subscriptions"
     __table_args__ = (
         UniqueConstraint("endpoint", name="uq_push_subscriptions_endpoint"),
         Index("ix_push_subscriptions_user_id", "user_id"),
+        Index("ix_push_subscriptions_session_id", "session_id"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
     endpoint: Mapped[str] = mapped_column(Text)
     p256dh: Mapped[str] = mapped_column(Text)
     auth: Mapped[str] = mapped_column(Text)

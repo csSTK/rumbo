@@ -19,7 +19,7 @@ from rumbo.jobs.push_delivery import deliver_pushes
 from rumbo.notifications.models import Notification, PushMute, PushSubscription
 from rumbo.trips import invite_links
 from rumbo.trips.models import Trip, TripInvite, TripInviteLink, TripMember
-from tests.helpers.push import FakePushSender
+from tests.helpers.push import FakePushSender, login_session_id
 from tests.helpers.sync import seed
 from tests.trips.test_sharing import _anon
 
@@ -453,6 +453,7 @@ async def test_join_pushes_in_the_owners_language_and_the_group_mute_stops_only_
         s.add(
             PushSubscription(
                 user_id=owner,
+                session_id=await login_session_id(s, owner),
                 endpoint="https://fcm.googleapis.com/fcm/send/j1",
                 p256dh="p",
                 auth="a",

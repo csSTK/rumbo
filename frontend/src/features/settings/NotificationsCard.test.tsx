@@ -11,6 +11,7 @@ interface Env {
   permission?: NotificationPermission
   requested?: NotificationPermission
   existing?: boolean
+  serverKnows?: boolean | 'error'
   config?: { configured: boolean; public_key: string | null }
   subscribePost?: Response
   prefs?: Record<string, boolean>
@@ -36,6 +37,10 @@ function setup(env: Env = {}) {
   const fn = vi.fn((url: string, init?: RequestInit) => {
     if (url === '/api/push/public-key')
       return Promise.resolve(Response.json(env.config ?? { configured: true, public_key: KEY }))
+    if (url === '/api/push/subscriptions/check') {
+      if (env.serverKnows === 'error') return Promise.resolve(new Response(null, { status: 500 }))
+      return Promise.resolve(Response.json({ subscribed: env.serverKnows ?? true }))
+    }
     if (url === '/api/push/subscriptions' && init?.method === 'POST')
       return Promise.resolve(env.subscribePost ?? Response.json({ id: 's1' }, { status: 201 }))
     if (url === '/api/push/subscriptions' && init?.method === 'DELETE')
@@ -115,6 +120,27 @@ describe('NotificationsCard', () => {
       endpoint: 'https://push.example/abc',
       keys: { p256dh: 'p', auth: 'a' },
     })
+  })
+
+  it('shows off and drops the browser subscription when the server no longer knows it (signed in again)', async () => {
+    const { subscription, fn } = setup({ permission: 'granted', existing: true, serverKnows: false })
+    renderInApp(<NotificationsCard />)
+    const toggle = await screen.findByRole('switch', { name: 'Notifications on this device' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(toggle).not.toBeChecked()
+    expect(subscription.unsubscribe).toHaveBeenCalled()
+    const check = fn.mock.calls.find(([url]) => url === '/api/push/subscriptions/check')
+    expect(JSON.parse(check![1]!.body as string)).toEqual({ endpoint: 'https://push.example/abc' })
+    // never re-subscribes on its own
+    expect(fn.mock.calls.some(([url, init]) => url === '/api/push/subscriptions' && init?.method === 'POST')).toBe(false)
+  })
+
+  it('keeps showing on from the browser when the server cannot be asked', async () => {
+    const { subscription } = setup({ permission: 'granted', existing: true, serverKnows: 'error' })
+    renderInApp(<NotificationsCard />)
+    const toggle = await screen.findByRole('switch', { name: 'Notifications on this device' })
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(subscription.unsubscribe).not.toHaveBeenCalled()
   })
 
   it('stays off and explains when the permission prompt is denied', async () => {

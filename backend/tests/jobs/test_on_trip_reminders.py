@@ -16,7 +16,7 @@ from rumbo.jobs.registry import JOBS
 from rumbo.notifications.models import Notification, PushMute, PushSubscription, ReminderLedger
 from rumbo.notifications.reminders import create_due_reminders
 from rumbo.trips.models import Day, Lodging, Place, Trip, TripMember
-from tests.helpers.push import FakePushSender
+from tests.helpers.push import FakePushSender, login_session_id
 
 Maker = async_sessionmaker[AsyncSession]
 TITLE = "Secret Trip Title"
@@ -44,6 +44,12 @@ class World:
         async with self.maker() as s:
             s.add_all(objs)
             await s.commit()
+
+    async def login(self, user: User) -> uuid.UUID:
+        async with self.maker() as s:
+            session_id = await login_session_id(s, user.id)
+            await s.commit()
+            return session_id
 
     async def user(self, name: str, role: str = "editor", locale: str = "en") -> User:
         user = User(email=f"inb-rem-{uuid.uuid4().hex[:8]}@example.com", locale=locale)
@@ -347,7 +353,13 @@ async def test_logs_hold_no_titles_or_codes(
 async def test_muted_reminders_group_keeps_row_but_sends_no_push(world: World) -> None:
     owner = world.users["owner"]
     await world.add(
-        PushSubscription(user_id=owner.id, endpoint=f"{EP}rem1", p256dh="p", auth="a"),
+        PushSubscription(
+            user_id=owner.id,
+            session_id=await world.login(owner),
+            endpoint=f"{EP}rem1",
+            p256dh="p",
+            auth="a",
+        ),
         PushMute(user_id=owner.id, kind_group="reminders"),
     )
     await world.booking("bus")
@@ -361,7 +373,15 @@ async def test_muted_reminders_group_keeps_row_but_sends_no_push(world: World) -
 
 async def test_unmuted_reminder_pushes_once_across_two_delivery_runs(world: World) -> None:
     owner = world.users["owner"]
-    await world.add(PushSubscription(user_id=owner.id, endpoint=f"{EP}rem2", p256dh="p", auth="a"))
+    await world.add(
+        PushSubscription(
+            user_id=owner.id,
+            session_id=await world.login(owner),
+            endpoint=f"{EP}rem2",
+            p256dh="p",
+            auth="a",
+        )
+    )
     await world.booking("bus")
     now = START - timedelta(minutes=20)
     await _run(world, now)

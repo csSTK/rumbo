@@ -205,3 +205,62 @@ def test_native_push_subscriptions_migration_upgrades_and_downgrades(database_ur
     assert "native_push_subscriptions" not in _tables(url)
     command.upgrade(config, "head")
     assert "native_push_subscriptions" in _tables(url)
+
+
+def test_push_subscription_session_migration_upgrades_and_downgrades(database_url: str) -> None:
+    name = f"mig_{uuid.uuid4().hex[:8]}"
+    asyncio.run(_run(database_url, f'CREATE DATABASE "{name}"'))
+    url = make_url(database_url).set(database=name).render_as_string(hide_password=False)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    command.upgrade(config, "0080")
+    uid, sid = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            f"INSERT INTO users (id, email, inbox_token) VALUES ('{uid}', 'm@example.com', 'tok')",
+        )
+    )
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth) "
+            f"VALUES ('{uuid.uuid4()}', '{uid}', 'https://push.example/old', 'p', 'a')",
+        )
+    )
+    command.upgrade(config, "0081")
+    # rows without a session cannot be bound and are deleted
+    assert asyncio.run(_run(url, "SELECT count(*) FROM push_subscriptions")) == ["0"]
+    assert "fk_push_subscriptions_session_id_sessions" in _constraints(url)
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO sessions (id, user_id, session_hash, expires_at) "
+            f"VALUES ('{sid}', '{uid}', 'h', now() + interval '1 day')",
+        )
+    )
+
+    def insert(session: uuid.UUID | None) -> None:
+        value = f"'{session}'" if session else "NULL"
+        asyncio.run(
+            _run(
+                url,
+                "INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth)"
+                f" VALUES ('{uuid.uuid4()}', '{uid}', {value}, 'https://push.example/n', 'p', 'a')",
+            )
+        )
+
+    with pytest.raises(IntegrityError):
+        insert(None)  # NOT NULL
+    with pytest.raises(IntegrityError):
+        insert(uuid.uuid4())  # foreign key
+    insert(sid)
+    asyncio.run(_run(url, f"DELETE FROM sessions WHERE id = '{sid}'"))
+    assert asyncio.run(_run(url, "SELECT count(*) FROM push_subscriptions")) == ["0"]  # cascade
+
+    command.downgrade(config, "0080")
+    assert "fk_push_subscriptions_session_id_sessions" not in _constraints(url)
+    command.upgrade(config, "head")
+    assert "fk_push_subscriptions_session_id_sessions" in _constraints(url)

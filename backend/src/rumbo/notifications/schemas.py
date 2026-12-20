@@ -35,6 +35,10 @@ class PushSubscriptionDelete(BaseModel):
     endpoint: str = Field(min_length=1, max_length=2048)
 
 
+class PushSubscriptionCheck(BaseModel):
+    subscribed: bool
+
+
 _ANDROID_TOKEN = re.compile(r"[\x21-\x7e]{16,4096}")  # FCM: printable ASCII, no whitespace
 _IOS_TOKEN = re.compile(r"[0-9A-Fa-f]{64,200}")  # APNs: hex
 

@@ -16,6 +16,7 @@ from rumbo.notifications.models import (
     ReminderLedger,
 )
 from rumbo.trips.models import Trip
+from tests.helpers.push import login_session_id
 
 ENDPOINT = "https://push.example.com/send/abc"
 
@@ -46,6 +47,7 @@ async def _notification(db: AsyncSession, user: User, **kwargs: object) -> Notif
 async def _subscription(db: AsyncSession, user: User, **kwargs: object) -> PushSubscription:
     values: dict[str, object] = {
         "user_id": user.id,
+        "session_id": await login_session_id(db, user.id),
         "endpoint": ENDPOINT,
         "p256dh": "p256dh-key",
         "auth": "auth-secret",

@@ -127,11 +127,16 @@ def _validate_endpoint(endpoint: str) -> None:
 
 
 async def subscribe(
-    session: AsyncSession, user: User, body: PushSubscriptionIn, user_agent: str | None
+    session: AsyncSession,
+    user: User,
+    login: Session,
+    body: PushSubscriptionIn,
+    user_agent: str | None,
 ) -> PushSubscription:
-    """Upsert by endpoint. An endpoint that belongs to another user moves to this user (same
-    device, new login). At most MAX_SUBSCRIPTIONS per user: the oldest ones are deleted to
-    make room (a device that stopped being used is the likeliest to be dead)."""
+    """Upsert by endpoint, bound to the calling login session. An endpoint that belongs to
+    another user or session moves to this user and session (same browser, new login). At most
+    MAX_SUBSCRIPTIONS per user: the oldest ones are deleted to make room (a device that stopped
+    being used is the likeliest to be dead)."""
     _validate_endpoint(body.endpoint)
     ua = user_agent[:300] if user_agent else None
     sub = await session.scalar(
@@ -140,6 +145,7 @@ async def subscribe(
     if sub is None:
         sub = PushSubscription(
             user_id=user.id,
+            session_id=login.id,
             endpoint=body.endpoint,
             p256dh=body.keys.p256dh,
             auth=body.keys.auth,
@@ -148,6 +154,7 @@ async def subscribe(
         session.add(sub)
     else:
         sub.user_id = user.id
+        sub.session_id = login.id
         sub.p256dh = body.keys.p256dh
         sub.auth = body.keys.auth
         sub.user_agent = ua
@@ -177,6 +184,16 @@ async def unsubscribe(session: AsyncSession, user: User, endpoint: str) -> None:
         )
     )
     await session.commit()
+
+
+async def has_subscription(session: AsyncSession, login: Session, endpoint: str) -> bool:
+    """Whether this login session owns the subscription for `endpoint`."""
+    found = await session.scalar(
+        select(PushSubscription.id).where(
+            PushSubscription.session_id == login.id, PushSubscription.endpoint == endpoint
+        )
+    )
+    return found is not None
 
 
 async def get_push_preferences(session: AsyncSession, user: User) -> list[PushPreference]:

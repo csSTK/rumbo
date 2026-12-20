@@ -81,6 +81,13 @@ export const pushConfigQuery = queryOptions({
 export const registerSubscription = (body: PushSubscriptionBody) =>
   apiFetch<unknown>('/push/subscriptions', { method: 'POST', body: JSON.stringify(body) })
 
+/** Whether the server still has this browser's subscription for the signed-in session. */
+export const checkSubscription = (endpoint: string) =>
+  apiFetch<{ subscribed: boolean }>('/push/subscriptions/check', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint }),
+  })
+
 export const removeSubscription = (endpoint: string) =>
   apiFetch<void>('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) })
 
