@@ -62,6 +62,13 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
     send.mutate(address, {
       onSuccess: () => {
         markCodePending()
+        // A reload must not replay the dead-link landing over the fresh code screen.
+        const params = new URLSearchParams(window.location.search)
+        if (params.get('error') === 'invalid_link') {
+          params.delete('error')
+          const query = params.toString()
+          window.history.replaceState(window.history.state, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash)
+        }
         setSentTo(address)
       },
     })

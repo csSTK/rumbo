@@ -221,4 +221,20 @@ describe('LoginPage', () => {
     expect(screen.queryByLabelText('Sign-in code')).not.toBeInTheDocument()
     expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
   })
+
+  it('drops the error param after a new link was requested so a reload keeps the code field', async () => {
+    window.history.replaceState(null, '', '/login?error=invalid_link&x=1')
+    vi.spyOn(api, 'requestLink').mockResolvedValue(undefined)
+    setup(true)
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
+    await screen.findByLabelText('Sign-in code')
+    expect(window.location.search).toBe('?x=1')
+    cleanup()
+    // After the reload the URL no longer says invalid_link.
+    setup(new URLSearchParams(window.location.search).get('error') === 'invalid_link')
+    expect(await screen.findByLabelText('Sign-in code')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    window.history.replaceState(null, '', '/')
+  })
 })
