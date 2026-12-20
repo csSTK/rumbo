@@ -308,6 +308,8 @@ class Settings(BaseSettings):
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
     ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
+    # Packing suggestions used to share the hints limit (default 50), so 50 keeps the allowance.
+    ai_daily_limit_packing: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_PACKING")
     ai_daily_limit_import: int = Field(default=20, ge=0, validation_alias="RUMBO_AI_LIMIT_IMPORT")
 
     # Overall time limit (seconds) for one draft/reflow pipeline run (LLM + geocoding + routing).

@@ -314,6 +314,7 @@ def _limit_for(feature: str, settings: Settings) -> int | None:
         "reflow": settings.ai_daily_limit_reflow,
         "hints": settings.ai_daily_limit_hints,
         "import": settings.ai_daily_limit_import,
+        "packing": settings.ai_daily_limit_packing,
     }.get(feature)
 
 

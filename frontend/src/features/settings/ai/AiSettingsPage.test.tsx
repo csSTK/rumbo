@@ -328,7 +328,7 @@ describe('AiSettingsPage', () => {
     stubApi({
       usage: {
         days: 30,
-        by_feature: [row('reflow'), row('hints'), row('import')],
+        by_feature: [row('reflow'), row('hints'), row('import'), row('packing')],
         totals: { calls: 3, input_tokens: 3, output_tokens: 3, cache_read_tokens: 0 },
       },
     })
@@ -337,6 +337,7 @@ describe('AiSettingsPage', () => {
     expect(await within(section).findByText('Itinerary import')).toBeInTheDocument()
     expect(within(section).getByText('Day reflows')).toBeInTheDocument()
     expect(within(section).getByText('Hints')).toBeInTheDocument()
+    expect(within(section).getByText('Packing suggestions')).toBeInTheDocument()
   })
 
   it('shows a message in the usage card when usage fails to load', async () => {

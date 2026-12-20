@@ -63,7 +63,8 @@
       "chat": "Chat con el asistente",
       "reflow": "Reajustes de días",
       "hints": "Sugerencias",
-      "import": "Importación de itinerarios"
+      "import": "Importación de itinerarios",
+      "packing": "Sugerencias de equipaje"
     },
     "settingsSaved": "Ajustes guardados y comprobados",
     "keySaved": "Clave guardada y comprobada",

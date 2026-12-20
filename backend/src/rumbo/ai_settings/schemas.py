@@ -14,6 +14,7 @@ Feature = Literal[
     "reflow",
     "hints",
     "import",
+    "packing",
 ]
 
 
