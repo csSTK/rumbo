@@ -489,8 +489,9 @@ describe("NewTripSheet", () => {
       await user.click(within(sheet).getByRole("button", { name: "Create trip" }));
       await waitFor(() => expect(navigate).toHaveBeenCalled());
       expect(templateBodies).toEqual([{ title: "Portugal coast", start_date: "2027-05-01" }]);
-      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { tripId: "new-trip" } }));
-      expect(onClose).toHaveBeenCalled();
+      // Like a direct create: the trip replaces the ?new entry and the page never calls Back (close).
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { tripId: "new-trip" }, replace: true }));
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it("shows cached templates offline but disables creating with the explanation", async () => {

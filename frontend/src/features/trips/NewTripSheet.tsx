@@ -449,7 +449,8 @@ export function NewTripSheet({
         <NewTripFromSourceSheet
           source={{ kind: "template", id: using.id, title: using.title }}
           onClose={() => setUsing(null)}
-          onCreated={onClose}
+          // The sheet opens the trip itself; closing here would run Back against that navigation.
+          replaceEntry
         />
       )}
     </div>
