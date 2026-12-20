@@ -101,11 +101,12 @@ async function setup(
     legs?: Record<string, unknown>[];
     startDate?: string | null;
     origin?: boolean;
+    vehicle?: string | null;
     openStopRequest?: { stopId: string; nonce: number } | null;
   } = {},
 ) {
   const role = opts.role ?? "owner";
-  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null, ...(opts.origin ? { origin_place_id: "p-home" } : {}) }, role, structuredClone(days), opts.legs ?? []);
+  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null, ...(opts.origin ? { origin_place_id: "p-home" } : {}), ...(opts.vehicle !== undefined ? { vehicle_profile: opts.vehicle } : {}) }, role, structuredClone(days), opts.legs ?? []);
   if (opts.origin) {
     await db.places.put({ id: "p-home", version: 1, deleted_at: null, name: "Hamburg", longitude: 10, latitude: 53.55, country_code: "DE", timezone: "Europe/Berlin" });
   }
@@ -717,6 +718,23 @@ describe("DaySheet driving leg rows", () => {
     await setup(three(), null, "city_trip", null, { legs: [drive("a", "b")] });
     await screen.findAllByTestId("leg-connector");
     expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+  });
+
+  const uncomputed = (from: string, to: string) => ({
+    from_stop_id: from, to_stop_id: to, status: "uncomputed", mode: null,
+    distance_m: null, duration_s: null, geometry: null, toll_countries: [], has_ferry: true,
+  });
+
+  it("hides the row of an uncomputed leg on a road trip without a vehicle", async () => {
+    await setup(three(), null, "road_trip", null, { vehicle: null, legs: [uncomputed("a", "b"), uncomputed("b", "c")] });
+    await screen.findByText("Alfama");
+    expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+    expect(screen.queryByText("Drive time unknown")).not.toBeInTheDocument();
+  });
+
+  it("keeps the 'Drive time unknown' row of an uncomputed leg on a road trip with a vehicle", async () => {
+    await setup(three(), null, "road_trip", null, { vehicle: "driving-car", legs: [uncomputed("a", "b"), uncomputed("b", "c")] });
+    expect(await screen.findAllByText("Drive time unknown")).toHaveLength(2);
   });
 
   it("shows the driving row to a viewer too", async () => {

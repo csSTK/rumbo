@@ -366,6 +366,7 @@ export function DaySheet({
             days={days}
             legs={legs}
             walking={walking}
+            hasVehicle={tripData?.vehicle_profile != null}
             canEdit={canEdit}
             startDate={tripData?.start_date ?? null}
             etas={etas}

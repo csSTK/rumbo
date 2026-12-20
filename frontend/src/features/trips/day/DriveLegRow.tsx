@@ -35,16 +35,19 @@ export function hasLegBadges(leg: { unpaved_m?: number | null; has_ferry?: boole
 interface Props {
   /** The stored leg between two consecutive stops; without one nothing is shown. */
   leg: Leg | undefined;
+  /** False on a trip without a vehicle profile: nothing is routed there, so an uncomputed leg shows no row. */
+  hasVehicle: boolean;
 }
 
 /**
  * Between two stop rows of a road-trip day: drive time and distance plus small badges for
  * unpaved road and ferries (read only, also for viewers). The `li` has `role="presentation"` so the stop list exposes only stops as list items; the text and badges stay readable. Null road facts are unknown and show nothing.
  */
-export function DriveLegRow({ leg }: Props) {
+export function DriveLegRow({ leg, hasVehicle }: Props) {
   const { t } = useTranslation("day");
   if (!leg || leg.status === "not_applicable") return null;
   const known = leg.status === "computed" && leg.duration_s !== null;
+  if (!known && !hasVehicle) return null;
   if (!known && !hasLegBadges(leg)) return null;
   return (
     <li className="drive-leg" data-testid="drive-leg" role="presentation">
