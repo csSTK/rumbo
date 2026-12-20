@@ -461,6 +461,51 @@ describe('ChatSheet', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
     })
 
+    describe('opening on a stored history that ends with the user message', () => {
+      const stored = () =>
+        stubApi({
+          [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: false }]),
+          'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })]),
+        })
+
+      it('shows the interrupted alert and puts the question in the focused input', async () => {
+        stored()
+        renderSheet()
+        expect(await screen.findByRole('alert')).toHaveTextContent('The answer was interrupted. Send your message again.')
+        const box = screen.getByRole('textbox', { name: 'Message' })
+        await waitFor(() => expect(box).toHaveValue('Plan day 1'))
+        await waitFor(() => expect(box).toHaveFocus())
+        expect(screen.getAllByText('Plan day 1')).toHaveLength(1)
+      })
+
+      it('does nothing for a viewer', async () => {
+        stored()
+        renderSheet({ canConfirm: false })
+        await screen.findByText('Plan day 1')
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+      })
+
+      it('does nothing while the turn is still running', async () => {
+        stubApi({
+          [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: true }]),
+          'GET /api/chat-sessions/s1/messages': () => json([msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Plan day 1' }] })]),
+        })
+        renderSheet()
+        await screen.findByText('Plan day 1')
+        expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+      })
+
+      it('does nothing while offline', async () => {
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+        stored()
+        renderSheet()
+        await screen.findByText('Plan day 1')
+        expect(screen.queryByText('The answer was interrupted. Send your message again.')).toBeNull()
+        expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+      })
+    })
+
     it('keeps the stored question once after an interrupted answer is sent again', async () => {
       const live = liveStream()
       let posts = 0

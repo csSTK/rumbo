@@ -156,6 +156,8 @@ export function ChatSheet({
   const confirmRef = useRef(false)
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
+  const canSendRef = useRef(false)
+  canSendRef.current = canConfirm && online
   itemsRef.current = items
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -229,7 +231,17 @@ export function ChatSheet({
           sessionId.current = latest.id
           running = latest.turn_running === true
           const messages = await listMessages(latest.id)
-          if (live) setItems(toItems(messages))
+          const loaded = toItems(messages)
+          if (live) {
+            setItems(loaded)
+            // The last visible item is the user's question: its turn was cut off. Give the text back, once.
+            if (!running && canSendRef.current && loaded[loaded.length - 1]?.role === 'user') {
+              const question = loaded[loaded.length - 1].text
+              setText((current) => (current === '' ? question : current))
+              setRestored(true)
+              setError(t('interrupted'))
+            }
+          }
         }
       } catch {
         if (live) setError(t('loadFailed'))

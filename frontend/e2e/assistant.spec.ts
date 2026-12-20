@@ -534,6 +534,23 @@ test('assistant: stored history ending with the user message shows the interrupt
   await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
 })
 
+test('assistant: opening the chat on a stored history that ends with the user message shows the alert and the text', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [{ ...session, turn_running: false }] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [storedMessage('u1', 'user', 'Plan day 1')] })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  const input = chat.getByRole('textbox', { name: 'Message' })
+  await expect(chat.getByRole('alert')).toHaveText('The answer was interrupted. Send your message again.')
+  await expect(input).toHaveValue('Plan day 1')
+  await expect(input).toBeFocused()
+  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
+})
+
 test('assistant: a send that cannot reach the server shows unreachable and gives the text back', async ({ page, api }) => {
   api.signedIn()
   backend(api)
