@@ -118,7 +118,12 @@ export function TripPage({
   const panelId = useId();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpenRaw, setChatOpen] = useState(false);
+  // The assistant needs the trip: when it goes away its launcher unmounts without a close event, so the chat counts as closed.
+  const chatOpen = chatOpenRaw && data !== undefined;
+  useEffect(() => {
+    if (chatOpenRaw && data === undefined) setChatOpen(false);
+  }, [chatOpenRaw, data]);
   // The stop detail open in the day sheet (the sheet unmounts while the chat is open, so the page keeps it for the chat view).
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const [stopRequest, setStopRequest] = useState<{ stopId: string; nonce: number } | null>(null);
@@ -182,6 +187,8 @@ export function TripPage({
   // The warnings may lag behind: edits wait offline for sync, or the list is the stored copy.
   const editsPending = !online && pending !== undefined && pending > 0;
   const warningsStale = editsPending || issuesResult.data?.fromCache === true;
+  // The assistant takes the desktop panel and hides the header; its alerts then render in their own row.
+  const headerHidden = desktop && chatOpen;
   const warningsHint = t(editsPending ? "page.warningsStale" : "page.warningsCached");
   const lastPending = useRef(pending);
   useEffect(() => {
@@ -270,7 +277,12 @@ export function TripPage({
   return (
     <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
       {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
-      <div className="trip-page__header" hidden={desktop && chatOpen}>
+      {headerHidden && warningsStale && (
+        <div className="trip-page__alerts">
+          <p className="trip-page__hint">{warningsHint}</p>
+        </div>
+      )}
+      <div className="trip-page__header" hidden={headerHidden}>
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
@@ -346,7 +358,7 @@ export function TripPage({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              {warningsStale && (
+              {warningsStale && !headerHidden && (
                 <p className="trip-page__hint">{warningsHint}</p>
               )}
               {canEditTrip(data) && (

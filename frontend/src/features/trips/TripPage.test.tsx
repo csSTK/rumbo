@@ -639,6 +639,49 @@ describe('desktop layout', () => {
     expect(screen.getByRole('button', { name: 'Delete trip' })).toBeInTheDocument()
   })
 
+  it('keeps the stale-warnings hint visible once, outside the hidden header, while the assistant is open', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    setOnline(false)
+    await db.outbox.put({ key: 'stops:pending', table: 'stops', id: 'pending', base_version: 1, deleted: false, data: {}, rev: 1 })
+    const hint = await screen.findByText(/Warnings may be out of date/)
+    expect(screen.getAllByText(/Warnings may be out of date/)).toHaveLength(1)
+    expect(hint.closest('[hidden]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to trip' })).toBeInTheDocument()
+  })
+
+  it('shows the load-failed alert once in the header when the trip disappears while the assistant is open, and brings the page back with the trip', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await screen.findByRole('region', { name: 'Assistant' })
+    const row = (await db.trips.get(TRIP_ID))!
+    await db.trips.delete(TRIP_ID)
+    const alert = await screen.findByRole('alert')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.closest('[hidden]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).not.toBeInTheDocument()
+    await db.trips.put(row)
+    expect(await screen.findByRole('button', { name: 'Edit trip' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the load-failed alert once in the header when the trip is missing without the assistant', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    await db.trips.delete(TRIP_ID)
+    renderPage()
+    const alert = await screen.findByRole('alert')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.closest('[hidden]')).toBeNull()
+  })
+
   it('uses the phone layout with the resize handle by default', async () => {
     await setup([twoStopDay()])
     renderPage()
