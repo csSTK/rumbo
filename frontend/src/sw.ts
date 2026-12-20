@@ -10,6 +10,7 @@ import { COUNTRIES_CACHE, countriesPlugins, isCountriesChunk } from './sw-countr
 import { shellHandler } from './sw-shell'
 import { tileJsonPlugins } from './sw-tilejson'
 import { handleNotificationClick, handlePush, type PushScope } from './sw-push'
+import { TILE_CACHE_NAME, TILEJSON_URL } from './features/map/tileConstants'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | { url: string; revision: string | null }> }
 
@@ -28,16 +29,15 @@ registerRoute(new NavigationRoute(shellHandler(createHandlerBoundToURL('index.ht
 // must not win while online (a stale copy blanks the basemap): it is NetworkFirst, falling back to the
 // cache offline or after a few seconds. A fresh 200 overwrites the cached TileJSON only when an entry
 // already exists; otherwise nothing is written, and non-200 responses never replace the cached copy.
-// Same URL as TILEJSON_URL in src/features/map/mapStyle.ts (not imported: that module needs the DOM lib, the worker project has none).
-const TILEJSON_URL = 'https://tiles.openfreemap.org/planet'
+// TILEJSON_URL and TILE_CACHE_NAME come from the DOM-free module shared with the app (see tileConstants.ts).
 const TILEJSON_NETWORK_TIMEOUT_SECONDS = 4
 registerRoute(
   ({ url }) => url.href === TILEJSON_URL,
   new NetworkFirst({
-    cacheName: 'rumbo-tiles',
+    cacheName: TILE_CACHE_NAME,
     networkTimeoutSeconds: TILEJSON_NETWORK_TIMEOUT_SECONDS,
     matchOptions: { ignoreVary: true },
-    plugins: tileJsonPlugins(() => caches.open('rumbo-tiles')),
+    plugins: tileJsonPlugins(() => caches.open(TILE_CACHE_NAME)),
   }),
 )
 
@@ -46,7 +46,7 @@ registerRoute(
 registerRoute(
   ({ url }) => url.hostname === 'tiles.openfreemap.org',
   new CacheFirst({
-    cacheName: 'rumbo-tiles',
+    cacheName: TILE_CACHE_NAME,
     plugins: [new CacheableResponsePlugin({ headers: { 'x-rumbo-never-cached': '1' } })],
     matchOptions: { ignoreVary: true },
   }),

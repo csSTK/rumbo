@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { TILEJSON_URL } from './features/map/tileConstants'
 import { tileJsonPlugins, type TileCache } from './sw-tilejson'
 
-const URL_ = 'https://tiles.openfreemap.org/planet'
+const URL_ = TILEJSON_URL
 const request = new Request(URL_)
 
 /** Map-backed cache; Workbox's put is simulated by `put`. */

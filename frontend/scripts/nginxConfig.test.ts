@@ -161,7 +161,8 @@ describe('nginx security headers', () => {
 
   it('lets MapLibre run: blob workers and the tile host in connect-src', () => {
     expect(directive('worker-src')).toEqual(expect.arrayContaining(["'self'", 'blob:']))
-    const tileHost = new URL(/TILEJSON_URL = '([^']+)'/.exec(mapStyle)![1]!).origin
+    const tileConstants = readFileSync(resolve(__dirname, '../src/features/map/tileConstants.ts'), 'utf8')
+    const tileHost = new URL(/TILEJSON_URL = '([^']+)'/.exec(tileConstants)![1]!).origin
     expect(directive('connect-src')).toEqual(expect.arrayContaining(["'self'", tileHost]))
     expect(new URL(/GLYPHS_URL = '([^']+)'/.exec(mapStyle)![1]!).origin).toBe(tileHost)
   })

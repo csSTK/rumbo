@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TILE_CACHE_NAME } from './tileConstants'
 import {
   TILEJSON_URL,
   abortTileDownloads,
@@ -202,7 +203,7 @@ describe('clearOfflineTiles', () => {
     await clearOfflineTiles()
     expect(await readTripTiles('t1')).toBeUndefined()
     expect(await totalTileBytes()).toBe(0)
-    expect(del).toHaveBeenCalledWith('rumbo-tiles')
+    expect(del).toHaveBeenCalledWith(TILE_CACHE_NAME)
   })
 })
 
