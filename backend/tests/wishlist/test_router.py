@@ -251,3 +251,30 @@ async def test_rejects_deleted_place(make_actor, db_session) -> None:  # type: i
     await db_session.commit()
     r = await a.post(f"/api/trips/{t}/wishlist", {"place_id": str(place.id)})
     assert r.status_code == 422
+
+
+async def test_create_and_update_clean_the_note(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    trip = await _trip(a)
+    place = await _cached(db_session)
+    item = await _add(a, trip, place, note="gone\u202e\u200b, kept\u200d\nline 2")
+    assert item["note"] == "gone, kept\u200d\nline 2"
+    r = await a.patch(f"/api/trips/{trip}/wishlist/{item['id']}", {"note": "\u202eover\u200b"})
+    assert r.status_code == 200, r.text
+    assert r.json()["note"] == "over"
+    r = await a.patch(f"/api/trips/{trip}/wishlist/{item['id']}", {"note": "\u202e\u200b"})
+    assert r.json()["note"] is None
+
+
+async def test_category_is_cleaned_and_keys_pass_through(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    trip = await _trip(a)
+    place = await _cached(db_session)
+    item = await _add(a, trip, place, category="vi\u202eew\u200b\u200d")
+    assert item["category"] == "view\u200d"
+    r = await a.patch(f"/api/trips/{trip}/wishlist/{item['id']}", {"category": "food_and-drink"})
+    assert r.json()["category"] == "food_and-drink"
+    r = await a.patch(f"/api/trips/{trip}/wishlist/{item['id']}", {"category": "\u202e\u200b"})
+    assert r.json()["category"] is None
+    long = await _add(a, trip, place, category="a\u200b" * 50)
+    assert long["category"] == "a" * 50

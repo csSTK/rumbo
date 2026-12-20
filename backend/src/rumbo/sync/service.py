@@ -306,6 +306,8 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     if change.deleted and not updating:
         raise SyncRejected(422, "invalid", "A delete needs the base_version")
     data = {k: v for k, v in change.data.items() if k not in SERVER_KEYS | table.ignored}
+    if table.normalize is not None:
+        data = table.normalize(data)
 
     row = await _find(ctx, table, change.id)
 

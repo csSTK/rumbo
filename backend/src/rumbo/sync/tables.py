@@ -92,7 +92,12 @@ from rumbo.trips.models import (
 from rumbo.trips.schemas import TripCreate, TripUpdate
 from rumbo.wishlist import service as wishlist
 from rumbo.wishlist.models import WishlistItem
-from rumbo.wishlist.schemas import WishlistItemCreate, WishlistItemUpdate
+from rumbo.wishlist.schemas import (
+    WishlistItemCreate,
+    WishlistItemUpdate,
+    clean_name,
+    clean_note,
+)
 
 
 class SyncRejected(CodedHTTPException):
@@ -147,6 +152,10 @@ class SyncTable:
     # {"position": "day_id"} keeps a stop's position when it also changes day (the move would
     # otherwise append it at the end of the target day).
     keep_with: Mapping[str, str] = field(default_factory=dict)
+    # Applied to the pushed `data` before anything is compared or written, so create, update and
+    # their retry checks all see what the server would store (wishlist: cleaned text). Values of
+    # the wrong type pass through untouched, the schema still rejects them.
+    normalize: Callable[[Data], Data] | None = None
 
 
 # A pull reads rows changed since `cursor - PULL_OVERLAP` (jitter margin).
@@ -786,6 +795,15 @@ async def _delete_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess) ->
 # --- wishlist items (added_by is the creator, set by the server; the place is fixed) ---
 
 
+def _wishlist_normalize(data: Data) -> Data:
+    out = dict(data)
+    if "note" in out:
+        out["note"] = clean_note(out["note"])
+    if "category" in out:
+        out["category"] = clean_name(out["category"])
+    return out
+
+
 def _wishlist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
     return WishlistItem.trip_id.in_(_live_member_trips(uid))
 
@@ -1095,6 +1113,7 @@ TABLES: dict[str, SyncTable] = {
             _wishlist_visible,
             _wishlist_changed,
             ignored=frozenset({"added_by_user_id"}),
+            normalize=_wishlist_normalize,
             trip_id_of=_trip_id_of_wishlist,
             create=_create_wishlist,
             update=_update_wishlist,
