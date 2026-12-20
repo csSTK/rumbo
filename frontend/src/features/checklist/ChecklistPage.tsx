@@ -53,6 +53,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const chipsRef = useRef<HTMLDivElement>(null)
   const pickerName = useId()
   const hintId = useId()
+  const reorderHintId = useId()
   const [mine, setMine] = useState(false)
   // The Private switch of the quick add; null = its default (on in Mine, off in Everyone).
   const [privateChoice, setPrivateChoice] = useState<boolean | null>(null)
@@ -156,10 +157,26 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     return a.category === b.category && (a.private_user_id !== null) === (b.private_user_id !== null)
   }
 
+  // Announced after a keyboard move. The live region stays mounted; each announcement is a new
+  // keyed node inside it, so a repeated text (a second press at an edge) is still a DOM change.
+  const [announcement, setAnnouncement] = useState<{ text: string; round: number } | null>(null)
+
   function moveBy(item: ChecklistItem, direction: -1 | 1) {
+    // Position and total count the item's own category and space, the order the user sees.
     const group = all.filter((i) => sameSpaceGroup(i, item))
     const neighbour = group[group.indexOf(item) + direction]
-    if (neighbour) void writeMoveItem(db, item.id, all.indexOf(neighbour))
+    const total = group.length
+    const category = item.category === null ? t('other') : categoryLabel(t, item.category)
+    const announce = (text: string) => setAnnouncement((prev) => ({ text, round: (prev?.round ?? 0) + 1 }))
+    // A move onto the edge of its category moves nothing; the announcement still says where the item is.
+    if (!neighbour) {
+      const key = direction < 0 ? 'reorderAtTop' : 'reorderAtBottom'
+      announce(t(key, { title: item.title, position: group.indexOf(item) + 1, total, category }))
+      return
+    }
+    // The item takes the neighbour's place in its group (the merged-list move is writeMoveItem's job).
+    void writeMoveItem(db, item.id, all.indexOf(neighbour))
+    announce(t('reorderMoved', { title: item.title, position: group.indexOf(neighbour) + 1, total, category }))
   }
 
   function onKey(event: KeyboardEvent, item: ChecklistItem) {
@@ -203,6 +220,12 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       </Link>
       )}
       <h1 className="checklist__title">{t('title')}</h1>
+      <span id={reorderHintId} className="checklist__sr">
+        {t('reorderHint')}
+      </span>
+      <p aria-live="polite" className="checklist__sr">
+        {announcement && <span key={announcement.round}>{announcement.text}</span>}
+      </p>
       {trip.missing && (
         <p role="alert" className="checklist__notice">
           {t('tripLoadError')}
@@ -513,6 +536,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                             className="checklist__icon checklist__handle"
                             aria-label={t('reorder', { title: item.title })}
                             title={t('reorderHint')}
+                            aria-describedby={reorderHintId}
                             onKeyDown={(e) => onKey(e, item)}
                             onPointerDown={(e) => onDragStart(e, item)}
                             onPointerMove={onDragMove}

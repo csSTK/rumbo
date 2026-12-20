@@ -61,6 +61,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// The polite live region that announces keyboard moves (the page's own role=status lines are other results).
+function liveRegion() {
+  const region = document.querySelector<HTMLElement>('.checklist__sr[aria-live="polite"]')
+  if (!region) throw new Error('no reorder live region')
+  return region
+}
+
 describe('checklist page', () => {
   it('groups items by category and shows an empty state', async () => {
     await setup('owner', [
@@ -322,6 +329,82 @@ describe('checklist page', () => {
       expect(names?.map((n) => n?.[0])).toEqual(['B', 'A'])
     })
     await waitFor(async () => expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 }))
+  })
+
+  it('describes the handle with the hidden arrow-key hint', async () => {
+    await setup('owner', [item('A', 0), item('B', 1)])
+    renderPage()
+    const handle = await screen.findByRole('button', { name: 'Reorder B' })
+    const hint = document.getElementById(handle.getAttribute('aria-describedby') ?? '')
+    expect(hint).toHaveTextContent('Drag, or use the arrow keys')
+    expect(hint).toHaveClass('checklist__sr')
+  })
+
+  it('mounts an empty polite live region before any move', async () => {
+    await setup('owner', [item('A', 0), item('B', 1)])
+    renderPage()
+    await screen.findByRole('button', { name: 'Reorder B' })
+    const live = liveRegion()
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(live).toBeEmptyDOMElement()
+  })
+
+  it('announces the item name, its position in its category and the category', async () => {
+    await setup('owner', [item('A', 0), item('B', 1)])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder B' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(liveRegion()).toHaveTextContent(/^B, position 1 of 2 in Other$/)
+  })
+
+  it('counts the position within its own category, not the whole list', async () => {
+    await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' }), item('Stove', 2, { category: 'Gear' })])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder Stove' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(liveRegion()).toHaveTextContent(/^Stove, position 1 of 2 in Gear$/)
+  })
+
+  it('announces a move that stops at the top edge of its category', async () => {
+    await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' }), item('C', 2, { category: 'Gear' })])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder A' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(liveRegion()).toHaveTextContent(/^A, position 1 of 3 in Gear\. Already at the top of its category\.$/)
+  })
+
+  it('announces a move that stops at the bottom edge of its category', async () => {
+    await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' }), item('C', 2, { category: 'Gear' })])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder C' })).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(liveRegion()).toHaveTextContent(/^C, position 3 of 3 in Gear\. Already at the bottom of its category\.$/)
+  })
+
+  it('changes the announced DOM on every edge press, so a repeated edge is read again', async () => {
+    await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' })])
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Reorder A' })).focus()
+    await userEvent.keyboard('{ArrowUp}')
+    const first = liveRegion().querySelector('span')
+    expect(first).toHaveTextContent(/^A, position 1 of 2 in Gear\. Already at the top of its category\.$/)
+    await userEvent.keyboard('{ArrowUp}')
+    const second = liveRegion().querySelector('span')
+    expect(second).not.toBe(first)
+    expect(second).toHaveTextContent(/^A, position 1 of 2 in Gear\. Already at the top of its category\.$/)
+  })
+
+  it('announces the German position, category and hint', async () => {
+    await setup('owner', [item('A', 0, { category: 'Ausrüstung' }), item('B', 1, { category: 'Ausrüstung' })])
+    await i18n.changeLanguage('de')
+    renderPage()
+    const handle = await screen.findByRole('button', { name: 'B verschieben' })
+    const hint = document.getElementById(handle.getAttribute('aria-describedby') ?? '')
+    expect(hint).toHaveTextContent('Ziehen oder Pfeiltasten benutzen')
+    handle.focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(liveRegion()).toHaveTextContent(/^B, Position 1 von 2 in Ausrüstung$/)
+    await i18n.changeLanguage('en')
   })
 
   it('does not write when an arrow key would leave the category', async () => {
