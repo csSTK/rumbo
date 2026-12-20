@@ -313,6 +313,34 @@ describe("CreateTripSheet camper dimensions", () => {
     );
   });
 
+  it("notes the route recalculation when a camper road trip becomes a city trip", async () => {
+    renderSheet({ edit: trip });
+    expect(screen.queryByText(/recalculates the routes/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "City trip" }));
+    expect(screen.getByText(/recalculates the routes/)).toBeInTheDocument();
+  });
+
+  it("notes the route recalculation when a city trip becomes a road trip with a vehicle", async () => {
+    renderSheet({ edit: { ...trip, travel_style: "city_trip", vehicle_profile: null } as unknown as Trip });
+    expect(screen.queryByText(/recalculates the routes/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Road trip" }));
+    await userEvent.selectOptions(screen.getByLabelText("Vehicle"), "car");
+    expect(screen.getByText(/recalculates the routes/)).toBeInTheDocument();
+  });
+
+  it("notes the style recalculation when a backpacking trip becomes a city trip without a vehicle", async () => {
+    renderSheet({ edit: { ...trip, travel_style: "backpacking", vehicle_profile: null } as unknown as Trip });
+    expect(screen.queryByText(/Switching to or from a city trip/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "City trip" }));
+    expect(screen.getByText(/Switching to or from a city trip recalculates the routes/)).toBeInTheDocument();
+  });
+
+  it("shows no route note when a backpacking trip becomes a road trip without a vehicle", async () => {
+    renderSheet({ edit: { ...trip, travel_style: "backpacking", vehicle_profile: null } as unknown as Trip });
+    await userEvent.click(screen.getByRole("radio", { name: "Road trip" }));
+    expect(screen.queryByText(/recalculates the routes/)).not.toBeInTheDocument();
+  });
+
   it("accepts a decimal comma", async () => {
     renderSheet({ edit: trip });
     await userEvent.type(screen.getByLabelText("Length (m)"), "6,8");

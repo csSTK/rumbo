@@ -100,6 +100,7 @@
     "dailyBudget": "Presupuesto diario",
     "currency": "Moneda",
     "vehicleChange": "Cambiar el vehículo o su tamaño recalcula las rutas de este viaje.",
+    "styleChange": "Cambiar a un viaje urbano o salir de él recalcula las rutas de este viaje.",
     "dimensions": "Tamaño de la autocaravana",
     "dimensionsHint": "Opcional. Las rutas evitan carreteras demasiado bajas, estrechas o frágiles para tu autocaravana.",
     "heightLabel": "Altura (m)",
