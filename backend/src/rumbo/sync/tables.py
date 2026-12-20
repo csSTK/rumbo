@@ -486,6 +486,14 @@ def _place_changed(
     )
 
 
+def _place_normalize(data: Data) -> Data:
+    out = dict(data)
+    for key in ("name", "address", "category"):
+        if key in out:
+            out[key] = clean_name(out[key])
+    return out
+
+
 def _place_row(place: Place) -> PlaceRow:
     longitude, latitude = place.location
     return PlaceRow(
@@ -1003,6 +1011,7 @@ TABLES: dict[str, SyncTable] = {
             _place_visible,
             _place_changed,
             shared=True,
+            normalize=_place_normalize,
             create=_create_place,
         ),
         SyncTable(

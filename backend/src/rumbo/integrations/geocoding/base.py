@@ -2,6 +2,8 @@ import math
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from rumbo.common.text import clean_text
+
 
 class GeocodingError(Exception):
     """Geocoding failed. The message never contains the provider key or URL."""
@@ -66,6 +68,16 @@ class GeocodedPlace:
     importance: float | None = None
     # A city, town, village or district (as opposed to a POI, address or road).
     settlement: bool = False
+
+    def __post_init__(self) -> None:
+        # Provider names are untrusted: bidi and invisible characters go here, so every consumer
+        # (storage, dedupe, display) sees one cleaned name. A name empty afterwards is dropped by
+        # the parsers, like any nameless result.
+        object.__setattr__(self, "name", clean_text(self.name))
+        for field_name in ("address", "category"):  # empty after cleaning means none
+            value = getattr(self, field_name)
+            if isinstance(value, str):
+                object.__setattr__(self, field_name, clean_text(value) or None)
 
 
 class Geocoder(Protocol):

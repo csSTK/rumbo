@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth.models import User
 from rumbo.checklist import service as checklist_service
 from rumbo.checklist.schemas import ChecklistItemCreate
+from rumbo.common.text import clean_text
 from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router
 from rumbo.trips import itinerary_service, legs
@@ -39,11 +40,11 @@ logger = logging.getLogger(__name__)
 
 def _new_place(sp: SnapshotPlace, *, external_ref: str | None) -> Place:
     place = Place(
-        name=sp.name,
+        name=clean_text(sp.name) or sp.name,
         location=(sp.longitude, sp.latitude),
         country_code=sp.country_code,
         timezone=sp.timezone,
-        category=sp.category,
+        category=clean_text(sp.category) or None if sp.category else None,
         external_ref=external_ref,
     )
     place.bbox = sp.bbox
