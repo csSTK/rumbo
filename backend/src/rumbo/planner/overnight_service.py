@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,13 +17,10 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.common.geo import haversine_m
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings
-from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER
 from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
-    PoiDailyLimitError,
     PoiError,
-    PoiRateLimitedError,
     PoiResult,
     PoiSource,
 )
@@ -41,6 +38,7 @@ from rumbo.planner.schemas import (
     OvernightSuggestionsOut,
 )
 from rumbo.pois.hints import day_stops
+from rumbo.pois.http import provider_failure
 from rumbo.pois.schemas import PlaceOut, PoiOut
 from rumbo.pois.service import PoiCache, find_pois
 from rumbo.trips.access import TripAccess
@@ -79,23 +77,6 @@ def _coded(status_code: int, code: str, message: str) -> CodedHTTPException:
 
 def _unprocessable(code: str, message: str) -> CodedHTTPException:
     return _coded(status.HTTP_422_UNPROCESSABLE_CONTENT, code, message)
-
-
-def provider_failure(exc: PoiError) -> HTTPException:
-    """Same mapping as the POI routes: a provider limit is 429 (with Retry-After), else 502."""
-    if isinstance(exc, PoiDailyLimitError):
-        return CodedHTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "poi_daily_limit",
-            "The daily place-search limit of this server is reached",
-            {"Retry-After": str(DAILY_RETRY_AFTER)},
-        )
-    if isinstance(exc, PoiRateLimitedError):
-        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
-        return HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "POI provider is busy, try again shortly", headers
-        )
-    return HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed")
 
 
 def _too_many() -> CodedHTTPException:

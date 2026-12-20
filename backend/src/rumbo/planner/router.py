@@ -59,9 +59,9 @@ from rumbo.planner.schemas import (
 )
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
 from rumbo.pois.accommodation import search_accommodation
+from rumbo.pois.http import poi_cache
 from rumbo.pois.schemas import AccommodationOut
 from rumbo.pois.service import PoiCache
-from rumbo.pois.service import new_cache as new_poi_cache
 from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.models import Day
 
@@ -437,15 +437,6 @@ async def pick_place(
     return PlannerRunOut.model_validate(await runs.pick_place(db, access, run_id, body))
 
 
-def _poi_cache(request: Request) -> PoiCache:
-    """The POI cache shared with the places routes (same app state entry)."""
-    state = request.app.state
-    if not hasattr(state, "poi_cache"):
-        state.poi_cache = new_poi_cache()
-    cache: PoiCache = state.poi_cache
-    return cache
-
-
 @router.post("/days/{day_id}/overnight-suggestions")
 async def overnight_suggestions(
     trip_id: uuid.UUID,
@@ -454,7 +445,7 @@ async def overnight_suggestions(
     access: Annotated[TripAccess, Depends(require_trip_role("editor"))],
     db: Db,
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> OvernightSuggestionsOut:
     """Where to cut a too-long drive day and places to sleep there (editor or higher). Reads the
