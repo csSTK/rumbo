@@ -19,7 +19,6 @@
     "title": "Für heute ist nichts geplant",
     "text": "Füge in der Reiseübersicht Stopps zu diesem Tag hinzu."
   },
-  "day": "Tag {{n}}",
   "stay": "{{place}} · Nacht {{n}} von {{total}}",
   "travelDay": "Reisetag",
   "nextLeg": "Nächste Etappe",

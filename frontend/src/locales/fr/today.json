@@ -20,7 +20,6 @@
     "title": "Rien de prévu aujourd’hui",
     "text": "Ajoute des étapes à ce jour dans l’aperçu du voyage."
   },
-  "day": "Jour {{n}}",
   "stay": "{{place}} · Nuit {{n}} sur {{total}}",
   "travelDay": "Jour de voyage",
   "nextLeg": "Prochain trajet",

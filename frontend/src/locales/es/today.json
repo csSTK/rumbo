@@ -20,7 +20,6 @@
     "title": "Nada planificado para hoy",
     "text": "Añade paradas a este día en el resumen del viaje."
   },
-  "day": "Día {{n}}",
   "stay": "{{place}} · Noche {{n}} de {{total}}",
   "travelDay": "Día de viaje",
   "nextLeg": "Siguiente tramo",

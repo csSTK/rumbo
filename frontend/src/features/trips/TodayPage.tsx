@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQuery, STOP_KIND_LABEL, type StopKind } from "./api";
 import { useDays, useLegs, useStays, useTrip } from "./hooks";
+import { dayName } from "./day/dayName";
 import { formatDistance, formatDuration, legsForDay, withPlaceholderLegs } from "./day/stats";
 import { useParticipants } from "./day/DayParticipants";
 import { OutdoorHint } from "./day/OutdoorHint";
@@ -121,6 +122,7 @@ function NextLeg({
 /** Today on the trip: the day's stops with ETAs and the next leg. Reads the local store only; computed ETAs are a bonus when cached. */
 export function TodayPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation("today");
+  const { t: tDay } = useTranslation("day");
   const desktop = useDesktopLayout();
   const layout = desktop ? "desktop" : "phone";
   const { data: trip, isPending, missing } = useTrip(tripId);
@@ -218,7 +220,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
   } else if (!pick.day || pick.day.stops.length === 0) {
     body = (
       <>
-        <h2 className="today__day">{t("day", { n: pick.dayIndex + 1 })}</h2>
+        <h2 className="today__day">{dayName(tDay, pick.day?.title, pick.dayIndex + 1)}</h2>
         <HolidayBadge tripId={tripId} dayId={pick.day?.id ?? null} />
         <Empty tripId={tripId} title={t("empty.title")} text={t("empty.text")} />
         <TodaySections tripId={tripId} day={pick.day} date={pick.date} timeZone={pick.timeZone} />
@@ -235,7 +237,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     body = (
       <>
         <h2 className="today__day">
-          {t("day", { n: pick.dayIndex + 1 })}
+          {dayName(tDay, pick.day.title, pick.dayIndex + 1)}
           <span className="today__date">{formatDateRange(pick.date, null)}</span>
         </h2>
         <HolidayBadge tripId={tripId} dayId={pick.day.id} />
