@@ -36,6 +36,7 @@ import { stopKindFromPlace } from "./stopKindFromPlace";
 import { dayName } from "./dayName";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
+import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
 import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 const ignoreMarkers = () => {};
@@ -462,6 +463,7 @@ export function DaySheet({
 
   const itinerary = (
     <>
+      {stays === undefined && <ItinerarySkeleton />}
       {stays !== undefined && (
         <ItineraryList
           stays={stays}
