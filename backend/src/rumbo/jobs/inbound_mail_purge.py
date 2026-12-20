@@ -15,7 +15,6 @@ the inbound-mail storage directory and spares blobs younger than ORPHAN_GRACE, w
 to an ingest still in flight. Idempotent.
 """
 
-import contextlib
 import logging
 import uuid
 from datetime import datetime, timedelta
@@ -111,6 +110,8 @@ async def _sweep_orphans(
 ) -> None:
     limit = (now - ORPHAN_GRACE).timestamp()
     old = [key for key, mtime in await storage.list_blobs() if mtime < limit]
+    failures = 0
+    error_types: set[str] = set()
     for start in range(0, len(old), BATCH):
         chunk = old[start : start + BATCH]
         async with sessionmaker() as db:
@@ -125,8 +126,19 @@ async def _sweep_orphans(
             )
         for key in chunk:
             if key not in referenced:
-                with contextlib.suppress(Exception):
+                try:
                     await _delete(storage, key)
+                except Exception as exc:  # CancelledError is a BaseException and propagates
+                    failures += 1
+                    error_types.add(type(exc).__name__)
+    if failures:
+        # one line per run (a broken storage fails every orphan): count and types only,
+        # never keys, paths or exception text
+        logger.warning(
+            "orphan sweep: %d blob deletes failed unexpectedly (%s)",
+            failures,
+            ", ".join(sorted(error_types)),
+        )
 
 
 JOB = Job(name="inbound_mail_purge", func=purge_inbound_mail, interval_seconds=INTERVAL_SECONDS)

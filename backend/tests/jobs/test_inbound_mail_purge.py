@@ -1,5 +1,6 @@
 """Purge of raw inbound mails (rumbo-2m3.4): blobs older than the retention window and orphans."""
 
+import asyncio
 import logging
 import os
 import uuid
@@ -257,3 +258,61 @@ async def test_sweep_failure_is_logged_without_details_and_job_completes(  # typ
     assert len(msgs) == 2
     assert any("inbound" in m for m in msgs) and any("storage_dir" in m for m in msgs)
     assert all("RuntimeError" in m and "secret" not in m and ".eml" not in m for m in msgs)
+
+
+async def test_orphan_delete_error_is_summarised_once_and_others_are_swept(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch, caplog
+) -> None:
+    orphans = []
+    for _ in range(3):
+        key = await storage.put(b"left behind")
+        age_file(storage, key, 2 * DAY)
+        orphans.append(key)
+    bad = orphans[0]
+    real_delete = FileStorage.delete
+
+    async def flaky(self: FileStorage, key: str) -> None:
+        if key == bad:
+            raise RuntimeError(f"/secret/path/{key}/booking-mail.eml")
+        await real_delete(self, key)
+
+    monkeypatch.setattr(FileStorage, "delete", flaky)
+    with caplog.at_level(logging.WARNING, logger="rumbo.jobs.inbound_mail_purge"):
+        await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+    remaining = {p.name for p in stored_files(storage)}
+    assert remaining == {bad}
+    msgs = [r.getMessage() for r in caplog.records if "orphan" in r.getMessage()]
+    assert len(msgs) == 1
+    assert "RuntimeError" in msgs[0] and "1" in msgs[0]
+    assert "secret" not in msgs[0] and ".eml" not in msgs[0] and bad not in msgs[0]
+
+
+async def test_broken_storage_logs_one_orphan_warning_per_run(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch, caplog
+) -> None:
+    for _ in range(3):
+        key = await storage.put(b"left behind")
+        age_file(storage, key, 2 * DAY)
+
+    async def boom(self: FileStorage, key: str) -> None:
+        raise RuntimeError("/secret/path")
+
+    monkeypatch.setattr(FileStorage, "delete", boom)
+    with caplog.at_level(logging.WARNING, logger="rumbo.jobs.inbound_mail_purge"):
+        await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+    msgs = [r.getMessage() for r in caplog.records if "orphan" in r.getMessage()]
+    assert len(msgs) == 1 and "3" in msgs[0] and "RuntimeError" in msgs[0]
+
+
+async def test_orphan_sweep_propagates_cancellation(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch
+) -> None:
+    key = await storage.put(b"left behind")
+    age_file(storage, key, 2 * DAY)
+
+    async def cancelled(self: FileStorage, key: str) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(FileStorage, "delete", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
