@@ -1,5 +1,5 @@
 import { liveQuery } from 'dexie'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
@@ -297,9 +297,11 @@ export function SyncConflictWarning({
   const quarantined = held.filter((e) => !dismissed.has(episodeId(e)) && `held:${e.key}` in names)
   const refused = errors.filter((e) => `error:${e.table}:${e.id}` in names)
   const visible = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
-  // Fixed layers of the trip screens start below the panel instead of under it.
+  // Fixed layers of the trip screens start below the panel instead of under it. A layout effect (no dependency list: the
+  // height can change with any render), so the property is set and removed in the commit that shows or hides the panel,
+  // never a frame later with the fixed layers at the wrong height.
   const panelRef = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     const panel = panelRef.current
     if (!visible || !panel) {
