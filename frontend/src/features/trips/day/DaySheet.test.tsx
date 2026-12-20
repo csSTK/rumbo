@@ -10,6 +10,7 @@ import { useDays } from "../hooks";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { DaySheet } from "./DaySheet";
+import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -752,19 +753,26 @@ describe("DaySheet origin leg badges", () => {
     ...extra,
   });
   const two = () => [day("d1", 0, [stop("a", "Alfama", -9.13, 38.71, 0), stop("b", "Belem", -9.2, 38.69, 1)])];
-  const badges = async (name: string) => within(await screen.findByRole("group", { name })).queryAllByTestId("leg-badge").map((b) => b.textContent);
+  const readBadges = async (name: string) => within(await screen.findByRole("group", { name })).queryAllByTestId("leg-badge").map((b) => b.textContent);
+  // The Start/Back rows render before the legs come out of the local store (a live query), so a row
+  // that should show badges is awaited until it does; reading once could see the row without them.
+  const badges = async (name: string, expected?: string[]) => {
+    if (!expected?.length) return readBadges(name);
+    await vi.waitFor(async () => expect(await readBadges(name)).toEqual(expected), { timeout: LOCAL_WRITE_TIMEOUT });
+    return expected;
+  };
 
   it("shows unpaved km and Ferry on the Start row for an origin leg out", async () => {
     await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("start", { unpaved_m: 2400, has_ferry: true })] });
-    expect(await badges("Start: Hamburg")).toEqual(["2.4 km unpaved", "Ferry"]);
+    expect(await badges("Start: Hamburg", ["2.4 km unpaved", "Ferry"])).toEqual(["2.4 km unpaved", "Ferry"]);
     expect(await badges("Back to Hamburg")).toEqual([]);
-  });
+  }, LOCAL_WRITE_TIMEOUT * 4);
 
   it("shows unpaved km and Ferry on the Back row for an origin leg home", async () => {
     await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("end", { unpaved_m: 1500, has_ferry: true })] });
-    expect(await badges("Back to Hamburg")).toEqual(["1.5 km unpaved", "Ferry"]);
+    expect(await badges("Back to Hamburg", ["1.5 km unpaved", "Ferry"])).toEqual(["1.5 km unpaved", "Ferry"]);
     expect(await badges("Start: Hamburg")).toEqual([]);
-  });
+  }, LOCAL_WRITE_TIMEOUT * 4);
 
   it("shows nothing for null, short or ferry-free origin legs", async () => {
     await setup(two(), null, "road_trip", null, {
