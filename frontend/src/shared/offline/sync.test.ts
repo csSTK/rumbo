@@ -2153,7 +2153,8 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     return pushes
   }
 
-  const indexOf = (order: string[], prefix: string) => order.findIndex((k) => k.startsWith(prefix))
+  /** Exact row match (`table:id`, any :delete/:create suffix): random new ids can start like 'd2'. */
+  const indexOf = (order: string[], key: string) => order.findIndex((k) => k === key || k.startsWith(`${key}:`))
 
   it('never moves a lodging day by day: the old row stays on day 1 and a fresh row takes the last part', async () => {
     await seed(['d1', 'd2'])
@@ -2172,25 +2173,79 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
-  it('pushes the Undo in steps: stops back, then the day deletes and lodging restore, then the lodging deletes', async () => {
+  /** Apply a split, sync it, undo it and return the pushes of the undo (each in the server's apply order). */
+  async function undoPushes(gate?: { push: number; release: Promise<void>; reached: () => void }) {
     await seed(['d1', 'd2'])
     const result = await writeSplitDrive(db, T1, 'd1', suggestion())
     if (result.status !== 'applied') throw new Error('refused')
-    const [n1] = result.newDayIds
     await syncAll()
     expect(await readSplitUndoState(db, 'd1')).toBe('available')
     expect(await writeUndoSplitDrive(db, 'd1')).toBe(true)
-    const pushes = await syncAll()
-    const at = (key: string) => pushes.findIndex((p) => p.some((k) => k.startsWith(key)))
+    if (!gate) return { pushes: await syncAll(), newDay: result.newDayIds[0] }
+    // The answer to one push is held back by hand: the engine must send nothing else until it arrives.
+    const sent: string[][] = []
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Response.json(pullBody())
+      const body = JSON.parse(init.body as string) as { changes: { table: string; id: string; deleted?: boolean; base_version: number | null }[] }
+      sent.push(body.changes.map((c) => `${c.table}:${c.id}${c.deleted ? ':delete' : ''}`))
+      if (sent.length === gate.push + 1) {
+        gate.reached()
+        await gate.release
+      }
+      return Response.json({
+        results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: ((c.base_version as number | null) ?? 0) + 1, deleted_at: c.deleted ? NOW : null } })),
+      })
+    })
+    return { pushes: sent, newDay: result.newDayIds[0] }
+  }
+
+  /** The index of the first push that holds this exact row (`table:id`), whatever its suffix (:delete, :create). */
+  const pushOf = (pushes: string[][], key: string) => pushes.findIndex((p) => p.some((k) => k === key || k.startsWith(`${key}:`)))
+
+  function expectUndoSteps(pushes: string[][], n1: string) {
+    const at = (key: string) => pushOf(pushes, key)
     // no stop is lost with a deleted day: the stops move back in an earlier push
     expect(at('stops:b')).toBeGreaterThan(-1)
-    expect(at('stops:b')).toBeLessThan(at(`days:${n1}:delete`))
-    expect(at('stops:c')).toBeLessThan(at(`days:${n1}:delete`))
+    expect(at('stops:b')).toBeLessThan(at(`days:${n1}`))
+    expect(at('stops:c')).toBeLessThan(at(`days:${n1}`))
     // day 2 moves back (and takes the old lodging) only after the new day is gone; the lodging deletes come last (a deleted lodging bumps its days)
-    expect(at('days:d2')).toBeGreaterThan(at(`days:${n1}:delete`))
+    expect(at('days:d2')).toBeGreaterThan(at(`days:${n1}`))
     const lodgingDelete = pushes.findIndex((p) => p.some((k) => k.startsWith('lodgings:') && k.endsWith(':delete')))
     expect(lodgingDelete).toBeGreaterThan(at('days:d2'))
+  }
+
+  it('pushes the Undo in steps: stops back, then the day deletes and lodging restore, then the lodging deletes', async () => {
+    const { pushes, newDay } = await undoPushes()
+    expectUndoSteps(pushes, newDay)
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps the Undo steps apart when a new row id starts like an existing one (ids are random, so prefixes collide)', async () => {
+    let i = 0
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `d2${String((i += 1)).padStart(6, '0')}-0000-4000-8000-000000000000`)
+    try {
+      const { pushes, newDay } = await undoPushes()
+      expect(newDay.startsWith('d2')).toBe(true)
+      expectUndoSteps(pushes, newDay)
+    } finally {
+      uuid.mockRestore()
+    }
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('sends nothing of the Undo past a step whose answer is still on its way, then continues in order', async () => {
+    let reached!: () => void
+    const waiting = new Promise<void>((r) => (reached = r))
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { pushes, newDay } = await undoPushes({ push: 0, release: gate, reached })
+    const done = engine.syncNow()
+    await waiting
+    expect(pushes).toHaveLength(1) // only the stops step went out; the day deletes wait for its answer
+    expect(pushes[0].some((k) => k.startsWith('days:') || (k.startsWith('lodgings:') && k.endsWith(':delete')))).toBe(false)
+    release()
+    await done
+    expectUndoSteps(pushes, newDay)
   })
 
   it('holds an entry marked "after" until the entries it waits for are acknowledged, then pushes it in the next round', async () => {
