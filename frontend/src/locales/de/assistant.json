@@ -84,6 +84,8 @@
   },
   "preview": {
     "added": "{{name}} (Vorschlag)",
+    "removed": "{{name}} (würde entfernt)",
+    "moved": "{{name}} (würde verschoben)",
     "label": "Was sich ändert",
     "time": {
       "drive": "Fahrzeit {{before}} → {{after}}",

@@ -87,7 +87,9 @@
     "notApplied": "Non appliqué"
   },
   "preview": {
-    "added": "{{name}} (suggéré)",
+    "added": "{{name}} (suggestion)",
+    "removed": "{{name}} (retrait prévu)",
+    "moved": "{{name}} (déplacement prévu)",
     "label": "Ce qui change",
     "time": {
       "drive": "Temps de conduite {{before}} → {{after}}",

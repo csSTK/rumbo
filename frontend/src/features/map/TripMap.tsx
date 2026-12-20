@@ -323,9 +323,17 @@ export default function TripMap({
     const faded = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
       removed.includes(m.getAttribute('data-marker-id') ?? ''),
     )
-    faded.forEach((m) => m.setAttribute('data-preview-removed', ''))
-    return () => faded.forEach((m) => m.removeAttribute('data-preview-removed'))
-  }, [removed, markers])
+    const plain = faded.map((m) => m.getAttribute('aria-label') ?? '')
+    faded.forEach((m, i) => {
+      m.setAttribute('data-preview-removed', '')
+      m.setAttribute('aria-label', t('preview.removed', { name: plain[i] }))
+    })
+    return () =>
+      faded.forEach((m, i) => {
+        m.removeAttribute('data-preview-removed')
+        m.setAttribute('aria-label', plain[i])
+      })
+  }, [removed, markers, t])
 
   // A stop a proposal would move is highlighted until the preview is cleared.
   const movedIds = channel.preview?.movedIds
@@ -335,9 +343,17 @@ export default function TripMap({
     const hit = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
       movedIds.includes(m.getAttribute('data-marker-id') ?? ''),
     )
-    hit.forEach((m) => m.setAttribute('data-preview-moved', ''))
-    return () => hit.forEach((m) => m.removeAttribute('data-preview-moved'))
-  }, [movedIds, markers])
+    const plain = hit.map((m) => m.getAttribute('aria-label') ?? '')
+    hit.forEach((m, i) => {
+      m.setAttribute('data-preview-moved', '')
+      m.setAttribute('aria-label', t('preview.moved', { name: plain[i] }))
+    })
+    return () =>
+      hit.forEach((m, i) => {
+        m.removeAttribute('data-preview-moved')
+        m.setAttribute('aria-label', plain[i])
+      })
+  }, [movedIds, markers, t])
 
   // Fit only to itinerary stops (not POI search results), and only when the
   // set of stops changes, so adding search results never moves the view.

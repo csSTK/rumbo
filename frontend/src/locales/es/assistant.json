@@ -88,6 +88,8 @@
   },
   "preview": {
     "added": "{{name}} (sugerido)",
+    "removed": "{{name}} (se quitaría)",
+    "moved": "{{name}} (se movería)",
     "label": "Qué cambia",
     "time": {
       "drive": "Tiempo en coche {{before}} → {{after}}",
