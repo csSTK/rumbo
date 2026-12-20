@@ -4,6 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
+import type { Booking } from '../../features/bookings/api'
+import type { Expense } from '../../features/budget/api'
+import type { Lodging, Stop } from '../../features/trips/api'
+import type { WishlistItem } from '../../features/wishlist/api'
 import { RumboDb, SYNC_TABLES } from './db'
 import { SyncConflictWarning } from './SyncConflictWarning'
 import type { SyncEngine } from './sync'
@@ -50,7 +54,7 @@ describe('SyncConflictWarning quarantine', () => {
     id: 's1',
     base_version: 1,
     deleted: false,
-    data: { name: 'x' },
+    data: {},
     rev: 1,
     failures: 3,
     quarantined: true,
@@ -228,14 +232,15 @@ describe('SyncConflictWarning unlabelled columns', () => {
 
   it('shows dates formatted, kinds labelled and apostrophes unescaped', async () => {
     const db = new RumboDb('warn-format')
+    await db.places.put({ id: 'p9', version: 1, name: "Joe's Bar" })
     await db.outbox.put({
       ...base,
       key: 'stops:s9',
       table: 'stops',
       id: 's9',
-      data: { name: "Joe's Bar", kind: 'sight', date: '2026-11-11', arrival_time: '2026-11-11T10:30:00+00:00' },
+      data: { place_id: 'p9', kind: 'sight', date: '2026-11-11', arrival_time: '2026-11-11T10:30:00+00:00' },
       conflict: {
-        row: { id: 's9', version: 3, name: "Joe's Bar", kind: 'food', date: '2026-11-12', arrival_time: '2026-11-11T12:00:00+00:00' },
+        row: { id: 's9', version: 3, place_id: 'p9', kind: 'food', date: '2026-11-12', arrival_time: '2026-11-11T12:00:00+00:00' },
       },
     })
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
@@ -475,6 +480,146 @@ const PUSH_CODES = [
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
   'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
 ]
+
+describe('SyncConflictWarning names the item', () => {
+  const held = { key: 'stops:s1', table: 'stops' as const, id: 's1', base_version: 1, deleted: false, data: {}, rev: 1, failures: 3, quarantined: true }
+  // Rows have the shape of the synced row types: stops, lodgings and wishlist items carry a place_id, never a name.
+  const stop = { id: 's1', version: 1, day_id: 'd1', position: 0, place_id: 'p1', kind: 'sight' } satisfies Partial<Stop>
+  const lodging = { id: 'l1', version: 1, trip_id: 't1', place_id: 'p1', booking_id: null } satisfies Partial<Lodging>
+  const wish = { id: 'w1', version: 1, trip_id: 't1', place_id: 'p1', note: null } satisfies Partial<WishlistItem>
+  const louvre = { id: 'p1', version: 1, name: 'Louvre' }
+
+  it('names the stop through its place on a held row and on its discard confirm', async () => {
+    const db = new RumboDb('warn-held-name')
+    await db.places.put(louvre)
+    await db.stops.put(stop)
+    await db.outbox.put(held)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (stop “Louvre”) could not be synced and is on hold.'))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard change' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Discard this change (stop “Louvre”)?')
+    await db.delete()
+  })
+
+  it('names a held lodging and a held wishlist item through their place', async () => {
+    const db = new RumboDb('warn-held-lodging-wish')
+    await db.places.put(louvre)
+    await db.lodgings.put(lodging)
+    await db.wishlist_items.put(wish)
+    await db.outbox.put({ ...held, key: 'lodgings:l1', table: 'lodgings', id: 'l1' })
+    await db.outbox.put({ ...held, key: 'wishlist_items:w1', table: 'wishlist_items', id: 'w1' })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (lodging “Louvre”)'))
+    expect(alert).toHaveTextContent('A change (wishlist item “Louvre”)')
+    await db.delete()
+  })
+
+  it('names the item of a held deletion from the row kept before the change', async () => {
+    const db = new RumboDb('warn-held-delete-name')
+    await db.places.put(louvre)
+    await db.outbox.put({ ...held, deleted: true, after: ['places:p1'], before: stop })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A deletion (stop “Louvre”) wasn\'t sent'))
+    await db.delete()
+  })
+
+  it('names a packing item by its title and a held booking by its title helper', async () => {
+    const db = new RumboDb('warn-held-title')
+    await db.checklist_items.put({ id: 'c1', version: 1, trip_id: 't1', title: 'Sunscreen' })
+    await db.bookings.put({ id: 'b1', version: 1, trip_id: 't1', type: 'hotel', provider: 'Hotel Lux' } satisfies Partial<Booking>)
+    await db.outbox.put({ ...held, key: 'checklist_items:c1', table: 'checklist_items', id: 'c1' })
+    await db.outbox.put({ ...held, key: 'bookings:b1', table: 'bookings', id: 'b1' })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (packing item “Sunscreen”)'))
+    expect(alert).toHaveTextContent('A change (booking “Hotel Lux”)')
+    await db.delete()
+  })
+
+  it('names the place of a stop in a conflict row', async () => {
+    const db = new RumboDb('warn-conflict-stop-name')
+    await db.places.put(louvre)
+    await db.outbox.put({ ...held, quarantined: undefined, failures: undefined, data: { kind: 'food' }, conflict: { row: { ...stop, version: 2, kind: 'sight' } } })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('stop “Louvre”'))
+    await db.delete()
+  })
+
+  it('names the day and the stay place like conflict rows', async () => {
+    const db = new RumboDb('warn-held-day-stay')
+    await db.days.put({ id: 'd1', version: 1, position: 2 })
+    await db.places.put({ id: 'p1', version: 1, name: 'Lisbon' })
+    await db.stays.put({ id: 'st1', version: 1, place_id: 'p1' })
+    await db.outbox.put({ ...held, key: 'days:d1', table: 'days', id: 'd1' })
+    await db.outbox.put({ ...held, key: 'stays:st1', table: 'stays', id: 'st1' })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (day “Day 3”)'))
+    expect(alert).toHaveTextContent('A change (stay “Lisbon”)')
+    await db.delete()
+  })
+
+  it('names the item of a refused change from the restored local row', async () => {
+    addSyncErrors([{ table: 'stops', id: 's1', code: 'forbidden' }])
+    const db = new RumboDb('warn-error-name')
+    await db.places.put(louvre)
+    await db.stops.put(stop)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (stop “Louvre”) was not saved: you are not allowed'))
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('falls back to the label alone when the row, its place or its name is missing; expenses stay unnamed', async () => {
+    addSyncErrors([{ table: 'stops', id: 'gone', code: 'forbidden' }])
+    const db = new RumboDb('warn-error-noname')
+    await db.stops.put({ ...stop, id: 's1' }) // its place row is missing
+    await db.expenses.put({ id: 'e1', version: 1, trip_id: 't1', note: 'Dinner' } satisfies Partial<Expense>)
+    await db.outbox.put(held)
+    await db.outbox.put({ ...held, key: 'expenses:e1', table: 'expenses', id: 'e1' })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('A change (stop) was not saved')
+    await waitFor(() => expect(alert).toHaveTextContent('A change (expense) could not be synced'))
+    expect(alert).toHaveTextContent('A change (stop) could not be synced')
+    expect(alert).not.toHaveTextContent('“')
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('never shows the content of private notes or journal entries', async () => {
+    const db = new RumboDb('warn-private-name')
+    await db.private_notes.put({ id: 'n1', version: 1, text: 'secret plan' })
+    await db.journal_entries.put({ id: 'j1', version: 1, text: 'diary secret', title: 'diary secret' })
+    await db.outbox.put({ ...held, key: 'private_notes:n1', table: 'private_notes', id: 'n1', before: { id: 'n1', version: 1, text: 'secret plan', title: 'secret plan' } })
+    await db.outbox.put({ ...held, key: 'journal_entries:j1', table: 'journal_entries', id: 'j1' })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('A change (private note) could not be synced')
+    expect(alert).toHaveTextContent('A change (journal entry) could not be synced')
+    expect(alert).not.toHaveTextContent(/secret/)
+    await db.delete()
+  })
+
+  it('renders a markup-like name as plain text and lets long names wrap', async () => {
+    const db = new RumboDb('warn-name-plain')
+    await db.places.put({ id: 'p1', version: 1, name: '<b>Bold</b> ' + 'x'.repeat(200) })
+    await db.stops.put(stop)
+    await db.outbox.put(held)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent('<b>Bold</b>'))
+    expect(alert.querySelector('b')).toBeNull()
+    const css = readFileSync('src/shared/offline/sync-warning.css', 'utf8')
+    expect(css).toMatch(/\.sync-warning__text\s*\{[^}]*overflow-wrap:\s*anywhere/)
+    await db.delete()
+  })
+})
 
 describe('SyncConflictWarning every push refusal code', () => {
   it('shows a reason for each code the server can send, never the raw code', async () => {

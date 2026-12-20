@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './db'
+import { bookingTitle } from '../../features/bookings/transport'
+import type { Booking } from '../../features/bookings/api'
 import { useFormatters } from '../i18n'
 import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
@@ -15,9 +17,9 @@ import './sync-warning.css'
 type T = TFunction<'offline'>
 
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
-function refusedText(error: SyncError, t: T): string {
+function refusedText(error: SyncError, t: T, name?: string | null): string {
   if (error.code === 'booking_expense_exists') return t('bookingExpenseExists')
-  return t('notSaved', { label: tableLabel(error.table, t), reason: refusalReason(error.code, t) })
+  return t('notSaved', { label: labelWithName(error.table, name, t), reason: refusalReason(error.code, t) })
 }
 
 /** Bookkeeping columns that never count as a difference. */
@@ -61,17 +63,29 @@ const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
  */
 const episodeId = (entry: OutboxEntry) => `${entry.key}#${entry.rev}`
 
-function entityName(entry: OutboxEntry, row: SyncedRow | undefined, t: T, placeName?: string): string | null {
-  const own = row ?? entry.conflict?.row ?? undefined
+/** Tables whose rows are personal writing: the warning names them by label only, never by their content. */
+const UNNAMED_TABLES: readonly string[] = ['private_notes', 'journal_entries']
+
+/** Tables whose rows carry only a `place_id`: the place's name names them (as for stays). */
+const PLACE_TABLES: readonly string[] = ['stays', 'stops', 'lodgings', 'wishlist_items']
+
+/** A column of the entry's row: the change itself first, then the local row, the row before the change, the server's row. */
+const column = (entry: OutboxEntry, row: SyncedRow | undefined, key: string): unknown =>
+  entry.data[key] ?? row?.[key] ?? entry.before?.[key] ?? entry.conflict?.row?.[key]
+
+function entityName(entry: OutboxEntry, row: SyncedRow | undefined, t: T, placeName?: string, bookingName?: string): string | null {
+  if (UNNAMED_TABLES.includes(entry.table)) return null
+  if (PLACE_TABLES.includes(entry.table)) return placeName ?? null
+  if (entry.table === 'bookings') return bookingName ?? null
   const pick = (k: string) => {
-    const v = entry.data[k] ?? own?.[k]
+    const v = column(entry, row, k)
     return typeof v === 'string' && v !== '' ? v : null
   }
   if (entry.table === 'days') {
-    const position = entry.data.position ?? own?.position
+    const position = column(entry, row, 'position')
     return typeof position === 'number' ? t('dayName', { n: position + 1 }) : null
   }
-  if (entry.table === 'stays') return placeName ?? null
+  // Expenses and settlements carry no name of their own.
   return pick('name') ?? pick('title')
 }
 
@@ -123,16 +137,37 @@ function differences(entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: str
   }))
 }
 
-async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): Promise<ConflictView> {
+/** The name of the row an outbox entry (or a refused change, as an entry without data) is about, if one is known. */
+async function nameOf(db: RumboDb, entry: OutboxEntry, t: T): Promise<{ row: SyncedRow | undefined; name: string | null }> {
   const tables = db as unknown as Record<string, { get(id: string): Promise<SyncedRow | undefined> } | undefined>
   const row = await tables[entry.table]?.get(entry.id)
-  let placeName: string | undefined
-  if (entry.table === 'stays') {
-    const placeId = (entry.data.place_id ?? row?.place_id ?? entry.conflict?.row?.place_id) as string | undefined
-    const place = placeId ? await db.places.get(placeId) : undefined
-    placeName = typeof place?.name === 'string' ? place.name : undefined
+  const placeName = async (id: unknown) => {
+    const place = typeof id === 'string' ? await db.places.get(id) : undefined
+    return typeof place?.name === 'string' && place.name !== '' ? place.name : undefined
   }
-  return { entry, rev: entry.rev, name: entityName(entry, row, t, placeName), changes: differences(entry, t, f, kindLabel) }
+  if (PLACE_TABLES.includes(entry.table)) {
+    return { row, name: entityName(entry, row, t, await placeName(column(entry, row, 'place_id'))) }
+  }
+  if (entry.table === 'bookings') {
+    // The same title the Bookings list shows ('IC 521 · Lisboa → Porto', else provider, else type).
+    const merged = { ...entry.conflict?.row, ...entry.before, ...row, ...entry.data } as unknown as Booking
+    const places = new Map<string, { name: string }>()
+    for (const id of [merged.start_place_id, merged.end_place_id]) {
+      const name = await placeName(id)
+      if (id && name) places.set(id, { name })
+    }
+    return { row, name: entityName(entry, row, t, undefined, row || entry.before || entry.conflict?.row ? bookingTitle(merged, places) : undefined) }
+  }
+  return { row, name: entityName(entry, row, t) }
+}
+
+/** The label of a table with the row's name when known ("stop “Louvre”"), else the label alone. */
+const labelWithName = (table: string, name: string | null | undefined, t: T) =>
+  name ? t('entity', { label: tableLabel(table, t), name }) : tableLabel(table, t)
+
+async function describeEntry(db: RumboDb, entry: OutboxEntry, t: T, f: Formatters, kindLabel: (v: string) => string | null): Promise<ConflictView> {
+  const { name } = await nameOf(db, entry, t)
+  return { entry, rev: entry.rev, name, changes: differences(entry, t, f, kindLabel) }
 }
 
 /** A real clash: a deletion or missing row on either side, or at least one differing field. */
@@ -161,6 +196,7 @@ export function SyncConflictWarning({
   const [entries, setEntries] = useState<OutboxEntry[]>([])
   const [views, setViews] = useState<ConflictView[]>([])
   const [held, setHeld] = useState<OutboxEntry[]>([])
+  const [names, setNames] = useState<Record<string, string | null>>({})
   const [confirming, setConfirming] = useState<string | null>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const discardRef = useRef<HTMLButtonElement>(null)
@@ -174,8 +210,6 @@ export function SyncConflictWarning({
     }
   }, [confirming])
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
-  const errors = useSyncErrors()
-
   useEffect(() => {
     const subscription = liveQuery(() =>
       db.outbox.toArray().then((all) => all.filter((e) => e.conflict)),
@@ -199,6 +233,23 @@ export function SyncConflictWarning({
       live = false
     }
   }, [entries, db, t, formatters, kindLabel])
+  // Names for held rows and refused changes, from the local row (or the one kept before the change).
+  const errors = useSyncErrors()
+  useEffect(() => {
+    let live = true
+    const bare = (table: SyncError['table'], id: string): OutboxEntry => ({ key: `${table}:${id}`, table, id, base_version: null, deleted: false, data: {}, rev: 0 })
+    const targets = [
+      ...held.map((e) => [`held:${e.key}`, e] as const),
+      ...errors.map((e) => [`error:${e.table}:${e.id}`, bare(e.table, e.id)] as const),
+    ]
+    void Promise.all(targets.map(async ([id, entry]) => [id, (await nameOf(db, entry, t)).name] as const)).then(
+      (all) => live && setNames(Object.fromEntries(all)),
+      () => undefined, // the database closed (sign-out, unmount): the label alone stays
+    )
+    return () => {
+      live = false
+    }
+  }, [held, errors, db, t])
   const conflicts = views.filter(isReal)
   const fieldLabel = (field: string) => (i18n.exists(`offline:fields.${field}`) ? t(`fields.${field}`) : t('fieldOther'))
 
@@ -289,8 +340,8 @@ export function SyncConflictWarning({
           <li key={`quarantined:${entry.key}`} className="sync-warning__row">
             <p className="sync-warning__text">
               {confirming === entry.key
-                ? t('discardConfirm', { label: tableLabel(entry.table, t) })
-                : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label: tableLabel(entry.table, t) })}
+                ? t('discardConfirm', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })
+                : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })}
             </p>
             <div className="sync-warning__actions">
               {confirming === entry.key ? (
@@ -342,7 +393,7 @@ export function SyncConflictWarning({
         {errors.map((error) => (
           <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
             <p className="sync-warning__text">
-              {refusedText(error, t)}
+              {refusedText(error, t, names[`error:${error.table}:${error.id}`])}
             </p>
             <div className="sync-warning__actions">
               <button type="button" className="sync-warning__button" onClick={() => dismissSyncError(error)}>
