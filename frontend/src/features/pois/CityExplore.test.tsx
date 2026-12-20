@@ -114,6 +114,36 @@ describe('CityExplore', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Added Gulbenkian.')
   })
 
+  it('scrolls the row of a tapped map marker into view without moving focus', async () => {
+    stubApi()
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+    const { onMarkers } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    const addButton = await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })
+    await waitFor(() => expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'poi-1' })]))
+    const marker = onMarkers.mock.lastCall?.[0][0]
+    act(() => marker.onSelect())
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' })
+    expect(scrollIntoView.mock.instances[0]).toBe(addButton.closest('li'))
+    expect(document.activeElement).not.toBe(addButton)
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it('scrolls the marker row without smooth motion when reduced motion is preferred', async () => {
+    stubApi()
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+    const { onMarkers } = renderExplore()
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await screen.findByRole('button', { name: 'Add Gulbenkian as stop' })
+    await waitFor(() => expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'poi-1' })]))
+    act(() => onMarkers.mock.lastCall?.[0][0].onSelect())
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' })
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
   it('collects a result for a vote', async () => {
     stubApi()
     const { onAddToVote } = renderExplore()
