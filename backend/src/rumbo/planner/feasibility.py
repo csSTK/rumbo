@@ -390,7 +390,11 @@ def check_closed(
 
 
 def _visit_end(s: StopData, arrival: datetime) -> datetime | None:
-    if s.duration_minutes is not None:
+    """End of the visit: arrival + duration_minutes, else planned_departure.
+
+    A duration of 0 means "no duration" (the same as None) and falls back to planned_departure.
+    """
+    if s.duration_minutes:
         return arrival + timedelta(minutes=s.duration_minutes) if s.duration_minutes > 0 else None
     if s.planned_departure is not None:
         end = datetime.combine(arrival.date(), s.planned_departure)

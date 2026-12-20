@@ -459,6 +459,17 @@ def test_closes_during_visit_with_duration() -> None:
     assert codes(out) == ["closes_during_visit"] and out[0].params["closes"] == "17:00"
 
 
+def test_zero_duration_falls_back_to_planned_departure() -> None:
+    stops = _visit(planned_arrival=time(16, 30), planned_departure=time(18), duration_minutes=0)
+    out = f.check_closes_during_visit(trip(), days(D0), stops)
+    assert codes(out) == ["closes_during_visit"] and out[0].params["closes"] == "17:00"
+
+
+def test_zero_duration_without_departure_gives_nothing() -> None:
+    stops = _visit(planned_arrival=time(16, 30), duration_minutes=0)
+    assert f.check_closes_during_visit(trip(), days(D0), stops) == []
+
+
 def test_duration_wins_over_planned_departure() -> None:
     stops = _visit(planned_arrival=time(16), planned_departure=time(18), duration_minutes=30)
     assert f.check_closes_during_visit(trip(), days(D0), stops) == []
