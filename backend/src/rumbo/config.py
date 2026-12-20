@@ -175,9 +175,17 @@ class Settings(BaseSettings):
     routing_matrix_rate_limit: int = Field(
         default=30, gt=0, validation_alias="ROUTING_MATRIX_RATE_LIMIT"
     )
-    # Overnight-suggestion requests per user per minute (each may search several places).
+    # Overnight-suggestion requests per user per minute (charged up front, cached or not).
     overnight_suggestions_rate_limit: int = Field(
         default=10, gt=0, validation_alias="OVERNIGHT_SUGGESTIONS_RATE_LIMIT"
+    )
+    # Uncached place searches per user per minute for overnight suggestions (cache hits are free).
+    # One request searches up to 5 nights x (10 km + 25 km for up to 4 categories + 1 charging
+    # search) = 45 times, so 60 lets one worst-case request through. A lower value only logs a
+    # warning at first use. A request that runs out halfway answers 429; complete answers it
+    # already fetched stay cached for the retry (a full 50-result answer is never cached).
+    overnight_provider_search_limit: int = Field(
+        default=60, gt=0, validation_alias="OVERNIGHT_PROVIDER_SEARCH_LIMIT"
     )
     # Chat proposal previews per user per hour (each one may route up to 10 new legs).
     assistant_preview_rate_limit: int = Field(

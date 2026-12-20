@@ -303,14 +303,59 @@ async def test_more_than_five_nights_is_422(alice, source, db_session) -> None: 
     assert source.calls == []
 
 
-async def test_per_user_limit_is_429_with_retry_after(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_request_limit_is_429_with_retry_after_even_for_cached_requests(  # type: ignore[no-untyped-def]
+    alice, source, db_session
+) -> None:
     _fill(source)
     alice.app.state.overnight_limiter = RateLimiter(1, 60)
     trip_id, day, _ = await _setup(alice, db_session)
     assert (await alice.post(_url(trip_id, day))).status_code == 200
+    r = await alice.post(_url(trip_id, day))  # all answers cached: no search budget needed
+    assert r.status_code == 429
+    assert r.headers["retry-after"] == "60" and r.json()["code"] == "rate_limited"
+
+
+async def test_old_explicit_request_limit_of_10_still_allows_a_request(  # type: ignore[no-untyped-def]
+    alice, source, db_session
+) -> None:
+    _fill(source)
+    alice.app.state.overnight_limiter = RateLimiter(10, 60)  # an operator's old .env value
+    trip_id, day, _ = await _setup(alice, db_session)
+    assert (await alice.post(_url(trip_id, day))).status_code == 200
+
+
+async def test_budget_counts_provider_calls_and_stops_before_exceeding_it(  # type: ignore[no-untyped-def]
+    alice, source, db_session
+) -> None:
+    _fill(source)  # camper, two nights, 3 results at 10 km: 2 uncached searches per night
+    alice.app.state.overnight_search_limiter = RateLimiter(3, 60)
+    trip_id, day, _ = await _setup(alice, db_session)
     r = await alice.post(_url(trip_id, day))
     assert r.status_code == 429
     assert r.headers["retry-after"] == "60" and r.json()["code"] == "rate_limited"
+    assert len(source.calls) == 3  # never more provider calls than the budget
+    # The answers already fetched stay cached: with a fresh budget the retry needs one call.
+    alice.app.state.overnight_search_limiter = RateLimiter(3, 60)
+    r = await alice.post(_url(trip_id, day))
+    assert r.status_code == 200
+    assert len(source.calls) == 4
+
+
+async def test_cached_answers_are_not_charged(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
+    _fill(source)
+    alice.app.state.overnight_search_limiter = RateLimiter(4, 60)
+    trip_id, day, _ = await _setup(alice, db_session)
+    for _ in range(3):
+        assert (await alice.post(_url(trip_id, day))).status_code == 200
+    assert len(source.calls) == 4  # only the first request went to the provider
+
+
+def test_default_budget_covers_one_worst_case_request() -> None:
+    from rumbo.config import Settings
+    from rumbo.planner.overnight_service import MAX_PROVIDER_CALLS_PER_REQUEST
+
+    assert Settings().overnight_provider_search_limit >= MAX_PROVIDER_CALLS_PER_REQUEST == 45
+    assert Settings().overnight_suggestions_rate_limit == 10
 
 
 async def test_provider_failure_is_502_and_writes_no_places(alice, source, db_session) -> None:  # type: ignore[no-untyped-def]
@@ -375,3 +420,20 @@ async def test_zero_second_leg_is_left_out_of_the_plan(alice, source, db_session
     body = r.json()
     assert len(body["nights"]) == 2
     assert body["last_part_stop_ids"] == [str(stops[2].id), str(extra.id)]
+
+
+async def test_search_limit_below_the_worst_case_logs_a_warning_once(  # type: ignore[no-untyped-def]
+    alice, source, db_session, caplog
+) -> None:
+    from rumbo.config import Settings, get_settings
+
+    _fill(source)
+    alice.app.dependency_overrides[get_settings] = lambda: Settings(
+        overnight_provider_search_limit=44  # type: ignore[call-arg]
+    )
+    trip_id, day, _ = await _setup(alice, db_session)
+    with caplog.at_level("WARNING", logger="rumbo.planner.overnight_service"):
+        for _ in range(2):
+            assert (await alice.post(_url(trip_id, day))).status_code == 200
+    warnings = [r for r in caplog.records if "OVERNIGHT_PROVIDER_SEARCH_LIMIT" in r.getMessage()]
+    assert len(warnings) == 1
