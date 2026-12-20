@@ -38,6 +38,7 @@ import {
   writeAddLodging,
   writeDeleteLodging,
   writeUpdateLodging,
+  reconcileStayAfterTheirs,
 } from './local'
 
 const T = '11111111-1111-4111-8111-111111111111'
@@ -1228,5 +1229,62 @@ describe('readLegs low-emission zones', () => {
     expect(by('b')).toBeNull()
     expect(by('c')).toEqual([])
     expect(by('d')).toEqual(zones)
+  })
+})
+
+describe('reconcileStayAfterTheirs', () => {
+  const entry = (table: string, id: string, extra: Record<string, unknown> = {}) => ({
+    key: `${table}:${id}`, table, id, seq: 1, base_version: 1, deleted: false, data: {}, rev: 1, before: null, ...extra,
+  })
+
+  it('holds entries that wait behind a day write it drops (queued split-drive Undo)', async () => {
+    await db.stays.put({ id: 'st1', version: 2, trip_id: T, place_id: 'p-s1', position: 0, nights: 2, deleted_at: null } as never)
+    await db.days.update('d1', { stay_id: 'st1' })
+    // The day's queued stay move is dropped by 'theirs'; the lodging delete waits behind it.
+    await db.outbox.bulkPut([
+      entry('days', 'd1', { data: { stay_id: null }, before: { ...day('d1', 0), stay_id: 'st1' } }) as never,
+      entry('lodgings', 'l1', { deleted: true, after: ['days:d1'] }) as never,
+      entry('lodgings', 'l2', { deleted: true, after: ['lodgings:l1'] }) as never,
+    ])
+    await db.transaction('rw', [...db.tables], async () => {
+      await reconcileStayAfterTheirs(db, 'st1')
+    })
+    expect(await db.outbox.get('days:d1')).toBeUndefined()
+    expect((await db.outbox.get('lodgings:l1'))?.quarantined).toBe(true)
+    expect((await db.outbox.get('lodgings:l2'))?.quarantined).toBe(true)
+  })
+
+  it.each([['d1', 'd2'], ['d2', 'd1']])('keeps a day entry waiting on %s held when its own stay link is dropped', async (a, b) => {
+    await db.stays.put({ id: 'st1', version: 2, trip_id: T, place_id: 'p-s1', position: 0, nights: 2, deleted_at: null } as never)
+    await db.days.update('d1', { stay_id: 'st1' })
+    await db.days.update('d2', { stay_id: 'st1' })
+    await db.outbox.bulkPut([
+      entry('days', a, { data: { stay_id: null }, before: { ...day(a, 0), stay_id: 'st1' } }) as never,
+      entry('days', b, { data: { stay_id: null, position: 5 }, before: { ...day(b, 1), stay_id: 'st1' }, after: [`days:${a}`] }) as never,
+    ])
+    await db.transaction('rw', [...db.tables], async () => {
+      await reconcileStayAfterTheirs(db, 'st1')
+    })
+    expect(await db.outbox.get(`days:${a}`)).toBeUndefined()
+    const held = await db.outbox.get(`days:${b}`)
+    expect(held?.data).toEqual({ position: 5 })
+    expect(held?.quarantined).toBe(true)
+  })
+
+  it('keeps a held day held when the renumbering gives it a new position', async () => {
+    await db.stays.put({ id: 'st1', version: 2, trip_id: T, place_id: 'p-s1', position: 0, nights: 2, deleted_at: null } as never)
+    await db.days.update('d1', { stay_id: 'st1' })
+    await db.days.update('d2', { stay_id: 'st1', position: 7 })
+    await db.outbox.bulkPut([
+      entry('days', 'd1', { data: { stay_id: null }, before: { ...day('d1', 0), stay_id: 'st1' } }) as never,
+      entry('days', 'd2', { data: { title: 'x' }, before: { ...day('d2', 1), stay_id: 'st1' }, after: ['days:d1'] }) as never,
+    ])
+    await db.transaction('rw', [...db.tables], async () => {
+      await reconcileStayAfterTheirs(db, 'st1')
+    })
+    const held = await db.outbox.get('days:d2')
+    expect(held?.data).toMatchObject({ title: 'x', position: 1 })
+    expect(held?.quarantined).toBe(true)
+    expect(held?.after).toEqual(['days:d1'])
   })
 })

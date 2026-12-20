@@ -20,6 +20,30 @@ export function nextSeq(): number {
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
   !!entry.quarantined && !!entry.after?.length && (entry.deleted || deleting)
 
+/**
+ * Entries waiting on `key` via `after` must not go out once it has left the outbox unacknowledged (rejected, 'theirs' chosen,
+ * discarded, or dropped by `reconcileStayAfterTheirs`); they would
+ * run without the step they were ordered behind, e.g. a day delete tombstoning a stop whose move was
+ * refused). Quarantines them, and transitively their own dependents, so the sync warning shows them
+ * and the user can discard them; the flag is stored, so it survives a reload. Call inside a transaction. Returns the keys of the entries it looked at (all dependents).
+ */
+export async function holdAfterDependents(db: RumboDb, key: string): Promise<string[]> {
+  const all = await db.outbox.toArray()
+  const gone = new Set([key])
+  const held: string[] = []
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const e of all) {
+      if (gone.has(e.key) || !e.after?.some((k) => gone.has(k))) continue
+      gone.add(e.key)
+      held.push(e.key)
+      grew = true
+      if (!e.quarantined) await db.outbox.put({ ...e, quarantined: true })
+    }
+  }
+  return held
+}
+
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
 function withoutFailures(entry: OutboxEntry): OutboxEntry {

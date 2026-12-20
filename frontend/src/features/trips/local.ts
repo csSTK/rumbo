@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from "../../shared/offline/db";
 import { hideNotesOfTargets } from "../notes/local";
-import { enqueueChange, outboxKey } from "../../shared/offline/outbox";
+import { enqueueChange, holdAfterDependents, outboxKey } from "../../shared/offline/outbox";
 import { transportForDay, type TransportPlace } from "../bookings/transport";
 import { readBookings } from "../bookings/local";
 import { planStayFill } from "./stayFill";
@@ -733,6 +733,7 @@ async function removeDay(db: RumboDb, dayId: string): Promise<void> {
   if (!day) return;
   const stops = await liveStops(db, dayId);
   await hideNotesOfTargets(db, { dayIds: [dayId], stopIds: stops.map((s) => s.id) });
+  // No hold for the dropped stop entries: nothing waits behind them, and the server tombstones those stops with the day.
   // The server tombstones the stops of a deleted day, so a queued update or delete of a synced stop
   // would only 404 after the day tombstone and end up quarantined: drop it. Never-synced creates are forgotten.
   for (const stop of await db.stops.where("day_id").equals(dayId).toArray()) {
@@ -1007,7 +1008,8 @@ export async function writeDeleteStay(db: RumboDb, stayId: string, deleteDays = 
 /**
  * After 'Keep theirs' on a stay conflict: the server stores the stay row only, so the client's own day
  * creates, deletes and moves for it no longer apply. Drops the queued day writes of the stay (unsynced
- * creates are forgotten, synced days get their stored row back), then re-derives the rest from the server's
+ * creates are forgotten, synced days get their stored row back; entries queued behind a dropped write via `after`,
+ * e.g. a split-drive Undo's lodging delete, are held like sync.ts does), then re-derives the rest from the server's
  * stay: a deleted stay leaves no day pointing at it, a live stay keeps the server's nights (never queued smaller, the
  * pull brings the matching days), and day positions and the trip end date follow. Runs inside the caller's transaction.
  */
@@ -1016,21 +1018,33 @@ export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Pro
   if (!stay) return;
   const tripId = stay.trip_id as string;
   const mine = (row: SyncedRow | null | undefined) => row?.stay_id === stayId;
+  const dropped: string[] = [];
   for (const entry of await db.outbox.where("table").equals("days").toArray()) {
     const day = await db.days.get(entry.id);
     if (day?.trip_id !== tripId || !(mine(day) || mine(entry.before))) continue;
     if (entry.base_version === null) {
       await removeDay(db, entry.id);
+      dropped.push(entry.key);
     } else if (entry.deleted) {
       if (entry.before) await db.days.put(entry.before);
       await db.outbox.delete(entry.key);
+      dropped.push(entry.key);
     } else if ("stay_id" in entry.data) {
       // Only the stay link is structural; other queued edits of the day (lodging, title, notes) stay.
       const { stay_id: _stay, ...rest } = entry.data;
       await db.days.update(entry.id, { stay_id: entry.before?.stay_id ?? null });
       if (Object.keys(rest).length > 0) await db.outbox.put({ ...entry, data: rest, rev: entry.rev + 1 });
-      else await db.outbox.delete(entry.key);
+      else {
+        await db.outbox.delete(entry.key);
+        dropped.push(entry.key);
+      }
     }
+  }
+  // After the loop: the loop works on entries read before it, so holding inside it could be undone by a later
+  // put of a stale copy of a dependent (which would drop its `quarantined`).
+  const held = new Map<string, string[] | undefined>();
+  for (const key of dropped) {
+    for (const k of await holdAfterDependents(db, key)) held.set(k, (await db.outbox.get(k))?.after);
   }
   const days = await orderedDays(db, tripId);
   const own = days.filter((d) => d.stay_id === stayId);
@@ -1042,6 +1056,12 @@ export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Pro
   // not pulled yet, and queuing nights = own.length would shrink the stay on the server.
   await numberDays(db, days);
   await syncEndDate(db, tripId);
+  // These writes go through enqueueChange, which releases a held field update and prunes its `after`: put the hold back
+  // (the renumbered data stays). Only the user's own later edit may release it.
+  for (const [key, after] of held) {
+    const e = await db.outbox.get(key);
+    if (e) await db.outbox.put({ ...e, quarantined: true, after });
+  }
 }
 
 // ---- lodgings ----------------------------------------------------------------------------
