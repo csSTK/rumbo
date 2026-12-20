@@ -79,7 +79,7 @@ Rumbo is a personal project: built for my own trips, self-hosted, and open for o
 - **Login mail (2026-11-08):** plain SMTP; Mailpit in dev.
 - **Exchange rates (2026-11-08):** ECB daily reference rates.
 - **Email import (2026-11-08):** IMAP polling of one mailbox, plus-address per user.
-- **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15 (built 2026-11-09: on-demand 'Make available offline', z15 overzoomed from z14 source tiles; 2026-11-10: no auto-refresh, an "outdated" hint with an Update button when the corridor changes, evicted tiles are detected and resumed).
+- **Offline map (2026-11-08):** tiles cached in a corridor around routes and stops, zoom 6-15 (built 2026-11-09: on-demand 'Make available offline', z15 overzoomed from z14 source tiles; 2026-11-10: no auto-refresh, an "outdated" hint with an Update button when the corridor changes, evicted tiles are detected and resumed). 2026-12-05, built 2026-12-20: a complete offline map that a new tile template of the map host made incomplete shows the same outdated text and 'Update offline map' instead of 'Resume download' (no new strings); an interrupted download keeps Resume.
 - **Background jobs (2026-11-08):** separate worker process with APScheduler.
 - **Design (2026-11-08):** Glass Coast, map-first with frosted glass surfaces. See `docs/DESIGN.md`.
 - **Trip navigation (2026-11-11):** phones get the floating tab bar (Plan = day sheet expanded, Map = sheet at its peek, Budget, Bookings); the phone header is a compact bar with back to All trips, the title and one overflow menu (Today, Edit, Share, Members, Packing, Wishlist, Story, Export, offline map, Delete last), decided 2026-12-05; it replaces the rumbo-jt7 collapse toggle. See `docs/DESIGN.md`.
