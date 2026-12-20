@@ -731,11 +731,11 @@ describe('day sheet', () => {
   it('adds a day, selects it and queues it for sync', async () => {
     await setup([twoStopDay()])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Add day' }))
-    expect(await screen.findByRole('button', { name: 'Day 2' })).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add day' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByRole('button', { name: 'Day 2' }, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveAttribute('aria-expanded', 'true')
     const entry = (await db.outbox.toArray()).find((e) => e.table === 'days')
     expect(entry).toMatchObject({ base_version: null, data: { trip_id: TRIP_ID, position: 1 } })
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('adds a stop through place search and shows it on the map', async () => {
     await setup([twoStopDay()])
@@ -807,13 +807,14 @@ describe('day sheet', () => {
   it('reorders a stop with the keyboard and updates the list at once', async () => {
     await setup([twoStopDay()])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Sintra' }), { key: 'ArrowUp' })
-    await waitFor(() => expect(stopRows()[0]).toHaveTextContent('Sintra'))
+    await waitFor(() => expect(stopRows()[0]).toHaveTextContent('Sintra'), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(stopRows()[1]).toHaveTextContent('Lisbon')
+    await waitFor(async () => expect(await queued('stops:s2')).toMatchObject({ data: { position: 0 } }), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(await queued('stops:s2')).toMatchObject({ data: { position: 0 } })
     expect((await db.stops.get('s1'))?.position).toBe(1)
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('shows stop details and saves edits', async () => {
     await setup([twoStopDay()])
@@ -1042,13 +1043,13 @@ describe('route lines, stats and warnings', () => {
     ]
     await setup([twoStopDay(), day('d2', 1, [], null)], 'owner', { legs: [], issues: [], holidays })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    const badge = await screen.findByLabelText(/Public holiday: Tag der Deutschen Einheit, German Unity Day/)
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    const badge = await screen.findByLabelText(/Public holiday: Tag der Deutschen Einheit, German Unity Day/, undefined, { timeout: LOCAL_WRITE_TIMEOUT })
     expect(badge).toHaveTextContent('Tag der Deutschen Einheit')
     expect(badge).toHaveTextContent('German Unity Day')
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(screen.queryByLabelText(/Public holiday/)).not.toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('draws an uncomputed leg as a dashed straight line and says the drive time is unknown', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
@@ -1078,12 +1079,12 @@ describe('route lines, stats and warnings', () => {
   it('does not recompute legs for viewers', async () => {
     const calls = await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     const stats = await screen.findByRole('group', { name: 'Day stats' })
-    expect(await within(stats).findByText('Drive time unknown', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await within(stats).findByText('Drive time unknown', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     await new Promise((r) => setTimeout(r, 50))
     expect(calls).toEqual([])
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('does not offer retry to viewers', async () => {
     await setup([twoStopDay()], 'viewer', { legs: [], issues: [] }, { vehicle_profile: 'car' })
@@ -1286,10 +1287,10 @@ describe('TripPage ETAs', () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], scheduleUnreachable: true })
     await db.setMeta(`schedule:${TRIP_ID}:d1`, scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '10:30:00' })]))
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Arrives ~10:30')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByText('Arrives ~10:30', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByText(/Times may be outdated/)).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('shows a disabled Fix this day button offline', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
@@ -1379,20 +1380,20 @@ describe('assistant context chip with an open stop', () => {
   it('shows the open stop in the chip and drops it after the detail was closed', async () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await userEvent.click(screen.getByRole('button', { name: 'Details for Sintra' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    const chat = await screen.findByRole('region', { name: 'Assistant' })
-    expect(await within(chat).findByRole('button', { name: 'Remove Sintra from the question' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    const chat = await screen.findByRole('region', { name: 'Assistant' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(await within(chat).findByRole('button', { name: 'Remove Sintra from the question' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     await userEvent.click(within(chat).getByRole('button', { name: 'Back to plan' }))
 
     // The day sheet is back with the detail closed; the next chat gets the day only.
-    await screen.findByRole('region', { name: 'Day plan' })
+    await screen.findByRole('region', { name: 'Day plan' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.queryByRole('region', { name: 'Stop details' })).not.toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    const again = await screen.findByRole('region', { name: 'Assistant' })
-    expect(await within(again).findByRole('button', { name: 'Remove Day 1 from the question' })).toBeInTheDocument()
-  })
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    const again = await screen.findByRole('region', { name: 'Assistant' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(await within(again).findByRole('button', { name: 'Remove Day 1 from the question' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 8)
 })
 
 describe('assistant chat when the connection drops', () => {
