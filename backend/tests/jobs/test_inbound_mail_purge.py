@@ -316,3 +316,63 @@ async def test_orphan_sweep_propagates_cancellation(  # type: ignore[no-untyped-
     monkeypatch.setattr(FileStorage, "delete", cancelled)
     with pytest.raises(asyncio.CancelledError):
         await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+
+
+async def test_unexpected_delete_error_in_main_loop_is_summarised_and_rest_runs(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch, caplog
+) -> None:
+    mails = [await add_mail(maker, storage, age=(31 + i) * DAY) for i in range(3)]
+    bad_id, bad_key = mails[0]
+    orphan = await storage.put(b"left behind")
+    age_file(storage, orphan, 2 * DAY)
+    real_delete = FileStorage.delete
+
+    async def flaky(self: FileStorage, key: str) -> None:
+        if key == bad_key:
+            raise RuntimeError(f"/secret/path/{key}/booking-mail.eml")
+        await real_delete(self, key)
+
+    monkeypatch.setattr(FileStorage, "delete", flaky)
+    with caplog.at_level(logging.WARNING, logger="rumbo.jobs.inbound_mail_purge"):
+        await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+    # the other mails and the orphan sweep ran; the failed blob stays for the sweep to retry
+    assert {p.name for p in stored_files(storage)} == {bad_key}
+    for rid, _ in mails:
+        assert await row_key(maker, rid) is None  # key cleared first: nothing references the blob
+    msgs = [r.getMessage() for r in caplog.records if "purge" in r.getMessage()]
+    assert len(msgs) == 1
+    assert "RuntimeError" in msgs[0] and "1" in msgs[0]
+    assert "secret" not in msgs[0] and ".eml" not in msgs[0] and bad_key not in msgs[0]
+
+
+async def test_unexpected_delete_error_in_main_loop_does_not_skip_temp_sweep(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch
+) -> None:
+    await add_mail(maker, storage, age=31 * DAY)
+    swept: list[str] = []
+    real_sweep = FileStorage.sweep_temp_files
+
+    async def spy(self: FileStorage, *, older_than: float) -> int:
+        swept.append("x")
+        return await real_sweep(self, older_than=older_than)
+
+    async def boom(self: FileStorage, key: str) -> None:
+        raise RuntimeError("disk gone")
+
+    monkeypatch.setattr(FileStorage, "delete", boom)
+    monkeypatch.setattr(FileStorage, "sweep_temp_files", spy)
+    await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
+    assert len(swept) == 2
+
+
+async def test_main_loop_delete_propagates_cancellation(  # type: ignore[no-untyped-def]
+    setup, maker, storage, monkeypatch
+) -> None:
+    await add_mail(maker, storage, age=31 * DAY)
+
+    async def cancelled(self: FileStorage, key: str) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(FileStorage, "delete", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await purge_inbound_mail(None, NOW)  # type: ignore[arg-type]
