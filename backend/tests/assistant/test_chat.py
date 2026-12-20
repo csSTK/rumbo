@@ -848,3 +848,27 @@ async def test_chat_system_prompt_names_language_for_es_fr_user(  # type: ignore
     assert (await send_message(a, sid)).status_code == 200
     system = llm.requests[0].system
     assert system.startswith(SYSTEM_PROMPT) and name in system[len(SYSTEM_PROMPT) :]
+
+
+async def test_context_destination_country_is_normalised_not_zz(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    from rumbo.trips.models import Place, Trip
+
+    a, tid, d1, d2, s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    trip = await db_session.get(Trip, uuid.UUID(tid))
+    assert trip is not None
+    llm.script = [reply("ok"), reply("ok2"), reply("ok3")]
+    for n, (code, loc) in enumerate(
+        [("ZZ", (-8.61, 41.15)), ("", (-30.0, -30.0)), ("pt", (-30, -30))]
+    ):
+        place = Place(name=f"P{n}", location=loc, country_code=code, timezone="UTC")
+        db_session.add(place)
+        await db_session.commit()
+        trip.destination_place_id = place.id
+        await db_session.commit()
+        await send_message(a, sid, f"hi {n}")
+    ctx = [r.messages[-1].content[0].text for r in llm.requests]  # type: ignore[union-attr,index]
+    assert "(PT; lon -8.6100, lat 41.1500)" in ctx[0] and "ZZ" not in ctx[0]
+    assert "(lon -30.0000, lat -30.0000)" in ctx[1] and "ZZ" not in ctx[1]
+    assert "(PT; lon -30.0000" in ctx[2]

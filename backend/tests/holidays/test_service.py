@@ -190,3 +190,24 @@ async def test_failed_fetch_is_retried_after_backoff(db_session: AsyncSession) -
     source.fail = False
     assert await ensure_holidays(db_session, source, "PT", 2027, NOW + timedelta(hours=1)) is True
     assert source.calls == [("PT", 2027), ("PT", 2027)]
+
+
+async def test_lower_case_and_empty_codes_are_normalised_or_resolved(
+    db_session: AsyncSession,
+) -> None:
+    trip = await _trip(db_session)
+    lower = _place("Madrid", "es", lon=-3.7, lat=40.4)
+    empty = _place("Berlin", "", lon=13.4, lat=52.5)
+    db_session.add_all([lower, empty])
+    await db_session.flush()
+    d0, d1 = Day(trip_id=trip.id, position=0), Day(trip_id=trip.id, position=1)
+    db_session.add_all([d0, d1])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Stop(day_id=d0.id, position=0, place_id=lower.id),
+            Stop(day_id=d1.id, position=0, place_id=empty.id),
+        ]
+    )
+    await db_session.flush()
+    assert await day_countries(db_session, trip) == {d0.id: "ES", d1.id: "DE"}

@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
+from rumbo.integrations.country import known_country as resolve_country
 from rumbo.integrations.geocoding import GeocodingError
 from rumbo.planner import service as planner
 from rumbo.planner.draft import known_country
@@ -81,6 +82,12 @@ async def _days(ctx: ToolContext) -> list[DayOut]:
     return await itinerary_service.list_days(ctx.db, ctx.trip.id)
 
 
+def _country_item(code: str | None, lon: float, lat: float) -> dict[str, str]:
+    """{"country": ISO code} for a known country, {} otherwise (no 'ZZ' or empty code)."""
+    country = resolve_country(code, (lon, lat))
+    return {"country": country} if country else {}
+
+
 def _stop_json(stop: StopOut) -> dict[str, Any]:
     return {
         "id": stop.id,
@@ -89,7 +96,7 @@ def _stop_json(stop: StopOut) -> dict[str, Any]:
         "place": {
             "id": stop.place.id,
             "name": stop.place.name,
-            "country": stop.place.country_code,
+            **_country_item(stop.place.country_code, stop.place.longitude, stop.place.latitude),
             "longitude": stop.place.longitude,
             "latitude": stop.place.latitude,
         },
@@ -269,7 +276,7 @@ async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
                     "place_id": o.id,
                     "name": o.name,
                     "address": o.address,
-                    "country": o.country_code,
+                    **_country_item(o.country_code, o.longitude, o.latitude),
                     "category": o.category,
                     "longitude": o.longitude,
                     "latitude": o.latitude,
@@ -339,7 +346,7 @@ async def search_accommodation(ctx: ToolContext, args: AccommodationArgs) -> Out
                     "name": o.name,
                     "kind": o.kind,
                     "address": o.address,
-                    "country": o.country_code,
+                    **_country_item(o.country_code, o.longitude, o.latitude),
                     "longitude": o.longitude,
                     "latitude": o.latitude,
                 }

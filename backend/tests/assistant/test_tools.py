@@ -424,3 +424,37 @@ async def test_deleted_day_and_stop_are_not_found(db_session) -> None:
     assert (await run_tool(ctx, "get_day", {"day_id": str(days[1].id)})).is_error
     r = await _propose(ctx, [{"op": "remove_stop", "stop_id": str(stops[0].id)}])
     assert r.is_error
+
+
+async def test_get_day_place_country_is_normalised_or_left_out(db_session) -> None:
+    u = await _user(db_session)
+    t, days, stops, p = await _trip(db_session, u)
+    p.country_code = "ZZ"  # Porto: resolved by its point
+    sea = Place(name="Sea", location=(-30.0, -30.0), country_code="", timezone="UTC")
+    db_session.add(sea)
+    await db_session.flush()
+    stops[1].place_id = sea.id
+    await db_session.flush()
+    ctx = _ctx(db_session, u, t, "viewer")
+    r, data = await _run(ctx, "get_day", {"day_id": str(days[0].id)})
+    places = [s["place"] for s in data["stops"]]
+    assert places[0]["country"] == "PT"
+    assert "country" not in places[1]
+    assert "ZZ" not in r.content
+
+
+async def test_search_places_country_is_normalised_or_left_out(db_session) -> None:
+    class Geo(FakeGeocoder):
+        async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+            hits = await super().search(query, near, bbox, scope, lang)
+            hits[0] = dataclasses.replace(hits[0], country_code="ZZ")  # -8.6, 41.1: Portugal
+            hits[1] = dataclasses.replace(hits[1], country_code="", longitude=-30.0, latitude=-30.0)
+            return hits
+
+    u = await _user(db_session)
+    t, days, stops, p = await _trip(db_session, u)
+    ctx = _ctx(db_session, u, t, "viewer", Geo())
+    r, data = await _run(ctx, "search_places", {"query": "beach"})
+    assert data["places"][0]["country"] == "PT"
+    assert "country" not in data["places"][1]
+    assert "ZZ" not in r.content

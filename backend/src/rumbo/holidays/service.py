@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.holidays.models import HolidayFetch
 from rumbo.holidays.models import PublicHoliday as HolidayRow
 from rumbo.holidays.schemas import DayHolidaysOut, HolidayNameOut, HolidayOut
-from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
+from rumbo.integrations.country import UNKNOWN_COUNTRY, known_country
 from rumbo.integrations.holidays import HolidayError, HolidaySource
 from rumbo.trips.models import Day, Place, Stay, Stop, Trip
 
@@ -48,12 +48,8 @@ def day_date(trip: Trip, day: Day) -> dt.date | None:
 def _place_country(place: Place | None) -> str | None:
     if place is None:
         return None
-    code = (place.country_code or "").strip().upper()
-    if len(code) == 2 and code != UNKNOWN_COUNTRY:
-        return code
     lon, lat = place.location
-    found = country_for_point(lon, lat)
-    return found if found and found != UNKNOWN_COUNTRY else None
+    return known_country(place.country_code, (lon, lat))
 
 
 async def _live_days(session: AsyncSession, trip: Trip) -> list[Day]:
