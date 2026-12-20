@@ -50,10 +50,17 @@ export async function enqueueChange(
       await rows.delete(id)
       return
     }
-    // A new edit may fix what the server refused, so it releases a quarantined entry.
+    // A new edit may fix what the server refused, so it releases a quarantined entry. Exception: a DELETE held
+    // behind a predecessor that was refused (`after`) stays held, an unrelated edit must not tombstone rows
+    // the refused step was meant to move first; only the user's explicit discard clears it. A held field update
+    // is the user's own decision to push again; its `after` keeps only the predecessors still queued.
+    const heldDelete = !!existing?.quarantined && !!existing.after?.length && (existing.deleted || deleted)
+    const stillWaiting = existing?.after ? (await db.outbox.bulkGet(existing.after)).flatMap((e, i) => (e ? [existing.after![i]] : [])) : []
     const entry: OutboxEntry = existing
       ? {
-          ...withoutFailures(existing),
+          ...(heldDelete ? existing : withoutFailures(existing)),
+          // A held delete keeps its original `after` (the marker that it was held behind a refused step, so later edits and reloads keep it held).
+          after: heldDelete ? existing.after : stillWaiting.length > 0 ? stillWaiting : undefined,
           data: { ...existing.data, ...data },
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,

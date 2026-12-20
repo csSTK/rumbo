@@ -57,7 +57,7 @@ let n = 0
 
 interface Handlers {
   get?: () => Response | Promise<Response>
-  post?: (body: { changes: Record<string, unknown>[] }) => Response
+  post?: (body: { changes: Record<string, unknown>[] }) => Response | Promise<Response>
 }
 function route(handlers: Handlers) {
   fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
@@ -2198,6 +2198,221 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     await db.outbox.update('days:d3', { after: ['stops:a'] })
     const pushes = await syncAll()
     expect(pushes).toEqual([['stops:a'], ['days:d3']])
+  })
+
+  describe('a rejected predecessor of an "after" entry', () => {
+    async function rejectStopA() {
+      const pushes: string[][] = []
+      route({
+        post: (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          return Response.json({
+            results: body.changes.map((c) =>
+              c.id === 'a'
+                ? { table: c.table, id: c.id, status: 'rejected', code: 'forbidden' }
+                : { table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } },
+            ),
+          })
+        },
+      })
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      return pushes
+    }
+    async function queue() {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', { title: 'y' })
+      await db.outbox.update('days:d3', { after: ['stops:a'] })
+      await enqueueChange(db, 'days', 'd4', { title: 'z' })
+      await db.outbox.update('days:d4', { after: ['days:d3'] })
+      await enqueueChange(db, 'days', 'd5', { title: 'free' })
+    }
+
+    it('holds the dependent (and its dependents) as quarantined instead of pushing it, while unrelated entries sync', async () => {
+      await queue()
+      const pushes = await rejectStopA()
+      const flat = pushes.flat()
+      expect(flat).not.toContain('days:d3')
+      expect(flat).not.toContain('days:d4')
+      expect(flat).toContain('days:d5')
+      const left = await db.outbox.toArray()
+      expect(left.map((e) => e.key).sort()).toEqual(['days:d3', 'days:d4'])
+      expect(left.every((e) => e.quarantined)).toBe(true)
+    })
+
+    it('keeps the dependents held after a reload (new engine on the same database)', async () => {
+      await queue()
+      await rejectStopA()
+      engine.stop()
+      engine = createSyncEngine(db)
+      const pushes: string[][] = []
+      route({
+        post: (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } })) })
+        },
+      })
+      for (let i = 0; i < 3; i++) await engine.syncNow()
+      expect(pushes.flat()).toEqual([])
+      const left = await db.outbox.toArray()
+      expect(left.map((e) => e.key).sort()).toEqual(['days:d3', 'days:d4'])
+      expect(left.every((e) => e.quarantined)).toBe(true)
+    })
+
+    it('discarding a held dependent restores its local row; the second-level dependent stays held and visible', async () => {
+      await queue()
+      const before = (await db.outbox.get('days:d3'))!.before
+      await rejectStopA()
+      expect((await db.days.get('d3'))?.title).toBe('y')
+      await engine.discardChange('days:d3')
+      expect(await db.outbox.get('days:d3')).toBeUndefined()
+      expect(await db.days.get('d3')).toEqual(before)
+      const d4 = await db.outbox.get('days:d4')
+      expect(d4?.quarantined).toBe(true)
+    })
+
+    it('a held delete stays held when the user edits the row again; a held field update is released by that edit', async () => {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'] })
+      await enqueueChange(db, 'days', 'd2', { title: 'u' })
+      await db.outbox.update('days:d2', { after: ['stops:a'] })
+      await rejectStopA()
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+      expect((await db.outbox.get('days:d2'))?.quarantined).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      await enqueueChange(db, 'days', 'd2', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true) // a delete needs the user's explicit action (discard)
+      const d2 = await db.outbox.get('days:d2')
+      expect(d2?.quarantined).toBeUndefined() // the user's own decision to push their edit
+      expect(d2?.after).toBeUndefined() // the predecessor is gone: no stale wait
+    })
+
+    it('a held delete edited twice, and again after a reload, stays held and is never pushed', async () => {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'] })
+      await rejectStopA()
+      await enqueueChange(db, 'days', 'd3', { title: 'one' })
+      await enqueueChange(db, 'days', 'd3', { title: 'two' })
+      engine.stop()
+      engine = createSyncEngine(db)
+      await enqueueChange(db, 'days', 'd3', { title: 'three' })
+      const pushes: string[][] = []
+      route({
+        post: (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } })) })
+        },
+      })
+      for (let i = 0; i < 3; i++) await engine.syncNow()
+      expect(pushes.flat()).not.toContain('days:d3')
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+    })
+
+    it('a held field update that the user turns into a delete stays held', async () => {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd2', { title: 'u' })
+      await db.outbox.update('days:d2', { after: ['stops:a'] })
+      await rejectStopA()
+      await enqueueChange(db, 'days', 'd2', {}, { deleted: true })
+      expect((await db.outbox.get('days:d2'))?.quarantined).toBe(true)
+    })
+
+    it('a delete quarantined only by repeated 4xx (no after) is still released by an edit', async () => {
+      await seed([])
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      route({ post: () => new Response('bad', { status: 422 }) })
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBeUndefined()
+    })
+
+    it('holds the dependents when the user takes theirs on a conflicted predecessor, and releases them after mine', async () => {
+      await queue()
+      await db.outbox.update('stops:a', { conflict: { row: { ...(await db.stops.get('a'))!, version: 7 } } })
+      await engine.resolveConflict('stops:a', 'theirs')
+      expect(await db.outbox.get('stops:a')).toBeUndefined()
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+      expect((await db.outbox.get('days:d4'))?.quarantined).toBe(true)
+    })
+
+    it('keeps the dependent queued after mine on a conflicted predecessor and pushes it once the predecessor is acknowledged', async () => {
+      await queue()
+      await db.outbox.update('stops:a', { conflict: { row: { ...(await db.stops.get('a'))!, version: 7 } } })
+      const pushes: string[][] = []
+      route({
+        post: (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 9, deleted_at: null } })) })
+        },
+      })
+      await engine.resolveConflict('stops:a', 'mine')
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      const flat = pushes.flat()
+      expect(flat.indexOf('stops:a')).toBeGreaterThan(-1)
+      expect(flat.indexOf('days:d3')).toBeGreaterThan(flat.indexOf('stops:a'))
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('does not hold dependents while a predecessor edited during its push is still queued, and pushes them after it succeeds', async () => {
+      await queue()
+      let first = true
+      const pushes: string[][] = []
+      route({
+        post: async (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          if (first && body.changes.some((c) => c.id === 'a')) {
+            first = false
+            await enqueueChange(db, 'stops', 'a', { notes: 'edited meanwhile' })
+            return Response.json({ results: body.changes.map((c) => (c.id === 'a' ? { table: c.table, id: c.id, status: 'rejected', code: 'forbidden' } : { table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } })) })
+          }
+          return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 3, deleted_at: null } })) })
+        },
+      })
+      for (let i = 0; i < 5; i++) await engine.syncNow()
+      const flat = pushes.flat()
+      expect(flat).toContain('days:d3')
+      expect(flat).toContain('days:d4')
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('holds nothing flagged while a predecessor quarantined by repeated 4xx is still queued, and releases the dependents once it is fixed and acknowledged', async () => {
+      await queue()
+      const pushes: string[][] = []
+      let bad = true
+      route({
+        post: (body) => {
+          pushes.push(body.changes.map((c) => `${c.table}:${c.id}`))
+          if (bad && body.changes.some((c) => c.id === 'a')) return new Response('bad', { status: 422 })
+          return Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 3, deleted_at: null } })) })
+        },
+      })
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      expect((await db.outbox.get('stops:a'))?.quarantined).toBe(true)
+      expect(pushes.flat()).not.toContain('days:d3')
+      expect(pushes.flat()).not.toContain('days:d4')
+      expect(pushes.flat()).toContain('days:d5')
+      bad = false
+      await enqueueChange(db, 'stops', 'a', { notes: 'fixed' })
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      expect(pushes.flat()).toContain('days:d3')
+      expect(pushes.flat()).toContain('days:d4')
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('discarding a quarantined predecessor holds its dependents instead of releasing them', async () => {
+      await queue()
+      route({ post: () => new Response('bad', { status: 422 }) })
+      for (let i = 0; i < 4; i++) await engine.syncNow()
+      await engine.discardChange('stops:a')
+      expect(await db.outbox.get('stops:a')).toBeUndefined()
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+    })
   })
 
   it('retries a new day delete once on the server version when our own stop move bumped it', async () => {

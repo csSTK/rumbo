@@ -330,6 +330,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           } else await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
         } else {
           if (unchanged) await db.outbox.delete(entry.key)
+          // Gone from the outbox: the entries ordered behind it must not run without it. An entry edited during the push stays queued and keeps them waiting.
+          if (unchanged) await holdAfterDependents(entry.key)
           const before = current.before
           if (unchanged || entry.base_version === null) {
             if (before) await rows.put(before)
@@ -413,6 +415,26 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const quarantined = failures >= MAX_ENTRY_FAILURES
       await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true } : {}) })
     })
+  }
+
+  /**
+   * Entries waiting on `key` via `after` must not go out once it has left the outbox unacknowledged (rejected, 'theirs' chosen, discarded) (they would
+   * run without the step they were ordered behind, e.g. a day delete tombstoning a stop whose move was
+   * refused). Quarantines them, and transitively their own dependents, so the sync warning shows them
+   * and the user can discard them; the flag is stored, so it survives a reload. Call inside a transaction.
+   */
+  async function holdAfterDependents(key: string): Promise<void> {
+    const all = await db.outbox.toArray()
+    const gone = new Set([key])
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const e of all) {
+        if (gone.has(e.key) || !e.after?.some((k) => gone.has(k))) continue
+        gone.add(e.key)
+        grew = true
+        if (!e.quarantined) await db.outbox.put({ ...e, quarantined: true })
+      }
+    }
   }
 
   // ---- pull -------------------------------------------------------------------------------
@@ -712,6 +734,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (e.base_version === null) await rows.delete(e.id)
           await db.outbox.delete(e.key)
         }
+        for (const e of doomed) await holdAfterDependents(e.key)
         if (unknownTrip) await db.setMeta(CURSOR_KEY, undefined)
         else if (trips.size > 0) {
           const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
@@ -733,6 +756,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (entry.before) await rows.put(entry.before)
           else await rows.delete(entry.id)
           await db.outbox.delete(key)
+          await holdAfterDependents(key)
           if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
         } else {
           const { conflict: _conflict, ...rest } = entry
