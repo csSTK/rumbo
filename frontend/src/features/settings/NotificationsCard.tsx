@@ -22,7 +22,7 @@ const HINTS: Partial<Record<PushStatus, string>> = {
 export function NotificationsCard() {
   const { t } = useTranslation('notifications')
   const online = useOnlineStatus()
-  const { status, busy, failed, enable, disable, native } = usePushSubscription()
+  const { status, busy, failed, enable, disable, native, ended } = usePushSubscription()
   const nativeHint = status === 'denied' ? 'push.deniedNative' : status === 'not-configured' ? 'push.notConfiguredNative' : undefined
   const hint = (native && nativeHint) || HINTS[status]
   const usable = (status === 'on' || status === 'off') && online && !busy
@@ -35,11 +35,17 @@ export function NotificationsCard() {
           type="checkbox"
           role="switch"
           className="settings__switch"
+          aria-describedby={ended ? 'push-ended-hint' : undefined}
           checked={status === 'on'}
           disabled={!usable}
           onChange={() => void (status === 'on' ? disable() : enable())}
         />
       </label>
+      {ended && (
+        <p id="push-ended-hint" className="settings__hint">
+          {t('push.ended')}
+        </p>
+      )}
       <p className="settings__text">{hint ? t(hint) : t('push.intro')}</p>
       {!online && (status === 'on' || status === 'off') && (
         <p role="status" className="settings__text">

@@ -98,6 +98,7 @@
     "denied": "Les notifications sont bloquées dans les réglages de ton navigateur. Autorise-les pour Rumbo là-bas, puis reviens activer cette option.",
     "deniedNative": "Les notifications sont bloquées pour Rumbo. Ouvre les réglages système de ton téléphone, autorise les notifications de Rumbo, puis reviens activer cette option.",
     "notConfiguredNative": "Ce serveur n’est pas configuré pour envoyer des notifications push à ce téléphone. La liste dans l’app fonctionne toujours.",
+    "ended": "Les notifications sur cet appareil s’arrêtent quand tu te déconnectes ou que ta connexion expire. Active l’interrupteur pour les recevoir de nouveau.",
     "offline": "Tu es hors ligne. Activer ou désactiver les notifications nécessite une connexion.",
     "enableError": "Impossible d’activer les notifications. Réessaie.",
     "disableError": "Impossible de désactiver les notifications. Réessaie.",
