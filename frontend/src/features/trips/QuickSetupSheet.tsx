@@ -39,11 +39,19 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRefs = useRef(new Map<string, HTMLButtonElement>());
   const fewerRefs = useRef(new Map<string, HTMLButtonElement>());
-  // After a removal the dialog restores focus to a trigger that is gone; focus the search once it has closed.
-  const [refocus, setRefocus] = useState(0);
+
+  // The place whose removal was confirmed and the menu buttons around it, so focus can land next to the gap once it is gone.
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const removed = useRef<{ id: string; around: string[] } | null>(null);
   useEffect(() => {
-    if (refocus > 0) searchRef.current?.focus();
-  }, [refocus]);
+    const gone = removed.current;
+    if (!gone || stays?.some((s) => s.id === gone.id)) return;
+    removed.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const target = gone.around.map((id) => triggerRefs.current.get(id)).find(Boolean) ?? searchRef.current;
+    target?.focus();
+  }, [stays]);
 
   if (!canEdit || !trip || !stays || !days) return null;
 
@@ -132,7 +140,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
                       <PlusIcon />
                     </button>
                   </div>
-                  <RowMenu label={t("quickSetup.moreActions", { place: stay.place.name })} items={menu(stay, i)} />
+                  <RowMenu label={t("quickSetup.moreActions", { place: stay.place.name })} items={menu(stay, i)} triggerRef={(el) => void (el ? triggerRefs.current.set(stay.id, el) : triggerRefs.current.delete(stay.id))} />
                 </li>
               );
             })}
@@ -174,9 +182,10 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
           stay={deleting}
           onCancel={() => setDeleting(null)}
           onDelete={(deleteDays) => {
+            const at = stays.findIndex((s) => s.id === deleting.id);
+            removed.current = { id: deleting.id, around: [stays[at + 1]?.id, stays[at - 1]?.id].filter((id): id is string => !!id) };
             void edits.removeStay(deleting.id, deleteDays);
             setDeleting(null);
-            setRefocus((n) => n + 1);
           }}
         />
       )}

@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { type FocusEvent, type KeyboardEvent, type MouseEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./rowMenu.css";
 
 export interface RowMenuItem {
@@ -18,7 +18,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 const ITEMS = '[role="menuitem"]:not(:disabled)';
 
 /** A small "more actions" button (...) that opens a menu of secondary row actions; closes on pick, Escape, an outside press or focus leaving it; flips upward when there is no room below. */
-export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+export function RowMenu({ label, items, triggerRef: outerRef }: { label: string; items: RowMenuItem[]; triggerRef?: Ref<HTMLButtonElement> }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -83,7 +83,11 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
   return (
     <div className="row-menu" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur} onMouseDown={onMouseDown}>
       <button
-        ref={triggerRef}
+        ref={(el) => {
+          triggerRef.current = el;
+          if (typeof outerRef === "function") outerRef(el);
+          else if (outerRef) outerRef.current = el;
+        }}
         type="button"
         className="row-menu__trigger"
         aria-label={label}

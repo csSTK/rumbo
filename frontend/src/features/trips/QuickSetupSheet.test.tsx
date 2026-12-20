@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../shared/offline/db";
@@ -112,21 +112,68 @@ describe("QuickSetupSheet", () => {
     expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2", "d3", "d4"]);
   });
 
-  it("can delete the days with the place and then focuses the search", async () => {
+  it("can delete the days with the place and then focuses the previous place's menu", async () => {
     await seedTrip();
     mount();
     await menuItem("Porto", "Remove");
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete days too" }));
     await vi.waitFor(async () => expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2"]));
-    await vi.waitFor(() => expect(screen.getByRole("searchbox", { name: "Search a place to stay" })).toHaveFocus());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More actions for Lisbon" })).toHaveFocus());
   });
 
-  it("keeps the focus in the search after removing a place", async () => {
+  it("focuses the next place's menu after removing a place", async () => {
     await seedTrip();
     mount();
     await menuItem("Lisbon", "Remove");
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More actions for Porto" })).toHaveFocus());
+  });
+
+  it("focuses the search when the only place is removed", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Lisbon", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    await vi.waitFor(() => expect(screen.queryByText("Lisbon")).not.toBeInTheDocument());
+    await menuItem("Porto", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
     await vi.waitFor(() => expect(screen.getByRole("searchbox", { name: "Search a place to stay" })).toHaveFocus());
+  });
+
+  it("keeps the focus on the trigger when the removal is cancelled", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Porto", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    const trigger = screen.getByRole("button", { name: "More actions for Porto" });
+    await vi.waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("still moves focus when the confirm comes after a long wait", async () => {
+    await seedTrip();
+    mount();
+    await screen.findByText("Lisbon");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "More actions for Lisbon" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+      const dialog = screen.getByRole("alertdialog");
+      vi.advanceTimersByTime(60_000);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Keep days" }));
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More actions for Porto" })).toHaveFocus());
+  });
+
+  it("does not take focus that the user put elsewhere meanwhile", async () => {
+    await seedTrip();
+    mount();
+    await menuItem("Lisbon", "Remove");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep days" }));
+    screen.getByRole("searchbox", { name: "Search a place to stay" }).focus();
+    await vi.waitFor(() => expect(screen.queryByText("Lisbon")).not.toBeInTheDocument());
+    expect(screen.getByRole("searchbox", { name: "Search a place to stay" })).toHaveFocus();
   });
 
   it("focuses the search under the empty text on a trip without places", async () => {
