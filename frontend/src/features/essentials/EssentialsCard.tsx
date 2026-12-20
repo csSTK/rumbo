@@ -1,8 +1,9 @@
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { priceTier, tierSymbol } from '../../shared/priceLevel/priceLevel'
 import { adviceUrl } from './adviceLinks'
-import { countryBasics } from './countryBasics'
+import { countryBasics, isUnconfirmedNumber, type EmergencyNumber } from './countryBasics'
 import './essentials.css'
 
 function displayName(type: 'region' | 'currency', code: string, language: string): string | null {
@@ -18,9 +19,23 @@ export function EssentialsCard({ code }: { code: string }) {
   const { t, i18n } = useTranslation('essentials')
   const { formatDate, language } = useFormatters()
   const basics = countryBasics(code)
+  const noteId = useId()
   const name = displayName('region', code.toUpperCase(), language) ?? code.toUpperCase()
   const tier = priceTier(code)
   const symbol = tierSymbol(tier)
+  const confirmed = basics?.emergency.filter((e) => !isUnconfirmedNumber(code, e)) ?? []
+  const unconfirmed = basics?.emergency.filter((e) => isUnconfirmedNumber(code, e)) ?? []
+  const numberLink = (e: EmergencyNumber, describedBy?: string) => (
+    <a
+      key={`${e.kind}-${e.number}`}
+      className="essentials-card__number"
+      href={`tel:${e.number}`}
+      aria-describedby={describedBy}
+      aria-label={t('emergencyCall', { kind: t(`emergencyKind.${e.kind}`), number: e.display ?? e.number })}
+    >
+      {t(`emergencyKind.${e.kind}`)} {e.display ?? e.number}
+    </a>
+  )
   const currencyName = basics ? displayName('currency', basics.currency, language) : null
 
   return (
@@ -38,23 +53,24 @@ export function EssentialsCard({ code }: { code: string }) {
             <dt>{t('voltage')}</dt>
             <dd>{t('voltageValue', { volts: basics.voltage })}</dd>
           </div>
-          {basics.emergency.length > 0 && (
-            <div className="essentials-card__row">
-              <dt>{t('emergency')}</dt>
+          <div className="essentials-card__row essentials-card__row--emergency">
+            <dt>{t('emergency')}</dt>
+            {basics.emergency.length === 0 ? (
+              <dd className="essentials-card__note">{t('noEmergency')}</dd>
+            ) : (
               <dd className="essentials-card__numbers">
-                {basics.emergency.map((e) => (
-                  <a
-                    key={`${e.kind}-${e.number}`}
-                    className="essentials-card__number"
-                    href={`tel:${e.number}`}
-                    aria-label={t('emergencyCall', { kind: t(`emergencyKind.${e.kind}`), number: e.display ?? e.number })}
-                  >
-                    {t(`emergencyKind.${e.kind}`)} {e.display ?? e.number}
-                  </a>
-                ))}
+                {confirmed.map((e) => numberLink(e))}
+                {unconfirmed.length > 0 && (
+                  <span className="essentials-card__unconfirmed">
+                    <span className="essentials-card__numbers">{unconfirmed.map((e) => numberLink(e, noteId))}</span>
+                    <span id={noteId} className="essentials-card__note">
+                      {t('emergencyUnconfirmed')}
+                    </span>
+                  </span>
+                )}
               </dd>
-            </div>
-          )}
+            )}
+          </div>
           <div className="essentials-card__row">
             <dt>{t('driving')}</dt>
             <dd>{t(`drivingSide.${basics.driving}`)}</dd>

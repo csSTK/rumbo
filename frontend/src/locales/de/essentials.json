@@ -17,6 +17,8 @@
     "fire": "Feuerwehr"
   },
   "emergencyCall": "{{kind}} {{number}} anrufen",
+  "noEmergency": "Keine zentrale Notrufnummer veröffentlicht",
+  "emergencyUnconfirmed": "Nicht durch eine offizielle Quelle bestätigt. Vor Ort prüfen.",
   "driving": "Verkehr",
   "drivingSide": {
     "left": "Linksverkehr",

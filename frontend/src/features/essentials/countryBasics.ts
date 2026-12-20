@@ -13,10 +13,13 @@
 //   (gov.uk content API). Every ambulance, fire, police or all-services number the FCDO gives is in the row under the
 //   same kind, including local-format numbers and international ones (`+` form, shown with spaces). Numbers the
 //   FCDO does not give stay only when the Wikipedia "List of emergency telephone numbers" (which cites embassies and
-//   governments) lists them under the same kind and the FCDO has no entry for that kind; such rows say so in
-//   `source` (`WIKIPEDIA_ONLY`) and count as unverified. Countries without an FCDO section (and territories the FCDO
-//   does not cover) use Wikipedia only. Where no source gives a number the row is empty and `NO_NUMBER` says why;
-//   the card then shows no emergency row. A kind can hold several numbers.
+//   governments) lists them under the same kind and the FCDO has no entry for that kind: those kind:number pairs are
+//   `WIKIPEDIA_ONLY`, count as unverified, and the card marks exactly those numbers (per number, `isUnconfirmedNumber`)
+//   with a muted 'not confirmed' note, listing confirmed numbers of the same row first. Places the FCDO has no page
+//   for (UK, Crown dependencies, US territories, Aland, Greenland) take an official government page instead when one
+//   could be fetched: `OFFICIAL_EMERGENCY` holds its URL and the quoted sentence, the row's `source` names it and
+//   its numbers are not marked. Where no source gives a number the row is empty and `NO_NUMBER` says why; the card
+//   then shows 'No central emergency number published' instead of numbers. A kind can hold several numbers.
 // - driving side: Wikipedia "Left- and right-hand traffic" (worldwide distribution by country) and, for Norfolk
 //   Island, Cocos, Christmas Island, Tokelau, Svalbard and the French Southern Territories, the infobox of the
 //   Wikipedia article of the territory.
@@ -64,10 +67,9 @@ const UNCHECKED_AS_OF = '2026-12-01'
 const SOURCE = 'IEC World Plugs 2020, FCDO emergency services, ISO 4217 (SIX 2026-09-17), travel guides'
 
 // Fields of a row that no published source covered (kept from the earlier table), per country code.
-const UNVERIFIED: Record<string, string> = {
+export const UNVERIFIED: Record<string, string> = {
   AQ: 'plugs, voltage, driving side, currency',
-  AS: 'emergency (Wikipedia only)',
-  AX: 'plugs, voltage, driving side, emergency (Wikipedia only)',
+  AX: 'plugs, voltage, driving side',
   BE: 'emergency (Wikipedia only)',
   CA: 'driving side',
   CX: 'emergency (Wikipedia only)',
@@ -76,20 +78,15 @@ const UNVERIFIED: Record<string, string> = {
   ET: 'emergency (Wikipedia only)',
   FJ: 'emergency (Wikipedia only)',
   FO: 'emergency (Wikipedia only)',
-  GB: 'emergency (Wikipedia only)',
-  GG: 'emergency (Wikipedia only)',
   GH: 'emergency (Wikipedia only)',
-  GL: 'emergency (Wikipedia only)',
   GQ: 'emergency (Wikipedia only)',
   GR: 'emergency (Wikipedia only)',
   GS: 'plugs, voltage, currency, emergency (Wikipedia only)',
-  GU: 'emergency (Wikipedia only)',
   HR: 'emergency (Wikipedia only)',
   HU: 'emergency (Wikipedia only)',
   IM: 'emergency (Wikipedia only)',
   IN: 'emergency (Wikipedia only)',
   IO: 'plugs, voltage',
-  JE: 'emergency (Wikipedia only)',
   LR: 'emergency (Wikipedia only), voltage',
   LS: 'emergency (Wikipedia only)',
   LY: 'emergency (Wikipedia only)',
@@ -111,35 +108,27 @@ const UNVERIFIED: Record<string, string> = {
   TK: 'emergency (Wikipedia only)',
   UM: 'plugs, voltage',
   VA: 'emergency (Wikipedia only)',
-  VI: 'emergency (Wikipedia only)',
   WS: 'emergency (Wikipedia only)',
   XK: 'driving side, currency',
   ZW: 'emergency (Wikipedia only)',
 }
 
 // Emergency numbers of a row that only the Wikipedia list gives (kind:number, `_` stands for a space).
-const WIKIPEDIA_ONLY: Record<string, string> = {
-  AS: 'g:911',
-  AX: 'g:112',
+export const WIKIPEDIA_ONLY: Record<string, string> = {
   BE: 'p:101',
   CX: 'g:000',
   CZ: 'p:158 a:155 f:150',
   ET: 'f:939',
   FJ: 'p:917',
   FO: 'g:112',
-  GB: 'g:999',
-  GG: 'g:999',
   GH: 'a:193',
-  GL: 'g:112',
   GQ: 'f:115',
   GR: 'p:100 a:166 f:199',
   GS: 'g:999',
-  GU: 'g:911',
   HR: 'p:192 a:194 f:193',
   HU: 'p:107 a:104 f:105',
   IM: 'g:999',
   IN: 'p:100 f:101',
-  JE: 'g:999',
   LR: 'g:911',
   LS: 'p:123 a:121 f:122',
   LY: 'p:1515 a:193',
@@ -156,13 +145,25 @@ const WIKIPEDIA_ONLY: Record<string, string> = {
   SY: 'p:112 a:110 f:113',
   TK: 'p:+690_2116 a:+690_2112',
   VA: 'g:112',
-  VI: 'g:911',
   WS: 'p:995 a:996 f:994',
   ZW: 'p:995 a:994 f:993',
 }
 
+// Emergency numbers of a row confirmed by an official government page, fetched 2026-12-20 (quoted sentence in the
+// note). These rows left `WIKIPEDIA_ONLY`; the FCDO has no travel advice page of its own for them.
+export const OFFICIAL_EMERGENCY: Record<string, string> = {
+  AS: 'https://www.dhs.gov/see-something-say-something/reporting/american-samoa ("If there is an emergency, call 911.")',
+  AX: 'https://www.kokar.ax/noednummer-och-alarmsignaler?lang=en ("General emergency number 112 will also work.")',
+  GB: 'https://www.gov.uk/guidance/get-urgent-help-and-report-a-crime-homes-for-ukraine ("call: 999", "112 is also a common emergency telephone number")',
+  GG: 'https://www.gov.gg/article/120203/Emergencies ("dial 999 or 112 for any of the emergency services")',
+  GL: 'https://travel.gc.ca/assistance/embassies-consulates/greenland ("Dial 112 for emergency assistance.")',
+  GU: 'https://www.dhs.gov/see-something-say-something/reporting/guam ("If there is an emergency, call 911.")',
+  JE: 'https://www.gov.je/LifeEvents/MovingToJersey/WhenYouArrive/pages/contactemergencyservices.aspx ("you should dial 999 or 112")',
+  VI: 'https://www.dhs.gov/see-something-say-something/reporting/usvi ("If there is an emergency, call 911.")',
+}
+
 // Why a row has no emergency number.
-const NO_NUMBER: Record<string, string> = {
+export const NO_NUMBER: Record<string, string> = {
   AQ: 'no published number for Antarctica',
   CC: 'no published number found',
   GM: 'FCDO: no emergency number, only individual stations',
@@ -309,7 +310,7 @@ const SPECS: Record<string, Spec> = {
   GD: ['G', 230, 'p:911 a:434 a:724 a:774 f:911', 'L', 'XCD', 't'],
   GE: ['CF', 220, 'g:112', 'R', 'GEL', 's'],
   GF: ['CE', 230, 'g:112 p:17 a:15 f:18', 'R', 'EUR', 'r'],
-  GG: ['G', 230, 'g:999', 'L', 'GBP', 't'],
+  GG: ['G', 230, 'g:999 g:112', 'L', 'GBP', 't'],
   GH: ['DG', 230, 'g:999 g:112 p:192 a:193', 'R', 'GHS', 's'],
   GI: ['CG', 240, 'g:999', 'R', 'GIP', 'r'],
   GL: ['CEFK', 230, 'g:112', 'R', 'DKK', 'n'],
@@ -338,7 +339,7 @@ const SPECS: Record<string, Spec> = {
   IR: ['CF', 220, 'p:110 a:115 f:125', 'R', 'IRR', 'r'],
   IS: ['CF', 230, 'g:112', 'R', 'ISK', 'n'],
   IT: ['CFL', 230, 'p:112 a:118 f:115', 'R', 'EUR', 'r'],
-  JE: ['G', 230, 'g:999', 'L', 'GBP', 't'],
+  JE: ['G', 230, 'g:999 g:112', 'L', 'GBP', 't'],
   JM: ['AB', 110, 'p:119 a:110 f:110', 'L', 'JMD', 't'],
   JO: ['BCDFGJ', 230, 'g:911', 'R', 'JOD', 's'],
   JP: ['AB', 100, 'p:110 a:119 f:119', 'L', 'JPY', 'n'],
@@ -499,6 +500,7 @@ function sourceNote(code: string): string {
   if (Object.hasOwn(WIKIPEDIA_ONLY, code)) {
     parts.push(`emergency numbers from Wikipedia only (${WIKIPEDIA_ONLY[code].replaceAll('_', ' ')})`)
   }
+  if (Object.hasOwn(OFFICIAL_EMERGENCY, code)) parts.push(`emergency numbers confirmed by ${OFFICIAL_EMERGENCY[code]}`)
   if (Object.hasOwn(NO_NUMBER, code)) parts.push(`no emergency number shown: ${NO_NUMBER[code]}`)
   if (Object.hasOwn(UNVERIFIED, code)) parts.push(`not verified: ${UNVERIFIED[code]}`)
   return parts.join('; ')
@@ -520,6 +522,20 @@ function expand(code: string, [plugs, voltage, emergency, driving, currency, tip
 export const COUNTRY_BASICS: Readonly<Record<string, CountryBasics>> = Object.freeze(
   Object.fromEntries(Object.entries(SPECS).map(([code, spec]) => [code, expand(code, spec)])),
 )
+
+/** True when this number of the row comes from the Wikipedia list only (no official source confirmed it). */
+export function isUnconfirmedNumber(code: string | null | undefined, e: EmergencyNumber): boolean {
+  if (!code) return false
+  const key = code.trim().toUpperCase()
+  if (!Object.hasOwn(WIKIPEDIA_ONLY, key)) return false
+  return WIKIPEDIA_ONLY[key]
+    .split(' ')
+    .filter(Boolean)
+    .some((entry) => {
+      const [kind, raw] = entry.split(':')
+      return EMERGENCY_KINDS[kind] === e.kind && raw.replaceAll('_', '') === e.number
+    })
+}
 
 /** The basics row of an ISO alpha-2 country, or null for unknown, empty and 'ZZ' codes. */
 export function countryBasics(code: string | null | undefined): CountryBasics | null {

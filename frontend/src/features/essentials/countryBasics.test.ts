@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { COUNTRY_BASICS, countryBasics } from './countryBasics'
+import { COUNTRY_BASICS, NO_NUMBER, OFFICIAL_EMERGENCY, UNVERIFIED, WIKIPEDIA_ONLY, countryBasics, isUnconfirmedNumber } from './countryBasics'
 
 // Vitest runs from frontend/.
 const zoneSource = readFileSync(resolve(process.cwd(), '../backend/src/rumbo/integrations/zone_countries.py'), 'utf8')
@@ -144,5 +144,71 @@ describe('verified corrections (rumbo-11y.266)', () => {
     expect(countryBasics('AR')?.plugs).toEqual(['I'])
     expect(countryBasics('BE')?.plugs).toEqual(['C', 'E'])
     expect(countryBasics('IL')?.plugs).toEqual(['H'])
+  })
+})
+
+describe('explanation tables', () => {
+  const rows = Object.entries(COUNTRY_BASICS)
+
+  it('lists every Wikipedia-only kind:number in its row and in UNVERIFIED', () => {
+    for (const [code, entries] of Object.entries(WIKIPEDIA_ONLY)) {
+      expect(UNVERIFIED, code).toHaveProperty(code)
+      for (const entry of entries.split(' ')) {
+        const [kind, raw] = entry.split(':')
+        const number = raw.replaceAll('_', '')
+        expect(
+          COUNTRY_BASICS[code].emergency.some((e) => e.number === number && e.kind.startsWith(kind === 'g' ? 'general' : kind === 'p' ? 'police' : kind === 'a' ? 'ambulance' : 'fire')),
+          `${code} ${entry}`,
+        ).toBe(true)
+      }
+    }
+  })
+
+  it('has NO_NUMBER keys exactly for the rows without a number', () => {
+    const empty = rows.filter(([, r]) => r.emergency.length === 0).map(([c]) => c).sort()
+    expect(Object.keys(NO_NUMBER).sort()).toEqual(empty)
+  })
+
+  it('uses the earlier as_of exactly for UNVERIFIED rows', () => {
+    for (const [code, row] of rows) {
+      expect(row.as_of === '2026-12-01', code).toBe(Object.hasOwn(UNVERIFIED, code))
+    }
+  })
+
+  it('marks exactly the Wikipedia-only numbers of each row, also in mixed rows', () => {
+    const be = COUNTRY_BASICS.BE.emergency
+    expect(be.find((e) => e.number === '112')).toBeDefined()
+    expect(be.filter((e) => isUnconfirmedNumber('BE', e)).map((e) => `${e.kind}:${e.number}`)).toEqual(['police:101'])
+    for (const [code, row] of rows) {
+      const listed = (WIKIPEDIA_ONLY[code] ?? '').split(' ').filter(Boolean).length
+      expect(row.emergency.filter((e) => isUnconfirmedNumber(code, e)).length, code).toBe(listed)
+    }
+    expect(COUNTRY_BASICS.CX.emergency.every((e) => isUnconfirmedNumber('CX', e))).toBe(true)
+    expect(COUNTRY_BASICS.TH.emergency.some((e) => isUnconfirmedNumber('TH', e))).toBe(false)
+  })
+
+  it("says 'Wikipedia only' in UNVERIFIED exactly for the WIKIPEDIA_ONLY rows", () => {
+    const mentions = Object.entries(UNVERIFIED).filter(([, v]) => v.includes('Wikipedia only')).map(([c]) => c).sort()
+    expect(mentions).toEqual(Object.keys(WIKIPEDIA_ONLY).sort())
+  })
+
+  it('pins officially confirmed rows as unmarked, with the official page in the source note', () => {
+    for (const code of ['GB', 'GG', 'JE', 'AS', 'AX', 'GL', 'GU', 'VI']) {
+      const row = COUNTRY_BASICS[code]
+      expect(row.emergency.some((e) => isUnconfirmedNumber(code, e)), code).toBe(false)
+      expect(Object.hasOwn(WIKIPEDIA_ONLY, code), code).toBe(false)
+      expect(row.source, code).toContain(OFFICIAL_EMERGENCY[code])
+      expect(row.as_of === '2026-12-01', code).toBe(Object.hasOwn(UNVERIFIED, code))
+    }
+    expect(COUNTRY_BASICS.GB.emergency).toEqual([{ kind: 'general', number: '999' }])
+    expect(COUNTRY_BASICS.AS.emergency).toEqual([{ kind: 'general', number: '911' }])
+  })
+
+  it('keeps official rows out of WIKIPEDIA_ONLY and only for rows with numbers and an https page', () => {
+    for (const [code, note] of Object.entries(OFFICIAL_EMERGENCY)) {
+      expect(WIKIPEDIA_ONLY, code).not.toHaveProperty(code)
+      expect(COUNTRY_BASICS[code].emergency.length, code).toBeGreaterThan(0)
+      expect(note, code).toMatch(/^https:\/\//)
+    }
   })
 })

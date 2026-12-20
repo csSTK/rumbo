@@ -3,6 +3,8 @@ import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
+// Cold dev-server module loads (lazy page chunks) can take longer than the 5 s expect default when workers share the CPU.
+const LOAD = 60_000
 const NOW = '2026-11-09T10:00:00Z'
 
 const trip = {
@@ -56,15 +58,16 @@ async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0][
 test('the itinerary shows a price tier per stay and cheap-transport links on the transfer', async ({ page, api }) => {
   await setup(page, api)
   await page.goto(`/trips/${TRIP_ID}`)
+  test.setTimeout(120_000)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   for (const name of ['Lisbon', 'A Coruña']) {
     const stay = sheet.getByRole('group', { name: `Stay ${name}` })
-    await expect(stay.getByRole('img', { name: 'Price level: 3 of 4' })).toHaveText('€€€')
+    await expect(stay.getByRole('img', { name: 'Price level: 3 of 4' })).toHaveText('€€€', { timeout: LOAD })
   }
 
   const transfer = sheet.getByRole('group', { name: 'Transfer from Lisbon to A Coruña' })
   const links = transfer.getByRole('group', { name: 'Cheap transport from Lisbon to A Coruña' })
-  await expect(links).toBeVisible()
+  await expect(links).toBeVisible({ timeout: LOAD })
   const href = (name: RegExp) => links.getByRole('link', { name }).getAttribute('href')
   // Names are percent-encoded: encodeURIComponent in the path, URLSearchParams (space as +) in the queries.
   expect(await href(/^Rome2rio/)).toBe('https://www.rome2rio.com/map/Lisbon/A%20Coru%C3%B1a')
@@ -82,12 +85,13 @@ test('the itinerary shows a price tier per stay and cheap-transport links on the
 })
 
 test('Essentials shows a card per trip country, the attribution, and works offline', async ({ page, api, context }) => {
+  test.setTimeout(120_000)
   await setup(page, api)
   await page.goto(`/trips/${TRIP_ID}`)
   const openEssentials = async () => {
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click({ timeout: LOAD })
     await page.getByRole('menuitem', { name: 'Essentials' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Essentials' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Essentials' })).toBeVisible({ timeout: LOAD })
   }
   await openEssentials()
 
@@ -121,4 +125,83 @@ test('Essentials shows a card per trip country, the attribution, and works offli
   await openEssentials()
   await expect(page.getByRole('article')).toHaveCount(2)
   await expect(page.getByText(/Price levels: World Bank/)).toBeVisible()
+})
+
+const ME = { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', theme: 'system' }
+
+test('every card row fits at 360 and 320 px in all four languages: numbers stay whole, other rows stay beside their label', async ({
+  page,
+  api,
+}) => {
+  test.setTimeout(240_000) // seven page loads
+  await page.clock.setFixedTime(NOW)
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  const stays: [string, string, string, number][] = [
+    ['p-mon', 'Monrovia', 'LR', -10.8],
+    ['p-dil', 'Dili', 'TL', 125.57],
+    ['p-bra', 'Brazzaville', 'CG', 15.28],
+    ['p-yao', 'Yaounde', 'CM', 11.5],
+  ]
+  stays.forEach(([id, name, country, lon], i) => {
+    server.addPlace(id, name, lon, 1)
+    const place = server.places.find((p) => p.id === id)
+    if (place) Object.assign(place, { country_code: country })
+    server.addStay(`S${i}`, TRIP_ID, i, id, 1)
+    server.addDay(`d${i}`, TRIP_ID, i, `S${i}`)
+  })
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+
+  // 320 px is the narrowest phone: there even the longest number cannot sit beside its label.
+  for (const [locale, width] of [['en', 360], ['de', 360], ['es', 360], ['fr', 360], ['de', 320], ['es', 320], ['fr', 320]] as const) {
+    await page.setViewportSize({ width, height: 740 })
+    api.mock('GET', '/api/auth/me', { body: { ...ME, locale } })
+    await page.goto(`/trips/${TRIP_ID}/essentials`)
+    const cards = page.getByRole('article')
+    await expect(cards, locale).toHaveCount(4, { timeout: LOAD })
+    const fits = await cards.evaluateAll((els) =>
+      els.map((card) => {
+        const box = card.getBoundingClientRect()
+        return {
+          overflow: card.scrollWidth > card.clientWidth,
+          links: [...card.querySelectorAll('a[href^="tel:"]')].map((a) => {
+            // The text itself (not the link box, which has a touch height): one line box means it did not break.
+            const range = document.createRange()
+            range.selectNodeContents(a)
+            const lines = new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size
+            const r = a.getBoundingClientRect()
+            return { inside: r.left >= box.left && r.right <= box.right, lines }
+          }),
+          advice: [...card.querySelectorAll('.essentials-card__advice')].map((a) => {
+            const r = a.getBoundingClientRect()
+            return r.left >= box.left && r.right <= box.right
+          }),
+          rows: [...card.querySelectorAll('.essentials-card__row:not(.essentials-card__row--emergency)')].map((row) => {
+            const dt = row.querySelector('dt')?.getBoundingClientRect()
+            const dd = row.querySelector('dd')
+            const q = dd?.getBoundingClientRect()
+            return {
+              beside: !!dt && !!q && q.top < dt.bottom,
+              right: !!dd && getComputedStyle(dd).textAlign === 'right',
+              inside: !!q && q.right <= box.right,
+            }
+          }),
+        }
+      }),
+    )
+    for (const card of fits) {
+      expect(card.overflow, locale).toBe(false)
+      expect(card.links.length, locale).toBeGreaterThan(0)
+      for (const link of card.links) {
+        expect(link.inside, locale).toBe(true)
+        expect(link.lines, locale).toBe(1)
+      }
+      expect(card.advice.length, locale).toBeGreaterThan(0)
+      for (const inside of card.advice) expect(inside, `${locale} advice link inside the card`).toBe(true)
+      for (const row of card.rows) expect(row, locale).toEqual({ beside: true, right: true, inside: true })
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), locale).toBe(true)
+  }
 })
