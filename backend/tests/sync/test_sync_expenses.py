@@ -334,3 +334,43 @@ async def test_update_moving_onto_a_booking_with_a_live_expense_is_rejected(  # 
         "results"
     ][0]
     assert ok["status"] == "applied" and ok["row"]["booking_id"] == booking, ok
+
+
+async def test_coded_409_from_a_create_handler_keeps_its_code(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.common.errors import CodedHTTPException
+
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+
+    async def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise CodedHTTPException(409, "some_future_code", "Refused for a coded reason")
+
+    monkeypatch.setattr("rumbo.sync.tables.budget.create_expense", refuse)
+    e = _id()
+    res = (await push(a, expense_change(e, t, uid))).json()["results"][0]
+    assert res["status"] == "rejected", res
+    assert res["code"] == "some_future_code", res
+    assert res["message"] == "Refused for a coded reason", res
+
+
+async def test_coded_409_with_a_concurrent_create_of_the_same_id_is_judged_as_existing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.budget import service as budget_service
+    from rumbo.common.errors import CodedHTTPException
+
+    a, _, t, uid = await _two_user_trip(make_actor, db_session)
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    original = budget_service.create_expense
+
+    async def lose_race(*args, **kwargs):  # type: ignore[no-untyped-def]
+        await original(*args, **kwargs)  # the "other request" wins and commits the id
+        raise CodedHTTPException(409, "some_future_code", "late")
+
+    monkeypatch.setattr("rumbo.sync.tables.budget.create_expense", lose_race)
+    e = _id()
+    res = (await push(a, expense_change(e, t, uid))).json()["results"][0]
+    # The same user's identical create: a no-op retry, not the handler's code.
+    assert res["status"] == "applied", res

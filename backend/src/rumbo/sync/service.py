@@ -332,6 +332,14 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
                 ctx.user = current_user
                 row = await _find(ctx, table, change.id)
                 if row is None:
+                    if (
+                        isinstance(error, CodedHTTPException)
+                        and error.code != "id_taken"
+                        and await db.get(table.model, change.id) is None
+                    ):
+                        # Not an id race: nothing holds the id, the handler refused for its
+                        # own reason. Keep its code and status.
+                        raise error from None
                     raise _id_taken(table) from None
             else:
                 return _result(table, await _load(db, table, change.id), "applied")
