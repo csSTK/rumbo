@@ -42,6 +42,8 @@
   "visitedHint": "Incluye los lugares y países de este viaje en tu mapa y estadísticas de Dónde he estado. Solo tú ves este ajuste.",
   "visitedOffline": "Para cambiarlo hace falta conexión.",
   "visitedFailed": "No se pudo guardar este ajuste. Inténtalo de nuevo.",
+  "visitedLoadFailed": "No se pudo cargar este ajuste.",
+  "visitedRetry": "Reintentar",
   "invitations": {
     "title": "Invitaciones",
     "invitedBy": "{{name}} te ha invitado como {{role}}",

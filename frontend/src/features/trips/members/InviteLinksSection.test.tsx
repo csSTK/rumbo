@@ -71,6 +71,8 @@ async function setup(
         { user_id: "u2", email: "bob@example.com", display_name: "Bob", role: "editor" },
       ]));
     if (key === `GET ${base}/invites`) return Promise.resolve(Response.json([]));
+    if (key === `GET ${base}/members/me`)
+      return Promise.resolve(Response.json({ role: "owner", count_in_visited: true }));
     if (key === `GET ${base}/invite-links`) return Promise.resolve(Response.json(state.links));
     if (key === `POST ${base}/invite-links`)
       return Promise.resolve(Response.json(

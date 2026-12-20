@@ -34,6 +34,8 @@
   "visitedHint": "Nimmt die Orte und Länder dieser Reise in deine Karte und Statistik „Wo ich war“ auf. Nur du siehst diese Einstellung.",
   "visitedOffline": "Zum Ändern brauchst du eine Verbindung.",
   "visitedFailed": "Die Einstellung konnte nicht gespeichert werden. Versuch es noch einmal.",
+  "visitedLoadFailed": "Die Einstellung konnte nicht geladen werden.",
+  "visitedRetry": "Noch einmal versuchen",
   "invitations": {
     "title": "Einladungen",
     "invitedBy": "{{name}} hat dich als {{role}} eingeladen",

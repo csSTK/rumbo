@@ -34,6 +34,8 @@
   "visitedHint": "Includes this trip's places and countries in your Where I've been map and stats. Only you see this setting.",
   "visitedOffline": "Needs a connection to change.",
   "visitedFailed": "Could not save this setting. Try again.",
+  "visitedLoadFailed": "Could not load this setting.",
+  "visitedRetry": "Try again",
   "invitations": {
     "title": "Invitations",
     "invitedBy": "{{name}} invited you as {{role}}",

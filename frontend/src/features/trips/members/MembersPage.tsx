@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { meQuery } from "../../auth/api";
 import { displayName, memberName } from "./memberName";
@@ -40,6 +40,24 @@ function VisitedSwitch({ tripId }: { tripId: string }) {
   const online = useOnlineStatus();
   const queryClient = useQueryClient();
   const mine = useQuery(myMembershipQuery(tripId));
+  const switchRef = useRef<HTMLInputElement>(null);
+  const retried = useRef(false);
+  // A retry resets the query to pending, so the block stays up while it runs.
+  const [retrying, setRetrying] = useState(false);
+  const loadFailed = !mine.data && (mine.isError || retrying);
+  // The retry button unmounts on success; hand its focus to the switch.
+  // Only when focus was on the button or lost to the page: never away from something else.
+  useEffect(() => {
+    if (mine.isFetching) return;
+    setRetrying(false);
+    if (!retried.current) return;
+    retried.current = false;
+    const active = document.activeElement;
+    if (mine.data && (!active || active === document.body)) switchRef.current?.focus();
+  }, [mine.data, mine.isFetching]);
+  useEffect(() => {
+    if (!online) retried.current = false;
+  }, [online]);
   const save = useMutation({
     mutationFn: (value: boolean) => setCountInVisited(tripId, value),
     onSuccess: (data) => {
@@ -64,6 +82,7 @@ function VisitedSwitch({ tripId }: { tripId: string }) {
           </span>
         </span>
         <input
+          ref={switchRef}
           type="checkbox"
           role="switch"
           className="members__switch"
@@ -78,6 +97,32 @@ function VisitedSwitch({ tripId }: { tripId: string }) {
         />
       </label>
       {!online && <p className="members__hint">{t("visitedOffline")}</p>}
+      {online && loadFailed && (
+        <div className="members__loaderror">
+          {retrying ? (
+            <p aria-hidden="true" className="members__notice members__notice--pending">
+              {t("visitedLoadFailed")}
+            </p>
+          ) : (
+            <p key={mine.errorUpdatedAt} role="alert" className="members__notice">
+              {t("visitedLoadFailed")}
+            </p>
+          )}
+          <button
+            type="button"
+            className="members__button"
+            aria-busy={mine.isFetching}
+            onClick={() => {
+              if (mine.isFetching) return;
+              retried.current = true;
+              setRetrying(true);
+              void mine.refetch();
+            }}
+          >
+            {t("visitedRetry")}
+          </button>
+        </div>
+      )}
       {save.isError && (
         <p role="alert" className="members__notice">
           {t("visitedFailed")}

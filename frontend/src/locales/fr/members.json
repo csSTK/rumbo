@@ -42,6 +42,8 @@
   "visitedHint": "Inclut les lieux et les pays de ce voyage dans ta carte et tes statistiques Où j’ai voyagé. Ce réglage n’est visible que par toi.",
   "visitedOffline": "Connexion requise pour modifier.",
   "visitedFailed": "Impossible d’enregistrer ce réglage. Réessaie.",
+  "visitedLoadFailed": "Impossible de charger ce réglage.",
+  "visitedRetry": "Réessayer",
   "invitations": {
     "title": "Invitations",
     "invitedBy": "{{name}} t’a invité comme {{role}}",

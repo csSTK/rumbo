@@ -132,10 +132,13 @@ async function confirmDialog(
   await user.click(within(dialog).getByRole("button", { name: label }));
 }
 
+let lastClient: QueryClient;
+
 function renderMembers() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  lastClient = client;
   const router = createAppRouter(
     client,
     createMemoryHistory({ initialEntries: [`/trips/${TRIP_ID}/members`] }),
@@ -494,6 +497,104 @@ describe("Where I've been switch", () => {
     await user.click(toggle);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it("shows a load error with a retry that refetches and enables the switch", async () => {
+    let fail = true;
+    let gets = 0;
+    await stubApi("owner", {
+      [`GET ${ME_URL}`]: () => {
+        gets += 1;
+        return fail
+          ? Response.json({ error: { code: "server_error", message: "Boom" } }, { status: 500 })
+          : Response.json({ role: "owner", count_in_visited: true });
+      },
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    const alert = await screen.findByText("Could not load this setting.");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(toggle).toBeDisabled();
+    fail = false;
+    const before = gets;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(gets).toBeGreaterThan(before));
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(screen.queryByText("Could not load this setting.")).not.toBeInTheDocument();
+    await waitFor(() => expect(toggle).toHaveFocus());
+  });
+
+  it("keeps the retry button focusable while busy and ignores a second click", async () => {
+    let gets = 0;
+    let release: () => void = () => {};
+    await stubApi("owner", {
+      [`GET ${ME_URL}`]: () => {
+        gets += 1;
+        return Response.json({ error: { code: "server_error", message: "Boom" } }, { status: 500 });
+      },
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    const original = globalThis.fetch;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url === ME_URL && (init?.method ?? "GET") === "GET"
+        ? gate.then(() => original(url, init))
+        : original(url, init),
+    );
+    const before = gets;
+    retry.focus();
+    await user.click(retry);
+    await waitFor(() => expect(retry).toHaveAttribute("aria-busy", "true"));
+    expect(retry).not.toBeDisabled();
+    expect(retry).toHaveFocus();
+    await user.click(retry);
+    release();
+    await waitFor(() => expect(gets).toBe(before + 1));
+  });
+
+  it("shows no error when a background refetch fails while the setting is loaded", async () => {
+    let fail = false;
+    await stubApi("owner", {
+      [`GET ${ME_URL}`]: () =>
+        fail
+          ? Response.json({ error: { code: "server_error", message: "Boom" } }, { status: 500 })
+          : Response.json({ role: "owner", count_in_visited: true }),
+    });
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fail = true;
+    await lastClient.refetchQueries({ queryKey: ["trips", TRIP_ID, "members", "me"] });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("Could not load this setting.")).not.toBeInTheDocument();
+    expect(toggle).toBeEnabled();
+  });
+
+  it("announces a second failure with a new alert and does not steal focus on a later background success", async () => {
+    let fail = true;
+    await stubApi("owner", {
+      [`GET ${ME_URL}`]: () =>
+        fail
+          ? Response.json({ error: { code: "server_error", message: "Boom" } }, { status: 500 })
+          : Response.json({ role: "owner", count_in_visited: true }),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    const first = await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    const email = screen.getByLabelText("Email");
+    email.focus();
+    fail = false;
+    await lastClient.refetchQueries({ queryKey: ["trips", TRIP_ID, "members", "me"] });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(email).toHaveFocus();
   });
 
   it("is disabled offline with a needs-a-connection hint", async () => {
