@@ -38,6 +38,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth.models import Session, User
+from rumbo.common.auth import session_validity_conditions
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import get_settings
 from rumbo.integrations.push import get_native_senders
@@ -126,10 +127,7 @@ async def _claim(maker: async_sessionmaker[AsyncSession], now: datetime) -> _Cla
             )
         # Only devices whose session is still valid by the rule of common/auth.current_session
         # (not expired, within the absolute session age), judged at the job's `now`.
-        valid = (
-            Session.expires_at > now,
-            Session.created_at > now - timedelta(days=get_settings().session_max_days),
-        )
+        valid = session_validity_conditions(get_settings(), now)
         subs = (
             await session.scalars(
                 select(PushSubscription)

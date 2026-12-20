@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import Session, User
@@ -77,6 +77,15 @@ def clear_session_cookies(response: Response, settings: Settings) -> None:
     )
 
 
+def session_validity_conditions(
+    settings: Settings, now: datetime
+) -> tuple[ColumnElement[bool], ...]:
+    """WHERE conditions of a still-valid session at `now`: not expired and younger than the
+    absolute maximum age. The one rule behind `current_session` and the push delivery job."""
+    max_age = timedelta(days=settings.session_max_days)
+    return (Session.expires_at > now, Session.created_at > now - max_age)
+
+
 def _unauthorized() -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
 
@@ -96,8 +105,7 @@ async def current_session(
     session = await db.scalar(
         select(Session).where(
             Session.session_hash == hash_token(token),
-            Session.expires_at > now,
-            Session.created_at > now - max_age,
+            *session_validity_conditions(settings, now),
         )
     )
     if session is None:
