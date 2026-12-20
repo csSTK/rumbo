@@ -10,6 +10,7 @@
     "moveLater": "Reculer le jour",
     "delete": "Supprimer le jour",
     "deleteTitle": "Supprimer le jour {{n}} ?",
+    "deleteTitled": "Supprimer « {{name}} » ?",
     "deleteStops_one": "{{count}} étape sera aussi supprimée.",
     "deleteStops_many": "{{count}} étapes seront aussi supprimées.",
     "deleteStops_other": "{{count}} étapes seront aussi supprimées.",

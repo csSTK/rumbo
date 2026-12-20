@@ -75,6 +75,20 @@ describe("day title in the day view", () => {
     await vi.waitFor(async () => expect((await db.outbox.get("days:d1"))?.data).toMatchObject({ title: "Arrive in Porto!" }));
   });
 
+  it("names a titled day by its title in the delete dialog", async () => {
+    await setup("owner");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete day" }));
+    expect(await screen.findByRole("alertdialog", { name: "Delete “Arrive in Porto”?" })).toBeInTheDocument();
+  });
+
+  it("names an untitled day Day N in the delete dialog", async () => {
+    await setup("owner", "d2");
+    await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete day" }));
+    expect(await screen.findByRole("alertdialog", { name: "Delete Day 2?" })).toBeInTheDocument();
+  });
+
   it("gives viewers no rename control", async () => {
     await setup("viewer");
     expect(await screen.findByRole("heading", { name: "Arrive in Porto" })).toBeInTheDocument();

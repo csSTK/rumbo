@@ -33,6 +33,7 @@ import { markSplitSynced, readSplitHold, type SplitHoldState } from "./splitDriv
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
+import { dayName } from "./dayName";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
 import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
@@ -432,7 +433,7 @@ export function DaySheet({
             day={selected}
             index={selectedIndex}
             dayCount={days.length}
-            dayLabel={t("sheet.day", { n: selectedIndex + 1 })}
+            dayLabel={dayName(t, selected.title, selectedIndex + 1)}
             role={role}
             canEdit={canEdit}
             transportRows={dayRows}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatters } from "../../../shared/i18n";
 import type { Day } from "../api";
+import { dayName } from "../day/dayName";
 import { useIssueText } from "../day/issueText";
 import { WarningIcon } from "../day/icons";
 import { dayOfMonth, type DayMeta } from "./dayMeta";
@@ -31,9 +32,9 @@ export function DayRow({ day, number, date, meta, noStay, open, scrollRequest, o
   const { formatWeekday } = useFormatters();
   const issueText = useIssueText();
   const metaId = useId();
+  const title = day.title?.trim() || null;
   const ideasId = useId();
   const row = useRef<HTMLLIElement>(null);
-  const title = day.title?.trim() || null;
   const tile = date ? { weekday: formatWeekday(date), day: dayOfMonth(date) } : null;
   const warning = meta.warning;
 
@@ -75,7 +76,7 @@ export function DayRow({ day, number, date, meta, noStay, open, scrollRequest, o
           )}
         </span>
         <span className="day-row__text">
-          <span className="day-row__title">{title ?? t("sheet.day", { n: number })}</span>
+          <span className="day-row__title">{dayName(t, day.title, number)}</span>
           <span id={metaId} className={warning ? "day-row__meta day-row__meta--warning" : "day-row__meta"}>
             {warning ? (
               <>

@@ -10,6 +10,7 @@
     "moveLater": "Retrasar día",
     "delete": "Eliminar día",
     "deleteTitle": "¿Eliminar el día {{n}}?",
+    "deleteTitled": "¿Eliminar “{{name}}”?",
     "deleteStops_one": "Su {{count}} parada también se eliminará.",
     "deleteStops_many": "Sus {{count}} paradas también se eliminarán.",
     "deleteStops_other": "Sus {{count}} paradas también se eliminarán.",

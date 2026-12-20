@@ -10,6 +10,7 @@
     "moveLater": "Move day later",
     "delete": "Delete day",
     "deleteTitle": "Delete Day {{n}}?",
+    "deleteTitled": "Delete “{{name}}”?",
     "deleteStops_one": "Its {{count}} stop will be removed too.",
     "deleteStops_other": "Its {{count}} stops will be removed too.",
     "deleteNoStops": "This day has no stops.",

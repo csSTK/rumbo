@@ -10,6 +10,7 @@
     "moveLater": "Tag nach hinten schieben",
     "delete": "Tag löschen",
     "deleteTitle": "Tag {{n}} löschen?",
+    "deleteTitled": "„{{name}}“ löschen?",
     "deleteStops_one": "{{count}} Stopp wird mit entfernt.",
     "deleteStops_other": "{{count}} Stopps werden mit entfernt.",
     "deleteNoStops": "Dieser Tag hat keine Stopps.",

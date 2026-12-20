@@ -37,6 +37,7 @@
 
 .sheet__title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-title-size);
   font-weight: var(--text-title-weight);
   line-height: var(--text-title-leading);

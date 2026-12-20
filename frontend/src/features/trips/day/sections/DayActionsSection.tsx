@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Day } from "../../api";
 import { ConfirmDialog } from "../../ConfirmDialog";
+import { dayName } from "../dayName";
 import { TrashIcon } from "../icons";
 
 interface Props {
@@ -39,7 +40,7 @@ export function DayActionsSection({ day, index, dayCount, onMove, onRemove }: Pr
       </div>
       {confirmDelete && (
         <ConfirmDialog
-          title={t("sheet.deleteTitle", { n: index + 1 })}
+          title={day.title ? t("sheet.deleteTitled", { name: dayName(t, day.title, index + 1) }) : t("sheet.deleteTitle", { n: index + 1 })}
           message={
             day.stops.length > 0 ? t("sheet.deleteStops", { count: day.stops.length }) : t("sheet.deleteNoStops")
           }
