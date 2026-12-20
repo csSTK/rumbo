@@ -6,6 +6,7 @@ import { db as appDb, type OutboxEntry, type RumboDb, type SyncedRow } from './d
 import { useFormatters } from '../i18n'
 import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
+import { isHeldDeletion } from './outbox'
 import type { SyncEngine } from './sync'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
@@ -304,7 +305,7 @@ export function SyncConflictWarning({
             <p className="sync-warning__text">
               {confirming === entry.key
                 ? t('discardConfirm', { label: tableLabel(entry.table, t) })
-                : t('held', { label: tableLabel(entry.table, t) })}
+                : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label: tableLabel(entry.table, t) })}
             </p>
             <div className="sync-warning__actions">
               {confirming === entry.key ? (

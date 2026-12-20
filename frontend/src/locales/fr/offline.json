@@ -21,6 +21,7 @@
   "keepTheirs": "Garder la leur",
   "keepMine": "Garder la mienne",
   "held": "Une modification de {{label}} n’a pas pu être synchronisée et est en attente. Modifie-la à nouveau pour réessayer.",
+  "heldDeletion": "La suppression de {{label}} n’a pas été envoyée, car une modification précédente a été refusée. « Abandonner la modification » rétablit l’élément.",
   "notSaved": "Une modification de {{label}} n’a pas été enregistrée ({{code}}).",
   "bookingExpenseExists": "Cette réservation a déjà une dépense, ta nouvelle dépense n’a donc pas été enregistrée. La dépense existante est conservée.",
   "discardChange": "Abandonner la modification",

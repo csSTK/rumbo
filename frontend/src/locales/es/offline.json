@@ -21,6 +21,7 @@
   "keepTheirs": "Conservar el suyo",
   "keepMine": "Conservar el mío",
   "held": "Un cambio de {{label}} no se pudo sincronizar y está en espera. Edítalo de nuevo para reintentarlo.",
+  "heldDeletion": "La eliminación de {{label}} no se envió porque se rechazó un cambio anterior. Con «Descartar cambio» el elemento vuelve.",
   "notSaved": "Un cambio de {{label}} no se guardó ({{code}}).",
   "bookingExpenseExists": "Esta reserva ya tiene un gasto, así que el nuevo no se guardó. Se mantiene el gasto existente.",
   "discardChange": "Descartar cambio",

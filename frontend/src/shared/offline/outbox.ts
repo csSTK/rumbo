@@ -16,6 +16,10 @@ export function nextSeq(): number {
   return lastSeq
 }
 
+/** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
+export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
+  !!entry.quarantined && !!entry.after?.length && (entry.deleted || deleting)
+
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
 function withoutFailures(entry: OutboxEntry): OutboxEntry {
@@ -54,7 +58,7 @@ export async function enqueueChange(
     // behind a predecessor that was refused (`after`) stays held, an unrelated edit must not tombstone rows
     // the refused step was meant to move first; only the user's explicit discard clears it. A held field update
     // is the user's own decision to push again; its `after` keeps only the predecessors still queued.
-    const heldDelete = !!existing?.quarantined && !!existing.after?.length && (existing.deleted || deleted)
+    const heldDelete = !!existing && isHeldDeletion(existing, deleted)
     const stillWaiting = existing?.after ? (await db.outbox.bulkGet(existing.after)).flatMap((e, i) => (e ? [existing.after![i]] : [])) : []
     const entry: OutboxEntry = existing
       ? {

@@ -20,6 +20,7 @@
   "keepTheirs": "Keep theirs",
   "keepMine": "Keep mine",
   "held": "A {{label}} change could not be synced and is on hold. Edit it again to retry.",
+  "heldDeletion": "A {{label}} deletion wasn't sent because an earlier change was refused. Discard change brings the item back.",
   "notSaved": "A {{label}} change was not saved ({{code}}).",
   "bookingExpenseExists": "This booking already has an expense, so your new one wasn't saved. The existing expense is kept.",
   "discardChange": "Discard change",

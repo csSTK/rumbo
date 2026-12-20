@@ -67,6 +67,17 @@ describe('SyncConflictWarning quarantine', () => {
     await db.delete()
   })
 
+  it('says a held deletion was not sent because an earlier change was refused and that discarding restores it', async () => {
+    const db = new RumboDb('warn-held-delete')
+    await db.outbox.put({ ...quarantined, deleted: true, after: ['places:p1'] })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/wasn.t sent because an earlier change was refused/i)
+    expect(alert).toHaveTextContent(/discard.*(brings|restores).*back/i)
+    expect(alert).not.toHaveTextContent(/edit it again/i)
+    await db.delete()
+  })
+
   it('dismiss hides it for this session', async () => {
     const db = new RumboDb('warn-quarantine-dismiss')
     await db.outbox.put(quarantined)
