@@ -9,7 +9,8 @@ const clearServerUrl = vi.hoisted(() => vi.fn(async () => void order.push('clear
 const wipe = vi.hoisted(() => vi.fn(async () => void order.push('wipe')))
 
 vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl }))
-vi.mock('../../shared/native/pushNotifications', () => ({ signOutNativePush: async () => undefined }))
+const dropNativePushLocal = vi.hoisted(() => vi.fn(async () => void order.push('drop')))
+vi.mock('../../shared/native/pushNotifications', () => ({ dropNativePushLocal }))
 vi.mock('../../shared/offline/wipe', () => ({ wipeLocalData: wipe }))
 vi.mock('../../shared/offline/instance', () => ({ syncEngine: { syncNow: async () => undefined } }))
 
@@ -29,6 +30,7 @@ beforeEach(() => {
   order.length = 0
   clearServerUrl.mockClear()
   wipe.mockClear()
+  dropNativePushLocal.mockClear()
 })
 afterEach(() => {
   delete win.Capacitor
@@ -64,7 +66,7 @@ describe('ServerCard', () => {
     expect(clearServerUrl).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out and change' }))
     await waitFor(() => expect(clearServerUrl).toHaveBeenCalledTimes(1))
-    expect(order).toEqual(['fetch /api/auth/logout', 'wipe', 'clear'])
+    expect(order).toEqual(['fetch /api/auth/logout', 'drop', 'wipe', 'clear'])
   })
 
   it('keeps the server when the user cancels', async () => {
@@ -104,5 +106,6 @@ describe('ServerCard', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out and change' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not change the server')
     expect(clearServerUrl).not.toHaveBeenCalled()
+    expect(dropNativePushLocal).not.toHaveBeenCalled()
   })
 })

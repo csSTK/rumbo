@@ -16,8 +16,8 @@ export const TOKEN_KEY = 'rumbo.push.token'
 /** How long to wait for the OS to hand out a token. */
 export const TOKEN_TIMEOUT_MS = 15_000
 
-/** Longest sign-out waits for the token DELETE: an offline or hanging request must not hold up the logout. */
-export const SIGN_OUT_TIMEOUT_MS = 3000
+/** Longest the local clean-up after sign-out waits for the OS plugin: a plugin that never answers must not hold up the sign-out. */
+export const LOCAL_CLEAR_TIMEOUT_MS = 3000
 
 export type NativePermission = 'granted' | 'denied' | 'prompt'
 
@@ -91,11 +91,18 @@ export async function enableNativePush(platform: NativePlatform): Promise<'enabl
   return 'enabled'
 }
 
+/**
+ * Removes the flag and the token first, each on its own (one failing removal must not stop the other), then
+ * unregisters with the OS as best effort. The order matters: an unregister that never answers must not leave the flag
+ * on, or the next user of this device would be registered by resumeNativePush. Nothing after the unregister touches
+ * the keys, so a late finish cannot wipe the state of a user who signed in and switched push on meanwhile. Limit: an
+ * unregister that completes late can still drop an OS registration that user made in between; the next launch's
+ * resumeNativePush registers again while their switch is on.
+ */
 async function clearLocal(): Promise<void> {
   const [push, prefs] = await Promise.all([plugin(), preferences()])
+  await Promise.allSettled([prefs.remove({ key: ENABLED_KEY }), prefs.remove({ key: TOKEN_KEY })])
   await push.unregister().catch(() => undefined)
-  await prefs.remove({ key: TOKEN_KEY }).catch(() => undefined)
-  await prefs.remove({ key: ENABLED_KEY }).catch(() => undefined)
 }
 
 /** Turns notifications off: deletes the token on the server first (throws when that fails, the switch stays on), then clears it here. */
@@ -121,28 +128,14 @@ export async function resumeNativePush(platform: NativePlatform): Promise<void> 
 }
 
 /**
- * Sign-out: best-effort DELETE of this device's token while the session still exists, then clears the plugin and
- * the flag. The server-side session cascade is the guarantee, so failures are ignored.
+ * Local clean-up once the session has ended (sign-out, 401): the server row is bound to the session and removed by
+ * its cascade, so no request is made. Clears the flag and the token, then unregisters with the OS; waits at most
+ * LOCAL_CLEAR_TIMEOUT_MS for all of it.
  */
-export async function signOutNativePush(): Promise<void> {
-  if (!isNative()) return
-  try {
-    const prefs = await preferences()
-    const { value: token } = await prefs.get({ key: TOKEN_KEY })
-    if (token) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, SIGN_OUT_TIMEOUT_MS)))
-      await Promise.race([removeNativeSubscription(token).then(() => undefined, () => undefined), limit])
-      clearTimeout(timer)
-    }
-    await clearLocal()
-  } catch {
-    // nothing to clean up when the plugin is unavailable
-  }
-}
-
-/** The session is already gone (401): unregisters with the OS and clears the flag, with no request to the server. */
 export async function dropNativePushLocal(): Promise<void> {
   if (!isNative()) return
-  await clearLocal().catch(() => undefined)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, LOCAL_CLEAR_TIMEOUT_MS)))
+  await Promise.race([clearLocal().catch(() => undefined), limit])
+  clearTimeout(timer)
 }

@@ -7,9 +7,9 @@ import { syncEngine } from '../../shared/offline/instance'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { wipeLocalData } from '../../shared/offline/wipe'
 import { isNative } from '../../shared/native/platform'
-import { signOutNativePush } from '../../shared/native/pushNotifications'
 import { clearServerUrl } from '../../shared/native/serverUrl'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
+import { dropNativePushLocal } from '../../shared/native/pushNotifications'
 import { logout } from '../auth/api'
 import { clearCodePending } from '../auth/confirmToken'
 import '../auth/sign-out.css'
@@ -33,11 +33,13 @@ function ServerCardBody() {
   const dialogRef = useRef<HTMLDivElement>(null)
   const change = useMutation({
     mutationFn: async () => {
-      await signOutNativePush() // best effort, while the session can still authorize the DELETE
       // A 401 means the session is already gone: that is a sign-out too.
       await logout().catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 401)) throw error
       })
+      // The session cascade removed the server row. Clear this device's flag and OS registration and wait for it (bounded):
+      // clearServerUrl restarts the WebView, which could cut it off and leave push switched on for the next server.
+      await dropNativePushLocal()
       await wipeLocalData()
       client.clear()
       clearCodePending()

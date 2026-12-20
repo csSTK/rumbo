@@ -155,29 +155,36 @@ describe('resumeNativePush', () => {
   })
 })
 
-describe('sign-out and session loss', () => {
-  it('sign-out deletes the token, unregisters and clears the flag even when the DELETE fails', async () => {
+describe('session loss and sign-out', () => {
+  it('a plugin call that never settles does not hold up the local clean-up', async () => {
     await mod.enableNativePush('android')
-    removeNativeSubscription.mockRejectedValue(new Error('offline'))
-    await mod.signOutNativePush()
-    expect(removeNativeSubscription).toHaveBeenCalledWith('tok-1')
-    expect(unregister).toHaveBeenCalled()
-    expect(prefsStore.size).toBe(0)
-  })
-
-  it('sign-out stops waiting for a DELETE that never answers', async () => {
-    await mod.enableNativePush('android')
-    removeNativeSubscription.mockReturnValue(new Promise(() => undefined))
+    unregister.mockReturnValue(new Promise(() => undefined))
     vi.useFakeTimers()
     try {
-      const done = mod.signOutNativePush()
-      await vi.advanceTimersByTimeAsync(mod.SIGN_OUT_TIMEOUT_MS)
-      await done
+      const done = mod.dropNativePushLocal()
+      await vi.advanceTimersByTimeAsync(mod.LOCAL_CLEAR_TIMEOUT_MS)
+      await expect(done).resolves.toBeUndefined()
+      // Both keys are gone although unregister never answered, so the next user of this device is not registered.
+      expect(prefsStore.size).toBe(0)
+      checkPermissions.mockResolvedValue({ receive: 'granted' })
+      register.mockClear()
+      await mod.resumeNativePush('android')
+      expect(register).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
+      unregister.mockResolvedValue(undefined)
     }
-    expect(unregister).toHaveBeenCalled()
-    expect(prefsStore.size).toBe(0)
+  })
+
+  it('one failing key removal does not stop the other', async () => {
+    await mod.enableNativePush('android')
+    const prefs = (await import('@capacitor/preferences')).Preferences
+    const remove = vi.spyOn(prefs, 'remove').mockImplementationOnce(async () => {
+      throw new Error('boom')
+    })
+    await mod.dropNativePushLocal()
+    expect(remove).toHaveBeenCalledTimes(2)
+    remove.mockRestore()
   })
 
   it('a lost session unregisters and clears the flag without any request', async () => {
@@ -191,7 +198,6 @@ describe('sign-out and session loss', () => {
 
   it('both are no-ops in the browser', async () => {
     native = false
-    await mod.signOutNativePush()
     await mod.dropNativePushLocal()
     expect(unregister).not.toHaveBeenCalled()
   })

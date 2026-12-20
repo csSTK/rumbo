@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
-import { signOutNativePush } from '../../shared/native/pushNotifications'
+import { dropNativePushLocal } from '../../shared/native/pushNotifications'
 import { syncEngine } from '../../shared/offline/instance'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { logout } from './api'
@@ -22,11 +22,13 @@ export function SignOutButton({ onSignedOut }: { onSignedOut: () => void }) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const signOut = useMutation({
     // A 401 means the session is already gone: that is a sign-out too.
+    // The server row of this device's push token is bound to the login session, so ending the session removes it
+    // (cascade). Nothing is deleted before logout: a failed logout keeps the user signed in with push still on.
     mutationFn: async () => {
-      await signOutNativePush() // best effort, while the session can still authorize the DELETE
-      return logout().catch((error: unknown) => {
+      await logout().catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 401)) throw error
       })
+      await dropNativePushLocal() // session gone: unregister with the OS and clear the switch flag, no request
     },
     onSuccess: () => {
       client.clear()
