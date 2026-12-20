@@ -511,6 +511,52 @@ describe('OfflineMapControl', () => {
     expect(screen.queryByRole('button', { name: 'Update offline map' })).not.toBeInTheDocument()
   })
 
+  describe('tile template change', () => {
+    const NEW = 'https://tiles.example/v2/{z}/{x}/{y}.pbf'
+    function useTemplate(template: string) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [template], maxzoom: 14 }))
+          await gate
+          return new Response(new Uint8Array(1024))
+        }),
+      )
+    }
+
+    it('shows the outdated text and Update, not Resume, for a complete map after the template changed', async () => {
+      const user = userEvent.setup()
+      const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+      await screen.findByText(/Available offline/, {}, { timeout: LOCAL_WRITE_TIMEOUT })
+      first.unmount()
+      useTemplate(NEW)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      expect(await screen.findByText(/Offline map outdated/i, {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Resume download' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Update offline map' }))
+      expect(await screen.findByText(/Available offline/, {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+      expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument()
+    })
+
+    it('keeps Resume download for an interrupted download, even when the template also changed', async () => {
+      gate = new Promise<void>((r) => (releaseTiles = r))
+      const user = userEvent.setup()
+      const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+      await screen.findByRole('button', { name: 'Resume download' }, { timeout: LOCAL_WRITE_TIMEOUT })
+      first.unmount()
+      useTemplate(NEW)
+      render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+      expect(await screen.findByRole('button', { name: 'Resume download' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeEnabled()
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.queryByText(/outdated/i)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Update offline map' })).not.toBeInTheDocument()
+      releaseTiles()
+    })
+  })
+
   it('shows an outdated hint and an Update button after stops change, and updating clears it', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)

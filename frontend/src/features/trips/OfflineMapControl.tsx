@@ -92,6 +92,8 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   const outdated =
     inputsReady && info?.complete === true && info.fingerprint !== undefined && info.fingerprint !== corridorFingerprint(plan)
 
+  // A complete map that only the tile template made incomplete reads like an outdated corridor.
+  const templateOutdated = info?.complete === false && info.templateChanged === true
   useEffect(() => () => abort.current?.abort(), [])
   // A map downloaded before tickets were kept: mark the trip so its tickets are stored too.
   const complete = info?.complete === true
@@ -217,7 +219,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           <span className="offline-map__figure">{formatBytes(plan.estimatedBytes)}</span>
         </p>
       )}
-      {ready && outdated && !downloading && (
+      {((ready && outdated) || templateOutdated) && !downloading && (
         <p className="offline-map__outdated" role="status">
           {t('offline.outdated')}
         </p>
@@ -252,12 +254,12 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       )}
       {hint && <p className="offline-map__hint">{hint}</p>}
       <div className="offline-map__actions">
-        {!ready && !removing && (
+        {!ready && !removing && !(templateOutdated && !downloading) && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {info && !info.complete && !downloading ? t('offline.resume') : t('offline.make')}
           </button>
         )}
-        {ready && outdated && !downloading && !removing && (
+        {((ready && outdated) || templateOutdated) && !downloading && !removing && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {t('offline.update')}
           </button>

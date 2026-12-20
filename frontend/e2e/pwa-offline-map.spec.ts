@@ -245,7 +245,7 @@ test('a TileJSON answer in flight does not recreate the entry after the offline 
   expect(await cachedTiles(page)).toBe(0)
 })
 
-test('a corridor downloaded under an old tile template offers Resume after the template changes and then renders offline from the new tile path', async ({
+test('a corridor downloaded under an old tile template shows outdated with Update after the template changes and then renders offline from the new tile path', async ({
   page,
   context,
   api,
@@ -265,11 +265,13 @@ test('a corridor downloaded under an old tile template offers Resume after the t
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
   await page.getByRole('button', { name: 'More' }).click()
-  const resume = page.getByRole('button', { name: 'Resume download' })
+  const resume = page.getByRole('button', { name: 'Update offline map' })
   await expect(resume).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Offline map outdated/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume download' })).toHaveCount(0)
   await expect(page.getByText(/Available offline/)).toHaveCount(0)
 
-  // Resume fetches the corridor under the new tile URLs.
+  // Update fetches the corridor under the new tile URLs.
   host.requests.length = 0
   await resume.click()
   await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 30_000 })

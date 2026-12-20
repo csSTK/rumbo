@@ -23,6 +23,12 @@ export interface TripTiles {
   fingerprint?: string
   /** Tile URL template the URLs were built from; absent on older records (unknown). */
   template?: string
+  /**
+   * Set when a complete map became incomplete only because the tile template changed (nothing was
+   * interrupted): the UI says "outdated" and offers an update instead of a resume. A new download
+   * rewrites the record and clears it.
+   */
+  templateChanged?: true
   updatedAt: number
 }
 
@@ -319,6 +325,7 @@ export async function verifyTripTiles(
     sizes,
     bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
     complete: trip.complete && !missing && !templateChanged,
+    ...(templateChanged && trip.complete ? { templateChanged: true as const } : {}),
     updatedAt: Date.now(),
   }
   // Write only if the entry is still the one we checked and no wipe happened since: a concurrent
