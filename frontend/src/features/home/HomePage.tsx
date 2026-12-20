@@ -25,15 +25,21 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
   const groups = trips ? groupTrips(trips, today ?? localIsoDate(new Date())) : null
   const name = displayName?.trim()
 
+  // One button, placed by layout: inline in the headline column on desktop; on phones it is fixed at
+  // the bottom of the screen, so it comes last in the DOM and the tab order follows what is seen.
+  const planButton = (
+    <button type="button" className="home__plan" onClick={onPlanTrip}>
+      {t('plan')}
+    </button>
+  )
+
   return (
     <section className="home" data-layout={desktop ? 'desktop' : 'phone'}>
       <div className="home__lead">
         <p className="home__greeting">{name ? t('greeting', { name }) : t('greetingAnonymous')}</p>
         <h1 className="home__title">{t('title')}</h1>
         <p className="home__subline">{t('subline')}</p>
-        <button type="button" className="home__plan" onClick={onPlanTrip}>
-          {t('plan')}
-        </button>
+        {desktop && planButton}
         <Link to="/templates" className="home__templates">
           {t('myTemplates')}
         </Link>
@@ -98,6 +104,8 @@ export function HomePage({ trips, displayName, onPlanTrip, today }: HomePageProp
           )}
         </section>
       )}
+
+      {!desktop && planButton}
     </section>
   )
 }
