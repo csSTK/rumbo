@@ -428,8 +428,11 @@ describe("trip origin in the itinerary", () => {
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
     }
     expect(within(links).getByRole("link", { name: /Rome2rio/ })).toHaveAttribute("href", "https://www.rome2rio.com/map/Lisbon/Porto");
-    expect(within(links).getByRole("link", { name: /Omio/ }).getAttribute("href")).toContain("departure_date=2026-12-03");
-    expect(within(links).getByRole("link", { name: /FlixBus/ }).getAttribute("href")).toContain("rideDate=03.12.2026");
+    // The trip (start date) loads in its own query after the stays, so the links first render without the date.
+    await waitFor(() => {
+      expect(within(links).getByRole("link", { name: /Omio/ }).getAttribute("href")).toContain("departure_date=2026-12-03");
+      expect(within(links).getByRole("link", { name: /FlixBus/ }).getAttribute("href")).toContain("rideDate=03.12.2026");
+    });
   });
 
   it("keeps the cheap transport links when a transport is booked on the transfer", async () => {
