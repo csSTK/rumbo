@@ -155,6 +155,25 @@ describe('copying items from another trip', () => {
     expect(await readCopySources(db, TRIP)).toEqual([{ id: OTHER, title: 'Alps', count: 2 }])
   })
 
+  // The local store holds only the trips I am a member of, so 'every trip I'm a member of' is 'every live trip with items'.
+  it('offers my trips as owner, editor and viewer, but not the current or a deleted trip', async () => {
+    for (const [id, role] of [['owned', 'owner'], ['edited', 'editor'], ['viewed', 'viewer']] as const) {
+      await db.trips.put({ id, version: 1, deleted_at: null, title: id[0].toUpperCase() + id.slice(1) })
+      await db.memberships.put({ trip_id: id, role })
+      await put(id, `${id}-1`, 0)
+    }
+    await db.trips.put({ id: 'gone', version: 1, deleted_at: '2026-11-01T00:00:00Z', title: 'Gone' })
+    await db.memberships.put({ trip_id: 'gone', role: 'owner' })
+    await put('gone', 'gone-1', 0)
+    await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+    await put(TRIP, 'own', 0)
+    expect(await readCopySources(db, TRIP)).toEqual([
+      { id: 'edited', title: 'Edited', count: 1 },
+      { id: 'owned', title: 'Owned', count: 1 },
+      { id: 'viewed', title: 'Viewed', count: 1 },
+    ])
+  })
+
   it('copies title, category and quantity as unchecked, unassigned items appended in order', async () => {
     await put(TRIP, 'own', 0, { title: 'Own' })
     await put(OTHER, 'a', 0, { title: 'Tent', category: 'Gear', quantity: 2, checked_at: 'x', checked_by_user_id: 'u1', assignee_user_id: 'u2' })
