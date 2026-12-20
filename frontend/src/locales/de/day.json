@@ -199,9 +199,9 @@
       "named": "per {{kind}} {{number}}",
       "plain": "per {{kind}}"
     },
-    "closed": "{{name}} hat am {{date}} um {{time}} Uhr geschlossen.",
+    "closed": "{{name}} hat am {{date}} um {{time}} geschlossen.",
     "closed_holiday": "{{name}} hat am {{date}} geschlossen ({{holiday}}).",
-    "closes_during_visit": "{{name}} schließt um {{closes}} Uhr, bevor dein Besuch endet (Ankunft {{time}} Uhr).",
+    "closes_during_visit": "{{name}} schließt um {{closes}}, bevor dein Besuch endet (Ankunft {{time}}).",
     "closed_all_day": "{{name}} hat am {{date}} ganztägig geschlossen.",
     "closed_all_day_holiday": "{{name}} hat am {{date}} ganztägig geschlossen ({{holiday}}).",
     "no_overnight": "Tag {{day}} hat keine Übernachtung.",
