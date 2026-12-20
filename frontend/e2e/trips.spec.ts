@@ -121,8 +121,12 @@ test.describe('phone trip header', () => {
     await page.getByRole('navigation', { name: 'Trip' }).getByRole('button', { name: 'Map' }).click()
     const sheet = page.getByRole('region', { name: 'Day plan' })
     await expect(sheet).toHaveAttribute('data-snap', 'peek')
-    const [h, s] = await Promise.all([header.boundingBox(), sheet.boundingBox()])
-    const mapArea = s!.y - (h!.y + h!.height)
-    expect(mapArea).toBeGreaterThan(300)
+    // data-snap flips at once while the sheet springs down from half to peek: measure where it comes to rest.
+    await expect
+      .poll(async () => {
+        const [h, s] = await Promise.all([header.boundingBox(), sheet.boundingBox()])
+        return s!.y - (h!.y + h!.height)
+      })
+      .toBeGreaterThan(300)
   })
 })
