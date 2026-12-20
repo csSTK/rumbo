@@ -11,7 +11,7 @@ import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
 import { dayDate, dayLines, dayPoints } from './storyData'
 import './story.css'
-import './story-print.css'
+import printCss from './story-print.css?inline'
 
 /** A day's text counts as long past this many characters (each stop counts as `STOP_WEIGHT` of them). */
 const LONG_TEXT = 600
@@ -151,9 +151,24 @@ function DaySection({ tripId, day, number, date, stay, legs }: { tripId: string;
   )
 }
 
+/**
+ * The print rules (A4 @page, hidden app chrome) are a global stylesheet, so they exist only while the story is
+ * open: a style element added on mount and removed on unmount keeps every other page on the browser defaults.
+ */
+function useStoryPrintRules() {
+  useLayoutEffect(() => {
+    const style = document.createElement('style')
+    style.dataset.storyPrint = ''
+    style.textContent = printCss
+    document.head.appendChild(style)
+    return () => style.remove()
+  }, [])
+}
+
 /** The trip as a printable photobook: cover (title, dates, hero photo, overview map), then pages per day with something to show. */
 export function StoryPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('journal')
+  useStoryPrintRules()
   const trip = useTrip(tripId)
   const days = useDays(tripId)
   const stays = useStays(tripId)
