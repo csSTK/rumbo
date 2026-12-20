@@ -21,6 +21,7 @@ from rumbo.integrations.llm.types import (
     LlmStream,
     LlmTruncatedError,
     LlmWebSearchUnsupportedError,
+    Usage,
 )
 
 _IMAGE_REJECTION_WORDS = ("image", "vision", "multimodal", "multi-modal")
@@ -137,20 +138,24 @@ def finalize_response(response: LlmResponse, request: LlmRequest) -> LlmResponse
     if schema is None:
         return response
     if response.stop_reason == "refusal":
-        raise LlmRefusalError("The model refused the request.")
+        raise LlmRefusalError("The model refused the request.", usage=response.usage)
     if response.stop_reason == "max_tokens":
-        raise LlmTruncatedError("The output hit max_tokens before it was complete.")
+        raise LlmTruncatedError(
+            "The output hit max_tokens before it was complete.", usage=response.usage
+        )
     if response.tool_calls:
         return response  # mid tool loop: no final JSON yet
-    return response.model_copy(update={"parsed": _validate(schema, response.text)})
+    return response.model_copy(update={"parsed": _validate(schema, response.text, response.usage)})
 
 
-def _validate(schema: type[BaseModel], text: str) -> BaseModel:
+def _validate(schema: type[BaseModel], text: str, usage: Usage | None = None) -> BaseModel:
     try:
         return schema.model_validate_json(text)
     except ValidationError:
         # Never include the input: it is model output and may echo user data.
-        raise LlmOutputError("The model output did not match the expected schema.") from None
+        raise LlmOutputError(
+            "The model output did not match the expected schema.", usage=usage
+        ) from None
 
 
 class _RedactRequestOptions(logging.Filter):

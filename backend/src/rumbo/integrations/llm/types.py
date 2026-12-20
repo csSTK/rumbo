@@ -174,7 +174,15 @@ LlmStream = AsyncIterator[StreamEvent]
 
 
 class LlmError(Exception):
-    """Base error. Messages never contain the API key or prompt contents."""
+    """Base error. Messages never contain the API key or prompt contents.
+
+    ``usage`` is set only on errors raised after the provider answered (refusal, truncation,
+    invalid output): the token and search counts it billed, nothing else of the response.
+    """
+
+    def __init__(self, *args: object, usage: Usage | None = None) -> None:
+        super().__init__(*args)
+        self.usage = usage
 
 
 class LlmAuthError(LlmError):

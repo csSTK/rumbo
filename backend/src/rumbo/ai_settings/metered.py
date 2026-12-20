@@ -26,14 +26,21 @@ from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import (
     Completed,
     LlmAuthError,
+    LlmError,
+    LlmOutputError,
+    LlmRefusalError,
     LlmRequest,
     LlmResponse,
     LlmStream,
+    LlmTruncatedError,
     StreamEvent,
     Usage,
 )
 
 logger = logging.getLogger(__name__)
+
+# Errors raised after the provider answered and billed the call.
+_ANSWERED_ERRORS = (LlmRefusalError, LlmTruncatedError, LlmOutputError)
 
 
 class MeteredClient(LlmClient):
@@ -55,6 +62,19 @@ class MeteredClient(LlmClient):
             web_searches=self.usage.web_searches + usage.web_searches,
         )
 
+    def _on_error(self, exc: LlmError, request: LlmRequest) -> None:
+        """Count what a failed call still billed: only errors raised after the provider answered
+        (refusal, truncation, invalid output) carry usage; without a count a web-search request
+        is assumed to have used its whole search budget. Rejected requests and connection or
+        rate-limit errors never ran, so they add nothing."""
+        if isinstance(exc, LlmAuthError):
+            self.auth_failed = True
+        elif isinstance(exc, _ANSWERED_ERRORS):
+            if exc.usage is not None:
+                self._add(exc.usage)
+            elif request.web_search:
+                self._add(Usage(web_searches=request.web_search_max_uses or 1))
+
     @property
     def supports_web_search(self) -> bool:
         return self._inner.supports_web_search
@@ -63,8 +83,8 @@ class MeteredClient(LlmClient):
         self.calls += 1
         try:
             response = await self._inner.complete(request)
-        except LlmAuthError:
-            self.auth_failed = True
+        except LlmError as exc:
+            self._on_error(exc, request)
             raise
         self._add(response.usage)
         return response
@@ -74,13 +94,16 @@ class MeteredClient(LlmClient):
 
     async def _stream(self, request: LlmRequest) -> AsyncIterator[StreamEvent]:
         self.calls += 1
+        completed = False
         try:
             async for event in self._inner.stream(request):
                 if isinstance(event, Completed):
+                    completed = True
                     self._add(event.response.usage)
                 yield event
-        except LlmAuthError:
-            self.auth_failed = True
+        except LlmError as exc:
+            if not completed:  # a Completed event already carried this call's usage
+                self._on_error(exc, request)
             raise
 
     async def check_connection(self) -> None:

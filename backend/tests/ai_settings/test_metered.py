@@ -11,7 +11,18 @@ from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
 from rumbo.auth.models import User
 from rumbo.config import Settings
 from rumbo.integrations.llm.base import LlmClient
-from rumbo.integrations.llm.types import LlmAuthError, LlmRequest, LlmResponse, Usage
+from rumbo.integrations.llm.types import (
+    LlmAuthError,
+    LlmConnectionError,
+    LlmOutputError,
+    LlmRateLimitError,
+    LlmRefusalError,
+    LlmRequest,
+    LlmRequestError,
+    LlmResponse,
+    LlmTruncatedError,
+    Usage,
+)
 from tests.ai_settings.conftest import KEY, put
 
 
@@ -174,3 +185,120 @@ async def test_web_searches_are_stored_in_usage_and_support_is_forwarded(  # typ
         await c.complete(REQ)
     row = (await db_session.scalars(select(AiUsage))).one()
     assert row.web_searches == 4
+
+
+class FailingSearchClient(SearchClient):
+    """Search client whose complete()/stream() raises ``error`` once per call."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def complete(self, request: LlmRequest) -> LlmResponse:
+        raise self.error
+
+    def stream(self, request):  # type: ignore[no-untyped-def]
+        return self._stream()
+
+    async def _stream(self):  # type: ignore[no-untyped-def]
+        raise self.error
+        yield  # pragma: no cover
+
+
+SEARCH_REQ = LlmRequest(system="s", messages=[], web_search=True, web_search_max_uses=3)
+
+
+@pytest.mark.parametrize("via_stream", [False, True])
+@pytest.mark.parametrize("error_cls", [LlmRefusalError, LlmTruncatedError, LlmOutputError])
+async def test_failed_web_search_call_records_the_provider_count_from_the_error(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings, error_cls, via_stream
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    error = error_cls("x", usage=Usage(input_tokens=7, output_tokens=5, web_searches=2))
+    async with metered_client(
+        db_session,
+        Access(uid, FailingSearchClient(error)),
+        "chat",
+        settings,  # type: ignore[arg-type]
+    ) as c:
+        with pytest.raises(error_cls):
+            if via_stream:
+                async for _ in c.stream(SEARCH_REQ):
+                    pass
+            else:
+                await c.complete(SEARCH_REQ)
+    row = (await db_session.scalars(select(AiUsage))).one()
+    assert (row.web_searches, row.input_tokens, row.output_tokens) == (2, 7, 5)
+
+
+@pytest.mark.parametrize("via_stream", [False, True])
+async def test_failed_web_search_call_without_a_count_records_max_uses(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings, via_stream
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    async with metered_client(
+        db_session,
+        Access(uid, FailingSearchClient(LlmTruncatedError("x"))),
+        "chat",
+        settings,  # type: ignore[arg-type]
+    ) as c:
+        with pytest.raises(LlmTruncatedError):
+            if via_stream:
+                async for _ in c.stream(SEARCH_REQ):
+                    pass
+            else:
+                await c.complete(SEARCH_REQ)
+    assert (await db_session.scalars(select(AiUsage))).one().web_searches == 3
+
+
+@pytest.mark.parametrize(
+    "error", [LlmRequestError("rejected"), LlmConnectionError("down"), LlmRateLimitError("429")]
+)
+async def test_web_search_call_failing_before_the_provider_ran_records_none(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings, error
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    async with metered_client(
+        db_session,
+        Access(uid, FailingSearchClient(error)),
+        "chat",
+        settings,  # type: ignore[arg-type]
+    ) as c:
+        with pytest.raises(type(error)):
+            await c.complete(SEARCH_REQ)
+    assert (await db_session.scalars(select(AiUsage))).one().web_searches == 0
+
+
+async def test_failed_call_without_web_search_records_no_searches(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    async with metered_client(
+        db_session,
+        Access(uid, FailingSearchClient(LlmTruncatedError("x"))),
+        "chat",
+        settings,  # type: ignore[arg-type]
+    ) as c:
+        with pytest.raises(LlmTruncatedError):
+            await c.complete(REQ)
+    assert (await db_session.scalars(select(AiUsage))).one().web_searches == 0
+
+
+async def test_failed_attempt_and_its_retry_are_each_counted_once(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+
+    class Flaky(SearchClient):
+        n = 0
+
+        async def complete(self, request: LlmRequest) -> LlmResponse:
+            self.n += 1
+            if self.n == 1:
+                raise LlmOutputError("x", usage=Usage(web_searches=1))
+            return await super().complete(request)
+
+    async with metered_client(db_session, Access(uid, Flaky()), "chat", settings) as c:  # type: ignore[arg-type]
+        with pytest.raises(LlmOutputError):
+            await c.complete(SEARCH_REQ)
+        await c.complete(SEARCH_REQ)
+    assert (await db_session.scalars(select(AiUsage))).one().web_searches == 3
