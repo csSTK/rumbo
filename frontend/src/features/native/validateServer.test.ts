@@ -120,4 +120,19 @@ describe('validateServer', () => {
     expect(await validateServer('anna.trips.example.com')).toMatchObject({ ok: true })
     expect(await validateServer('trips.example.com')).toEqual({ ok: false, error: 'domain_not_allowed' })
   })
+
+  it.each(['eviltrips.example.com', 'trips.example.com', 'anna.trips.example.com.evil.net'])(
+    'on iOS rejects %s against a *.trips.example.com entry, before any request',
+    async (host) => {
+      info.value = { platform: 'ios', debuggable: false, allowedDomains: ['*.trips.example.com'] }
+      expect(await validateServer(host)).toEqual({ ok: false, error: 'domain_not_allowed' })
+      expect(get).not.toHaveBeenCalled()
+    },
+  )
+
+  it('on iOS matches the allowed list case-insensitively', async () => {
+    info.value = { platform: 'ios', debuggable: false, allowedDomains: ['trips.example.com', '*.trips.example.com'] }
+    expect(await validateServer('RUMBO.Trips.Example.com')).toMatchObject({ ok: true })
+    expect(await validateServer('TRIPS.Example.com')).toMatchObject({ ok: true })
+  })
 })
