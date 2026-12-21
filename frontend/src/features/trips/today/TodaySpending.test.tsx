@@ -158,7 +158,7 @@ describe('TodaySpending', () => {
     const router = createAppRouter(client, createMemoryHistory({ initialEntries: [`/trips/${TRIP}/budget`] }))
     render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
     const group = await screen.findByRole('region', { name: /^Day 1/ })
-    expect(within(group).getByText(/of/).textContent).toBe(todayText)
+    expect((await within(group).findByText(/of/)).textContent).toBe(todayText)
   })
 
   it('marks over budget with the danger chip', async () => {

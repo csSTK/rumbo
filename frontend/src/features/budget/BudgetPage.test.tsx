@@ -124,7 +124,7 @@ describe('budget list', () => {
     expect(await within(day1).findByText(/100.*of.*120/)).toBeInTheDocument()
     const day2 = screen.getByRole('region', { name: /^Day 2/ })
     expect(within(day2).getByText('Night 2 of 3')).toBeInTheDocument()
-    expect(within(day2).getByText(/100.*of.*120/)).toBeInTheDocument()
+    expect(await within(day2).findByText(/100.*of.*120/)).toBeInTheDocument()
   })
 
   it('marks a day over budget', async () => {
@@ -141,7 +141,7 @@ describe('budget list', () => {
     const day1 = await screen.findByRole('region', { name: /^Day 1/ })
     const day2 = await screen.findByRole('region', { name: /^Day 2/ })
     expect(await within(day2).findByText(/42.*of.*120/)).toBeInTheDocument()
-    expect(within(day1).getByText(/42.*of.*60/)).toBeInTheDocument()
+    expect(await within(day1).findByText(/42.*of.*60/)).toBeInTheDocument()
   })
 
   it('does not call a day over budget when its spend fits the budget of all joining members', async () => {
