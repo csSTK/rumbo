@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next'
 import { useFormatters } from '../../../shared/i18n'
 import { BackLink } from '../../../app/RouteLinks'
 import '../settings.css'
+import '../../../shared/ui/switch.css'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { apiErrorText } from '../../../shared/api/errorText'
 import { useOnlineStatus } from '../../../shared/offline/useOnlineStatus'
@@ -156,7 +157,7 @@ function WebSearchSection({ settings }: { settings: AiSettings }) {
         <input
           type="checkbox"
           role="switch"
-          className="settings__switch"
+          className="switch"
           checked={checked}
           disabled={!supported || !online}
           aria-busy={save.isPending}

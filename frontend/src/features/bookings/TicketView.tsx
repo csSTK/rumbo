@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NewTabHint } from '../../shared/ui/NewTabHint'
 import { ApiError } from '../../shared/api/apiFetch'
 import { anyErrorText } from '../../shared/api/errorText'
 import { readAttachment } from '../../shared/offline/attachments'
@@ -100,6 +101,7 @@ export function TicketView({
   return (
     <a className="bookings__button bookings__button--link" href={ticket.url} target="_blank" rel="noopener noreferrer">
       {t('ticketView.open')}
+      <NewTabHint />
     </a>
   )
 }

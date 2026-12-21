@@ -129,6 +129,14 @@ export function TripPage({
   const [openStopId, setOpenStopId] = useState<string | null>(null);
   const [stopRequest, setStopRequest] = useState<{ stopId: string; nonce: number } | null>(null);
   const clearStopRequest = useCallback(() => setStopRequest(null), []);
+  // Where focus lands once the assistant opened a day or stop (the chat sheet unmounts the day sheet meanwhile).
+  const [focusRequest, setFocusRequest] = useState<"day" | "stop" | null>(null);
+  const clearFocusRequest = useCallback(() => setFocusRequest(null), []);
+  // The day it was meant for is gone (or never loads): drop the request so it cannot fire on a later day.
+  const focusDayGone = focusRequest !== null && dayList !== undefined && !dayList.some((d) => d.id === selectedId);
+  useEffect(() => {
+    if (focusDayGone) setFocusRequest(null);
+  }, [focusDayGone]);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(setup);
@@ -397,6 +405,7 @@ export function TripPage({
             setSelectedId(dayId);
             setSheetSnap("half");
             setStopRequest(stopId ? { stopId, nonce: Date.now() } : null);
+            setFocusRequest(stopId ? "stop" : "day");
           }}
         />
       )}
@@ -457,6 +466,8 @@ export function TripPage({
           onSnapChange={setSheetSnap}
           openStopRequest={stopRequest}
           onOpenStopHandled={clearStopRequest}
+          focusRequest={focusRequest}
+          onFocusHandled={clearFocusRequest}
           onOpenStopChange={setOpenStopId}
           onStayInView={setActiveStayId}
           onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}

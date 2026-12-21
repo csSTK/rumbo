@@ -74,9 +74,10 @@ export function OptimiseOrderSheet({ tripId, dayId, stops, start, onApply, onClo
     <Sheet label={t("optimise.title")} onClose={onClose}>
       <h2 className="sheet__title">{t("optimise.title")}</h2>
       {start && <p className="sheet__text">{t("optimise.start", { name: start.name })}</p>}
+      {/* Not while the matrix is loading: the line would say straight line and then flip to travel time. */}
+      {!checking && <p className="sheet__text">{timed ? t("optimise.basisTime") : t("optimise.basisDistance")}</p>}
       {result.changed ? (
         <>
-          <p className="sheet__text">{timed ? t("optimise.basisTime") : t("optimise.basisDistance")}</p>
           <dl className="optimise__totals">
             <div className="optimise__total">
               <dt>{t("optimise.before")}</dt>

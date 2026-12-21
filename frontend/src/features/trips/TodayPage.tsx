@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { NewTabHint } from "../../shared/ui/NewTabHint";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import { type Day, formatDateRange, type Leg, type Stop, type StopEta, scheduleQuery, STOP_KIND_LABEL, type StopKind } from "./api";
 import { useDays, useLegs, useStays, useTrip } from "./hooks";
@@ -108,11 +109,13 @@ function NextLeg({
       {url && (
         <a className="today__button today__button--primary" href={url} target="_blank" rel="noopener noreferrer">
           {t("openMaps")}
+          <NewTabHint />
         </a>
       )}
       {transit && (
         <a className="today__button" href={transit} target="_blank" rel="noopener noreferrer">
           {t("takeTransit")}
+          <NewTabHint />
         </a>
       )}
       {walking && from && <TodayTransit tripId={tripId} from={from} to={stop} now={now} zone={from.place.timezone ?? zone} />}

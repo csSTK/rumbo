@@ -33,7 +33,7 @@ export function TransportStatusBadge({ status, booking, online, now }: Props) {
           {view.kind === 'delayed' && minutes !== null ? (
             <>
               <span aria-hidden="true">{t('status.delayedShort', { minutes })}</span>
-              <span className="transport-status__sr">{t('status.delayedLong', { count: view.minutes })}</span>
+              <span className="visually-hidden">{t('status.delayedLong', { count: view.minutes })}</span>
             </>
           ) : (
             t(`status.kind.${view.kind}`)

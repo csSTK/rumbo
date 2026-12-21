@@ -17,7 +17,7 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
     <ul className="planner__issues">
       {issues.map((issue, i) => (
         <li key={i} className="planner__issue" data-severity={issue.severity}>
-          <span className="planner__sr">{issue.severity === 'error' ? t('proposal.problem') : t('proposal.warning')}</span>
+          <span className="visually-hidden">{issue.severity === 'error' ? t('proposal.problem') : t('proposal.warning')}</span>
           {issueText(issue)}
         </li>
       ))}

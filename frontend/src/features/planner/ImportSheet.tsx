@@ -136,7 +136,7 @@ export function ImportSheet({
             <CloseIcon />
           </button>
         </div>
-        <div role="status" aria-live="polite" className="planner__sr">
+        <div role="status" aria-live="polite" className="visually-hidden">
           {announce}
         </div>
         {form && (

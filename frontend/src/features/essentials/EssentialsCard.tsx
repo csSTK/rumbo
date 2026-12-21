@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NewTabHint } from '../../shared/ui/NewTabHint'
 import { useFormatters } from '../../shared/i18n'
 import { priceTier, tierSymbol } from '../../shared/priceLevel/priceLevel'
 import { adviceUrl } from './adviceLinks'
@@ -104,7 +105,7 @@ export function EssentialsCard({ code }: { code: string }) {
           rel="noopener noreferrer"
         >
           {t('advice')}
-          {' '}<span className="essentials__sr">{t('newTab')}</span>
+          <NewTabHint />
         </a>
       </div>
     </article>

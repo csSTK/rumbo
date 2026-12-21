@@ -356,7 +356,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.trip-page__expand:active {
+.trip-page__expand:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

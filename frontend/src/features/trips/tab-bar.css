@@ -62,7 +62,7 @@
   background: currentcolor;
 }
 
-.tab-bar__tab:active {
+.tab-bar__tab:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

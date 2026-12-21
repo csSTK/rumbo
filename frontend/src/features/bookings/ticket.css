@@ -58,7 +58,7 @@
   align-self: flex-start;
 }
 
-.bookings__button:active:not(:disabled) {
+.bookings__button:active:not(:disabled):not([aria-disabled='true']) {
   transform: scale(var(--press-scale));
 }
 
@@ -72,7 +72,7 @@
     transition: none;
   }
 
-  .bookings__button:active:not(:disabled) {
+  .bookings__button:active:not(:disabled):not([aria-disabled='true']) {
     transform: none;
   }
 }

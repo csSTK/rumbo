@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { NewTabHint } from "../../../shared/ui/NewTabHint";
 import { db } from "../../../shared/offline/db";
 import { useLive } from "../../../shared/offline/useLive";
 import { useBookings } from "../../bookings/hooks";
@@ -38,6 +39,7 @@ function Row({ event, address, checkIn }: { event: LodgingEvent; address: string
       {url ? (
         <a className="today__lodging-link" href={url} target="_blank" rel="noopener noreferrer">
           {body}
+          <NewTabHint />
         </a>
       ) : (
         <div className="today__lodging-link">{body}</div>

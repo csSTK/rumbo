@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useNewTabLabel } from "../../shared/ui/NewTabHint";
 import { safeUrl } from "../hints/api";
 import { type Day, type Leg } from "../trips/api";
 import { legsForDay } from "../trips/day/stats";
@@ -31,6 +32,7 @@ export function TollCard({ days, legs, tolls }: Props) {
 
 function TollSection({ days, legs, tolls, title }: Props & { tolls: TollInfo[]; title: string }) {
   const { t: tr } = useTranslation("tolls");
+  const newTabLabel = useNewTabLabel();
   const info = new Map(tolls.map((t) => [t.country_code, t]));
   const daysByCountry = new Map<string, number[]>();
   days.forEach((d, i) => {
@@ -70,7 +72,7 @@ function TollSection({ days, legs, tolls, title }: Props & { tolls: TollInfo[]; 
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={tr("infoLabel", { name })}
+                  aria-label={newTabLabel(tr("infoLabel", { name }))}
                 >
                   {tr("info")}
                 </a>

@@ -42,9 +42,9 @@
   text-align: center;
 }
 
-.notification-bell:active,
-.notifications__item:active,
-.notifications__action:active {
+.notification-bell:active:not(:disabled),
+.notifications__item:active:not(:disabled),
+.notifications__action:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -175,16 +175,6 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.notifications__sr {
-  position: absolute;
-  width: var(--space-1);
-  height: var(--space-1);
-  margin: calc(-1 * var(--space-1));
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .notification-bell,
   .notifications__item,
@@ -192,9 +182,9 @@
     transition: none;
   }
 
-  .notification-bell:active,
-  .notifications__item:active,
-  .notifications__action:active {
+  .notification-bell:active:not(:disabled),
+  .notifications__item:active:not(:disabled),
+  .notifications__action:active:not(:disabled) {
     transform: none;
   }
 }

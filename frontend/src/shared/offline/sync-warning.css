@@ -80,7 +80,7 @@
   text-decoration: none;
 }
 
-.sync-warning__button:active {
+.sync-warning__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

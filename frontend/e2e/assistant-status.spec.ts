@@ -58,7 +58,7 @@ test('assistant status card: a prompt line sends its message', async ({ page, ap
   const status = chat.getByRole('region', { name: 'What is still missing' })
   await expect(status.getByRole('button', { name: /1 day without stops/ })).toBeVisible()
   await status.getByRole('button', { name: /No route yet/ }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Let us plan it.' })).toBeVisible()
+  await expect(chat.getByRole('list', { name: 'Conversation' }).locator('> [role="listitem"]').filter({ hasText: 'Let us plan it.' })).toBeVisible()
   expect(JSON.stringify(bodies)).toContain('Help me plan the route for this trip.')
 })
 

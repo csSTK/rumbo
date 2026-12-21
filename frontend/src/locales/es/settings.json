@@ -92,7 +92,7 @@
     "tokensNote": "Los tokens se cuentan por solicitud a tu proveedor.",
     "webSearch": {
       "title": "Búsqueda web en el chat",
-      "toggle": "Búsqueda web en el chat",
+      "toggle": "Usar la búsqueda web en el chat",
       "cost": "El asistente puede buscar vuelos, trenes y hoteles en la web. Tu proveedor de IA factura las búsquedas a tu propia clave. Los resultados son estimaciones con enlaces a los sitios de reserva.",
       "off": "Si está desactivada, el chat sigue mostrando enlaces de búsqueda rellenados a los sitios de reserva, sin coste adicional.",
       "unsupported": "Tu proveedor activo no admite la búsqueda web. Elige otro proveedor para activarla.",

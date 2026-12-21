@@ -124,7 +124,7 @@
   color: var(--color-on-accent);
 }
 
-.today__button:active {
+.today__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -203,7 +203,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .today__button:active {
+  .today__button:active:not(:disabled) {
     transform: none;
   }
 }

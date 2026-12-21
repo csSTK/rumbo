@@ -85,7 +85,7 @@
   cursor: default;
 }
 
-.indoor__row:active,
+.indoor__row:active:not(:disabled),
 .indoor__add:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
@@ -115,7 +115,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .indoor__row:active,
+  .indoor__row:active:not(:disabled),
   .indoor__add:active:not(:disabled) {
     transform: none;
   }

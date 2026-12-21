@@ -4,10 +4,15 @@
   "messageLabel": "Message",
   "placeholder": "Ask the assistant",
   "open": "Ask the assistant",
+  "messagesLabel": "Conversation",
+  "author": {
+    "user": "You",
+    "assistant": "Assistant"
+  },
   "hint": "Ask for ideas, changes or a check of this trip.",
   "loadFailed": "Could not load the conversation.",
   "unreachable": "Could not reach the assistant.",
-  "turnBusy": "Still answering the last message",
+  "turnBusy": "Still answering the last message.",
   "working": "Thinking…",
   "interrupted": "The answer was interrupted. Send your message again.",
   "offline": "You are offline. The assistant needs a connection.",
@@ -100,7 +105,7 @@
     "unsimulated_other": "{{count}} changes are not part of this summary."
   },
   "ref": {
-    "openDay": "Open day {{name}}",
+    "openDay": "Open {{name}}",
     "openStop": "Show {{name}} on its day"
   },
   "travel": {
@@ -122,7 +127,6 @@
     "estimateNote": "Prices are estimates from a web search and can differ on the booking site.",
     "arrives": "arrives {{time}}",
     "stayDates": "{{checkIn}} to {{checkOut}}",
-    "newTab": "(opens in a new tab)",
     "searchOn": "Search on…",
     "site": {
       "google_flights": "Google Flights",
@@ -164,7 +168,7 @@
     "busiestDay": "Which day is the busiest?"
   },
   "chip": {
-    "label": "Open in the chat: {{name}}",
+    "label": "Asking about {{name}}",
     "remove": "Remove {{name}} from the question",
     "day": "Day {{n}}",
     "dayUnknown": "This day"

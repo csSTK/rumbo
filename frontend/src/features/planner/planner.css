@@ -29,9 +29,9 @@
   animation: planner-pulse calc(var(--duration-slow) * 3.5) var(--ease-out) infinite;
 }
 
-.planner-button:active,
-.planner__icon-button:active,
-.planner__button:active {
+.planner-button:active:not(:disabled),
+.planner__icon-button:active:not(:disabled),
+.planner__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -257,15 +257,6 @@
   gap: var(--space-3);
 }
 
-.planner__sr {
-  position: absolute;
-  width: var(--space-1);
-  height: var(--space-1);
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @keyframes planner-slide {
   from {
     transform: translateX(-100%);
@@ -362,7 +353,7 @@
   cursor: pointer;
 }
 
-.planner__alternative:active {
+.planner__alternative:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

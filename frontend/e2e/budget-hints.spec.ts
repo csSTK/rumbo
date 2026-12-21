@@ -108,11 +108,11 @@ test('budget ideas list nearby places with their kind and only safe links, and o
   await expect(ideas.getByText('Hostel', { exact: true })).toBeVisible()
   await expect(ideas.getByText('Estrada da Pena 1')).toBeVisible()
 
-  await expect(ideas.getByRole('link', { name: 'Hostelworld search', exact: true })).toHaveAttribute(
+  await expect(ideas.getByRole('link', { name: 'Hostelworld search (opens in a new tab)', exact: true })).toHaveAttribute(
     'href',
     'https://www.hostelworld.com/s?q=Lisbon',
   )
-  await expect(ideas.getByRole('link', { name: 'FlixBus search', exact: true })).toHaveAttribute('target', '_blank')
+  await expect(ideas.getByRole('link', { name: 'FlixBus search (opens in a new tab)', exact: true })).toHaveAttribute('target', '_blank')
   // Server-provided URLs are rendered only when they are http(s): the javascript: link is dropped.
   await expect(ideas.getByRole('link', { name: 'Unsafe link' })).toHaveCount(0)
 

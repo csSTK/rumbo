@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { BedDouble, Bus, ExternalLink, Plane, Ship, TrainFront } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { NewTabHint } from '../../shared/ui/NewTabHint'
 import { useFormatters } from '../../shared/i18n'
 import type { TravelPlaceRef, TravelResult, TravelSearch } from './api'
 import { domainMatchesProvider } from './travelDomain'
@@ -85,8 +86,7 @@ function ResultCard({ r }: { r: TravelResult }) {
         >
           {body}
           <ExternalLink className="travel__external" size={16} strokeWidth={2} aria-hidden />
-          {' '}
-<span className="chat__sr">{t('travel.newTab')}</span>
+          <NewTabHint />
         </a>
       ) : (
         <div className="travel__main">{body}</div>
@@ -140,8 +140,7 @@ function Search({ s }: { s: TravelSearch }) {
             <a key={l.site} className="travel__chip" href={l.url} target="_blank" rel="noopener noreferrer">
               {t(l.labelKey)}
               <ExternalLink size={14} strokeWidth={2} aria-hidden />
-              {' '}
-<span className="chat__sr">{t('travel.newTab')}</span>
+              <NewTabHint />
             </a>
           ))}
         </div>

@@ -383,7 +383,7 @@ describe('ticket', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:pdf', revokeObjectURL: () => undefined }))
     await setup('viewer', [booking('b1', { has_attachment: true })], { type: 'application/pdf' })
     renderAt(`/trips/${TRIP}/bookings/b1`)
-    const link = await screen.findByRole('link', { name: 'Open ticket' })
+    const link = await screen.findByRole('link', { name: 'Open ticket (opens in a new tab)' })
     expect(link).toHaveAttribute('href', 'blob:pdf')
   })
 
@@ -407,7 +407,7 @@ describe('ticket', () => {
     await db.attachment_files.put({ booking_id: 'b1', data: new Uint8Array([37, 80, 68, 70]).buffer })
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderAt(`/trips/${TRIP}/bookings/b1`)
-    expect(await screen.findByRole('link', { name: 'Open ticket' })).toHaveAttribute('href', 'blob:pdf-local')
+    expect(await screen.findByRole('link', { name: 'Open ticket (opens in a new tab)' })).toHaveAttribute('href', 'blob:pdf-local')
   })
 
   it('goes to the network when the stored ticket is for an older version', async () => {
@@ -469,7 +469,7 @@ describe('bookings across time zones', () => {
     renderAt(`/trips/${TRIP}/bookings`)
     const withText = (re: RegExp) => (_: string, el: Element | null) => !!el && el.children.length > 0 && el.matches('.bookings__meta, dd') && re.test(el.textContent ?? '')
     expect(await screen.findByText(withText(/07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
-    expect(screen.getByText('next day')).toHaveClass('bookings__sr')
+    expect(screen.getByText('next day')).toHaveClass('visually-hidden')
     await userEvent.click(screen.getByRole('link', { name: /Lisbon → Madrid/ }))
     expect(await screen.findByText(withText(/10:10 PM – 07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   }, 20_000)

@@ -91,7 +91,7 @@ test('the empty chat shows its last starter and the context chip above the compo
   await starters.getByRole('button').last().scrollIntoViewIfNeeded()
   const last = (await starters.getByRole('button').last().boundingBox())!
   expect(last.y + last.height).toBeLessThanOrEqual(composer.y)
-  const chip = (await chat(page).getByRole('group', { name: 'Open in the chat: Day 1', exact: true }).boundingBox())!
+  const chip = (await chat(page).getByRole('group', { name: 'Asking about Day 1', exact: true }).boundingBox())!
   expect(chip.y + chip.height).toBeLessThanOrEqual(composer.y)
 })
 
@@ -100,7 +100,7 @@ test('the message area is at least 40% of the sheet at the half detent on a 390x
   await setup(page, api)
   await page.getByRole('button', { name: 'Day 1' }).click()
   await page.getByRole('button', { name: 'Ask the assistant' }).tap()
-  await expect(chat(page).getByRole('group', { name: 'Open in the chat: Day 1', exact: true })).toBeVisible()
+  await expect(chat(page).getByRole('group', { name: 'Asking about Day 1', exact: true })).toBeVisible()
   const sheet = (await chat(page).boundingBox())!
   const scroll = (await chat(page).locator('.chat__scroll').boundingBox())!
   expect(scroll.height / sheet.height).toBeGreaterThanOrEqual(0.4)

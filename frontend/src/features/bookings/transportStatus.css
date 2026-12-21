@@ -39,15 +39,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.transport-status__sr {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Inside a booking card (a grid): its own full-width row. */
 .bookings__card .transport-status {
   grid-column: 1 / -1;

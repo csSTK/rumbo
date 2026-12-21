@@ -14,7 +14,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.back-control:active {
+.back-control:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

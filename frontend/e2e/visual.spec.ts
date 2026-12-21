@@ -366,7 +366,7 @@ test.describe('trip', () => {
     await page.getByRole('button', { name: 'Ask the assistant' }).click()
     const chat = page.getByRole('region', { name: 'Assistant' })
     await expect(chat.getByRole('group', { name: 'Suggestions' })).toBeVisible()
-    await expect(chat.getByRole('group', { name: 'Open in the chat: Day 1' })).toBeVisible()
+    await expect(chat.getByRole('group', { name: 'Asking about Day 1' })).toBeVisible()
     await expectNoOverflow(page)
     await shot(page, 'chat-sheet-empty')
   })

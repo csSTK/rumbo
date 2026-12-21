@@ -234,7 +234,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.template-picker__item:active {
+.template-picker__item:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

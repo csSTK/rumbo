@@ -241,7 +241,7 @@ describe('announcing returned proposals', () => {
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Add to day 1: Cafe Alfama' }))
     await screen.findByRole('group', { name: 'Proposed changes' })
-    const live = document.querySelector('.chat__sr')!
+    const live = document.querySelector('.visually-hidden[role="status"]')!
     await waitFor(() => expect(live).toHaveTextContent('Add 1 place to a day'))
   })
 })

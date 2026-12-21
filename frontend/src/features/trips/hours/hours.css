@@ -28,7 +28,7 @@
   cursor: pointer;
 }
 
-.stop-hours__toggle:active {
+.stop-hours__toggle:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -93,7 +93,7 @@
     transition: none;
   }
 
-  .stop-hours__toggle:active {
+  .stop-hours__toggle:active:not(:disabled) {
     transform: none;
   }
 }

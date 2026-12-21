@@ -39,6 +39,23 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRefs = useRef(new Map<string, HTMLButtonElement>());
   const fewerRefs = useRef(new Map<string, HTMLButtonElement>());
+  // A stepper button that disables itself at the limit hands focus to its partner once the new count shows.
+  const handoff = useRef<{ id: string; from: "fewer" | "more" } | null>(null);
+  useEffect(() => {
+    const h = handoff.current;
+    if (!h) return;
+    const stay = stays?.find((s) => s.id === h.id);
+    if (!stay) {
+      handoff.current = null;
+      return;
+    }
+    const own = (h.from === "fewer" ? fewerRefs : moreRefs).current.get(h.id);
+    if (!own?.disabled) return; // the write has not landed (or failed): nothing to hand over
+    handoff.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== own) return; // the user moved on meanwhile
+    (h.from === "fewer" ? moreRefs : fewerRefs).current.get(h.id)?.focus();
+  }, [stays]);
 
   // The place whose removal was confirmed and the menu buttons around it, so focus can land next to the gap once it is gone.
   const triggerRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -67,18 +84,16 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
       setLowering(stay);
       return;
     }
-    // The button disables itself at one night: hand focus to its partner first.
-    if (stay.nights - 1 <= 1) moreRefs.current.get(stay.id)?.focus();
+    if (stay.nights - 1 <= 1) handoff.current = { id: stay.id, from: "fewer" };
     void edits.setNights(stay.id, stay.nights - 1);
   }
 
   function raise(stay: Stay) {
-    if (stay.nights + 1 >= MAX_STAY_NIGHTS) fewerRefs.current.get(stay.id)?.focus();
+    if (stay.nights + 1 >= MAX_STAY_NIGHTS) handoff.current = { id: stay.id, from: "more" };
     void edits.setNights(stay.id, stay.nights + 1);
   }
 
-  function menu(stay: Stay, i: number): RowMenuItem[] {
-    const count = stays?.length ?? 0;
+  function menu(stay: Stay, i: number, count: number): RowMenuItem[] {
     const items: RowMenuItem[] = [];
     if (i > 0) items.push({ key: "up", label: t("quickSetup.moveUp"), onSelect: () => void edits.moveStay(stay.id, i - 1) });
     if (i < count - 1) items.push({ key: "down", label: t("quickSetup.moveDown"), onSelect: () => void edits.moveStay(stay.id, i + 1) });
@@ -126,9 +141,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
                     >
                       <MinusIcon />
                     </button>
-                    <span className="quick-setup__count" aria-label={t("quickSetup.nights", { count: stay.nights })}>
-                      {stay.nights}
-                    </span>
+                    <span className="quick-setup__count">{stay.nights}</span>
                     <button
                       type="button"
                       className="quick-setup__icon"
@@ -140,7 +153,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
                       <PlusIcon />
                     </button>
                   </div>
-                  <RowMenu label={t("quickSetup.moreActions", { place: stay.place.name })} items={menu(stay, i)} triggerRef={(el) => void (el ? triggerRefs.current.set(stay.id, el) : triggerRefs.current.delete(stay.id))} />
+                  <RowMenu label={t("quickSetup.moreActions", { place: stay.place.name })} items={menu(stay, i, stays.length)} triggerRef={(el) => void (el ? triggerRefs.current.set(stay.id, el) : triggerRefs.current.delete(stay.id))} />
                 </li>
               );
             })}
@@ -172,6 +185,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
           confirmLabel={t("day:stay.removeNight")}
           onCancel={() => setLowering(null)}
           onConfirm={() => {
+            if (lowering.nights - 1 <= 1) handoff.current = { id: lowering.id, from: "fewer" };
             void edits.setNights(lowering.id, lowering.nights - 1);
             setLowering(null);
           }}

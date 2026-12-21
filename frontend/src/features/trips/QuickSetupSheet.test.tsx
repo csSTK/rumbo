@@ -189,8 +189,49 @@ describe("QuickSetupSheet", () => {
   it("moves focus to More nights when Fewer nights disables itself", async () => {
     await seedTrip();
     mount();
-    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    const fewer = await screen.findByRole("button", { name: "Fewer nights in Porto" });
+    fewer.focus();
+    await userEvent.click(fewer);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More nights in Porto" })).toHaveFocus());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Fewer nights in Porto" })).toBeDisabled());
     expect(screen.getByRole("button", { name: "More nights in Porto" })).toHaveFocus();
+  });
+
+  it("moves focus to More nights when the confirmed removal lands on one night", async () => {
+    await seedTrip();
+    mount();
+    const fewer = await screen.findByRole("button", { name: "Fewer nights in Lisbon" });
+    fewer.focus();
+    await userEvent.click(fewer);
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 1, 1], ["Porto", 2, 2]]));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More nights in Lisbon" })).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Fewer nights in Lisbon" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "More nights in Lisbon" })).toHaveFocus();
+  });
+
+  it("keeps focus on Fewer nights when the write fails", async () => {
+    await seedTrip();
+    mount();
+    const fewer = await screen.findByRole("button", { name: "Fewer nights in Porto" });
+    vi.spyOn(db, "transaction").mockRejectedValue(new Error("write failed"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fewer.focus();
+    await userEvent.click(fewer);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(fewer).toHaveFocus();
+    expect(fewer).toBeEnabled();
+  });
+
+  it("gives the nights count no label of its own, only the group names it", async () => {
+    await seedTrip();
+    mount();
+    const lisbon = await row("Lisbon");
+    const count = within(lisbon).getByRole("group", { name: "Nights in Lisbon" }).querySelector(".quick-setup__count");
+    expect(count).not.toBeNull();
+    expect(count).not.toHaveAttribute("aria-label");
+    expect(count).toHaveTextContent("2");
   });
 
   it("moves a place up and down", async () => {

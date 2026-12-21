@@ -154,6 +154,7 @@ export function ChatSheet({
   const afterTool = useRef(false)
   const refocus = useRef(false)
   const clearButton = useRef<HTMLButtonElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef(false)
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
@@ -181,6 +182,12 @@ export function ChatSheet({
     } else if (wasHidden.current) input.current?.focus()
     wasHidden.current = hidden
   }, [hidden])
+  /** Focus for an element that is about to unmount: the input, or the back button while the input is disabled (recovering). */
+  const focusComposer = () => {
+    const field = input.current
+    if (field && !field.disabled) field.focus()
+    else backButton.current?.focus()
+  }
   const closeConfirm = () => {
     setConfirmClear(false)
     clearButton.current?.focus() // the focused confirm button unmounts
@@ -596,7 +603,7 @@ export function ChatSheet({
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
-          <button type="button" className="back-control back-control--chat" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+          <button type="button" ref={backButton} className="back-control back-control--chat" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
             <BackChevron />
             <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
           </button>
@@ -675,7 +682,7 @@ export function ChatSheet({
               disabled={streaming || recovering || !online}
               onOpenDay={onOpenDay}
               onSend={(message) => {
-                input.current?.focus()
+                focusComposer()
                 void send(message)
               }}
             />
@@ -692,13 +699,13 @@ export function ChatSheet({
               })}
               disabled={streaming || recovering || !online}
               onPick={(message) => {
-                input.current?.focus() // the tapped starter unmounts
+                focusComposer() // the tapped starter unmounts
                 void send(message)
               }}
             />
           )}
           {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
-          <div role="status" aria-live="polite" className="chat__sr">
+          <div role="status" aria-live="polite" className="visually-hidden">
             {announce}
           </div>
           {error && (
@@ -716,7 +723,7 @@ export function ChatSheet({
         </div>
         {chipName && <ContextChip name={chipName} onRemove={() => {
             setRemovedKey(viewKey)
-            input.current?.focus() // the focused remove button unmounts
+            focusComposer() // the focused remove button unmounts
           }} />}
         <form className="chat__composer" onSubmit={submit}>
           <input

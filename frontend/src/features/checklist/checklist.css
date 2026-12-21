@@ -176,8 +176,8 @@
 }
 
 .checklist__button:active:not(:disabled),
-.checklist__chip--toggle:active,
-.checklist__icon:active {
+.checklist__chip--toggle:active:not(:disabled),
+.checklist__icon:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -347,7 +347,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.checklist__source:active {
+.checklist__source:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -447,8 +447,8 @@
   .checklist__button:active:not(:disabled),
   .checklist__chip--toggle:active:not(:disabled),
   .checklist__option-input:active + .checklist__option-chip,
-  .checklist__icon:active,
-  .checklist__source:active,
+  .checklist__icon:active:not(:disabled),
+  .checklist__source:active:not(:disabled),
   .checklist__card[data-dragging='true'] {
     transform: none;
   }
@@ -490,12 +490,3 @@
   color: var(--color-ink-muted);
 }
 
-/* Screen-reader only: the reorder hint and the live region (same pattern as transfer__sr). */
-.checklist__sr {
-  position: absolute;
-  width: var(--space-1);
-  height: var(--space-1);
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}

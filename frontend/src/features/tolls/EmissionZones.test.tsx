@@ -73,7 +73,7 @@ describe('Low-emission zones section', () => {
     expect(within(fr).getByText(/Lyon/)).toHaveTextContent('Lyon · Day 2')
     expect(within(fr).getByText(/Crit'Air certificate is required/)).toBeInTheDocument()
     expect(within(fr).getByText('As of 12/07/2026')).toBeInTheDocument()
-    const link = within(fr).getByRole('link', { name: 'Official info: low-emission zone France' })
+    const link = within(fr).getByRole('link', { name: 'Official info: low-emission zone France (opens in a new tab)' })
     expect(link).toHaveAttribute('href', 'https://example.test/fr')
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
   })

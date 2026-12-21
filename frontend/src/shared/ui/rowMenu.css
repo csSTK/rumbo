@@ -25,7 +25,7 @@
 }
 
 .row-menu__trigger:active,
-.row-menu__item:active {
+.row-menu__item:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -99,7 +99,7 @@
   }
 
   .row-menu__trigger:active,
-  .row-menu__item:active {
+  .row-menu__item:active:not(:disabled) {
     transform: none;
   }
 }

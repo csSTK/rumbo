@@ -24,7 +24,7 @@
   background: var(--color-surface-tint);
 }
 
-.trip-overflow__trigger:active {
+.trip-overflow__trigger:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

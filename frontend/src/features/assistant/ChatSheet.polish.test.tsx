@@ -267,7 +267,7 @@ describe('ChatSheet status region', () => {
     live.push('text', { delta: 'Try [de.trip.com](https://de.trip.com) for **bold** deals' })
     live.push('done', { message_id: 'a1', limit_reached: false })
     live.close()
-    const status = (await screen.findAllByRole('status')).find((el) => el.classList.contains('chat__sr'))!
+    const status = (await screen.findAllByRole('status')).find((el) => el.classList.contains('visually-hidden'))!
     await waitFor(() => expect(status).toHaveTextContent('Try de.trip.com for bold deals'))
     expect(status.textContent).not.toMatch(/\]\(|\*\*|https:\/\//)
   })

@@ -54,7 +54,7 @@ export function TransferBar({ items, defaults, canEdit, onAdd, cheapTransport }:
         <>
           <p className="transfer__text transfer__text--warning">
             <span aria-hidden="true" className="transfer__icon"><WarningIcon /></span>
-            <span className="transfer__sr">{t("transfer.warningPrefix")}</span>
+            <span className="visually-hidden">{t("transfer.warningPrefix")}</span>
             {known ? t("transfer.missing", names) : t("transfer.missingUnknown")}
           </p>
           {canEdit && onAdd && (

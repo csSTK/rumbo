@@ -29,6 +29,7 @@ import {
 import { visitedQueryKey } from "../../visited/useVisited";
 import { useDesktopLayout } from "../../../shared/styles/layout";
 import "./members.css";
+import "../../../shared/ui/switch.css";
 import { TripBackBar } from "../TripBackBar";
 
 function errorText(error: unknown): string {
@@ -86,7 +87,7 @@ function VisitedSwitch({ tripId }: { tripId: string }) {
           ref={switchRef}
           type="checkbox"
           role="switch"
-          className="members__switch"
+          className="switch"
           aria-labelledby="members-visited-label"
           aria-describedby="members-visited-hint"
           checked={checked}

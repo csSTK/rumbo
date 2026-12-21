@@ -109,7 +109,7 @@
 }
 
 .poll-option:not(.poll-option--unavailable):active:not(:disabled),
-.vote-tray__remove:active {
+.vote-tray__remove:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

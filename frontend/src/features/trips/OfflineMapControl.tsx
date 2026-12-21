@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import '../../shared/ui/switch.css'
 import { currentFormatters, useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import type { ReconcileResult } from '../../shared/offline/attachments'
@@ -281,7 +282,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           type="checkbox"
           role="switch"
           aria-describedby="offline-keep-hint"
-          className="offline-map__switch"
+          className="switch switch--solid"
           checked={stored.marked}
           aria-busy={keeping}
           disabled={keeping || mapActive || removing || (!online && !stored.marked)}

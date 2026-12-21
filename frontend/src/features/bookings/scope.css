@@ -28,7 +28,7 @@
   color: var(--color-on-accent);
 }
 
-.scope-toggle__option:active {
+.scope-toggle__option:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

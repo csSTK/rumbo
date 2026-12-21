@@ -82,7 +82,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.new-trip__result:active {
+.new-trip__result:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

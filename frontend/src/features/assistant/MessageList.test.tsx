@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { seedItinerary } from '../trips/testSeed'
@@ -36,7 +36,7 @@ describe('MessageList', () => {
     await seedItinerary({ id: 't1', title: 'T' }, 'owner', [day('d1', 0, []), day('d2', 1, [stop('s1', 'p1', 'Sintra', 0)])])
     const onOpenDay = vi.fn()
     render(<MessageList {...base} tripId="t1" onOpenDay={onOpenDay} items={[{ key: 'a', role: 'assistant', text: 'Go to **Day 2** soon' }]} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Open day Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Day 2' }))
     expect(onOpenDay).toHaveBeenCalledWith('d2', undefined)
   })
 
@@ -54,6 +54,36 @@ describe('MessageList', () => {
     await waitFor(() => expect(screen.getAllByRole('button')).toHaveLength(1))
     rerender(<MessageList {...base} tripId="t1" items={[{ key: 'a', role: 'assistant', text: 'Day 1' }]} />)
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('exposes the messages as a named list with the author of each message', () => {
+    render(
+      <MessageList
+        {...base}
+        items={[
+          { key: 'u', role: 'user', text: 'Where to eat?' },
+          { key: 'a', role: 'assistant', text: 'Try the harbour.' },
+        ]}
+      />,
+    )
+    const items = within(screen.getByRole('list', { name: 'Conversation' })).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('You')
+    expect(items[0]).toHaveTextContent('Where to eat?')
+    expect(items[1]).toHaveTextContent('Assistant')
+    expect(items[1]).toHaveTextContent('Try the harbour.')
+  })
+
+  it('shows no list while the conversation is empty', () => {
+    render(<MessageList {...base} items={[]} />)
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  it('adds no live region of its own to the messages', () => {
+    render(<MessageList {...base} items={[{ key: 'a', role: 'assistant', text: 'Hello' }]} />)
+    const list = screen.getByRole('list', { name: 'Conversation' })
+    expect(list.querySelector('[aria-live], [role="log"], [role="status"], [role="alert"]')).toBeNull()
+    expect(list).not.toHaveAttribute('aria-live')
   })
 
   it('renders user text as plain text, not markdown', () => {
@@ -75,6 +105,6 @@ describe('MessageList', () => {
       />,
     )
     expect(await screen.findByText('Cafe Alfama')).toBeInTheDocument()
-    expect(screen.getAllByRole('list')).toHaveLength(1)
+    expect(screen.getAllByRole('list')).toHaveLength(2)
   })
 })

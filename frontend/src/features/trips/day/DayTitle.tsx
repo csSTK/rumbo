@@ -11,17 +11,21 @@ interface Props {
   canEdit: boolean;
   /** Called with the trimmed title, or null when it was cleared. Not called when nothing changed. */
   onRename: (title: string | null) => void;
+  /** Moves focus to the heading (e.g. after the assistant opened this day); `onFocused` follows once it has it. */
+  focus?: boolean;
+  onFocused?: () => void;
 }
 
 /** Server limit of a day title. */
 const MAX_LENGTH = 200;
 
 /** A day's heading: its title (else "Day N"); tap the pencil to rename inline (Enter or blur saves, Escape cancels). */
-export function DayTitle({ number, title, canEdit, onRename }: Props) {
+export function DayTitle({ number, title, canEdit, onRename, focus, onFocused }: Props) {
   const { t } = useTranslation("day");
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const shown = dayName(t, title, number);
 
   useEffect(() => {
@@ -29,6 +33,14 @@ export function DayTitle({ number, title, canEdit, onRename }: Props) {
     // Select once when editing starts, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft === null]);
+
+  useEffect(() => {
+    if (!focus || !heading.current) return;
+    heading.current.focus({ preventScroll: true });
+    onFocused?.();
+    // Once per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   function start() {
     done.current = false;
@@ -66,7 +78,9 @@ export function DayTitle({ number, title, canEdit, onRename }: Props) {
 
   return (
     <div className="day-title">
-      <h2 className="day-title__text">{shown}</h2>
+      <h2 ref={heading} tabIndex={-1} className="day-title__text">
+        {shown}
+      </h2>
       {canEdit && (
         <button type="button" className="day-title__edit" aria-label={t("sheet.renameDay", { n: number })} onClick={start}>
           <PencilIcon />

@@ -17,7 +17,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.sign-out:active {
+.sign-out:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -87,7 +87,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.sign-out-confirm__button:active {
+.sign-out-confirm__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

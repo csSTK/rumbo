@@ -14,7 +14,7 @@ export function TimeRange({ booking, placeZones }: { booking: Booking; placeZone
         <>
           {' '}
           <span aria-hidden="true">{t('list.dayOffset', { n: p.offset })}</span>
-          <span className="bookings__sr">{t('list.nextDay', { count: p.offset })}</span>
+          <span className="visually-hidden">{t('list.nextDay', { count: p.offset })}</span>
         </>
       )}
       {p.tail}

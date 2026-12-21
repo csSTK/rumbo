@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { NewTabHint } from "../../../shared/ui/NewTabHint";
 import { cheapTransportLinks, type TravelPlace } from "../../assistant/travelLinks";
 import "./cheap-links.css";
 
@@ -28,7 +29,7 @@ export function CheapTransportLinks({ from, to, date, omit = [], heading }: Prop
           <a key={l.site} className="cheap-links__chip" href={l.url} target="_blank" rel="noopener noreferrer">
             {t(l.labelKey)}
             <ExternalLink size={14} strokeWidth={2} aria-hidden />
-            <span className="cheap-links__sr">{t("cheap.newTab")}</span>
+            <NewTabHint />
           </a>
         ))}
       </span>

@@ -69,7 +69,7 @@ export function TripStatusCard({ days, stays, transport, origin, startDate, holi
               {line.action ? (
                 <button type="button" className="chat__status-line" disabled={line.sends && disabled} onClick={line.action}>
                   <span>{line.text}</span>
-                  {line.sends && <span className="chat__sr">{t('status.asksAssistant')}</span>}
+                  {line.sends && <span className="visually-hidden">{t('status.asksAssistant')}</span>}
                   <span className="chat__status-cue" aria-hidden="true">
                     {line.sends ? '✦' : '›'}
                   </span>

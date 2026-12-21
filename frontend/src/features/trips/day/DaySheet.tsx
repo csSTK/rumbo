@@ -78,6 +78,9 @@ interface Props {
   openStopRequest?: { stopId: string; nonce: number } | null;
   /** Called once the request was applied, so a remount does not apply it again. */
   onOpenStopHandled?: () => void;
+  /** Where focus goes once the opened day or stop is on screen (after the assistant opened it); `onFocusHandled` follows. */
+  focusRequest?: "day" | "stop" | null;
+  onFocusHandled?: () => void;
   /** The open stop detail changed (null when closed or its day is no longer selected). */
   onOpenStopChange?: (stopId: string | null) => void;
   /** The stay whose section is in view changed (null: none), for the map highlight. */
@@ -146,6 +149,8 @@ export function DaySheet({
   aboveBar,
   openStopRequest,
   onOpenStopHandled,
+  focusRequest,
+  onFocusHandled,
   onOpenStopChange,
   onStayInView,
   onQuickSetup,
@@ -157,17 +162,28 @@ export function DaySheet({
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  // A request for a stop that is not there is dropped; focus then goes to the day instead.
+  const [stopMissing, setStopMissing] = useState(false);
   useEffect(() => {
     if (!openStopRequest) return;
     if (days.some((d) => d.stops.some((s) => s.id === openStopRequest.stopId))) {
       setOpenStopId(openStopRequest.stopId);
-      onOpenStopHandled?.();
+      setStopMissing(false);
+    } else {
+      setStopMissing(true);
     }
+    onOpenStopHandled?.();
   }, [openStopRequest, days, onOpenStopHandled]);
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
   const openStopKey = openStop?.id ?? null;
+  const focusDay = Boolean(focusRequest) && !openStop && (focusRequest === "day" || stopMissing) && selected !== null;
+  const focusStop = focusRequest === "stop" && openStop !== null;
+  const noTarget = Boolean(focusRequest) && selected === null;
+  useEffect(() => {
+    if (noTarget) onFocusHandled?.();
+  }, [noTarget, onFocusHandled]);
   useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
@@ -317,29 +333,31 @@ export function DaySheet({
           title={selected.title}
           canEdit={canEdit}
           onRename={(title) => void edits.renameDay(selected.id, title)}
+          focus={focusDay}
+          onFocused={onFocusHandled}
         />
       )}
 
       {days.length > 0 && !openStop && (
         <>
-        <DayWarningsSection
-          tripId={tripId}
-          days={days}
-          selected={selected}
-          legs={legs}
-          issues={issues}
-          dailyBudget={dailyBudget}
-          role={role}
-          canEdit={canEdit}
-          walking={walking}
-          onRetryLegs={onRetryLegs}
-          retryingLegs={retryingLegs}
-          routingUnavailable={routingUnavailable}
-          action={chargerAction}
-        />
-        <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
-        {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
-        <CalendarNotesSection key={`calendar-notes-${selected.id}`} tripId={tripId} day={selected} canEdit={canEdit} />
+          <DayWarningsSection
+            tripId={tripId}
+            days={days}
+            selected={selected}
+            legs={legs}
+            issues={issues}
+            dailyBudget={dailyBudget}
+            role={role}
+            canEdit={canEdit}
+            walking={walking}
+            onRetryLegs={onRetryLegs}
+            retryingLegs={retryingLegs}
+            routingUnavailable={routingUnavailable}
+            action={chargerAction}
+          />
+          <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
+          {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
+          <CalendarNotesSection key={`calendar-notes-${selected.id}`} tripId={tripId} day={selected} canEdit={canEdit} />
         </>
       )}
 
@@ -350,6 +368,8 @@ export function DaySheet({
           date={dateOfPosition(tripData?.start_date ?? null, selected?.position ?? 0)}
           stop={openStop}
           canEdit={canEdit}
+          focus={focusStop}
+          onFocused={onFocusHandled}
           onBack={() => setOpenStopId(null)}
           onSave={(body) => void edits.patch(openStop.id, body)}
           onRemove={() => {

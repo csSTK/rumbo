@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useNewTabLabel } from "../../shared/ui/NewTabHint";
 import { useFormatters } from "../../shared/i18n";
 import { safeUrl } from "../hints/api";
 import { type Day, type Leg } from "../trips/api";
@@ -34,6 +35,7 @@ export function lezRows(days: Day[], legs: Leg[]): LezRow[] {
 /** Trip view section: the low-emission zones on the route per country, with the sticker or registration that may be needed. */
 export function EmissionZones({ rows }: { rows: LezRow[] }) {
   const { t, i18n } = useTranslation("tolls");
+  const newTabLabel = useNewTabLabel();
   const { formatDate } = useFormatters();
   const stickers = useEmissionStickers().data;
   const info = new Map<string, StickerInfo>((stickers ?? []).map((s) => [s.country_code, s]));
@@ -70,7 +72,7 @@ export function EmissionZones({ rows }: { rows: LezRow[] }) {
                 {known && <span className="toll-card__days">{t("lez.asOf", { date: formatDate(entry.as_of) })}</span>}
               </span>
               {href && (
-                <a className="toll-card__link" href={href} target="_blank" rel="noopener noreferrer" aria-label={t("lez.infoLabel", { name })}>
+                <a className="toll-card__link" href={href} target="_blank" rel="noopener noreferrer" aria-label={newTabLabel(t("lez.infoLabel", { name }))}>
                   {t("lez.info")}
                 </a>
               )}

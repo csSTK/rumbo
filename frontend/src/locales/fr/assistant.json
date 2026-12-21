@@ -4,10 +4,15 @@
   "messageLabel": "Message",
   "placeholder": "Demande à l’assistant",
   "open": "Demander à l’assistant",
+  "messagesLabel": "Conversation",
+  "author": {
+    "user": "Toi",
+    "assistant": "Assistant"
+  },
   "hint": "Demande des idées, des modifications ou une vérification de ce voyage.",
   "loadFailed": "Impossible de charger la conversation.",
   "unreachable": "Impossible de joindre l’assistant.",
-  "turnBusy": "Réponse au dernier message en cours",
+  "turnBusy": "Réponse au dernier message en cours.",
   "working": "Réflexion en cours…",
   "interrupted": "La réponse a été interrompue. Renvoie ton message.",
   "offline": "Tu es hors ligne. L’assistant a besoin d’une connexion.",
@@ -106,7 +111,7 @@
     "unsimulated_other": "{{count}} modifications ne figurent pas dans ce résumé."
   },
   "ref": {
-    "openDay": "Ouvrir le jour {{name}}",
+    "openDay": "Ouvrir {{name}}",
     "openStop": "Afficher {{name}} dans son jour"
   },
   "travel": {
@@ -128,7 +133,6 @@
     "estimateNote": "Les prix sont des estimations issues d’une recherche web et peuvent différer sur le site de réservation.",
     "arrives": "arrivée {{time}}",
     "stayDates": "du {{checkIn}} au {{checkOut}}",
-    "newTab": "(s’ouvre dans un nouvel onglet)",
     "searchOn": "Rechercher sur…",
     "site": {
       "google_flights": "Google Flights",
@@ -170,7 +174,7 @@
     "busiestDay": "Quel jour est le plus chargé ?"
   },
   "chip": {
-    "label": "Ouvrir dans le chat : {{name}}",
+    "label": "Question sur {{name}}",
     "remove": "Retirer {{name}} de la question",
     "day": "Jour {{n}}",
     "dayUnknown": "Ce jour"

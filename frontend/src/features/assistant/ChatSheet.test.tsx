@@ -789,7 +789,7 @@ describe('ChatSheet', () => {
       })
       renderSheet()
       await send('second message')
-      expect(await screen.findByRole('alert')).toHaveTextContent('Still answering the last message')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Still answering the last message.')
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('second message')
       expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
       expect(working()).toBeNull()
@@ -1155,12 +1155,37 @@ describe('ChatSheet', () => {
       expect(JSON.parse(post.init!.body as string)).toEqual({ text: 'Where to eat?' })
     })
 
+    it('names the chip by what the question is about', async () => {
+      await seed()
+      empty()
+      renderSheet({ view: { day_id: 'd2' } })
+      expect(await screen.findByRole('group', { name: 'Asking about Coast' })).toBeInTheDocument()
+    })
+
     it('moves focus to the input when the chip is removed', async () => {
       await seed()
       empty()
       renderSheet({ view: { day_id: 'd2' } })
       await userEvent.click(await screen.findByRole('button', { name: 'Remove Coast from the question' }))
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+    })
+
+    it('moves focus into the sheet when the chip is removed while a turn is recovering', async () => {
+      await seed()
+      let polls = 0
+      stubApi({
+        [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([{ ...session, turn_running: polls++ < 100_000 }]),
+        'GET /api/chat-sessions/s1/messages': () => json([]),
+      })
+      renderSheet({ view: { day_id: 'd2' } })
+      expect(await screen.findByRole('img', { name: 'Still working on your last message…' })).toBeInTheDocument()
+      const input = screen.getByRole('textbox', { name: 'Message' })
+      expect(input).toBeDisabled()
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove Coast from the question' }))
+      expect(document.body).not.toHaveFocus()
+      const sheet = screen.getByRole('region', { name: 'Assistant' })
+      expect(sheet).toContainElement(document.activeElement as HTMLElement)
+      expect(document.activeElement).not.toBe(input)
     })
 
     it('keeps focus on the input after a starter is tapped', async () => {

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NewTabHint } from "../../shared/ui/NewTabHint";
 import { useFormatters } from "../../shared/i18n";
 import { ApiError } from "../../shared/api/apiFetch";
 import { AsyncListState } from "../../shared/ui/AsyncListState";
@@ -446,6 +447,7 @@ function ServiceList({ services }: { services?: PoiServices | null }) {
       {website && (
         <a className="poi-services__link" href={website} target="_blank" rel="noopener noreferrer">
           {t("services.website")}
+          <NewTabHint />
         </a>
       )}
     </>

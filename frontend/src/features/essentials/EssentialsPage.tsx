@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NewTabHint } from '../../shared/ui/NewTabHint'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { priceDataInfo } from '../../shared/priceLevel/priceLevel'
 import { TabBar } from '../trips/TabBar'
@@ -62,7 +63,7 @@ export function EssentialsPage({ tripId }: { tripId: string }) {
         </p>
         <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer">
           {t('footer.source')}
-          {' '}<span className="essentials__sr">{t('newTab')}</span>
+          <NewTabHint />
         </a>
         <p className="essentials__footer-text">{t('footer.guide')}</p>
       </footer>

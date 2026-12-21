@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   STOP_KIND_LABEL,
@@ -21,11 +21,22 @@ interface Props {
   onBack: () => void;
   onSave: (body: StopPatch) => void;
   onRemove: () => void;
+  /** Moves focus to the heading (e.g. after the assistant opened this stop); `onFocused` follows once it has it. */
+  focus?: boolean;
+  onFocused?: () => void;
 }
 
 /** Place, kind, times and notes of one stop; editors can edit or remove it. */
-export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemove }: Props) {
+export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemove, focus, onFocused }: Props) {
   const { t } = useTranslation("day");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!focus || !heading.current) return;
+    heading.current.focus({ preventScroll: true });
+    onFocused?.();
+    // Once per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
   const [arrival, setArrival] = useState(timeLabel(stop.planned_arrival) ?? "");
@@ -53,7 +64,9 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
         <ChevronLeftIcon />
         <span>{t("detail.back")}</span>
       </button>
-      <h2 className="stop-detail__title">{stop.place.name}</h2>
+      <h2 ref={heading} tabIndex={-1} className="stop-detail__title">
+        {stop.place.name}
+      </h2>
       <p className="stop-detail__meta">{stop.place.country_code}</p>
 
       {editing ? (

@@ -4,6 +4,11 @@
   "messageLabel": "Nachricht",
   "placeholder": "Frag den Assistenten",
   "open": "Assistenten fragen",
+  "messagesLabel": "Unterhaltung",
+  "author": {
+    "user": "Du",
+    "assistant": "Assistent"
+  },
   "hint": "Frag nach Ideen, Änderungen oder einem Check dieser Reise.",
   "loadFailed": "Das Gespräch konnte nicht geladen werden.",
   "unreachable": "Der Assistent ist nicht erreichbar.",
@@ -122,7 +127,6 @@
     "estimateNote": "Die Preise sind Schätzungen aus einer Websuche und können auf der Buchungsseite abweichen.",
     "arrives": "Ankunft {{time}}",
     "stayDates": "{{checkIn}} bis {{checkOut}}",
-    "newTab": "(öffnet in neuem Tab)",
     "searchOn": "Suchen auf …",
     "site": {
       "google_flights": "Google Flights",
@@ -164,7 +168,7 @@
     "busiestDay": "Welcher Tag ist am vollsten?"
   },
   "chip": {
-    "label": "Im Chat geöffnet: {{name}}",
+    "label": "Frage zu {{name}}",
     "remove": "{{name}} aus der Frage entfernen",
     "day": "Tag {{n}}",
     "dayUnknown": "Dieser Tag"

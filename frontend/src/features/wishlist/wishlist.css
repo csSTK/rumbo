@@ -150,7 +150,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.wishlist__icon:active {
+.wishlist__icon:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -228,7 +228,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.wishlist__day:active {
+.wishlist__day:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -317,7 +317,7 @@
   color: var(--color-on-accent);
 }
 
-.wishlist-pin__button:active {
+.wishlist-pin__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -334,9 +334,9 @@
     transition: none;
   }
 
-  .wishlist__icon:active,
-  .wishlist__day:active,
-  .wishlist-pin__button:active,
+  .wishlist__icon:active:not(:disabled),
+  .wishlist__day:active:not(:disabled),
+  .wishlist-pin__button:active:not(:disabled),
   .wishlist__card[data-dragging='true'] {
     transform: none;
   }

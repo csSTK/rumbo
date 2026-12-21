@@ -1,6 +1,7 @@
 import { Bus, Footprints, Route, Ship, TrainFront, TrainFrontTunnel, TramFront } from "lucide-react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { NewTabHint } from "../../../shared/ui/NewTabHint";
 import { currentFormatters } from "../../../shared/i18n";
 import { timeOfDay } from "../../bookings/dates";
 import { formatDistance, formatDuration } from "../day/stats";
@@ -29,12 +30,14 @@ export function TransitAttribution({ sourcesUrl }: { sourcesUrl: string }) {
       {isWebUrl(sourcesUrl) ? (
         <a href={sourcesUrl} target="_blank" rel="noopener noreferrer">
           {t("transit.dataSource")}
+          <NewTabHint />
         </a>
       ) : (
         <span>{t("transit.dataSource")}</span>
       )}
       <a href={OSM_COPYRIGHT_URL} target="_blank" rel="noopener noreferrer">
         {t("transit.osm")}
+        <NewTabHint />
       </a>
     </p>
   );

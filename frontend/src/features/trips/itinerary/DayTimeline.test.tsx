@@ -118,7 +118,7 @@ describe("DayTimeline", () => {
 
   it("shows the leg into the first stop from the previous day's last stop on a city trip", () => {
     renderTimeline({ days: [d1, d2], legs: [walk("s1", "s2")] });
-    expect(screen.getByRole("link", { name: "Take transit to Alfama" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Take transit to Alfama (opens in a new tab)" })).toBeInTheDocument();
     expect(screen.getByText("Walk 10 min")).toBeInTheDocument();
   });
 
@@ -192,7 +192,7 @@ describe("DayTimeline editing and empty states", () => {
     const empty = day("d1", 0, [], "L1");
     renderTimeline({ days: [empty, d2], legs: [] });
     expect(screen.getByText("Wake up at Hotel Ana")).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "Take transit to Alfama" });
+    const link = screen.getByRole("link", { name: "Take transit to Alfama (opens in a new tab)" });
     expect(link.getAttribute("href")).toContain("origin=38.7%2C-9.1");
   });
 

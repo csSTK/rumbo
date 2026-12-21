@@ -114,59 +114,65 @@ export function MessageList({
   return (
     <div className="chat__list">
       {items.length === 0 && <p className="chat__hint">{t('hint')}</p>}
-      {items.map((item, index) => (
-        <div key={item.key} className={`chat__message chat__message--${item.role}`}>
-          {item.text &&
-            (item.role === 'assistant' ? (
-              <div className="chat__bubble chat__bubble--md">
-                <Markdown text={item.text} renderText={renderText} />
-              </div>
-            ) : (
-              <p className="chat__bubble">{item.text}</p>
-            ))}
-          {tripId && item.messageId && item.places && item.places.length > 0 && (
-            <PlaceCards
-              tripId={tripId}
-              places={item.places}
-              canEdit={canConfirm && onAddPlaces !== undefined}
-              openDayId={openDayId}
-              onAdd={(ids, dayId) => onAddPlaces?.(item.messageId!, ids, dayId) ?? Promise.resolve()}
-            />
-          )}
-          {item.travel && item.travel.length > 0 && <TravelCards searches={item.travel} />}
-          {item.role === 'assistant' && item.text && !working && (onCopy || (onRetry && index === items.length - 1)) && (
-            <div className="chat__actions">
-              {onCopy && (
-                <button type="button" className="chat__action" aria-label={t('copyLabel')} onClick={() => onCopy(item.key, item.text)}>
-                  {copiedKey === item.key ? t('copied') : t('copy')}
-                </button>
+      {/* A plain list, not a live region: the streaming text is announced once through the sheet's own status. */}
+      {items.length > 0 && (
+        <div role="list" aria-label={t('messagesLabel')} className="chat__messages">
+          {items.map((item, index) => (
+            <div key={item.key} role="listitem" className={`chat__message chat__message--${item.role}`}>
+              <span className="visually-hidden">{t(`author.${item.role}`)}</span>
+              {item.text &&
+                (item.role === 'assistant' ? (
+                  <div className="chat__bubble chat__bubble--md">
+                    <Markdown text={item.text} renderText={renderText} />
+                  </div>
+                ) : (
+                  <p className="chat__bubble">{item.text}</p>
+                ))}
+              {tripId && item.messageId && item.places && item.places.length > 0 && (
+                <PlaceCards
+                  tripId={tripId}
+                  places={item.places}
+                  canEdit={canConfirm && onAddPlaces !== undefined}
+                  openDayId={openDayId}
+                  onAdd={(ids, dayId) => onAddPlaces?.(item.messageId!, ids, dayId) ?? Promise.resolve()}
+                />
               )}
-              {onRetry && index === items.length - 1 && (
-                <button type="button" className="chat__action" disabled={retryDisabled} onClick={onRetry}>
-                  {t('retry')}
-                </button>
+              {item.travel && item.travel.length > 0 && <TravelCards searches={item.travel} />}
+              {item.role === 'assistant' && item.text && !working && (onCopy || (onRetry && index === items.length - 1)) && (
+                <div className="chat__actions">
+                  {onCopy && (
+                    <button type="button" className="chat__action" aria-label={t('copyLabel')} onClick={() => onCopy(item.key, item.text)}>
+                      {copiedKey === item.key ? t('copied') : t('copy')}
+                    </button>
+                  )}
+                  {onRetry && index === items.length - 1 && (
+                    <button type="button" className="chat__action" disabled={retryDisabled} onClick={onRetry}>
+                      {t('retry')}
+                    </button>
+                  )}
+                </div>
+              )}
+              {item.proposal && (
+                <ProposalCard
+                  messageId={item.proposal.messageId}
+                  summary={item.proposal.summary}
+                  summaryCode={item.proposal.summaryCode}
+                  summaryParams={item.proposal.summaryParams}
+                  ops={item.proposal.ops}
+                  tripId={tripId}
+                  state={item.proposal.state}
+                  applied={item.proposal.applied}
+                  canConfirm={canConfirm}
+                  busy={busyId === item.proposal.messageId}
+                  error={item.proposal.error}
+                  onConfirm={(indexes) => onConfirm(item.proposal!.messageId, indexes)}
+                  onReject={() => onReject(item.proposal!.messageId)}
+                />
               )}
             </div>
-          )}
-          {item.proposal && (
-            <ProposalCard
-              messageId={item.proposal.messageId}
-              summary={item.proposal.summary}
-              summaryCode={item.proposal.summaryCode}
-              summaryParams={item.proposal.summaryParams}
-              ops={item.proposal.ops}
-              tripId={tripId}
-              state={item.proposal.state}
-              applied={item.proposal.applied}
-              canConfirm={canConfirm}
-              busy={busyId === item.proposal.messageId}
-              error={item.proposal.error}
-              onConfirm={(indexes) => onConfirm(item.proposal!.messageId, indexes)}
-              onReject={() => onReject(item.proposal!.messageId)}
-            />
-          )}
+          ))}
         </div>
-      ))}
+      )}
       {working && (
         <div className="chat__message chat__message--assistant">
           <div className="chat__working" role="img" aria-label={workingLabel ?? t('working')}>

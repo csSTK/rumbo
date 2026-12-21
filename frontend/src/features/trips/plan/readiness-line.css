@@ -56,7 +56,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.readiness__action:active {
+.readiness__action:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

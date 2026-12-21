@@ -38,8 +38,8 @@ describe('day sheet chip (.day-sheet__pill) press feedback', () => {
   })
 
   it('gives the day title edit button press, reduced-motion and focus rules', () => {
-    expect(pressRuleSelectors(css)).toContain('.day-title__edit:active')
-    expect(pressResetSelectors(css)).toContain('.day-title__edit:active')
+    expect(pressRuleSelectors(css)).toContain('.day-title__edit:active:not(:disabled)')
+    expect(pressResetSelectors(css)).toContain('.day-title__edit:active:not(:disabled)')
     expect(css).toMatch(/\.day-title__edit:focus-visible,[^{]*\.day-title__input:focus-visible[^{]*\{[^}]*shadow-focus/)
   })
 

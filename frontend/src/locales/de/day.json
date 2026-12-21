@@ -467,7 +467,6 @@
   },
   "cheap": {
     "title": "Günstigen Transport finden",
-    "label": "Günstiger Transport von {{from}} nach {{to}}",
-    "newTab": "(öffnet in neuem Tab)"
+    "label": "Günstiger Transport von {{from}} nach {{to}}"
   }
 }

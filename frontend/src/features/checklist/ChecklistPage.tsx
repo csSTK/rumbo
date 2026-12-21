@@ -223,10 +223,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       </TripBackBar>
       )}
       <h1 className="checklist__title">{t('title')}</h1>
-      <span id={reorderHintId} className="checklist__sr">
+      <span id={reorderHintId} className="visually-hidden">
         {t('reorderHint')}
       </span>
-      <p aria-live="polite" className="checklist__sr">
+      <p aria-live="polite" className="visually-hidden">
         {announcement && <span key={announcement.round}>{announcement.text}</span>}
       </p>
       {trip.missing && (

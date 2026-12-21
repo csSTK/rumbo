@@ -77,9 +77,9 @@
   color: var(--color-accent);
 }
 
-.budget-ideas__button:active,
+.budget-ideas__button:active:not(:disabled),
 .budget-ideas__link:active,
-.budget-ideas__add:active {
+.budget-ideas__add:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -102,9 +102,9 @@
     transition: none;
   }
 
-  .budget-ideas__button:active,
+  .budget-ideas__button:active:not(:disabled),
   .budget-ideas__link:active,
-  .budget-ideas__add:active {
+  .budget-ideas__add:active:not(:disabled) {
     transform: none;
   }
 }

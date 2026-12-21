@@ -22,7 +22,7 @@ describe('tolls in German', () => {
     const at = within(card).getByRole('listitem', { name: 'Österreich' })
     expect(within(at).getByText('Vignette erforderlich')).toBeInTheDocument()
     expect(within(at).getByText('Tage 1, 2')).toBeInTheDocument()
-    expect(within(at).getByRole('link', { name: 'Mautinfos für Österreich' })).toBeInTheDocument()
+    expect(within(at).getByRole('link', { name: 'Mautinfos für Österreich (öffnet in neuem Tab)' })).toBeInTheDocument()
     expect(within(card).getByRole('listitem', { name: 'Frankreich' })).toBeInTheDocument()
     expect(within(card).getByText('Streckenmaut')).toBeInTheDocument()
   })

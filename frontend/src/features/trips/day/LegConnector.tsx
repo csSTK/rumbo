@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNewTabLabel } from "../../../shared/ui/NewTabHint";
 import type { Leg, Stop } from "../api";
 import { TransitPlanPanel } from "../transit/TransitPlanPanel";
 import { useTransitAvailable } from "../transit/api";
@@ -17,6 +18,28 @@ interface Props {
   date: string | null;
   /** IANA zone of the start place, for the picked time and the plan's times. */
   zone: string | null;
+}
+
+/** The 'Take transit' deep link to public transport directions; opens in a new tab. */
+function TransitLink({ url, place }: { url: string; place: string }) {
+  const { t } = useTranslation("day");
+  const newTabLabel = useNewTabLabel();
+  return (
+    <a className="leg-connector__transit" href={url} target="_blank" rel="noopener noreferrer" aria-label={newTabLabel(t("leg.takeTransitTo", { place }))}>
+      {t("leg.takeTransit")}
+    </a>
+  );
+}
+
+/** A connector with only the transit link (no walking time): the leg from last night's lodging into the first stop. */
+export function TransitLinkRow({ url, place }: { url: string; place: string }) {
+  return (
+    <li className="leg-connector" data-testid="leg-connector">
+      <span className="leg-connector__actions">
+        <TransitLink url={url} place={place} />
+      </span>
+    </li>
+  );
 }
 
 /**
@@ -54,17 +77,7 @@ export function LegConnector({ tripId, from, to, leg, date, zone }: Props) {
             {t("transit.plan")}
           </button>
         )}
-        {url && (
-          <a
-            className="leg-connector__transit"
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t("leg.takeTransitTo", { place: to.place.name })}
-          >
-            {t("leg.takeTransit")}
-          </a>
-        )}
+        {url && <TransitLink url={url} place={to.place.name} />}
       </span>
       {transfer && (
         <div className="leg-connector__cheap">

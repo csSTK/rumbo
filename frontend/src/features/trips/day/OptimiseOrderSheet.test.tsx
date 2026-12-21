@@ -57,11 +57,11 @@ describe("OptimiseOrderSheet", () => {
 
   it("shows the straight-line result when the matrix call fails, without an error dialog", async () => {
     renderSheet(UNSORTED, fail(503));
-    expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.getByText("Current order").nextSibling).toHaveTextContent(/^334 km$/);
     expect(screen.getByText("New order").nextSibling).toHaveTextContent(/^222 km$/);
     await vi.waitFor(() => expect(screen.queryByText("Checking travel time…")).not.toBeInTheDocument());
-    expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -91,14 +91,14 @@ describe("OptimiseOrderSheet", () => {
     ];
     renderSheet(UNSORTED, () => Promise.resolve(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: d })));
     await vi.waitFor(() => expect(screen.queryByText("Checking travel time…")).not.toBeInTheDocument());
-    expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.getByText("New order").nextSibling).toHaveTextContent(/km$/);
   });
 
-  it("does not call the matrix endpoint offline", () => {
+  it("does not call the matrix endpoint offline", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     const { fetchMock } = renderSheet(UNSORTED, fail(503));
-    expect(screen.getByText("Basis: straight-line distance")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -152,10 +152,33 @@ describe("OptimiseOrderSheet", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("says the order is already best and offers no Apply", () => {
+  it("says the order is already best and offers no Apply", async () => {
     renderSheet([stop("s1", 0, 0), stop("s2", 1, 1), stop("s3", 2, 2)], fail(503));
     expect(screen.getByText("This day is already in the best order.")).toBeInTheDocument();
+    expect(await screen.findByText("Basis: straight-line distance")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+  });
+
+  it("shows no basis line while the travel-time matrix is still loading", async () => {
+    let release: (r: Response) => void = () => {};
+    renderSheet(UNSORTED, () => new Promise<Response>((resolve) => (release = resolve)));
+    expect(screen.getByText("Checking travel time…")).toBeInTheDocument();
+    expect(screen.queryByText(/^Basis:/)).not.toBeInTheDocument();
+    release(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: [[0, 6000, 600], [6000, 0, 600], [600, 600, 0]] }));
+    expect(await screen.findByText("Basis: travel time")).toBeInTheDocument();
+  });
+
+  it("names the travel-time basis when the order is already best under the matrix", async () => {
+    // Straight line prefers s1, s3, s2; under these times the current order is the cheapest.
+    const d = [
+      [0, 600, 9000],
+      [600, 0, 600],
+      [9000, 600, 0],
+    ];
+    renderSheet(UNSORTED, () => Promise.resolve(Response.json({ profile: "driving-car", point_ids: ["s1", "s2", "s3"], durations_s: d })));
+    expect(await screen.findByText("Basis: travel time")).toBeInTheDocument();
+    expect(screen.getByText("This day is already in the best order.")).toBeInTheDocument();
+    expect(screen.queryByText("Basis: straight-line distance")).not.toBeInTheDocument();
   });
 
   it("keeps timed stops in place", async () => {

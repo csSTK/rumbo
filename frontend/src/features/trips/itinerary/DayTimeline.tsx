@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Day, Leg, Lodging, Stay, Stop, StopEta, Trip } from "../api";
 import { coversNight, type TransportRow } from "../../bookings/transport";
 import { DriveLegRow } from "../day/DriveLegRow";
-import { LegConnector } from "../day/LegConnector";
+import { LegConnector, TransitLinkRow } from "../day/LegConnector";
 import { OutdoorHint } from "../day/OutdoorHint";
 import { PlaceToSleepSection } from "../day/sections/PlaceToSleepSection";
 import { StopRow } from "../day/StopRow";
@@ -96,15 +96,7 @@ export function DayTimeline({
       );
     }
     const url = walking && wakeAt ? transitUrl(wakeAt.place, first.place) : null;
-    return url ? (
-      <li className="leg-connector" data-testid="leg-connector">
-        <span className="leg-connector__actions">
-          <a className="leg-connector__transit" href={url} target="_blank" rel="noopener noreferrer" aria-label={t("leg.takeTransitTo", { place: first.place.name })}>
-            {t("leg.takeTransit")}
-          </a>
-        </span>
-      </li>
-    ) : null;
+    return url ? <TransitLinkRow url={url} place={first.place.name} /> : null;
   };
 
   const ideas = canEdit && onIdeas !== undefined && day.stops.length === 0;
@@ -112,7 +104,7 @@ export function DayTimeline({
 
   return (
     <div className="day-timeline">
-      <p className="stop-row__live" aria-live="polite" aria-atomic="true" data-testid="stop-live">
+      <p className="visually-hidden" aria-live="polite" aria-atomic="true" data-testid="stop-live">
         {announcement}
       </p>
       {day.stops.length === 0 && <p className="day-sheet__hint">{t("sheet.noStops")}</p>}

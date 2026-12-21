@@ -46,7 +46,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.update-prompt__button:active {
+.update-prompt__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

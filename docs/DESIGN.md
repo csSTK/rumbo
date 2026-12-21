@@ -80,7 +80,7 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 - **Warning chip:** warning colors, one line, tappable for details and suggested fix.
 - **Primary action:** 44 px accent square-round button; the AI assistant button uses the sparkle icon and only appears when the user has an AI key.
 - **Tab bar:** floating dark glass bar, 64 px high, 12 px from the edges: Plan, Map, Budget, Bookings. Phone layout only (below 1024 px); on desktop there is no bar, the icon rail replaces it (see Desktop layout). Plan = the day sheet expanded over the map, Map = the sheet collapsed to its peek (map full-screen); Budget and Bookings open their screens, which show the bar too. The phone header is one compact bar: a back chevron to All trips, the trip title and the same overflow menu (decided 2026-12-05, replacing the text link row of 2026-11-11 and the collapse chevron of rumbo-jt7), so the map stays visible above the sheet peek.
-- **Icons:** one stroke icon set (Lucide), 2 px stroke, 20 px; never emoji.
+- **Icons:** one stroke icon set (Lucide, individual imports, decorative `aria-hidden`), 2 px stroke, 20 px; inline icons next to text (stat and warning chips, weather) are 14 px; never emoji.
 
 ## Desktop layout
 

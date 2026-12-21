@@ -34,7 +34,7 @@ describe("TodayLodging", () => {
     view(0);
     expect(await screen.findByText("Check-in from 15:00")).toBeInTheDocument();
     expect(await screen.findByText("Rua Azul 1")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Hotel Sol/ })).toHaveAttribute("href", expect.stringContaining("38.7"));
+    expect(screen.getByRole("link", { name: /Hotel Sol.*\(opens in a new tab\)/ })).toHaveAttribute("href", expect.stringContaining("38.7"));
   });
   it("ignores a check-in time on a linked booking that is not an accommodation", async () => {
     await db.bookings.put({ id: "b1", version: 1, deleted_at: null, trip_id: TRIP, type: "flight", provider: "X", details: { check_in_time: "15:00" } } as never);

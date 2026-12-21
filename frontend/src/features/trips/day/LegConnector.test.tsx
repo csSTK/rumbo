@@ -7,7 +7,7 @@ import { renderWithI18n } from "../../../test/renderWithI18n";
 import { authConfigQuery } from "../../auth/api";
 import type { Leg, Stop } from "../api";
 import { type CachedTransitPlan, type TransitPlan, readTransitTime, transitConfigMetaKey, transitMetaKey, writeTransitTime } from "../transit/api";
-import { LegConnector } from "./LegConnector";
+import { LegConnector, TransitLinkRow } from "./LegConnector";
 
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -111,7 +111,19 @@ describe("LegConnector transfer row", () => {
     await setup({ leg: transferLeg });
     expect(screen.getByText("Transfer")).toBeInTheDocument();
     expect(screen.queryByText(/Walk|Walking time unknown/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Take transit/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Take transit to Shibuya (opens in a new tab)" })).toBeInTheDocument();
+  });
+
+  it("announces the new tab in every language", async () => {
+    for (const [language, name] of [
+      ["de", "Mit ÖPNV fahren nach Shibuya (öffnet in neuem Tab)"],
+      ["es", "Ir en transporte público a Shibuya (se abre en una pestaña nueva)"],
+      ["fr", "Aller à Shibuya en transports en commun (s’ouvre dans un nouvel onglet)"],
+    ] as const) {
+      const { view } = await setup({ leg: transferLeg, language: language as "en" | "de" });
+      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it("adds Rome2rio, Omio and FlixBus links with the stop names and the day's date, and no second Google Maps link", async () => {
@@ -233,10 +245,10 @@ describe("LegConnector transit plan", () => {
   it("links the data source and OpenStreetMap under a plan", async () => {
     const { user } = await setup();
     await openAndLoad(user);
-    const source = await screen.findByRole("link", { name: "Transit data: Transitous" });
+    const source = await screen.findByRole("link", { name: "Transit data: Transitous (opens in a new tab)" });
     expect(source).toHaveAttribute("href", SOURCES);
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
-    const osm = screen.getByRole("link", { name: "© OpenStreetMap contributors" });
+    const osm = screen.getByRole("link", { name: "© OpenStreetMap contributors (opens in a new tab)" });
     expect(osm).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
   });
 
@@ -245,7 +257,7 @@ describe("LegConnector transit plan", () => {
     await openAndLoad(user);
     expect(await screen.findByText("No connection found")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Take transit to Shibuya/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Transit data: Transitous (opens in a new tab)" })).toBeInTheDocument();
   });
 
   it.each([
@@ -287,8 +299,8 @@ describe("LegConnector transit plan", () => {
     const saved = await screen.findByTestId("transit-saved");
     expect(saved).toHaveTextContent("Saved plan, may be outdated");
     expect(saved).toHaveTextContent(/6:20|18:20/);
-    expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toHaveAttribute("href", SOURCES);
-    expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Transit data: Transitous (opens in a new tab)" })).toHaveAttribute("href", SOURCES);
+    expect(screen.getByRole("link", { name: "© OpenStreetMap contributors (opens in a new tab)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Load plan" })).toBeDisabled();
     expect(screen.getByText("Needs a connection")).toBeInTheDocument();
     expect(within(screen.getByTestId("leg-connector")).getAllByTestId("transit-part")).toHaveLength(4);
@@ -301,8 +313,8 @@ describe("LegConnector transit plan", () => {
     const { urls, user } = await setup({ configFails: true });
     await user.click(await screen.findByRole("button", { name: "Transit plan to Shibuya" }));
     expect(await screen.findByTestId("transit-saved")).toHaveTextContent("Saved plan, may be outdated");
-    expect(screen.getByRole("link", { name: "Transit data: Transitous" })).toHaveAttribute("href", SOURCES);
-    expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Transit data: Transitous (opens in a new tab)" })).toHaveAttribute("href", SOURCES);
+    expect(screen.getByRole("link", { name: "© OpenStreetMap contributors (opens in a new tab)" })).toBeInTheDocument();
     expect(planUrls(urls)).toHaveLength(0);
   });
 
@@ -325,8 +337,25 @@ describe("LegConnector transit plan", () => {
     const summary = await screen.findByTestId("transit-summary");
     expect(summary).toHaveTextContent("1 Umstieg");
     expect(screen.getByLabelText(/Abfahrt.*Asakusa/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "ÖPNV-Daten: Transitous" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ÖPNV-Daten: Transitous (öffnet in neuem Tab)" })).toBeInTheDocument();
     expect(screen.getAllByTestId("transit-part")[0]).toHaveTextContent("5 Min. zu Fuß");
     expect(screen.getAllByTestId("transit-part")[1]).toHaveTextContent("U-Bahn");
+  });
+});
+
+describe("TransitLinkRow", () => {
+  it("renders the connector markup with only the transit link, the same one LegConnector uses", async () => {
+    await renderWithI18n(
+      <ul>
+        <TransitLinkRow url="https://maps.example/dir" place="Shibuya" />
+      </ul>,
+    );
+    const row = screen.getByTestId("leg-connector");
+    expect(row).toHaveClass("leg-connector");
+    const link = within(row).getByRole("link", { name: /Take transit to Shibuya/ });
+    expect(link).toHaveAttribute("href", "https://maps.example/dir");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveClass("leg-connector__transit");
+    expect(row.querySelector(".leg-connector__walk")).toBeNull();
   });
 });

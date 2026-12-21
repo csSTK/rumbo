@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Bell } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notificationsQuery } from './api'
@@ -22,16 +23,7 @@ export function NotificationBell({ inline = false }: { inline?: boolean }) {
         aria-label={unread > 0 ? t('bellUnread', { count: unread }) : t('bell')}
         onClick={() => setOpen(true)}
       >
-        <svg className="notification-bell__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path
-            d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Zm4 9.5a2 2 0 0 0 4 0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Bell className="notification-bell__icon" strokeWidth={1.75} />
         {unread > 0 && (
           <span className="notification-bell__badge" aria-hidden="true">
             {unread > 99 ? '99+' : unread}

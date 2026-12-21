@@ -161,6 +161,7 @@ test('already in the best order shows the message and no Apply button', async ({
   const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
   await expect(dialog.getByText('Checking travel time…')).toHaveCount(0)
   await expect(dialog.getByRole('status').filter({ hasText: 'This day is already in the best order.' })).toBeVisible()
+  await expect(dialog.getByText('Basis: travel time')).toBeVisible()
   await expect(dialog.getByRole('list', { name: 'Proposed order' })).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Apply' })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Cancel' }).click()

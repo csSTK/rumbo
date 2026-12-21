@@ -18,10 +18,10 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.sparkle-button:active,
-.chat__send:active,
-.chat__icon-button:active,
-.chat__button:active {
+.sparkle-button:active:not(:disabled),
+.chat__send:active:not(:disabled),
+.chat__icon-button:active:not(:disabled),
+.chat__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -99,6 +99,12 @@
 .chat__list {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.chat__messages {
+  display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
@@ -308,15 +314,6 @@
   color: var(--color-on-accent);
   cursor: pointer;
   transition: transform var(--duration-press) var(--ease-out);
-}
-
-.chat__sr {
-  position: absolute;
-  width: var(--space-1);
-  height: var(--space-1);
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .chat__working {
@@ -592,7 +589,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.chat__action:active {
+.chat__action:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

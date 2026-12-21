@@ -104,6 +104,9 @@ async function setup(
     origin?: boolean;
     vehicle?: string | null;
     openStopRequest?: { stopId: string; nonce: number } | null;
+    onOpenStopHandled?: () => void;
+    focusRequest?: "day" | "stop" | null;
+    onFocusHandled?: () => void;
   } = {},
 ) {
   const role = opts.role ?? "owner";
@@ -161,6 +164,9 @@ async function setup(
         onChargerMarkers={vi.fn()}
         onPollMarkers={vi.fn()}
         openStopRequest={opts.openStopRequest}
+        onOpenStopHandled={opts.onOpenStopHandled}
+        focusRequest={opts.focusRequest}
+        onFocusHandled={opts.onFocusHandled}
       />
     </QueryClientProvider>,
   );
@@ -190,6 +196,48 @@ describe("DaySheet add-stop search bias", () => {
       { openStopRequest: { stopId: "s2", nonce: 1 } },
     );
     expect(await screen.findByRole("region", { name: "Stop details" })).toBeInTheDocument();
+  });
+
+  it("clears a request for a stop that does not exist", async () => {
+    const handled = vi.fn();
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], null, "city_trip", null, {
+      openStopRequest: { stopId: "gone", nonce: 1 },
+      onOpenStopHandled: handled,
+    });
+    await vi.waitFor(() => expect(handled).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("region", { name: "Stop details" })).not.toBeInTheDocument();
+  });
+
+  it("moves focus to the day heading when asked after opening a day", async () => {
+    const focused = vi.fn();
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], null, "city_trip", null, {
+      focusRequest: "day",
+      onFocusHandled: focused,
+    });
+    const heading = await screen.findByRole("heading", { name: "Day 1" });
+    await vi.waitFor(() => expect(heading).toHaveFocus());
+    expect(focused).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves focus to the stop heading when asked after opening a stop", async () => {
+    const focused = vi.fn();
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0), stop("s2", "Alfama", -9.13, 38.71, 1)])], null, "city_trip", null, {
+      openStopRequest: { stopId: "s2", nonce: 1 },
+      focusRequest: "stop",
+      onFocusHandled: focused,
+    });
+    const heading = await screen.findByRole("heading", { name: "Alfama" });
+    await vi.waitFor(() => expect(heading).toHaveFocus());
+    expect(focused).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the day heading when the requested stop does not exist", async () => {
+    await setup([day("d1", 0, [stop("s1", "Belem", -9.2, 38.69, 0)])], null, "city_trip", null, {
+      openStopRequest: { stopId: "gone", nonce: 1 },
+      focusRequest: "stop",
+    });
+    const heading = await screen.findByRole("heading", { name: "Day 1" });
+    await vi.waitFor(() => expect(heading).toHaveFocus());
   });
 
   it("biases the search to the trip destination on an empty day", async () => {

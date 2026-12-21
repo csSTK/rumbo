@@ -28,6 +28,8 @@ export function stayRanges(stays: RangeStay[], days: { id: string }[], startDate
   for (const stay of stays) {
     const at = stay.days.map((d) => days.findIndex((x) => x.id === d.id)).filter((i) => i >= 0);
     let start = next;
+    // A stay without days begins at the first day from `next` on that some stay owns (days outside any stay, i.e.
+    // detached ones, are skipped), or past the last day when none follows; it then spans its nights from there.
     if (at.length === 0) while (start < days.length && !owned.has(days[start].id)) start++;
     const first = at.length > 0 ? Math.min(...at) : start;
     const last = at.length > 0 ? Math.max(...at) : start + Math.max(stay.nights, 1) - 1;

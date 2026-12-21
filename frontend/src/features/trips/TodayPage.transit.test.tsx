@@ -100,8 +100,8 @@ describe('TodayPage transit now', () => {
     expect(url.searchParams.get('from_stop')).toBe('b')
     expect(url.searchParams.get('to_stop')).toBe('c')
     expect(atOf(0)).toBe('2027-06-02T10:30:00.000Z')
-    expect(within(next).getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', SOURCES)
-    expect(within(next).getByRole('link', { name: '© OpenStreetMap contributors' })).toBeInTheDocument()
+    expect(within(next).getByRole('link', { name: 'Transit data: Transitous (opens in a new tab)' })).toHaveAttribute('href', SOURCES)
+    expect(within(next).getByRole('link', { name: '© OpenStreetMap contributors (opens in a new tab)' })).toBeInTheDocument()
     expect(within(next).getByRole('link', { name: /Take transit/ })).toBeInTheDocument()
   })
 
@@ -152,7 +152,7 @@ describe('TodayPage transit now', () => {
     expect(await within(next).findByTestId('transit-saved', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('may be outdated')
     expect(within(next).getByText('This connection has already left.')).toBeInTheDocument()
     expect(within(next).getByRole('button', { name: 'Refresh' })).toBeDisabled()
-    expect(within(next).getByRole('link', { name: 'Transit data: Transitous' })).toBeInTheDocument()
+    expect(within(next).getByRole('link', { name: 'Transit data: Transitous (opens in a new tab)' })).toBeInTheDocument()
   })
 
   it('shows an error text when the plan cannot be loaded', async () => {
@@ -220,8 +220,8 @@ describe('TodayPage transit now', () => {
     await setup({ stored, configFails: true, storedConfig: true })
     const next = await nextCard()
     expect(await within(next).findByTestId('transit-saved', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('may be outdated')
-    expect(within(next).getByRole('link', { name: 'Transit data: Transitous' })).toHaveAttribute('href', SOURCES)
-    expect(within(next).getByRole('link', { name: '© OpenStreetMap contributors' })).toBeInTheDocument()
+    expect(within(next).getByRole('link', { name: 'Transit data: Transitous (opens in a new tab)' })).toHaveAttribute('href', SOURCES)
+    expect(within(next).getByRole('link', { name: '© OpenStreetMap contributors (opens in a new tab)' })).toBeInTheDocument()
     expect(planCalls()).toHaveLength(0)
   })
 

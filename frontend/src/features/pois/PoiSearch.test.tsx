@@ -497,7 +497,7 @@ describe('PoiSearch for camper trips', () => {
 
   it('links an http(s) website in a new tab with noopener noreferrer', async () => {
     await openParking({ ...allNull, website: 'https://example.com/park' })
-    const link = screen.getByRole('link', { name: 'Website' })
+    const link = screen.getByRole('link', { name: 'Website (opens in a new tab)' })
     expect(link).toHaveAttribute('href', 'https://example.com/park')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')

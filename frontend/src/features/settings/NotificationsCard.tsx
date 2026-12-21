@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
+import '../../shared/ui/switch.css'
 import {
   pushPreferencesKey,
   pushPreferencesQuery,
@@ -34,7 +35,7 @@ export function NotificationsCard() {
         <input
           type="checkbox"
           role="switch"
-          className="settings__switch"
+          className="switch"
           aria-describedby={ended ? 'push-ended-hint' : undefined}
           checked={status === 'on'}
           disabled={!usable}
@@ -109,7 +110,7 @@ function KindSwitches({ online }: { online: boolean }) {
           <input
             type="checkbox"
             role="switch"
-            className="settings__switch"
+            className="switch"
             checked={enabled}
             disabled={!online}
             onChange={(e) => save.mutate({ group, enabled: e.target.checked })}

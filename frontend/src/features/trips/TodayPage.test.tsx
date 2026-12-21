@@ -218,7 +218,7 @@ describe('TodayPage', () => {
     await seed()
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
     renderToday()
-    const link = await screen.findByRole('link', { name: /Open in maps/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const link = await screen.findByRole('link', { name: 'Open in maps (opens in a new tab)' }, { timeout: LOCAL_WRITE_TIMEOUT })
     expect(link).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=40.7%2C-11.1')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     expect(link).toHaveAttribute('target', '_blank')
@@ -229,7 +229,7 @@ describe('TodayPage', () => {
     await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
     vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
     renderToday()
-    const link = await screen.findByRole('link', { name: /Take transit/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const link = await screen.findByRole('link', { name: 'Take transit (opens in a new tab)' }, { timeout: LOCAL_WRITE_TIMEOUT })
     expect(link).toHaveAttribute(
       'href',
       'https://www.google.com/maps/dir/?api=1&origin=39.7%2C-10.1&destination=40.7%2C-11.1&travelmode=transit',

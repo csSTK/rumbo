@@ -91,12 +91,17 @@ export function AssistantLauncher({
   }, [open, busy])
   const sparkle = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
+  // A day or stop opened from a reply takes focus itself; the sparkle button must not.
+  const handsFocusOn = useRef(false)
   const online = useOnlineStatus()
   const { data } = useQuery({ ...aiSettingsQuery, enabled: online })
   const active = data?.providers.find((p) => p.provider === data.active_provider)
   // Closing the sheet hands focus back to the button that opened it.
   useEffect(() => {
-    if (wasOpen.current && !open) sparkle.current?.focus()
+    if (wasOpen.current && !open) {
+      if (handsFocusOn.current) handsFocusOn.current = false
+      else sparkle.current?.focus()
+    }
     wasOpen.current = open
   }, [open])
   // A config that turns invalid while the sheet is open closes it and tells the page, so the day sheet comes back.
@@ -132,6 +137,7 @@ export function AssistantLauncher({
           onOpenDay={
             onOpenDay &&
             ((dayId, stopId) => {
+              handsFocusOn.current = true
               setOpen(false)
               onOpenDay(dayId, stopId)
             })

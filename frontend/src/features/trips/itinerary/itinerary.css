@@ -54,7 +54,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.day-row__main:active {
+.day-row__main:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -150,7 +150,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .day-row__main:active {
+  .day-row__main:active:not(:disabled) {
     transform: none;
   }
 }
@@ -258,15 +258,6 @@
   flex: none;
 }
 
-.transfer__sr {
-  position: absolute;
-  width: var(--space-1);
-  height: var(--space-1);
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .transfer__add {
   align-self: flex-start;
   display: inline-flex;
@@ -285,7 +276,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.transfer__add:active {
+.transfer__add:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

@@ -31,7 +31,7 @@
   min-width: var(--size-touch);
 }
 
-.export-menu__trigger:active {
+.export-menu__trigger:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -98,7 +98,7 @@
   background: var(--color-surface-tint);
 }
 
-.export-menu__item:active {
+.export-menu__item:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

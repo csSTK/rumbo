@@ -92,7 +92,7 @@
     "tokensNote": "Les jetons sont comptés par requête envoyée à ton fournisseur.",
     "webSearch": {
       "title": "Recherche web dans le chat",
-      "toggle": "Recherche web dans le chat",
+      "toggle": "Utiliser la recherche web dans le chat",
       "cost": "L’assistant peut chercher sur le web des vols, des trains et des hôtels. Les recherches sont facturées par ton fournisseur d’IA sur ta propre clé. Les résultats sont des estimations avec des liens vers les sites de réservation.",
       "off": "Si l’option est désactivée, le chat affiche quand même des liens de recherche préremplis vers les sites de réservation, sans frais supplémentaires.",
       "unsupported": "Ton fournisseur actif ne prend pas en charge la recherche web. Choisis-en un autre pour l’activer.",

@@ -72,7 +72,7 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
                       <span className="notifications__item-title">{title}</span>
                       <span className="notifications__item-body">{body}</span>
                     </span>
-                    {unread && <span className="notifications__sr">{t('unread')}</span>}
+                    {unread && <span className="visually-hidden">{t('unread')}</span>}
                   </button>
                 </li>
               )

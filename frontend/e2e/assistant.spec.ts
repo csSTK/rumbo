@@ -26,6 +26,12 @@ async function blockTiles(page: Page) {
   )
 }
 
+type Chat = ReturnType<Page['locator']>
+
+/** The conversation's messages by role: a named list of listitems. */
+const bubbles = (chat: Chat) => chat.getByRole('list', { name: 'Conversation' }).locator('> [role="listitem"]')
+const bubble = (chat: Chat, text: string) => bubbles(chat).filter({ hasText: text })
+
 function backend(api: Parameters<Parameters<typeof test>[2]>[0]['api'], status = 'valid') {
   const server = new FakeSyncServer({ trip, role: 'owner' })
   server.addDay('d1', TRIP_ID, 0)
@@ -71,9 +77,9 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Add Porto')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Porto is a great stop.' })).toBeVisible()
-  // The reply announcer is the polite live region (.chat__sr); the proposal card's "What changes" preview is also role=status.
-  await expect(chat.locator('.chat__sr[role="status"]')).toHaveText('Porto is a great stop.')
+  await expect(bubble(chat, 'Porto is a great stop.')).toBeVisible()
+  // The reply announcer is the polite live region (.visually-hidden); the proposal card's "What changes" preview is also role=status.
+  await expect(chat.locator('.visually-hidden[role="status"]')).toHaveText('Porto is a great stop.')
 
   const card = chat.getByRole('group', { name: 'Proposed changes' })
   await expect(card.getByText('Add Porto', { exact: true })).toBeVisible()
@@ -152,7 +158,7 @@ test('assistant: a delayed stream shows the working indicator, then the reply', 
   await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('img', { name: 'Thinking…' })).toBeVisible()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Here you go.' })).toBeVisible()
+  await expect(bubble(chat, 'Here you go.')).toBeVisible()
   await expect(chat.getByRole('img', { name: 'Thinking…' })).toHaveCount(0)
 })
 
@@ -180,7 +186,7 @@ test('assistant: an aborted stream is followed by the stored reply', async ({ pa
   await chat.getByRole('textbox', { name: 'Message' }).fill('Hello')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Recovered reply.' })).toBeVisible({ timeout: 10_000 })
+  await expect(bubble(chat, 'Recovered reply.')).toBeVisible({ timeout: 10_000 })
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   await expect(chat.getByRole('textbox', { name: 'Message' })).toHaveValue('')
 })
@@ -275,7 +281,7 @@ test('assistant: Continue appears when the reply hit the limit and asks to go on
   await chat.getByRole('textbox', { name: 'Message' }).fill('Plan everything')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await chat.getByRole('button', { name: 'Continue' }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Second part.' })).toBeVisible()
+  await expect(bubble(chat, 'Second part.')).toBeVisible()
   expect(JSON.parse(bodies[1]).text).toBe('Please continue.')
   await expect(chat.getByRole('button', { name: 'Continue' })).toHaveCount(0)
 })
@@ -444,7 +450,7 @@ test('assistant: a 409 keeps the working indicator and locks the input, then sho
   await expect(chat.getByRole('img', { name: 'Still working on your last message…' })).toBeVisible()
   await expect(input).toBeDisabled()
   await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Stored reply' })).toBeVisible({ timeout: 15_000 })
+  await expect(bubble(chat, 'Stored reply')).toBeVisible({ timeout: 15_000 })
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   await expect(input).toHaveValue('second message')
   await expect(input).toBeEnabled()
@@ -487,7 +493,7 @@ test('assistant: a turn that stays running past the recovery cap shows the busy 
     await page.clock.fastForward(8_000)
     await page.waitForTimeout(50)
   }
-  await expect(alert).toHaveText('Still answering the last message')
+  await expect(alert).toHaveText('Still answering the last message.')
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   await expect(input).toHaveValue('second message')
   await expect(input).toBeEnabled()
@@ -525,13 +531,13 @@ test('assistant: stored history ending with the user message shows the interrupt
   await expect(input).toHaveValue('Plan day 1')
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
   // The stored question stays visible; a resend reuses it server-side, so it shows once.
-  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
+  await expect(bubble(chat, 'Plan day 1')).toHaveCount(1)
 
   // Sending again shows the reply, clears the alert and still has one 'Plan day 1' bubble.
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Day 1 is planned.' })).toBeVisible()
+  await expect(bubble(chat, 'Day 1 is planned.')).toBeVisible()
   await expect(chat.getByRole('alert')).toHaveCount(0)
-  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
+  await expect(bubble(chat, 'Plan day 1')).toHaveCount(1)
 })
 
 test('assistant: opening the chat on a stored history that ends with the user message shows the alert and the text', async ({ page, api }) => {
@@ -548,7 +554,7 @@ test('assistant: opening the chat on a stored history that ends with the user me
   await expect(chat.getByRole('alert')).toHaveText('The answer was interrupted. Send your message again.')
   await expect(input).toHaveValue('Plan day 1')
   await expect(input).toBeFocused()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Plan day 1' })).toHaveCount(1)
+  await expect(bubble(chat, 'Plan day 1')).toHaveCount(1)
 })
 
 test('assistant: a send that cannot reach the server shows unreachable and gives the text back', async ({ page, api }) => {
@@ -568,7 +574,7 @@ test('assistant: a send that cannot reach the server shows unreachable and gives
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByRole('alert')).toHaveText('Could not reach the assistant.')
   await expect(input).toHaveValue('Anything open late?')
-  await expect(chat.locator('.chat__bubble', { hasText: 'Anything open late?' })).toHaveCount(0)
+  await expect(bubble(chat, 'Anything open late?')).toHaveCount(0)
   await expect(chat.getByRole('img', { name: /Thinking…|Still working/ })).toHaveCount(0)
 })
 
@@ -592,7 +598,7 @@ test('assistant: tapping a day link closes the chat and opens that day at half h
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
-  await chat.getByRole('button', { name: 'Open day Day 2' }).click()
+  await chat.getByRole('button', { name: 'Open Day 2' }).click()
   await expect(page.getByRole('region', { name: 'Assistant' })).toHaveCount(0)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   await expect(sheet).toHaveAttribute('data-snap', 'half')
@@ -629,7 +635,7 @@ test('assistant: Clear chat asks first, deletes the conversation and brings the 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
-  await expect(chat.locator('.chat__bubble', { hasText: 'Hi, how can I help?' })).toBeVisible()
+  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
   await expect(chat.getByRole('group', { name: 'Suggestions' })).toHaveCount(0)
 
   await chat.getByRole('button', { name: 'Clear chat' }).click()
@@ -637,11 +643,11 @@ test('assistant: Clear chat asks first, deletes the conversation and brings the 
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)
   expect(deleteCalls).toBe(0)
-  await expect(chat.locator('.chat__bubble', { hasText: 'Hi, how can I help?' })).toBeVisible()
+  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
 
   await chat.getByRole('button', { name: 'Clear chat' }).click()
   await chat.getByRole('button', { name: 'Delete conversation' }).click()
-  await expect(chat.locator('.chat__bubble')).toHaveCount(0)
+  await expect(bubbles(chat)).toHaveCount(0)
   await expect(chat.getByRole('group', { name: 'Suggestions' }).getByRole('button').first()).toBeVisible()
   expect(deleteCalls).toBe(1)
 })
@@ -688,9 +694,9 @@ test('assistant: Try again resends the last question and shows the new reply', a
   const chat = page.getByRole('region', { name: 'Assistant' })
   await chat.getByRole('textbox', { name: 'Message' }).fill('Where to eat?')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'First answer.' })).toBeVisible()
+  await expect(bubble(chat, 'First answer.')).toBeVisible()
   await chat.getByRole('button', { name: 'Try again' }).click()
-  await expect(chat.locator('.chat__bubble', { hasText: 'Second answer.' })).toBeVisible()
+  await expect(bubble(chat, 'Second answer.')).toBeVisible()
   expect(bodies).toHaveLength(2)
   expect(JSON.parse(bodies[1]).text).toBe('Where to eat?')
 })

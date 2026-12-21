@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import '../../shared/ui/switch.css'
 import { anyErrorText } from '../../shared/api/errorText'
 import { useFormatters } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
@@ -145,7 +146,7 @@ export function TripCalendarSheet({ tripId, viewer, onClose }: { tripId: string;
               <input
                 type="checkbox"
                 role="switch"
-                className="trip-calendar__switch"
+                className="switch switch--solid"
                 checked={on}
                 disabled={switchDisabled}
                 onChange={(e) => toggle(e.target.checked)}

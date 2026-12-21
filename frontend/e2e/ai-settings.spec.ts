@@ -59,7 +59,7 @@ test('ai settings: turn on web search in chat', async ({ page, api }) => {
   api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
   api.mock('PUT', '/api/ai-settings/web-search', { body: { ...settings, web_search_enabled: true } })
   await page.goto('/settings/ai')
-  const toggle = page.getByRole('switch', { name: 'Web search in chat' })
+  const toggle = page.getByRole('switch', { name: 'Use web search in chat' })
   await expect(toggle).not.toBeChecked()
   await toggle.click()
   await expect(toggle).toBeChecked()

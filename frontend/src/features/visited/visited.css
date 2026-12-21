@@ -90,8 +90,8 @@
   color: var(--color-on-accent);
 }
 
-.visited__chip:active,
-.visited__button:active {
+.visited__chip:active:not(:disabled),
+.visited__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

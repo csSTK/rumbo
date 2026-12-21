@@ -147,7 +147,7 @@
 
 .journal__button:active:not(:disabled),
 .journal__icon-button:active:not(:disabled),
-.photo-grid__item:active {
+.photo-grid__item:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

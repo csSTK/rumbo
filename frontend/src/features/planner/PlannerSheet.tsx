@@ -160,7 +160,7 @@ export function PlannerSheet({
             <CloseIcon />
           </button>
         </div>
-        <div role="status" aria-live="polite" className="planner__sr" data-testid="planner-live">
+        <div role="status" aria-live="polite" className="visually-hidden" data-testid="planner-live">
           {announce}
         </div>
         {canDraft && (

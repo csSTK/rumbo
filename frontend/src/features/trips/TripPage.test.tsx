@@ -802,7 +802,7 @@ describe('day sheet', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(await screen.findByRole('button', { name: 'More for this day' }))
-    expect(await screen.findByRole('link', { name: 'Hostelworld' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Hostelworld (opens in a new tab)' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Add Sintra Hostel as stop' }))
     await waitFor(async () => {
       const entry = (await db.outbox.toArray()).find((e) => e.table === 'stops')
@@ -1373,12 +1373,31 @@ describe('day and stop links in assistant replies', () => {
     await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Check Day 2 first.') })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Open day Day 2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Day 2' }))
     const sheet = await screen.findByRole('region', { name: 'Day plan' })
     expect(sheet).toHaveAttribute('data-snap', 'half')
     expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     expect(await screen.findByText('Cascais')).toBeInTheDocument()
     expect(screen.queryByText('Sintra')).not.toBeInTheDocument()
+  })
+
+  it('puts focus on the opened day heading, not the sparkle button', async () => {
+    await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Check Day 2 first.') })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Day 2' }))
+    const heading = await screen.findByRole('heading', { name: 'Day 2' })
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Ask the assistant' })).not.toHaveFocus()
+  })
+
+  it('puts focus on the opened stop heading', async () => {
+    await setup(twoDays(), 'owner', { legs: [], issues: [], ai: VALID_AI, chat: reply('Stop at Estoril.') })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show Estoril on its day' }))
+    const heading = await screen.findByRole('heading', { name: 'Estoril' })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
   it('selects the named stop in the day view', async () => {

@@ -63,7 +63,7 @@ afterEach(() => {
 
 // The polite live region that announces keyboard moves (the page's own role=status lines are other results).
 function liveRegion() {
-  const region = document.querySelector<HTMLElement>('.checklist__sr[aria-live="polite"]')
+  const region = document.querySelector<HTMLElement>('.visually-hidden[aria-live="polite"]')
   if (!region) throw new Error('no reorder live region')
   return region
 }
@@ -337,7 +337,7 @@ describe('checklist page', () => {
     const handle = await screen.findByRole('button', { name: 'Reorder B' })
     const hint = document.getElementById(handle.getAttribute('aria-describedby') ?? '')
     expect(hint).toHaveTextContent('Drag, or use the arrow keys')
-    expect(hint).toHaveClass('checklist__sr')
+    expect(hint).toHaveClass('visually-hidden')
   })
 
   it('mounts an empty polite live region before any move', async () => {

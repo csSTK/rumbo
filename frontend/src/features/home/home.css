@@ -62,7 +62,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.home__plan:active {
+.home__plan:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
@@ -208,7 +208,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.home__past-toggle:active {
+.home__past-toggle:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

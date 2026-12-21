@@ -16,7 +16,7 @@ export function ItinerarySkeleton() {
   }, []);
   return (
     <div className="itinerary-skeleton" data-testid={visible ? "itinerary-skeleton-rows" : undefined}>
-      <p className="itinerary-skeleton__label" role="status">{visible ? t("loading") : ""}</p>
+      <p className="visually-hidden" role="status">{visible ? t("loading") : ""}</p>
       {visible && (
         <>
           <ul className="itinerary-skeleton__rows" aria-hidden="true">

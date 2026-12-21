@@ -35,6 +35,18 @@ describe('NotificationBell', () => {
     expect(bell).not.toHaveTextContent(/\d/)
   })
 
+  it('draws the bell as a decorative Lucide icon that keeps its 1.75 stroke and size class', async () => {
+    stubList(0)
+    renderInApp(<NotificationBell />)
+    const bell = await screen.findByRole('button', { name: 'Notifications' })
+    const svg = bell.querySelector('svg')
+    expect(svg?.getAttribute('class')).toContain('lucide')
+    expect(svg?.getAttribute('class')).toContain('notification-bell__icon')
+    expect(svg?.getAttribute('aria-hidden')).toBe('true')
+    expect(svg?.getAttribute('stroke')).toBe('currentColor')
+    expect(svg?.getAttribute('stroke-width')).toBe('1.75')
+  })
+
   it('opens the notification sheet', async () => {
     stubList(0)
     renderInApp(<NotificationBell />)

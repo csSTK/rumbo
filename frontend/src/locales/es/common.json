@@ -20,6 +20,7 @@
     "other": "Otra"
   },
   "perDay": "{{amount}} / día",
+  "newTab": "(se abre en una pestaña nueva)",
   "language": {
     "en": "English",
     "de": "Deutsch",

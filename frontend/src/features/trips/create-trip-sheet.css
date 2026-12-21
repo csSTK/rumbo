@@ -254,7 +254,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.sheet__result:active {
+.sheet__result:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 

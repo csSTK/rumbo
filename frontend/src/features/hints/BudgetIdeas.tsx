@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NewTabHint } from '../../shared/ui/NewTabHint'
 import { ApiError } from '../../shared/api/apiFetch'
 import { AsyncListState } from '../../shared/ui/AsyncListState'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
@@ -136,6 +137,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
           {safeLinks.map((l) => (
             <a key={l.href} className="budget-ideas__link" href={l.href} target="_blank" rel="noopener noreferrer">
               {l.label}
+              <NewTabHint />
             </a>
           ))}
         </div>
@@ -177,6 +179,7 @@ export function BudgetIdeas({ tripId, dayId, canEdit, onAdd }: Props) {
                     {href && (
                       <a className="budget-ideas__link" href={href} target="_blank" rel="noopener noreferrer">
                         {t('openLink')}
+                        <NewTabHint />
                       </a>
                     )}
                   </li>

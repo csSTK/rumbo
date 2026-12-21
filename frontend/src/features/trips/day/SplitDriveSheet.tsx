@@ -204,7 +204,7 @@ export function SplitUndoNotice({ dayId }: { dayId: string }) {
       <span>{t("splitDrive.done")}</span>
       <button
         type="button"
-        className="day-sheet__secondary split-drive__undo-button"
+        className="day-sheet__secondary"
         disabled={busy}
         onClick={async () => {
           setBusy(true);
