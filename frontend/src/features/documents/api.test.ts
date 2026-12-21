@@ -1,3 +1,4 @@
+import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchDocumentFile, uploadDocument } from './api'
 import { onUnauthorized } from '../../shared/api/unauthorized'
@@ -34,7 +35,16 @@ describe('uploadDocument', () => {
 
     // The browser derives the multipart boundary from the body; a Request built from the same
     // body shows the header that would be sent.
-    const sent = new Request('http://localhost/api/documents', init)
+    // Vitest's jsdom bridge cannot read the bytes of a jsdom File (it looks up jsdom internals that
+    // moved in jsdom 31.2), so the same fields go into the body with the file as a Node Blob.
+    const urlEncoded = { headers: { 'content-type': 'application/x-www-form-urlencoded' } }
+    const NodeFormData = (await new Response('a=b', urlEncoded).formData()).constructor as typeof FormData
+    const nodeForm = new NodeFormData()
+    form.forEach((value, key) => {
+      if (typeof value === 'string') nodeForm.append(key, value)
+      else nodeForm.append(key, new NodeBlob([value.name]) as unknown as Blob, value.name)
+    })
+    const sent = new Request('http://localhost/api/documents', { ...init, body: nodeForm })
     expect(sent.headers.get('content-type')).toMatch(/^multipart\/form-data; boundary=\S+$/)
   })
 

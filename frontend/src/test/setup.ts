@@ -8,6 +8,12 @@ import { installMissingKeyGuard } from './missingKeyGuard'
 
 installMissingKeyGuard(i18n)
 
+// jsdom 31.2+ ships window.matchMedia and evaluates it against its 1024 px wide window, so the
+// layout hooks would report the desktop layout. The suite is written for jsdom without it (phone).
+// Remove it so a test that wants a media query stubs it itself (vi.stubGlobal, undone by
+// vi.unstubAllGlobals).
+if (typeof window !== 'undefined') delete (window as { matchMedia?: unknown }).matchMedia
+
 afterEach(async () => {
   cleanup()
   // Offline tests set React Query's onlineManager and stub navigator.onLine (spyOn or defineProperty).
