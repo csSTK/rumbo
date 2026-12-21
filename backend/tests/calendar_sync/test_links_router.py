@@ -95,6 +95,11 @@ async def test_non_member_gets_404_and_no_row(make_actor, db_session, providers)
     assert (await put(stranger, tid, "cal-a")).status_code == 404
     assert (await stranger.delete(url(tid))).status_code == 404
     assert await _links(db_session) == []
+    # The 404 comes from trip scoping, not a missing route: once invited, the same calls work.
+    assert (await owner.invite(tid, "stranger@example.com", "viewer")).status_code == 201
+    assert (await stranger.get(url(tid))).status_code == 200
+    assert (await put(stranger, tid, "cal-a")).status_code == 200
+    assert (await stranger.delete(url(tid))).status_code == 204
 
 
 async def test_a_member_never_sees_another_members_link(make_actor, db_session, providers) -> None:  # type: ignore[no-untyped-def]
