@@ -1,0 +1,42 @@
+/* Shared desktop section header (docs/DESIGN.md, "Desktop layout"): title, bell and overflow menu on one slim row. */
+.trip-panel-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5) var(--space-3) var(--space-8);
+}
+
+/* The panel's glass is a layer behind the content, so the header scrolls away with it; no filter here, it would
+   clip the sheets this header opens (see trip-shell.css). */
+.trip-shell__panel > .trip-panel-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  background: var(--color-surface-glass);
+}
+
+.trip-panel-header:has(.trip-overflow__panel:not([hidden])) {
+  z-index: var(--z-dialog);
+}
+
+.trip-panel-header__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-title-leading);
+  letter-spacing: var(--text-title-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Story: full-width page beside the rail, so the header is a normal row above the page and is never printed. */
+@media print {
+  .trip-panel-header--story {
+    display: none;
+  }
+}

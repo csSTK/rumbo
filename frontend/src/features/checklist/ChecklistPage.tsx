@@ -34,6 +34,7 @@ import {
   writeSetPrivate,
 } from './local'
 import './checklist.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 /** The trip's shared packing list: grouped by category, check off, assign, reorder, delete. */
 export function ChecklistPage({ tripId }: { tripId: string }) {
@@ -215,9 +216,11 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   return (
     <section className="checklist" data-bar={desktop ? undefined : 'true'} data-layout={desktop ? 'desktop' : 'phone'}>
       {!desktop && (
-      <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="checklist__back">
-        {t('back')}
-      </Link>
+      <TripBackBar>
+        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="checklist__back">
+          {t('back')}
+        </Link>
+      </TripBackBar>
       )}
       <h1 className="checklist__title">{t('title')}</h1>
       <span id={reorderHintId} className="checklist__sr">

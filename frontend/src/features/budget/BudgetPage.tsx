@@ -21,10 +21,11 @@ import { StayPriceHints } from './StayPriceHints'
 import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
-import { useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
+import { useBudgetPeople, useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
 import { dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 /** Expenses of a trip: spent vs the daily budget per day, the list by day and category. */
 export function BudgetPage({ tripId }: { tripId: string }) {
@@ -53,14 +54,17 @@ export function BudgetPage({ tripId }: { tripId: string }) {
 
   const canEdit = canEditTrip(trip.data)
   const budget = trip.data?.daily_budget_minor ?? null
+  const peopleOn = useBudgetPeople(tripId)
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null, bookings ?? []) : []
 
   return (
     <section className="budget" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
       {!desktop && (
-        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
-          {t('back')}
-        </Link>
+        <TripBackBar>
+          <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="budget__back">
+            {t('back')}
+          </Link>
+        </TripBackBar>
       )}
       <h1 className="budget__title">{t('title')}</h1>
       {trip.missing && (
@@ -93,7 +97,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       {expenses === undefined && !trip.missing && <div aria-busy="true" />}
       {expenses?.length === 0 && <p className="budget__empty">{t('empty')}</p>}
       {groups.map((g) => {
-        const spend = dailySpendLabel(g.spentMinor, g.tripDay ? budget : null, currency)
+        const spend = dailySpendLabel(g.spentMinor, g.tripDay ? budget : null, currency, peopleOn(g.key))
         return (
           <section key={g.key} className="budget__group" aria-labelledby={`day-${g.key}`}>
             <div className="budget__group-head">

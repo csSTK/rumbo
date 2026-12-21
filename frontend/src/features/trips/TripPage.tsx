@@ -38,18 +38,19 @@ import { QuickSetupSheet } from "./QuickSetupSheet";
 import { readLodgings, writeDeleteTrip } from "./local";
 import { db } from "../../shared/offline/db";
 import { useLive } from "../../shared/offline/useLive";
-import { OfflineMapControl } from "./OfflineMapControl";
-import { ShareDialog } from "../sharing/ShareDialog";
 import { withPlaceholderLegs } from "./day/stats";
-import { TripOverflowMenu } from "./TripOverflowMenu";
-import { NewTripFromSourceSheet } from "../templates/NewTripFromSourceSheet";
-import { SaveTemplateSheet } from "../templates/SaveTemplateSheet";
+import { TripHeaderMenu } from "./TripHeaderMenu";
+import { NotificationBell } from "../notifications/NotificationBell";
 import { cityFitBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
+import { dayRoutes } from "./dayRoutes";
+import { useDayTracks } from "../journal/hooks";
 import { useTripMapOwner } from "./TripMapContext";
 import { homeMarkers, originRoutes } from "./originRoutes";
 import { usePanelExpanded } from "./panelExpand";
 import "./trips.css";
+
+const NO_DAY_IDS: string[] = [];
 
 /** Trip page: full-bleed map with the trip header floating above; day view in the glass sheet. */
 export function TripPage({
@@ -129,7 +130,6 @@ export function TripPage({
   const [stopRequest, setStopRequest] = useState<{ stopId: string; nonce: number } | null>(null);
   const clearStopRequest = useCallback(() => setStopRequest(null), []);
   const [plannerOpen, setPlannerOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(setup);
   const seenSetup = useRef(false);
@@ -152,8 +152,6 @@ export function TripPage({
     onSetupSeen?.();
   }, [importPlan, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [duplicateOpen, setDuplicateOpen] = useState(false);
-  const [templateOpen, setTemplateOpen] = useState(false);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
@@ -202,12 +200,19 @@ export function TripPage({
   const routingUnavailable = useRoutingUnavailable(tripId);
   const retry = useRetryLegs(tripId);
   const origin = data?.origin ?? null;
+  // An imported GPX track replaces the opened day's planned legs on the map (online only; the plan stays while it loads).
+  const selectedTrack = useDayTracks(tripId, selectedId && selected ? [selected.id] : NO_DAY_IDS).data[0];
   const routes = useMemo(
     () =>
       dayList
-        ? [...routesFor(dayList, selected, legs), ...originRoutes(dayList, selected, originLegs ?? [], origin)]
+        ? dayRoutes({
+            dayId: selected?.id ?? null,
+            planned: routesFor(dayList, selected, legs),
+            origin: originRoutes(dayList, selected, originLegs ?? [], origin),
+            track: selectedTrack,
+          })
         : [],
-    [dayList, selected, legs, originLegs, origin],
+    [dayList, selected, legs, originLegs, origin, selectedTrack],
   );
   const homePins = useMemo(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
@@ -245,15 +250,6 @@ export function TripPage({
     () => mergeMarkers(wishPins, stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers),
     [wishPins, stayPins, lodgingPins, homePins, itineraryMarkers, proposed, poiMarkers, pollMarkers, chargerMarkers],
   );
-  // The offline corridor covers the whole trip, whichever day is selected.
-  const tripRoutes = useMemo(
-    () => (dayList ? routesFor(dayList, null, legs) : []),
-    [dayList, legs],
-  );
-  const tripPoints = useMemo(
-    () => (dayList ? markersFor(dayList, null).map((m) => m.lngLat) : []),
-    [dayList],
-  );
   // On desktop the shell owns the one map (it stays mounted across sections): hand it this screen's data.
   const mapOwner = useTripMapOwner();
   const publishMap = mapOwner?.publish;
@@ -265,15 +261,6 @@ export function TripPage({
   const budget =
     data &&
     formatDailyBudget(data.daily_budget_minor, data.daily_budget_currency);
-
-  const offlineMap = (
-    <OfflineMapControl
-      tripId={tripId}
-      routes={tripRoutes}
-      points={tripPoints}
-      ready={dayList !== undefined && syncedLegs !== undefined}
-    />
-  )
 
   return (
     <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
@@ -299,22 +286,16 @@ export function TripPage({
             {data && (
               <>
                 <h1 ref={titleRef} tabIndex={-1} className="trip-page__title trip-page__title--compact">{data.title}</h1>
-                <TripOverflowMenu
+                <TripHeaderMenu
                   tripId={tripId}
                   selectedDayId={selectedId}
-                  isOwner={data.role === "owner"}
-                  online={online}
-                  onShare={() => setShareOpen(true)}
-                  onDuplicate={() => setDuplicateOpen(true)}
-                  onSaveTemplate={() => setTemplateOpen(true)}
                   sections
-                  onEdit={canEditTrip(data) ? () => setEditOpen(true) : undefined}
-                  onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
-                  onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
-                  onDelete={data.role === "owner" ? () => setDeleteOpen(true) : undefined}
-                >
-                  {offlineMap}
-                </TripOverflowMenu>
+                  notifications
+                  onEdit={() => setEditOpen(true)}
+                  onQuickSetup={() => setQuickOpen(true)}
+                  onImportPlan={() => setImportOpen(true)}
+                  onDelete={() => setDeleteOpen(true)}
+                />
               </>
             )}
           </div>
@@ -339,19 +320,13 @@ export function TripPage({
               >
                 {panelExpanded ? <ChevronsLeft size={20} strokeWidth={2} aria-hidden="true" /> : <ChevronsRight size={20} strokeWidth={2} aria-hidden="true" />}
               </button>
-              <TripOverflowMenu
+              <NotificationBell inline />
+              <TripHeaderMenu
                 tripId={tripId}
                 selectedDayId={selectedId}
-                isOwner={data.role === "owner"}
-                online={online}
-                onShare={() => setShareOpen(true)}
-                onDuplicate={() => setDuplicateOpen(true)}
-                onSaveTemplate={() => setTemplateOpen(true)}
-                onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
-                onImportPlan={canEditTrip(data) ? () => setImportOpen(true) : undefined}
-              >
-                {offlineMap}
-              </TripOverflowMenu>
+                onQuickSetup={() => setQuickOpen(true)}
+                onImportPlan={() => setImportOpen(true)}
+              />
             </div>
             <div className="trip-page__details">
               <p className="trip-page__meta">
@@ -410,13 +385,6 @@ export function TripPage({
           }}
         />
       )}
-      {duplicateOpen && data && (
-        <NewTripFromSourceSheet source={{ kind: "trip", id: tripId, title: data.title }} onClose={() => setDuplicateOpen(false)} />
-      )}
-      {templateOpen && data && (
-        <SaveTemplateSheet tripId={tripId} tripTitle={data.title} onClose={() => setTemplateOpen(false)} />
-      )}
-      {shareOpen && <ShareDialog tripId={tripId} hasOrigin={data?.origin_place_id != null} onClose={() => setShareOpen(false)} />}
       {data && (
         <AssistantLauncher
           tripId={tripId}

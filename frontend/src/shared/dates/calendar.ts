@@ -1,20 +1,20 @@
 const DAY_MS = 86_400_000
 
-/** The zone when the runtime knows it as an IANA name, else undefined (the device zone). */
-function knownZone(zone: string | null | undefined): string | undefined {
-  if (!zone) return undefined;
+/** The zone when the runtime knows it as an IANA name, else null (missing, empty or unknown: callers use the device zone). */
+export function knownZone(zone: string | null | undefined): string | null {
+  if (!zone) return null;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
     return zone;
   } catch {
-    return undefined;
+    return null;
   }
 }
 
 /** The calendar date (YYYY-MM-DD) of an instant in an IANA zone; the device zone when the zone is missing or unknown. */
 export function calendarDate(instant: Date | string, zone?: string | null): string {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone: knownZone(zone),
+    timeZone: knownZone(zone) ?? undefined,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

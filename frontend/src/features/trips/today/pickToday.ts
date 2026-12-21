@@ -1,23 +1,10 @@
-import { calendarDate, daysBetween } from "../../../shared/dates/calendar";
+import { calendarDate, daysBetween, knownZone } from "../../../shared/dates/calendar";
 import type { Day, Trip } from "../api";
-
-/** The calendar date (YYYY-MM-DD) at `now` in `timeZone`; the device zone when it is missing or invalid. */
-export const localDate = calendarDate;
-
-function validZone(timeZone: string | null | undefined): string | undefined {
-  if (!timeZone) return undefined;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone });
-    return timeZone;
-  } catch {
-    return undefined; // unknown zone: behave as if the place had none
-  }
-}
 
 /** Minutes since local midnight at `now` in `timeZone` (device zone as fallback). */
 export function localClock(now: Date, timeZone?: string | null): number {
   const parts = new Intl.DateTimeFormat("en", {
-    timeZone: validZone(timeZone),
+    timeZone: knownZone(timeZone) ?? undefined,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -44,7 +31,7 @@ function zoneOfDay(days: Day[], index: number, zones: ReadonlyMap<string, string
   const sorted = [...days].sort((a, b) => a.position - b.position);
   const zone = (d: Day | undefined) => {
     const first = d?.stops[0];
-    return first ? (validZone(zones.get(first.place_id)) ?? null) : null;
+    return first ? knownZone(zones.get(first.place_id)) : null;
   };
   const exact = zone(sorted.find((d) => d.position === index));
   if (exact) return exact;
@@ -68,7 +55,7 @@ export function pickToday(
   arrivals: Arrival[] = [],
 ): TodayPick {
   if (!trip.start_date) return { status: "no-dates" };
-  const indexAt = (zone: string | null) => daysBetween(trip.start_date as string, localDate(now, zone));
+  const indexAt = (zone: string | null) => daysBetween(trip.start_date as string, calendarDate(now, zone));
 
   let zone: string | null = null;
   let index = indexAt(zone);
@@ -81,7 +68,7 @@ export function pickToday(
   const settled = days.find((d) => d.position === index);
   if (!settled?.stay_id) {
     const landed = arrivals
-      .filter((a) => a.at.getTime() <= now.getTime() && validZone(a.zone) && localDate(a.at, a.zone) === localDate(now, a.zone))
+      .filter((a) => a.at.getTime() <= now.getTime() && knownZone(a.zone) && calendarDate(a.at, a.zone) === calendarDate(now, a.zone))
       .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
     if (landed) {
       zone = landed.zone;
@@ -96,7 +83,7 @@ export function pickToday(
   if (index > lastIndex) return { status: "after" };
   return {
     status: "today",
-    date: localDate(now, zone),
+    date: calendarDate(now, zone),
     day: days.find((d) => d.position === index) ?? null,
     dayIndex: index,
     timeZone: zone,

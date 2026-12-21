@@ -35,7 +35,7 @@ export function isRainyForecast(day: DayWeather | undefined): boolean {
 
 /**
  * Whether a day is close enough to act on a rain forecast: only today and tomorrow. Both dates are
- * YYYY-MM-DD in the trip's local calendar (see `today/pickToday.ts` `localDate`).
+ * YYYY-MM-DD in the trip's local calendar (see `shared/dates/calendar.ts` `calendarDate`).
  */
 export function isInRainWindow(dayDate: string, today: string): boolean {
   const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

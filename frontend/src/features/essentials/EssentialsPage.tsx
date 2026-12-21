@@ -8,6 +8,7 @@ import { useDays, useStays } from '../trips/hooks'
 import { EssentialsCard } from './EssentialsCard'
 import { tripCountries } from './tripCountries'
 import './essentials.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 /** The countries of a trip with their basics, in trip order. Read from the local store, so it works offline for every role. */
 export function EssentialsPage({ tripId }: { tripId: string }) {
@@ -33,9 +34,11 @@ export function EssentialsPage({ tripId }: { tripId: string }) {
   return (
     <section className="essentials" data-bar={desktop ? undefined : 'true'} data-layout={desktop ? 'desktop' : 'phone'}>
       {!desktop && (
-        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="essentials__back">
-          {t('back')}
-        </Link>
+        <TripBackBar>
+          <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="essentials__back">
+            {t('back')}
+          </Link>
+        </TripBackBar>
       )}
       <h1 className="essentials__title">{t('title')}</h1>
       {countries === undefined && (

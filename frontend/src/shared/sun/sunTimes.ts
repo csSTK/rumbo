@@ -1,3 +1,5 @@
+import { knownZone } from '../dates/calendar'
+
 // Sunrise and sunset for a place and a LOCAL calendar date: port of backend/src/rumbo/planner/sun.py
 // (NOAA Solar Calculator equations, zenith 90.833 deg, rounded to the nearest minute). Pure, no I/O.
 
@@ -57,17 +59,8 @@ function offsetMinutes(ms: number, zone: string | undefined): number {
   return (asUtc - Math.floor(ms / 1000) * 1000) / 60000
 }
 
-function validZone(zone: string): string | undefined {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone })
-    return zone
-  } catch {
-    return undefined
-  }
-}
-
 export function sunTimes(lat: number, lon: number, date: string, zone: string): SunTimes {
-  const tz = validZone(zone)
+  const tz = knownZone(zone) ?? undefined
   const [y, mo, d] = date.split('-').map(Number)
   const midnightUtc = Date.UTC(y, mo - 1, d)
   // UTC offset at local noon of that date (two passes settle zones whose offset changes that day).

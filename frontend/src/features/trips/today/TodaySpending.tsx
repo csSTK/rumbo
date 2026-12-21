@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
-import { useExpenses, useTripCurrency } from "../../budget/hooks";
+import { useBudgetPeople, useExpenses, useTripCurrency } from "../../budget/hooks";
 import { dailySpendLabel, spendOnDate } from "../../budget/summary";
 import { useBookings } from "../../bookings/hooks";
 import { useTrip } from "../hooks";
 import type { TodaySectionProps } from "./TodaySections";
 
 /**
- * Spent today vs the planned daily budget, from the local expenses. "Today" is `date` (the date in the Today zone),
+ * Spent today vs the planned daily budget (per person, times the members joining today), from the local expenses. "Today" is `date` (the date in the Today zone),
  * matched against `spent_on`, which is also how the budget screen groups its days; the sums and wording come from
  * the same `spendOnDate` / `dailySpendLabel` it uses.
  */
@@ -18,12 +18,13 @@ export function TodaySpending({ tripId, date }: TodaySectionProps) {
   const currency = useTripCurrency(tripId);
   const expenses = useExpenses(tripId, currency);
   const bookings = useBookings(tripId);
+  const peopleOn = useBudgetPeople(tripId);
   const [adding, setAdding] = useState(false);
   if (!trip.data || !expenses) return null;
 
   const canEdit = trip.data.role !== "viewer";
   const { spentMinor, unconverted } = spendOnDate(expenses, date, bookings ?? []);
-  const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency);
+  const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency, peopleOn(date));
   return (
     <section className="today__spending" aria-labelledby="today-spending-title">
       <h2 id="today-spending-title" className="today__section-title">{t("spending.title")}</h2>

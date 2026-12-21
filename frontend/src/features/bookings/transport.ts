@@ -1,4 +1,4 @@
-import { calendarDate, daysBetween, tripDate } from '../../shared/dates/calendar'
+import { calendarDate, daysBetween, knownZone, tripDate } from '../../shared/dates/calendar'
 import { currentFormatters } from '../../shared/i18n'
 import type { Day, Trip } from '../trips/api'
 import { typeLabel, type Booking } from './api'
@@ -31,16 +31,6 @@ export interface TransportRow {
   toName: string | null
 }
 
-function validZone(zone: string | null | undefined): string | null {
-  if (!zone) return null
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone })
-    return zone
-  } catch {
-    return null
-  }
-}
-
 function timeIn(date: Date, zone: string | null): string {
   return new Intl.DateTimeFormat(currentFormatters().language, {
     timeZone: zone ?? undefined,
@@ -65,7 +55,7 @@ function numberOf(b: Booking): string | null {
  */
 export function zoneOf(place: TransportPlace, booking: Booking): string | null {
   const own = (booking as Booking & { timezone?: unknown }).timezone
-  return validZone(place.timezone) ?? validZone(typeof own === 'string' ? own : null)
+  return knownZone(place.timezone) ?? knownZone(typeof own === 'string' ? own : null)
 }
 
 /**

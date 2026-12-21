@@ -94,7 +94,7 @@
     "endDate": "Enddatum",
     "vehicle": "Fahrzeug",
     "vehicleNotSet": "Nicht festgelegt",
-    "dailyBudget": "Tagesbudget",
+    "dailyBudget": "Tagesbudget pro Person",
     "currency": "Währung",
     "vehicleChange": "Wenn du das Fahrzeug oder seine Maße änderst, werden die Routen dieser Reise neu berechnet.",
     "styleChange": "Wenn du zu einer Städtereise oder davon weg wechselst, werden die Routen dieser Reise neu berechnet.",
@@ -159,6 +159,8 @@
   },
   "overflow": {
     "trigger": "Mehr",
+    "triggerUnread_one": "Mehr, {{count}} ungelesen",
+    "triggerUnread_other": "Mehr, {{count}} ungelesen",
     "label": "Reiseaktionen",
     "export": "Exportieren"
   },

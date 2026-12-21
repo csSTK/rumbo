@@ -3,7 +3,8 @@ import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { isTransport, zoneOf } from './transport'
 import type { Booking } from './api'
-import { knownZone, localDate, timeOfDay, weekdayDate } from './dates'
+import { calendarDate, daysBetween, knownZone } from '../../shared/dates/calendar'
+import { timeOfDay, weekdayDate } from './dates'
 
 /** IANA zones by place id (only places with a known zone). */
 export type PlaceZones = ReadonlyMap<string, string>
@@ -34,15 +35,13 @@ export function usePlaceZones(bookings: Booking[] | undefined): PlaceZones | und
 export function endDayOffset(b: Booking, placeZones?: PlaceZones): number {
   if (!b.starts_at || !b.ends_at) return 0
   const zones = bookingZones(b, placeZones)
-  const from = Date.parse(`${localDate(b.starts_at, zones.start)}T00:00:00Z`)
-  const to = Date.parse(`${localDate(b.ends_at, zones.end)}T00:00:00Z`)
-  return Math.round((to - from) / 86_400_000)
+  return daysBetween(calendarDate(b.starts_at, zones.start), calendarDate(b.ends_at, zones.end))
 }
 
 /** The end date of a multi-day booking as "Thu, Nov 13" (in the end zone); null when it ends on its start date. */
 export function endDateLabel(b: Booking, placeZones?: PlaceZones): string | null {
   if (!b.ends_at || endDayOffset(b, placeZones) < 1) return null
-  const [y, m, d] = localDate(b.ends_at, bookingZones(b, placeZones).end).split('-').map(Number)
+  const [y, m, d] = calendarDate(b.ends_at, bookingZones(b, placeZones).end).split('-').map(Number)
   return weekdayDate(new Date(y, m - 1, d))
 }
 
@@ -84,6 +83,6 @@ export function bookingTimeRange(b: Booking, placeZones?: PlaceZones): string | 
 /** The start date of a booking as "Tue, Nov 10", in its start zone. */
 export function startDateLabel(b: Booking, placeZones?: PlaceZones): string | null {
   if (!b.starts_at) return null
-  const [y, m, d] = localDate(b.starts_at, bookingZones(b, placeZones).start).split('-').map(Number)
+  const [y, m, d] = calendarDate(b.starts_at, bookingZones(b, placeZones).start).split('-').map(Number)
   return weekdayDate(new Date(y, m - 1, d))
 }

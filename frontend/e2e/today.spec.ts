@@ -78,7 +78,10 @@ test('opening a trip during its dates lands on Today, and the overview stays rea
   // Desktop: Today sits in the panel, scrolls there without horizontal overflow, and has no back link (the rail replaces it).
   const panel = page.locator('.trip-shell__panel')
   await expect(panel.locator('.today')).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Portugal', level: 1 })).toBeVisible()
+  // The trip title is in the shared panel header once; the page heading names the section.
+  await expect(panel.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(panel.locator('.trip-panel-header').getByText('Portugal', { exact: true })).toHaveCount(1)
+  await expect(panel.getByRole('heading', { name: 'Portugal', level: 1 })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Trip overview' })).toHaveCount(0)
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 

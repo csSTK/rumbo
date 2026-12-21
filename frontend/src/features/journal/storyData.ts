@@ -1,3 +1,4 @@
+import { tripDate } from '../../shared/dates/calendar'
 import type { Day, Leg } from '../trips/api'
 import type { JournalTrack } from './api'
 import type { SnapshotInput } from './routeSnapshot'
@@ -5,9 +6,8 @@ import type { SnapshotInput } from './routeSnapshot'
 /** The calendar date of the day at `position` (0-based) from the trip start, as YYYY-MM-DD. */
 export function dayDate(startDate: string | null, index: number): string | null {
   if (!startDate) return null
-  const ms = Date.parse(`${startDate}T00:00:00Z`)
-  if (!Number.isFinite(ms)) return null
-  return new Date(ms + index * 86_400_000).toISOString().slice(0, 10)
+  if (!Number.isFinite(Date.parse(`${startDate}T00:00:00Z`))) return null
+  return tripDate(startDate, index)
 }
 
 const stopsOf = (day: Day) => [...day.stops].sort((a, b) => a.position - b.position)

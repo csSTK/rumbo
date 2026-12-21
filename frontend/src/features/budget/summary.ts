@@ -1,7 +1,8 @@
 import { i18n } from '../../shared/i18n'
 import { formatPrice } from '../bookings/api'
 import type { Booking } from '../bookings/api'
-import { knownZone, localDate, weekdayDate } from '../bookings/dates'
+import { calendarDate, knownZone } from '../../shared/dates/calendar'
+import { weekdayDate } from '../bookings/dates'
 import type { TodayPick } from '../trips/today/pickToday'
 import type { Expense } from './api'
 
@@ -84,8 +85,8 @@ export function bookingNights(booking: SpreadBooking | undefined): string[] {
   if (!booking || (booking.type !== 'accommodation' && booking.type !== 'campsite')) return []
   if (!booking.starts_at || !booking.ends_at) return []
   const zone = knownZone(booking.timezone)
-  const first = localDate(booking.starts_at, zone)
-  const last = localDate(booking.ends_at, zone)
+  const first = calendarDate(booking.starts_at, zone)
+  const last = calendarDate(booking.ends_at, zone)
   const nights: string[] = []
   for (let d = first; d < last && nights.length < 366; d = addDays(d, 1)) nights.push(d)
   return nights.length >= 2 ? nights : []
@@ -150,9 +151,14 @@ export function totalSpent(expenses: Expense[]): number {
   return expenses.reduce((sum, e) => sum + (e.amount_trip_minor ?? 0), 0)
 }
 
-/** "€42.00 of €60.00" (or just the spent amount without a budget) and whether the day is over. */
-export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, currency: string): { text: string; over: boolean } {
+/**
+ * "€42.00 of €120.00" (or just the spent amount without a budget) and whether the day is over. The budget is per
+ * person: the limit is `budgetMinor` times the `people` joining that day (default one). Still loading (null) or nobody joining means no
+ * limit to compare with, so only the spend shows.
+ */
+export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, currency: string, people: number | null = 1): { text: string; over: boolean } {
   const spent = formatPrice(spentMinor, currency)
-  if (budgetMinor === null) return { text: spent, over: false }
-  return { text: i18n.t('budget:spendOf', { spent, budget: formatPrice(budgetMinor, currency) }), over: spentMinor > budgetMinor }
+  if (budgetMinor === null || people === null || people <= 0) return { text: spent, over: false }
+  const limit = budgetMinor * people
+  return { text: i18n.t('budget:spendOf', { spent, budget: formatPrice(limit, currency) }), over: spentMinor > limit }
 }

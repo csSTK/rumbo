@@ -25,6 +25,7 @@ import { wishlistSaveStatus, type SaveStatus } from './saveStatus'
 import { writeAddItemOutcome, writeDeleteItem, writeMoveItem, writePatchItem } from './local'
 import { wishlistDayNumbers } from './wishlistMarkers'
 import './wishlist.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 /** The trip's saved places: search to add, edit note and category, remove, reorder. Viewers read only. */
 export function WishlistPage({ tripId }: { tripId: string }) {
@@ -125,9 +126,11 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   return (
     <section className="wishlist" data-bar={desktop ? undefined : 'true'} data-layout={desktop ? 'desktop' : 'phone'}>
       {!desktop && (
-        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="wishlist__back">
-          {t('back')}
-        </Link>
+        <TripBackBar>
+          <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="wishlist__back">
+            {t('back')}
+          </Link>
+        </TripBackBar>
       )}
       <h1 className="wishlist__title">{t('title')}</h1>
       {trip.missing && (

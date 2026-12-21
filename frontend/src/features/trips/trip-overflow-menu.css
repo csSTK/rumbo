@@ -5,6 +5,7 @@
 }
 
 .trip-overflow__trigger {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -157,4 +158,32 @@
       var(--size-touch) - var(--space-3)
   );
   overscroll-behavior: contain;
+}
+
+/* Unread notifications on the phone Plan header: a dot on the trigger and a count in the first menu item. */
+.trip-overflow__badge {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-pop);
+}
+
+.trip-overflow__item:has(.trip-overflow__count) {
+  justify-content: space-between;
+  gap: var(--space-7);
+}
+
+.trip-overflow__count {
+  min-width: var(--space-8);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-pop);
+  color: var(--color-on-accent);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-leading);
+  text-align: center;
 }

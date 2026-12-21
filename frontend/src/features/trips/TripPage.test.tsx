@@ -146,6 +146,8 @@ interface Routing {
   holidays?: unknown
   /** AI settings answer; unset: the 404 default. */
   ai?: unknown
+  /** Imported tracks by day id (GET /track-days and /days/{id}/track); unset: the 404 default (no tracks). */
+  tracks?: Record<string, unknown>
   /** Answer of GET /days/d1/hints; unset: empty hints (no budget ideas). */
   hints?: unknown
   /** Answer of GET /legs/{id}/charging-suggestions; a number is an error status. */
@@ -182,6 +184,11 @@ async function setup(
       if (url === `/api/trips/${TRIP_ID}/feasibility`) return json(routing.issues)
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.scheduleUnreachable) return Promise.reject(new TypeError('offline'))
       if (url === `/api/trips/${TRIP_ID}/days/d1/schedule` && routing.schedule) return json(routing.schedule)
+      if (routing.tracks && url === `/api/trips/${TRIP_ID}/track-days`) return json({ day_ids: Object.keys(routing.tracks) })
+      if (routing.tracks && url.startsWith(`/api/trips/${TRIP_ID}/days/`) && url.endsWith('/track')) {
+        const found = routing.tracks[url.split('/')[5]]
+        return json(found ?? { code: 'nf', message: url }, found ? 200 : 404)
+      }
       if (url === `/api/trips/${TRIP_ID}/days/d1/hints`) return json(routing.hints ?? { anchor: null, options: [], links: [] })
       if (url === `/api/trips/${TRIP_ID}/weather` && routing.weather) return json(routing.weather)
       if (url === `/api/trips/${TRIP_ID}/holidays` && routing.holidays) return json(routing.holidays)
@@ -367,7 +374,8 @@ describe('TripPage phone header', () => {
     await screen.findByRole('heading', { name: 'Portugal' })
     const header = document.querySelector('.trip-page__header') as HTMLElement
     expect(within(header).getByRole('link', { name: 'All trips' })).toHaveAttribute('href', '/')
-    expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['More'])
+    // The menu reads the trip from the local store itself, so it follows the title by a tick. No bell: the unread count goes on the menu button.
+    await waitFor(() => expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['More']))
     expect(within(header).queryByRole('button', { name: 'Collapse trip header' })).not.toBeInTheDocument()
     expect(header.querySelector('.trip-page__meta')).toBeNull()
     expect(header.querySelector('.trip-page__tools')).toBeNull()
@@ -379,7 +387,7 @@ describe('TripPage phone header', () => {
     await openMenu()
     const items = within(await screen.findByRole('menu', { name: 'Trip actions' })).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual([
-      'Today', 'Edit trip', 'Quick setup', 'Import a plan', 'Share', 'Members', 'Packing list', 'Wishlist', 'Essentials', 'Trip story',
+      'Notifications', 'Today', 'Edit trip', 'Quick setup', 'Import a plan', 'Share', 'Members', 'Packing list', 'Wishlist', 'Essentials', 'Trip story',
       expect.stringContaining('GPX (whole trip)'), expect.stringContaining('Add to calendar'),
       expect.stringContaining('Subscribe'), 'Sync to calendar', 'Duplicate trip', 'Save as template', 'Delete trip',
     ])
@@ -623,6 +631,15 @@ describe('desktop layout', () => {
       removeEventListener: () => {},
     }))
   }
+
+  it('shows one bell and one overflow menu in the Plan panel header on desktop', async () => {
+    stubDesktop(true)
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
+    renderPage()
+    const header = document.querySelector('.trip-page__header') as HTMLElement
+    expect(await within(header).findByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+    expect(await within(header).findAllByRole('button', { name: 'More' })).toHaveLength(1)
+  })
 
   it('hides the trip header (Edit and Delete) while the assistant is open and brings it back after', async () => {
     stubDesktop(true)
@@ -950,6 +967,38 @@ describe('route lines, stats and warnings', () => {
     await waitFor(() => expect(map.sources.route?.data.features).toHaveLength(1))
     expect(map.sources.route.data.features[0].geometry.coordinates).toHaveLength(3)
     expect(map.sources.route.data.features[0].properties.computed).toBe(true)
+  })
+
+  const TRACK = {
+    id: 't1',
+    day_id: 'd1',
+    point_count: 4,
+    source: 'gpx',
+    created_at: '2026-11-09T10:00:00Z',
+    geometry: { type: 'LineString', coordinates: [[-9.1, 38.7], [-9.2, 38.71], [-9.3, 38.75], [-9.4, 38.8]] },
+  }
+
+  it('draws the imported track instead of the planned legs of the opened day, stats keep the plan', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], tracks: { d1: TRACK } }, {}, [leg('s1', 's2')])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Day 1' }))
+    const map = MockMap.instances.at(-1)!
+    map.emit('style.load')
+    await waitFor(() => expect(map.sources.route?.data.features.map((f: { properties: { id: string } }) => f.properties.id)).toEqual(['track-d1']))
+    expect(map.sources.route.data.features[0].geometry.coordinates).toHaveLength(4)
+    const stats = await within(sheet).findByRole('group', { name: 'Day stats' })
+    expect(within(stats).getByText('40 km')).toBeInTheDocument()
+  })
+
+  it('keeps the planned legs when the day has no track', async () => {
+    await setup([twoStopDay()], 'owner', { legs: [], issues: [], tracks: {} }, {}, [leg('s1', 's2')])
+    renderPage()
+    const sheet = await screen.findByRole('region', { name: 'Day plan' })
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Day 1' }))
+    const map = MockMap.instances.at(-1)!
+    map.emit('style.load')
+    await waitFor(() => expect(map.sources.route?.data.features.map((f: { properties: { id: string } }) => f.properties.id)).toEqual(['s1>s2']))
   })
 
   it('shows trip totals in the trip view', async () => {
@@ -1558,7 +1607,7 @@ describe('TripPage edit and delete', () => {
     expect(title).toHaveValue('Portugal')
     await userEvent.clear(title)
     await userEvent.type(title, 'Algarve')
-    await userEvent.type(within(dialog).getByLabelText('Daily budget'), '45,50')
+    await userEvent.type(within(dialog).getByLabelText('Daily budget per person'), '45,50')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(async () =>
       expect(await queued(`trips:${TRIP_ID}`)).toMatchObject({

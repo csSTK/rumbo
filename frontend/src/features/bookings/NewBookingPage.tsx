@@ -6,6 +6,7 @@ import { useTrip } from '../trips/hooks'
 import { BookingForm } from './BookingForm'
 import { writeCreateBooking } from './local'
 import './bookings.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 /** Adds a booking to the local store; the sync engine pushes it (also later, if offline). */
 export function NewBookingPage({ tripId }: { tripId: string }) {
@@ -16,9 +17,11 @@ export function NewBookingPage({ tripId }: { tripId: string }) {
   const list = () => void navigate({ to: '/trips/$tripId/bookings', params: { tripId } })
   return (
     <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'}>
-      <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
-        {t('new.back')}
-      </Link>
+      <TripBackBar>
+        <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
+          {t('new.back')}
+        </Link>
+      </TripBackBar>
       <h1 className="bookings__title">{t('new.title')}</h1>
       {trip.missing && (
         <p role="alert" className="bookings__notice">

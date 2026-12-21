@@ -1,9 +1,9 @@
 import { i18n } from '../../shared/i18n'
 import type { Booking } from './api'
-import { localDate, weekdayDate } from './dates'
+import { calendarDate } from '../../shared/dates/calendar'
+import { weekdayDate } from './dates'
 import { bookingZones } from './zones'
 
-export { localDate }
 
 export interface BookingGroup {
   key: string
@@ -43,7 +43,7 @@ export function groupBookings(
   for (const b of bookings) {
     if (!b.starts_at) undated.push(b)
     else {
-      const date = localDate(b.starts_at, bookingZones(b, placeZones).start)
+      const date = calendarDate(b.starts_at, bookingZones(b, placeZones).start)
       byDate.set(date, [...(byDate.get(date) ?? []), b])
     }
   }

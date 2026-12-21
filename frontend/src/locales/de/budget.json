@@ -3,7 +3,7 @@
   "title": "Budget",
   "tripLoadError": "Die Reise konnte nicht geladen werden.",
   "spent": "Ausgegeben {{amount}}",
-  "dailyBudget": "Tagesbudget {{amount}}",
+  "dailyBudget": "Tagesbudget pro Person {{amount}}",
   "add": "Ausgabe hinzufügen",
   "empty": "Noch keine Ausgaben.",
   "dayLabel": "Tag {{n}} · {{date}}",

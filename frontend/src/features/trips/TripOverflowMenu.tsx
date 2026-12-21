@@ -36,6 +36,8 @@ export function TripOverflowMenu({
   onDelete,
   onDuplicate,
   onSaveTemplate,
+  onNotifications,
+  unread = 0,
   children,
 }: {
   tripId: string
@@ -56,6 +58,9 @@ export function TripOverflowMenu({
   /** Duplicate trip and Save as template; shown when set, for every role (the sheets explain being offline). */
   onDuplicate?: () => void
   onSaveTemplate?: () => void
+  /** Phone Plan header: shown first when set, in place of a bell the slim bar has no room for; `unread` goes on the trigger. */
+  onNotifications?: () => void
+  unread?: number
   /** The offline map control; shown below the items. */
   children?: ReactNode
 }) {
@@ -63,6 +68,7 @@ export function TripOverflowMenu({
   const { t: tt } = useTranslation('templates')
   const { t: tc } = useTranslation('calendarSync')
   const { t: te } = useTranslation('essentials')
+  const { t: tn } = useTranslation('notifications')
   const viewer = useTrip(tripId).data?.role === 'viewer'
   const [syncOpen, setSyncOpen] = useState(false)
   const [open, setOpen] = useState(false)
@@ -150,7 +156,7 @@ export function TripOverflowMenu({
         ref={triggerRef}
         type="button"
         className="trip-overflow__trigger"
-        aria-label={t('overflow.trigger')}
+        aria-label={unread > 0 ? t('overflow.triggerUnread', { count: unread }) : t('overflow.trigger')}
         title={t('overflow.trigger')}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -158,12 +164,19 @@ export function TripOverflowMenu({
         onClick={() => setOpen((o) => !o)}
       >
         <Ellipsis size={20} strokeWidth={2} aria-hidden="true" />
+        {unread > 0 && <span className="trip-overflow__badge" aria-hidden="true" />}
       </button>
       {/* The offline map control keeps its download running while the menu is closed. */}
       <div className="trip-overflow__panel" id={panelId} hidden={!open}>
         <div role="menu" aria-label={t('overflow.label')} className="trip-overflow__list" ref={listRef}>
           {open && (
             <>
+              {onNotifications && (
+                <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onNotifications)}>
+                  {tn('title')}
+                  {unread > 0 && <span className="trip-overflow__count">{unread > 99 ? '99+' : unread}</span>}
+                </button>
+              )}
               {sections && link('today')}
               {onEdit && (
                 <button type="button" role="menuitem" className="trip-overflow__item" onClick={() => run(onEdit)}>
@@ -243,8 +256,8 @@ export function TripOverflowMenu({
           )}
         </div>
       </div>
-      {syncOpen && <TripCalendarSheet tripId={tripId} viewer={viewer} onClose={() => setSyncOpen(false)} />}
-      {feedOpen && <CalendarFeedSheet tripId={tripId} onClose={() => setFeedOpen(false)} />}
+      {syncOpen && <TripCalendarSheet tripId={tripId} viewer={viewer} onClose={() => { setSyncOpen(false); triggerRef.current?.focus() }} />}
+      {feedOpen && <CalendarFeedSheet tripId={tripId} onClose={() => { setFeedOpen(false); triggerRef.current?.focus() }} />}
     </div>
   )
 }

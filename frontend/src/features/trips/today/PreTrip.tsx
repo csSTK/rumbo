@@ -13,7 +13,7 @@ import { useStays } from "../hooks";
 import { useTransportByDay } from "../day/useTransport";
 import { computeReadiness } from "../plan/readiness";
 import { useMeId, useTripMembers } from "../members/storedMembers";
-import { localDate } from "./pickToday";
+import { calendarDate } from "../../../shared/dates/calendar";
 import { useNow } from "./useNow";
 import { balanceSummary, expiringDocuments, packingProgress } from "./preTripData";
 
@@ -66,7 +66,7 @@ export function PreTrip({ trip, days }: { trip: Trip; days: Day[] }) {
 
   return (
     <div className="today__pretrip" data-testid="pretrip">
-      {dayOne && trip.start_date && <IndoorIdeasCard tripId={tripId} day={dayOne} dayDate={trip.start_date} today={localDate(now)} />}
+      {dayOne && trip.start_date && <IndoorIdeasCard tripId={tripId} day={dayOne} dayDate={trip.start_date} today={calendarDate(now)} />}
       {packing && packing.total > 0 && packing.checked < packing.total && (
         <Card title={t("pretrip.packing.title")}>
           <p className="today__pretrip-value">{t("pretrip.packing.progress", { checked: packing.checked, total: packing.total })}</p>

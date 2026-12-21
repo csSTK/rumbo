@@ -3,7 +3,7 @@
   "title": "Budget",
   "tripLoadError": "Could not load this trip.",
   "spent": "Spent {{amount}}",
-  "dailyBudget": "Daily budget {{amount}}",
+  "dailyBudget": "Daily budget per person {{amount}}",
   "add": "Add expense",
   "empty": "No expenses yet.",
   "dayLabel": "Day {{n}} · {{date}}",

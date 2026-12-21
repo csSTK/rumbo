@@ -29,6 +29,7 @@ import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
 import { useDesktopLayout } from "../../shared/styles/layout";
 import "./today/today.css";
+import { TripBackBar } from "./TripBackBar";
 
 /** The computed ETA when the server's schedule is cached; else the stop's own planned times (local store). */
 function etaFor(stop: Stop, computed: StopEta | undefined): StopEta {
@@ -122,6 +123,7 @@ function NextLeg({
 /** Today on the trip: the day's stops with ETAs and the next leg. Reads the local store only; computed ETAs are a bonus when cached. */
 export function TodayPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation("today");
+  const { t: tTrips } = useTranslation("trips");
   const { t: tDay } = useTranslation("day");
   const desktop = useDesktopLayout();
   const layout = desktop ? "desktop" : "phone";
@@ -179,9 +181,11 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   // The desktop rail's Plan link replaces the back link.
   const back = desktop ? null : (
-    <Link to="/trips/$tripId" params={{ tripId }} search={day ? { overview: true, day: day.id } : { overview: true }} className="today__back">
-      {t("back")}
-    </Link>
+    <TripBackBar>
+      <Link to="/trips/$tripId" params={{ tripId }} search={day ? { overview: true, day: day.id } : { overview: true }} className="today__back">
+        {t("back")}
+      </Link>
+    </TripBackBar>
   );
 
   if (missing) {
@@ -278,7 +282,8 @@ export function TodayPage({ tripId }: { tripId: string }) {
   return (
     <section className="today" data-layout={layout}>
       {back}
-      <h1 className="today__title">{trip.title}</h1>
+      {/* Desktop: the shared panel header already shows the trip title. */}
+      <h1 className="today__title">{desktop ? tTrips("page.today") : trip.title}</h1>
       {stayLine && <p className="today__stay">{stayLine}</p>}
       {travelDay && <p className="today__stay">{t("travelDay")}</p>}
       <SunLine trip={trip} day={day} stays={stays} />

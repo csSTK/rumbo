@@ -24,7 +24,7 @@ import {
   type Booking,
   type BookingInput,
 } from './api'
-import { knownZone, localDate } from './dates'
+import { calendarDate, knownZone } from '../../shared/dates/calendar'
 import { BookingForm } from './BookingForm'
 import { bookingTitle } from './transport'
 import { useBooking, useBookingPending } from './hooks'
@@ -36,6 +36,7 @@ import { startDateLabel, usePlaceZones } from './zones'
 import { useTransportStatus } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 function errorText(error: unknown): string {
   return anyErrorText(error)
@@ -51,7 +52,7 @@ function travellerNames(booking: Booking, members: { user_id: string; display_na
 
 /** The inputs of `bookingExpenseInput` that come from hooks: who joins the booking's date. */
 function useExpenseContext(tripId: string, booking: Booking | null | undefined, tripStart: string | null, days: { id: string; position: number }[] | undefined, meId: string | undefined) {
-  const date = booking?.starts_at ? localDate(booking.starts_at, knownZone(booking.timezone) ?? 'UTC') : (tripStart ?? '')
+  const date = booking?.starts_at ? calendarDate(booking.starts_at, knownZone(booking.timezone) ?? 'UTC') : (tripStart ?? '')
   const participants = useParticipants(tripId, dayIdForDate(date, days ?? [], tripStart) ?? '')
   // Nobody joining that day falls back to everyone, as in the add-expense sheet.
   const joining = participants?.filter((p) => p.joining).map((p) => p.userId) ?? null
@@ -85,9 +86,11 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const layout = desktop ? 'desktop' : 'phone'
   const canEdit = canEditTrip(trip.data)
   const back = (
-    <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
-      {t('detail.back')}
-    </Link>
+    <TripBackBar>
+      <Link to="/trips/$tripId/bookings" params={{ tripId }} className="bookings__back">
+        {t('detail.back')}
+      </Link>
+    </TripBackBar>
   )
 
   if (booking === undefined) return <section className="bookings" data-layout={layout}>{back}<div aria-busy="true" /></section>

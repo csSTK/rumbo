@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
+import { membersKey } from '../trips/members/storedMembers'
 import { formatPrice } from '../bookings/api'
 import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
@@ -94,7 +95,7 @@ describe('budget list', () => {
     await setup('owner', [expense('e1'), expense('e2', { category: 'fuel', note: 'Diesel', amount_minor: 1000, amount_trip_minor: 1000 })])
     renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
-    expect(within(day).getByText(/52.*of.*60/)).toBeInTheDocument()
+    expect(await within(day).findByText(/52.*of.*120/)).toBeInTheDocument()
     expect(within(day).getByText('Dinner')).toBeInTheDocument()
     expect(within(day).getByText('Food')).toBeInTheDocument()
     expect(within(day).getByText('Fuel')).toBeInTheDocument()
@@ -120,17 +121,76 @@ describe('budget list', () => {
     renderAt(PATH)
     const day1 = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day1).findByText('Spread over 3 nights')).toBeInTheDocument()
-    expect(within(day1).getByText(/100.*of.*60/)).toBeInTheDocument()
+    expect(await within(day1).findByText(/100.*of.*120/)).toBeInTheDocument()
     const day2 = screen.getByRole('region', { name: /^Day 2/ })
     expect(within(day2).getByText('Night 2 of 3')).toBeInTheDocument()
-    expect(within(day2).getByText(/100.*of.*60/)).toBeInTheDocument()
+    expect(within(day2).getByText(/100.*of.*120/)).toBeInTheDocument()
   })
 
   it('marks a day over budget', async () => {
-    await setup('owner', [expense('e1', { amount_minor: 7000, amount_trip_minor: 7000 })])
+    await setup('owner', [expense('e1', { amount_minor: 13000, amount_trip_minor: 13000 })])
     renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
-    expect(within(day).getByText(/over budget/i)).toBeInTheDocument()
+    expect(await within(day).findByText(/over budget/i)).toBeInTheDocument()
+  })
+
+  it('compares a day with the budget times the members joining it', async () => {
+    await setup('owner', [expense('e1'), expense('e2', { spent_on: '2026-11-11' })])
+    await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
+    renderAt(PATH)
+    const day1 = await screen.findByRole('region', { name: /^Day 1/ })
+    const day2 = await screen.findByRole('region', { name: /^Day 2/ })
+    expect(await within(day2).findByText(/42.*of.*120/)).toBeInTheDocument()
+    expect(within(day1).getByText(/42.*of.*60/)).toBeInTheDocument()
+  })
+
+  it('does not call a day over budget when its spend fits the budget of all joining members', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })])
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day).findByText(/100.*of.*120/)).toBeInTheDocument()
+    expect(within(day).queryByText(/over budget/i)).not.toBeInTheDocument()
+  })
+
+  it('shows only the spend and no limit on a day nobody joins', async () => {
+    await setup('owner', [expense('e1')])
+    await db.day_absences.bulkPut([
+      { id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u1' },
+      { id: 'a2', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' },
+    ] as never)
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    await waitFor(() => expect(within(day).queryByText(/of.*60|of.*120/)).not.toBeInTheDocument())
+    expect(within(day).queryByText(/over budget/i)).not.toBeInTheDocument()
+    expect(within(day).getAllByText(/42/).length).toBeGreaterThan(0)
+  })
+
+  it('falls back to one budget when the member list is neither fetched nor stored', async () => {
+    await setup('owner', [expense('e1')])
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day).findByText(/42.*of.*60/)).toBeInTheDocument()
+  })
+
+  it('never shows a one-person limit or over budget on any render of a two-member trip', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })])
+    await db.setMeta(membersKey(TRIP), MEMBERS)
+    const seen: string[] = []
+    const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ''))
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    await within(day).findByText(/100.*of.*120/)
+    observer.disconnect()
+    // The day's own spend only: My summary rightly compares my share with one person's budget ('of €60.00').
+    expect(seen.filter((text) => /€100\.00 of €60|over budget/i.test(text))).toEqual([])
+  })
+
+  it('labels the budget chip per person', async () => {
+    await setup('owner', [expense('e1')])
+    renderAt(PATH)
+    expect(await screen.findByText(/Daily budget per person/)).toBeInTheDocument()
   })
 
   it('shows a foreign-currency expense in its own currency, not yet in the totals', async () => {
@@ -691,7 +751,7 @@ describe('fuel estimate', () => {
     await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(screen.getByText(/^Spent/)).toHaveTextContent(formatPrice(4200, 'EUR'))
     const day = screen.getByRole('region', { name: /^Day 1 · / })
-    expect(within(day).getByText(/42.*of.*60/)).toBeInTheDocument()
+    expect(await within(day).findByText(/42.*of.*120/)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Balances' })).toHaveTextContent(/21/)
     expect(screen.getByRole('region', { name: 'Balances' })).not.toHaveTextContent(/18[.,]78/)
   })

@@ -29,6 +29,7 @@ import {
 import { visitedQueryKey } from "../../visited/useVisited";
 import { useDesktopLayout } from "../../../shared/styles/layout";
 import "./members.css";
+import { TripBackBar } from "../TripBackBar";
 
 function errorText(error: unknown): string {
   return anyErrorText(error);
@@ -303,9 +304,11 @@ export function MembersPage({ tripId }: { tripId: string }) {
   return (
     <section className="members" data-layout={desktop ? "desktop" : "phone"}>
       {!desktop && (
-        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
-          {t("back")}
-        </Link>
+        <TripBackBar>
+          <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="members__back">
+            {t("back")}
+          </Link>
+        </TripBackBar>
       )}
       <h1 className="members__title">{t("title")}</h1>
       {!online && (

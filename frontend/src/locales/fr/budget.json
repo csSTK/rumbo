@@ -3,7 +3,7 @@
   "title": "Budget",
   "tripLoadError": "Impossible de charger ce voyage.",
   "spent": "Dépensé : {{amount}}",
-  "dailyBudget": "Budget par jour : {{amount}}",
+  "dailyBudget": "Budget par jour et par personne : {{amount}}",
   "add": "Ajouter une dépense",
   "empty": "Aucune dépense pour l’instant.",
   "dayLabel": "Jour {{n}} · {{date}}",

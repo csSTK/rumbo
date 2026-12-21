@@ -1,0 +1,11 @@
+/* Phone back row of a trip section: back link at the start, bell at the end (token-only, apple-design). */
+.trip-backbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.trip-backbar > :first-child {
+  min-width: 0;
+}

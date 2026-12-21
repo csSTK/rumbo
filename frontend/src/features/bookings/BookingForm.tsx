@@ -23,7 +23,8 @@ import { BookingPlaceField } from './BookingPlaceField'
 import { LODGING_BOOKING_TYPES } from './lodging'
 import { TransportPlaces, type PlaceValue } from './TransportPlaces'
 import { isTransport } from './transport'
-import { allZones, deviceZone, isoToZonedLocal, knownZone, zonedLocalToIso } from './dates'
+import { knownZone } from '../../shared/dates/calendar'
+import { allZones, deviceZone, isoToZonedLocal, zonedLocalToIso } from './dates'
 
 interface Props {
   tripId: string

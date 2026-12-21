@@ -9,7 +9,7 @@ import { syncEngine } from '../../../shared/offline/instance'
 import { useTrips } from '../../trips/hooks'
 import type { Trip } from '../../trips/api'
 import { BookingForm } from '../BookingForm'
-import { localDate } from '../group'
+import { calendarDate } from '../../../shared/dates/calendar'
 import { formatPrice, isBookingType, typeLabel } from '../api'
 import {
   confirmDraft,
@@ -169,7 +169,7 @@ function EmailCard({
       <header className="import__head">
         <h2 className="import__subject">{title}</h2>
         <p className="bookings__meta">
-          {[isFile ? (email.file_name ? t('importedFile') : null) : email.sender, formatDateRange(localDate(email.received_at), null)].filter(Boolean).join(' · ')}
+          {[isFile ? (email.file_name ? t('importedFile') : null) : email.sender, formatDateRange(calendarDate(email.received_at), null)].filter(Boolean).join(' · ')}
         </p>
       </header>
 

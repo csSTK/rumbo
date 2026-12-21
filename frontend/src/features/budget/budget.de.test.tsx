@@ -63,7 +63,8 @@ describe('budget in German', () => {
     // First render of the file: the day list waits for the Dexie read, so it gets the longer budget.
     const day = await screen.findByRole('region', { name: /^Tag 1 · / }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(within(day).getByText('Essen')).toBeInTheDocument()
-    expect(within(day).getByText(/42,00.*von.*60,00/)).toBeInTheDocument()
+    expect(await within(day).findByText(/42,00.*von.*120,00/)).toBeInTheDocument()
+    expect(screen.getByText(/Tagesbudget pro Person/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ausgabe hinzufügen' })).toBeInTheDocument()
     expect(screen.getByText(/Ausgegeben/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dinner bearbeiten' })).toBeInTheDocument()

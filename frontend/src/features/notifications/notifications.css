@@ -198,3 +198,24 @@
     transform: none;
   }
 }
+
+/* In a trip header row (docs/DESIGN.md, "Desktop layout" and "Trip header overflow"): in flow, not floating. */
+.notification-bell--inline {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--color-accent);
+}
+
+.notification-bell--inline:hover {
+  background: var(--color-surface-tint);
+}
+
+.notification-bell--inline:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

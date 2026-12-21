@@ -4,6 +4,7 @@ import { resetMapChannel } from '../assistant/mapChannel'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import LazyTripMap from '../map/LazyTripMap'
 import { StoredMembersSync } from './members/storedMembers'
+import { TripPanelHeader } from './TripPanelHeader'
 import { TripRail } from './TripRail'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
 import { useOverviewMap } from './useOverviewMap'
@@ -12,7 +13,8 @@ import './trip-shell.css'
 /**
  * Layout of every trip route. Phone: just the routed screen. Desktop (docs/DESIGN.md, "Desktop layout"): the one
  * map (stays mounted across sections), the icon rail and, for every section but Plan and Story, the 400 px panel
- * slot (`data-layout='desktop'`, `.trip-shell__panel`) around the routed screen. Plan is its own panel (TripPage)
+ * slot (`data-layout='desktop'`, `.trip-shell__panel`) around the routed screen, under the one shared TripPanelHeader
+ * (title, bell, overflow menu; Story gets it as a slim row, Plan's own panel header uses the same menu). Plan is its own panel (TripPage)
  * and hands its markers, routes and inset to the map through TripMapContext; the other sections show the
  * whole-trip overview. Story is full width beside the rail, without map and panel.
  */
@@ -78,10 +80,14 @@ function DesktopShell({ tripId }: { tripId: string }) {
         </div>
         {section === 'panel' ? (
           <div className="trip-shell__panel" ref={panel}>
+            <TripPanelHeader tripId={tripId} />
             <Outlet />
           </div>
         ) : (
-          <Outlet />
+          <>
+            {section === 'story' && <TripPanelHeader tripId={tripId} story />}
+            <Outlet />
+          </>
         )}
       </div>
     </TripMapProvider>

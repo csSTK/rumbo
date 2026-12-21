@@ -20,6 +20,7 @@ import { ScopeToggle } from './ScopeToggle'
 import { useTransportStatuses } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
+import { TripBackBar } from '../trips/TripBackBar'
 
 export function timeRange(b: Booking, placeZones?: PlaceZones): string | null {
   return bookingTimeRange(b, placeZones)
@@ -46,9 +47,11 @@ export function BookingsPage({ tripId }: { tripId: string }) {
   return (
     <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'} data-bar={desktop ? undefined : 'true'}>
       {!desktop && (
-        <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
-          {t('list.back')}
-        </Link>
+        <TripBackBar>
+          <Link to="/trips/$tripId" params={{ tripId }} search={{ overview: true }} className="bookings__back">
+            {t('list.back')}
+          </Link>
+        </TripBackBar>
       )}
       <h1 className="bookings__title">{t('list.title')}</h1>
       {trip.missing && (

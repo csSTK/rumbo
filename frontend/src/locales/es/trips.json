@@ -97,7 +97,7 @@
     "endDate": "Fecha de fin",
     "vehicle": "Vehículo",
     "vehicleNotSet": "Sin definir",
-    "dailyBudget": "Presupuesto diario",
+    "dailyBudget": "Presupuesto diario por persona",
     "currency": "Moneda",
     "vehicleChange": "Cambiar el vehículo o su tamaño recalcula las rutas de este viaje.",
     "styleChange": "Cambiar a un viaje urbano o salir de él recalcula las rutas de este viaje.",
@@ -164,6 +164,9 @@
   },
   "overflow": {
     "trigger": "Más",
+    "triggerUnread_one": "Más, {{count}} notificación sin leer",
+    "triggerUnread_many": "Más, {{count}} notificaciones sin leer",
+    "triggerUnread_other": "Más, {{count}} notificaciones sin leer",
     "label": "Acciones del viaje",
     "export": "Exportar"
   },

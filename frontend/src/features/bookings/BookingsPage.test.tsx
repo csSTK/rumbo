@@ -84,6 +84,25 @@ function stubDesktop() {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
 }
 
+describe('notifications bell on bookings', () => {
+  it('shows the bell beside the back link on the phone', async () => {
+    await setup('owner', [booking('b1')])
+    renderAt(`/trips/${TRIP}/bookings`)
+    const bell = await screen.findByRole('button', { name: 'Notifications' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(bell.closest('.trip-backbar')).toContainElement(screen.getByRole('link', { name: 'Back to trip' }))
+  })
+
+  it('shows one bell on desktop, in the shared panel header and not in the page', async () => {
+    await setup('owner', [booking('b1')])
+    stubDesktop()
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByText('Renfe', undefined, { timeout: LAZY_CHUNK_TIMEOUT })
+    const bells = await screen.findAllByRole('button', { name: 'Notifications' })
+    expect(bells).toHaveLength(1)
+    expect(bells[0]?.closest('.trip-panel-header')).not.toBeNull()
+  })
+})
+
 describe('bookings in the desktop panel', () => {
   it('lists bookings inside the shell panel without a back-to-trip link', async () => {
     await setup('owner', [booking('b1')])

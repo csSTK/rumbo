@@ -1,6 +1,6 @@
 import type { RumboDb, SyncedRow } from '../../shared/offline/db'
 import { enqueueChange } from '../../shared/offline/outbox'
-import { knownZone, localDate } from '../bookings/dates'
+import { calendarDate, knownZone } from '../../shared/dates/calendar'
 import type { Category, Expense, ExpenseInput, Share } from './api'
 
 /**
@@ -119,7 +119,7 @@ export function bookingExpenseInput(
 ): ExpenseInput | null {
   if (booking.price_minor == null || !booking.currency || !ctx.meId) return null
   const spentOn = booking.starts_at
-    ? localDate(booking.starts_at, knownZone(booking.timezone) ?? 'UTC')
+    ? calendarDate(booking.starts_at, knownZone(booking.timezone) ?? 'UTC')
     : (ctx.tripStart ?? new Date().toISOString().slice(0, 10))
   const people = booking.traveller_ids?.length ? booking.traveller_ids : (ctx.participantIds ?? [])
   return {

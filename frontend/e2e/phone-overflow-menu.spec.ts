@@ -131,3 +131,47 @@ test.describe('phone trip overflow menu', () => {
     })
   }
 })
+
+/** Opens Share from the open overflow menu and asserts the dialog is a full-viewport overlay outside the header. */
+async function expectShareCoversViewport(page: Page, api: ApiMock) {
+  api.mock('GET', `/api/trips/${TRIP_ID}/share-link`, { body: { active: false, created_at: null } })
+  await page.getByRole('menuitem', { name: 'Share' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share this trip' })
+  await expect(dialog).toBeVisible()
+  // The sheet slides in: measure once it has settled.
+  const measure = () => dialog.evaluate((el) => {
+    const backdrop = el.parentElement as HTMLElement
+    const b = backdrop.getBoundingClientRect()
+    const d = el.getBoundingClientRect()
+    return {
+      inHeader: backdrop.closest('.trip-page__header, .trip-panel-header') !== null,
+      covers: b.left <= 0 && b.top <= 0 && b.right >= window.innerWidth && b.bottom >= window.innerHeight,
+      sheetInside: d.left >= b.left && d.right <= b.right && d.top >= b.top && d.bottom <= b.bottom,
+      sheetHeight: d.height,
+    }
+  })
+  await expect.poll(async () => (await measure()).sheetInside, { message: 'the sheet is inside the backdrop' }).toBe(true)
+  const result = await measure()
+  expect(result.inHeader, 'the share backdrop is not inside a header').toBe(false)
+  expect(result.covers, 'the backdrop covers the viewport').toBe(true)
+  expect(result.sheetHeight, 'the sheet is not squeezed into the header bar').toBeGreaterThan(150)
+}
+
+test.describe('Share sheet from the trip menu', () => {
+  test('phone Plan menu opens Share over the whole viewport', async ({ page, api }) => {
+    await openMenu(page, api)
+    await expectShareCoversViewport(page, api)
+  })
+
+  test('a desktop section menu opens Share over the whole viewport', async ({ page, api }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    api.signedIn()
+    api.mock('GET', '/api/auth/me', { body: me })
+    serveSync(api, new FakeSyncServer({ trip: trip as never, role: 'owner' }))
+    api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+    await blockTiles(page)
+    await page.goto(`/trips/${TRIP_ID}/bookings`)
+    await page.getByRole('button', { name: 'More' }).click()
+    await expectShareCoversViewport(page, api)
+  })
+})

@@ -3,7 +3,7 @@
   "title": "Presupuesto",
   "tripLoadError": "No se pudo cargar este viaje.",
   "spent": "Gastado {{amount}}",
-  "dailyBudget": "Presupuesto diario {{amount}}",
+  "dailyBudget": "Presupuesto diario por persona {{amount}}",
   "add": "Añadir gasto",
   "empty": "Aún no hay gastos.",
   "dayLabel": "Día {{n}} · {{date}}",

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { anyErrorText } from '../../shared/api/errorText'
@@ -90,7 +91,8 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
   const active = status.data?.active ?? false
   const since = status.data?.created_at ? formatDateRange(status.data.created_at.slice(0, 10), null) : null
 
-  return (
+  // Portaled: the trip header's backdrop-filter would otherwise be the containing block of this fixed backdrop.
+  return createPortal(
     <div className="sheet-backdrop share__backdrop" onClick={onClose}>
       <div
         ref={dialogRef}
@@ -228,6 +230,7 @@ export function ShareDialog({ tripId, hasOrigin = false, onClose }: { tripId: st
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

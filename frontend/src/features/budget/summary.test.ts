@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { localDate, pickToday } from '../trips/today/pickToday'
+import { calendarDate } from '../../shared/dates/calendar'
+import { pickToday } from '../trips/today/pickToday'
 import { bookingNights, chargesOf, dailySpendLabel, expenseDefaultDate, groupExpenses, spendOnDate, splitMinor, today, totalSpent } from './summary'
 import type { Expense } from './api'
 
@@ -44,6 +45,19 @@ describe('totals', () => {
     expect(dailySpendLabel(6100, 6000, 'EUR').over).toBe(true)
     expect(dailySpendLabel(4200, null, 'EUR')).toEqual({ text: expect.stringMatching(/42/), over: false })
   })
+
+  it('dailySpendLabel multiplies the per-person budget by the people joining', () => {
+    expect(dailySpendLabel(4200, 5000, 'EUR', 2)).toEqual({ text: expect.stringMatching(/42.*of.*100/), over: false })
+    expect(dailySpendLabel(10100, 5000, 'EUR', 2).over).toBe(true)
+    expect(dailySpendLabel(4200, 5000, 'EUR', 1).text).toMatch(/of.*50/)
+  })
+
+  it('dailySpendLabel shows only the spend when nobody joins the day', () => {
+    const label = dailySpendLabel(4200, 5000, 'EUR', 0)
+    expect(label.text).toMatch(/42/)
+    expect(label.text).not.toMatch(/of/)
+    expect(label.over).toBe(false)
+  })
 })
 
 describe('expenseDefaultDate', () => {
@@ -69,8 +83,8 @@ describe('expenseDefaultDate', () => {
       const now = new Date('2026-11-10T11:30:00Z')
       const pick = pickToday(trip, days, now, zones)
       expect(expenseDefaultDate(pick)).toBe('2026-11-11')
-      expect(localDate(now)).toBe('2026-11-10')
-      expect(expenseDefaultDate(pick)).not.toBe(localDate(now))
+      expect(calendarDate(now)).toBe('2026-11-10')
+      expect(expenseDefaultDate(pick)).not.toBe(calendarDate(now))
     } finally {
       if (deviceTz === undefined) delete process.env.TZ
       else process.env.TZ = deviceTz
@@ -156,5 +170,14 @@ describe('spreading accommodation over nights', () => {
   it('spendOnDate counts one night for the Today view', () => {
     expect(spendOnDate([hotelExpense(), exp('a')], '2026-11-11', [hotel()])).toEqual({ spentMinor: 10000, unconverted: 0 })
     expect(spendOnDate([hotelExpense()], '2026-11-13', [hotel()])).toEqual({ spentMinor: 0, unconverted: 0 })
+  })
+})
+
+describe('dailySpendLabel while the headcount loads', () => {
+  it('shows only the spend, no limit and no over flag, for null people', () => {
+    const label = dailySpendLabel(9000, 5000, 'EUR', null)
+    expect(label.text).toMatch(/90/)
+    expect(label.text).not.toMatch(/of/)
+    expect(label.over).toBe(false)
   })
 })

@@ -12,6 +12,8 @@ import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
 import { dayDate, dayLines, dayPoints } from './storyData'
 import './story.css'
 import printCss from './story-print.css?inline'
+import { NotificationBell } from '../notifications/NotificationBell'
+import { useDesktopLayout } from '../../shared/styles/layout'
 
 /** A day's text counts as long past this many characters (each stop counts as `STOP_WEIGHT` of them). */
 const LONG_TEXT = 600
@@ -168,6 +170,7 @@ function useStoryPrintRules() {
 /** The trip as a printable photobook: cover (title, dates, hero photo, overview map), then pages per day with something to show. */
 export function StoryPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('journal')
+  const desktop = useDesktopLayout()
   useStoryPrintRules()
   const trip = useTrip(tripId)
   const days = useDays(tripId)
@@ -224,10 +227,13 @@ export function StoryPage({ tripId }: { tripId: string }) {
           <Link to="/trips/$tripId" params={{ tripId }} className="story__back">
             {t('story.back')}
           </Link>
-          <button type="button" className="story__print" disabled={preparing} aria-busy={preparing} onClick={() => window.print()}>
-            <Printer aria-hidden="true" size={18} />
-            {preparing ? t('story.preparing') : t('story.print')}
-          </button>
+          <div className="story__actions">
+            {!desktop && <NotificationBell inline />}
+            <button type="button" className="story__print" disabled={preparing} aria-busy={preparing} onClick={() => window.print()}>
+              <Printer aria-hidden="true" size={18} />
+              {preparing ? t('story.preparing') : t('story.print')}
+            </button>
+          </div>
         </div>
         <header className="story__page story__cover" data-layout="cover">
           <div className="story__intro">

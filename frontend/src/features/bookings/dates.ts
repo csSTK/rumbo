@@ -34,17 +34,6 @@ export function deviceZone(): string | undefined {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
 }
 
-/** The zone when it is a known IANA name, else null. */
-export function knownZone(zone: string | null | undefined): string | null {
-  if (!zone) return null
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone })
-    return zone
-  } catch {
-    return null
-  }
-}
-
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /** Wall-clock parts of an instant in a zone, as the UTC millisecond value of the same wall time. */
@@ -79,17 +68,4 @@ export function zonedLocalToIso(local: string, zone: string): string | null {
 export function allZones(): string[] {
   const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
   return supported ? supported('timeZone') : []
-}
-
-/** Calendar date (YYYY-MM-DD) of an instant in an IANA zone; the device zone when the zone is missing or invalid. */
-export function localDate(iso: string, timeZone?: string | null): string {
-  const d = new Date(iso)
-  if (timeZone) {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-    } catch {
-      // unknown zone: fall through to the device zone
-    }
-  }
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
 import { db } from '../../../shared/offline/db'
+import { membersKey } from '../members/storedMembers'
 import type { Day } from '../api'
 import { TodaySpending } from './TodaySpending'
 
@@ -62,6 +63,53 @@ describe('TodaySpending', () => {
     renderIt()
     const section = await screen.findByRole('region', { name: "Today's spending" })
     expect(await within(section).findByText(/52.*of.*60/)).toBeInTheDocument()
+    expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
+  })
+
+  const TWO = [...MEMBERS, { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' }]
+  // The member list comes from the device (TripShell stores it); no network here.
+  const stubMembers = (list: unknown[]) => db.setMeta(membersKey(TRIP), list)
+
+  it('compares today with the budget times the members joining today', async () => {
+    await setup('owner', [expense('e1')])
+    await stubMembers(TWO)
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/42.*of.*120/)).toBeInTheDocument()
+  })
+
+  it('never shows a one-person limit or over budget on any render of a two-member trip', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })])
+    await stubMembers(TWO)
+    const seen: string[] = []
+    const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ''))
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    renderIt()
+    await screen.findByText(/100.*of.*120/)
+    observer.disconnect()
+    expect(seen.filter((text) => /of.*60|over budget/i.test(text))).toEqual([])
+  })
+
+  it('leaves out members who are absent today', async () => {
+    await setup('owner', [expense('e1')])
+    await stubMembers(TWO)
+    await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    await waitFor(() => expect(within(section).getByText(/42.*of.*60/)).toBeInTheDocument())
+  })
+
+  it('shows only the spend when nobody joins today', async () => {
+    await setup('owner', [expense('e1')])
+    await stubMembers(TWO)
+    await db.day_absences.bulkPut([
+      { id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u1' },
+      { id: 'a2', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' },
+    ] as never)
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    await waitFor(() => expect(within(section).queryByText(/ of /)).not.toBeInTheDocument())
+    expect(within(section).getByText(/42/)).toBeInTheDocument()
     expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
   })
 

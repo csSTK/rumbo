@@ -1,7 +1,8 @@
 import { i18n } from "../../../shared/i18n";
 import type { Booking } from "../../bookings/api";
 import { isTransport, type TransportPlace } from "../../bookings/transport";
-import { localClock, localDate } from "./pickToday";
+import { calendarDate } from "../../../shared/dates/calendar";
+import { localClock } from "./pickToday";
 
 export interface TodayBooking {
   booking: Booking;
@@ -64,10 +65,10 @@ export function todaysBookings(
     const ownZone = booking.timezone ?? timeZone;
     const startZone = own ? (from.timezone ?? ownZone) : ownZone;
     const endZone = own ? (to.timezone ?? ownZone) : ownZone;
-    const startDate = localDate(start, startZone);
-    const endDate = end ? localDate(end, endZone) : startDate;
+    const startDate = calendarDate(start, startZone);
+    const endDate = end ? calendarDate(end, endZone) : startDate;
     // A transport booking without an arrival time counts as in progress for 24 h after departure (rumbo-11y.150).
-    const spanEnd = end ? endDate : isTransport(booking) ? localDate(new Date(start.getTime() + DAY_MS - 1), startZone) : startDate;
+    const spanEnd = end ? endDate : isTransport(booking) ? calendarDate(new Date(start.getTime() + DAY_MS - 1), startZone) : startDate;
     const shift = own && endDate > startDate ? ` ${i18n.t("today:nextDay", { count: Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) })}` : "";
     const parts: { label: string; minutes: number }[] = [];
     if (startDate === date) parts.push({ label: `${labels.start} ${clock(start, startZone)}`, minutes: localClock(start, startZone) });

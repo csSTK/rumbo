@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Day, Stop } from '../api'
-import { localClock, localDate, mapsUrl, transitUrl, nextStopIndex, pickToday } from './pickToday'
+import { calendarDate } from '../../../shared/dates/calendar'
+import { localClock, mapsUrl, transitUrl, nextStopIndex, pickToday } from './pickToday'
 
 function stop(id: string, placeId: string): Stop {
   return {
@@ -24,27 +25,27 @@ afterAll(() => {
 const trip = (start: string | null, end: string | null) => ({ start_date: start, end_date: end })
 const at = (iso: string) => new Date(iso)
 
-describe('localDate / localClock', () => {
+describe('calendarDate / localClock', () => {
   it('uses the given time zone, not the device one', () => {
     // 23:30 UTC on Jun 1 is already Jun 2 in Lisbon (UTC+1) and Jun 1 in New York.
-    expect(localDate(at('2027-06-01T23:30:00Z'), 'Europe/Lisbon')).toBe('2027-06-02')
-    expect(localDate(at('2027-06-01T23:30:00Z'), 'America/New_York')).toBe('2027-06-01')
+    expect(calendarDate(at('2027-06-01T23:30:00Z'), 'Europe/Lisbon')).toBe('2027-06-02')
+    expect(calendarDate(at('2027-06-01T23:30:00Z'), 'America/New_York')).toBe('2027-06-01')
   })
   it('flips exactly at local midnight', () => {
-    expect(localDate(at('2027-06-01T22:59:59Z'), 'Europe/Lisbon')).toBe('2027-06-01')
-    expect(localDate(at('2027-06-01T23:00:00Z'), 'Europe/Lisbon')).toBe('2027-06-02')
+    expect(calendarDate(at('2027-06-01T22:59:59Z'), 'Europe/Lisbon')).toBe('2027-06-01')
+    expect(calendarDate(at('2027-06-01T23:00:00Z'), 'Europe/Lisbon')).toBe('2027-06-02')
   })
   it('follows DST changes (New York, fall back Nov 7 2027)', () => {
     // 05:59Z is 01:59 EDT on Nov 7; 06:00Z is 01:00 EST (the hour repeats), still Nov 7.
-    expect(localDate(at('2027-11-07T05:59:00Z'), 'America/New_York')).toBe('2027-11-07')
-    expect(localDate(at('2027-11-07T06:00:00Z'), 'America/New_York')).toBe('2027-11-07')
-    expect(localDate(at('2027-11-08T04:59:00Z'), 'America/New_York')).toBe('2027-11-07')
-    expect(localDate(at('2027-11-08T05:00:00Z'), 'America/New_York')).toBe('2027-11-08')
+    expect(calendarDate(at('2027-11-07T05:59:00Z'), 'America/New_York')).toBe('2027-11-07')
+    expect(calendarDate(at('2027-11-07T06:00:00Z'), 'America/New_York')).toBe('2027-11-07')
+    expect(calendarDate(at('2027-11-08T04:59:00Z'), 'America/New_York')).toBe('2027-11-07')
+    expect(calendarDate(at('2027-11-08T05:00:00Z'), 'America/New_York')).toBe('2027-11-08')
   })
   it('falls back to the device zone for a missing or invalid zone', () => {
     const now = at('2027-06-01T12:00:00Z')
-    expect(localDate(now, null)).toBe(localDate(now, undefined))
-    expect(localDate(now, 'Not/AZone')).toBe(localDate(now, null))
+    expect(calendarDate(now, null)).toBe(calendarDate(now, undefined))
+    expect(calendarDate(now, 'Not/AZone')).toBe(calendarDate(now, null))
   })
   it('reports the local clock as minutes since midnight', () => {
     expect(localClock(at('2027-06-01T12:30:00Z'), 'Europe/Lisbon')).toBe(13 * 60 + 30)

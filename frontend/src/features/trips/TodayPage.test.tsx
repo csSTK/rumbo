@@ -154,8 +154,8 @@ describe('TodayPage', () => {
     expect(rows[0]).toHaveTextContent('Sintra')
     expect(rows[0]).toHaveTextContent('Arrives 09:30')
     expect(rows[1]).toHaveTextContent('Cascais')
-    // Only best-effort lookups (home currency in the spending section, holidays and the forecast with their device copy) may try the network; their failure is harmless.
-    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather`)).toEqual([])
+    // Only best-effort lookups (home currency in the spending section, the notification bell, holidays and the forecast with their device copy) may try the network; their failure is harmless.
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather` && !String(url).startsWith('/api/notifications'))).toEqual([])
   })
 
   it("shows the essentials of today's country from the last stop, offline", async () => {
@@ -503,6 +503,32 @@ describe('TodayPage on desktop', () => {
     await screen.findByRole('heading', { name: /Day 2/ })
     expect(document.querySelector('.today')).toHaveAttribute('data-layout', 'desktop')
     expect(document.querySelector('.today__back')).toBeNull()
+  })
+
+  it('names the section Today instead of repeating the trip title the shared panel header shows', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderToday()
+    await screen.findByRole('heading', { name: /Day 2/ })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Today$/)
+    expect(screen.queryByText('Portugal')).toBeNull()
+  })
+
+  it('names the section Today before the trip starts too', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-05-01T09:00:00Z'))
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderToday()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument()
+    expect(screen.queryByText('Portugal')).toBeNull()
+  })
+
+  it('keeps the trip title as the heading on the phone', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Portugal' })).toBeInTheDocument()
   })
 
   it('uses the phone layout below the desktop breakpoint', async () => {

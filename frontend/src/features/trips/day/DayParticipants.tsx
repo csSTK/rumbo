@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { db } from "../../../shared/offline/db";
+import type { DayAbsence } from "../local";
 import { useAbsences } from "../hooks";
 import { writeSetAbsent } from "../local";
+import type { Member } from "../members/api";
 import { displayName, memberName } from "../members/memberName";
 import { useMeId, useStoredMembers, useStoreMembers } from "../members/storedMembers";
 
@@ -27,6 +29,11 @@ export function useParticipants(tripId: string, dayId: string): Participant[] | 
   const absences = useAbsences(tripId);
   const meId = useMeId();
   if (!members || members.length < 2 || !absences) return null;
+  return participantsOf(members, absences, dayId, meId);
+}
+
+/** Every member with whether they join the day (absences of other days ignored); the one rule behind the day view and the budget headcount. */
+export function participantsOf(members: Member[], absences: DayAbsence[], dayId: string, meId: string | undefined): Participant[] {
   const absent = new Set(absences.filter((a) => a.day_id === dayId).map((a) => a.user_id));
   return members.map((m) => ({ userId: m.user_id, name: memberName(m, meId), initial: displayName(m), joining: !absent.has(m.user_id) }));
 }

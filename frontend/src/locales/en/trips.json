@@ -94,7 +94,7 @@
     "endDate": "End date",
     "vehicle": "Vehicle",
     "vehicleNotSet": "Not set",
-    "dailyBudget": "Daily budget",
+    "dailyBudget": "Daily budget per person",
     "currency": "Currency",
     "vehicleChange": "Changing the vehicle or its size recalculates the routes of this trip.",
     "styleChange": "Switching to or from a city trip recalculates the routes of this trip.",
@@ -159,6 +159,8 @@
   },
   "overflow": {
     "trigger": "More",
+    "triggerUnread_one": "More, {{count}} unread",
+    "triggerUnread_other": "More, {{count}} unread",
     "label": "Trip actions",
     "export": "Export"
   },

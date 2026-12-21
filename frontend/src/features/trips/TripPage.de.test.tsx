@@ -47,7 +47,7 @@ describe('TripPage (de)', () => {
     await renderPage()
     await screen.findByRole('heading', { name: 'Portugal' })
     expect(screen.getByRole('link', { name: 'Alle Reisen' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Mehr' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mehr' }))
     for (const name of ['Heute', 'Reise bearbeiten', 'Teilen', 'Mitglieder', 'Packliste', 'Merkliste', 'Reisegeschichte', 'Reise löschen']) {
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
     }
@@ -84,7 +84,7 @@ describe('TripPage (de)', () => {
     expect(within(dialog).getByLabelText('Titel')).toHaveValue('Portugal')
     expect(within(dialog).getByLabelText('Startdatum')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Fahrzeug')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('Tagesbudget')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Tagesbudget pro Person')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Währung')).toBeInTheDocument()
     expect(within(dialog).getByRole('radio', { name: 'Städtereise' })).toBeInTheDocument()
     await user.clear(within(dialog).getByLabelText('Titel'))

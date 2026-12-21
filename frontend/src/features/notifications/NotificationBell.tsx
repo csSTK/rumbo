@@ -5,8 +5,11 @@ import { notificationsQuery } from './api'
 import { NotificationsSheet } from './NotificationsSheet'
 import './notifications.css'
 
-/** Bell with the unread count; opens the notification sheet. */
-export function NotificationBell() {
+/**
+ * Bell with the unread count; opens the notification sheet. `inline` sits in a header row (trip screens) instead of
+ * floating centered at the top of the home screen. Every bell shares the one notifications query.
+ */
+export function NotificationBell({ inline = false }: { inline?: boolean }) {
   const { t } = useTranslation('notifications')
   const { data } = useQuery(notificationsQuery())
   const [open, setOpen] = useState(false)
@@ -15,7 +18,7 @@ export function NotificationBell() {
     <>
       <button
         type="button"
-        className="notification-bell"
+        className={inline ? 'notification-bell notification-bell--inline' : 'notification-bell'}
         aria-label={unread > 0 ? t('bellUnread', { count: unread }) : t('bell')}
         onClick={() => setOpen(true)}
       >

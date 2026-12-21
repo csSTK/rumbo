@@ -3,7 +3,7 @@ import { db } from "../../../shared/offline/db";
 import { useLive } from "../../../shared/offline/useLive";
 import { useDayWeather } from "../../weather/api";
 import { isInRainWindow, isRainyForecast } from "../../weather/rainyDay";
-import { localDate } from "../today/pickToday";
+import { calendarDate } from "../../../shared/dates/calendar";
 import type { Stop } from "../api";
 import { isOutdoorStop } from "./outdoorStop";
 import "./outdoor-hint.css";
@@ -26,7 +26,7 @@ export function OutdoorHint({ tripId, dayId, dayDate, stop, today }: Props) {
   const { t } = useTranslation("day");
   const weather = useDayWeather(tripId, dayId);
   const category = useLive(async () => ((await db.places.get(stop.place_id))?.category as string | null | undefined) ?? null, [stop.place_id]);
-  const rainy = dayDate !== null && isRainyForecast(weather) && isInRainWindow(dayDate, today ?? localDate(new Date(), stop.place.timezone));
+  const rainy = dayDate !== null && isRainyForecast(weather) && isInRainWindow(dayDate, today ?? calendarDate(new Date(), stop.place.timezone));
   if (!rainy || !isOutdoorStop({ category: category ?? null, kind: stop.kind })) return null;
   return (
     <span className="outdoor-hint" role="img" aria-label={t("stop.outdoorLabel")}>
