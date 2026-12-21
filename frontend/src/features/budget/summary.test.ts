@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calendarDate } from '../../shared/dates/calendar'
 import { pickToday } from '../trips/today/pickToday'
-import { bookingNights, chargesOf, dailySpendLabel, expenseDefaultDate, groupExpenses, spendOnDate, splitMinor, today, totalSpent } from './summary'
+import { bookingNights, chargesOf, comparableBudgetMinor, dailySpendLabel, expenseDefaultDate, groupExpenses, spendOnDate, splitMinor, today, totalSpent } from './summary'
 import type { Expense } from './api'
 
 function exp(id: string, over: Partial<Expense> = {}): Expense {
@@ -179,5 +179,24 @@ describe('dailySpendLabel while the headcount loads', () => {
     expect(label.text).toMatch(/90/)
     expect(label.text).not.toMatch(/of/)
     expect(label.over).toBe(false)
+  })
+})
+
+describe('comparableBudgetMinor', () => {
+  it('returns the budget when it is in the trip currency', () => {
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'EUR' }, 'EUR')).toBe(6000)
+  })
+
+  it('returns the budget for an older row without a budget currency', () => {
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: null }, 'EUR')).toBe(6000)
+  })
+
+  it('returns null when the budget is in another currency than the trip (no stored rate offline)', () => {
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'USD' }, 'EUR')).toBeNull()
+  })
+
+  it('returns null without a budget or trip', () => {
+    expect(comparableBudgetMinor({ daily_budget_minor: null, daily_budget_currency: null }, 'EUR')).toBeNull()
+    expect(comparableBudgetMinor(undefined, 'EUR')).toBeNull()
   })
 })

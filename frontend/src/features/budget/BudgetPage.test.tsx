@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
 import { membersKey } from '../trips/members/storedMembers'
 import { formatPrice } from '../bookings/api'
-import { LAZY_CHUNK_TIMEOUT } from '../../test/waits'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
@@ -29,12 +29,12 @@ function expense(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-async function setup(role: Role, rows: Record<string, unknown>[] = [], budget = 6000) {
+async function setup(role: Role, rows: Record<string, unknown>[] = [], budget = 6000, budgetCurrency = 'EUR') {
   await db.clearAll()
   await db.setMeta('cursor', 'c0')
   await db.trips.put({
     id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: '2026-11-10', end_date: '2026-11-12',
-    travel_style: 'road_trip', daily_budget_minor: budget, daily_budget_currency: 'EUR',
+    travel_style: 'road_trip', currency: 'EUR', daily_budget_minor: budget, daily_budget_currency: budgetCurrency,
     created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
   })
   await db.memberships.put({ trip_id: TRIP, role })
@@ -826,5 +826,23 @@ describe('fuel estimate', () => {
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       expect(within(section).queryByRole('button')).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('daily budget in another currency than the trip', () => {
+  it('shows the budget chip in its own currency and no limit in day rows or My summary', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 10, 12))
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })], 6000, 'USD')
+    renderAt(PATH)
+    const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    // The expenses can render before the trip row is read.
+    expect(await screen.findByText(`Daily budget per person ${formatPrice(6000, 'USD')}`, undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    // The limit also hides while the member list loads: let the local reads settle, so its absence means something.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    expect(screen.queryByText(/ of /)).not.toBeInTheDocument()
+    expect(screen.queryByText(/over budget/i)).not.toBeInTheDocument()
+    expect(within(mine).queryByText(/ of /)).not.toBeInTheDocument()
+    vi.useRealTimers()
   })
 })

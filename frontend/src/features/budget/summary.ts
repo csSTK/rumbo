@@ -162,3 +162,19 @@ export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, 
   const limit = budgetMinor * people
   return { text: i18n.t('budget:spendOf', { spent, budget: formatPrice(limit, currency) }), over: spentMinor > limit }
 }
+
+/**
+ * The per-person daily budget in the trip currency, or null when there is nothing comparable: no budget, or a
+ * budget in another currency than the trip. Rumbo keeps no exchange-rate table on the device, so a budget in
+ * another currency is never compared with the spend (like the assistant's budget tool); the budget chip shows it
+ * in its own currency. A row without a budget currency counts as the trip currency.
+ */
+export function comparableBudgetMinor(
+  trip: { daily_budget_minor?: number | null; daily_budget_currency?: string | null } | undefined,
+  tripCurrency: string,
+): number | null {
+  const minor = trip?.daily_budget_minor ?? null
+  if (minor === null) return null
+  const currency = trip?.daily_budget_currency
+  return !currency || currency === tripCurrency ? minor : null
+}

@@ -25,12 +25,12 @@ function expense(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-async function setup(role: Role, rows: Record<string, unknown>[] = [], budget: number | null = 6000) {
+async function setup(role: Role, rows: Record<string, unknown>[] = [], budget: number | null = 6000, budgetCurrency = 'EUR') {
   await db.clearAll()
   await db.setMeta('cursor', 'c0')
   await db.trips.put({
     id: TRIP, version: 1, deleted_at: null, title: 'Lofoten', start_date: DATE, end_date: '2026-11-12',
-    travel_style: 'road_trip', daily_budget_minor: budget, daily_budget_currency: budget === null ? null : 'EUR',
+    travel_style: 'road_trip', daily_budget_minor: budget, currency: 'EUR', daily_budget_currency: budget === null ? null : budgetCurrency,
     created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
   } as never)
   await db.memberships.put({ trip_id: TRIP, role })
@@ -63,6 +63,15 @@ describe('TodaySpending', () => {
     renderIt()
     const section = await screen.findByRole('region', { name: "Today's spending" })
     expect(await within(section).findByText(/52.*of.*60/)).toBeInTheDocument()
+    expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
+  })
+
+  it('shows only the spend, no limit, when the budget is in another currency than the trip', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })], 6000, 'USD')
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/100/)).toBeInTheDocument()
+    expect(within(section).queryByText(/of/)).not.toBeInTheDocument()
     expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
   })
 

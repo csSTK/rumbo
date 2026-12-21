@@ -42,6 +42,9 @@ const noBudgetTrip = {
   daily_budget_currency: null,
 } as unknown as Trip;
 
+/** A row pulled before trips had a currency: only the home currency is left to default to. */
+const noCurrencyTrip = { ...noBudgetTrip, currency: undefined } as unknown as Trip;
+
 /** The user query is never fetched in these tests; the cache is seeded or filled by hand. */
 function renderSheet(options: { user?: CurrentUser; edit?: Trip } = {}) {
   const edit = options.edit ?? noBudgetTrip;
@@ -62,26 +65,36 @@ function currencyInput() {
 }
 
 describe("CreateTripSheet currency", () => {
-  it("defaults the currency to the user's home currency when the trip has no budget", () => {
-    renderSheet({ user: me });
+  it("defaults the currency to the trip's own currency when the trip has no budget", () => {
+    renderSheet({ user: { ...me, home_currency: "EUR" } as CurrentUser, edit: { ...noBudgetTrip, currency: "NOK" } as unknown as Trip });
+    expect(currencyInput()).toHaveValue("NOK");
+  });
+
+  it("keeps a stored budget currency that differs from the trip currency", () => {
+    renderSheet({ user: me, edit: { ...trip, daily_budget_currency: "USD", currency: "EUR" } as unknown as Trip });
+    expect(currencyInput()).toHaveValue("USD");
+  });
+
+  it("defaults the currency to the user's home currency when the trip has no currency either", () => {
+    renderSheet({ user: me, edit: noCurrencyTrip });
     expect(currencyInput()).toHaveValue("USD");
   });
 
   it("falls back to EUR while the user is not loaded yet", () => {
-    renderSheet();
+    renderSheet({ edit: noCurrencyTrip });
     expect(currencyInput()).toHaveValue("EUR");
   });
 
   it("switches to the home currency once the user arrives", async () => {
-    const client = renderSheet();
+    const client = renderSheet({ edit: noCurrencyTrip });
     expect(currencyInput()).toHaveValue("EUR");
     client.setQueryData(meQuery.queryKey, me);
-    expect(await screen.findByDisplayValue("USD")).toBe(currencyInput());
+    await waitFor(() => expect(currencyInput()).toHaveValue("USD"));
   });
 
   it("keeps a currency the user already typed when the user arrives", async () => {
     const user = userEvent.setup();
-    const client = renderSheet();
+    const client = renderSheet({ edit: noCurrencyTrip });
     await user.clear(currencyInput());
     await user.type(currencyInput(), "GBP");
     client.setQueryData(meQuery.queryKey, me);

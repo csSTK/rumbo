@@ -100,11 +100,11 @@ export function CreateTripSheet({
       ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
       : "",
   );
-  // Until the user types a currency, the field follows the trip's currency or the user's home
+  // Until the user types a currency, the field follows the stored budget currency, else the trip's currency, else the user's home
   // currency (EUR while the user is not loaded), so a late-arriving user never overwrites input.
   const home = useQuery(meQuery).data?.home_currency;
   const [typedCurrency, setTypedCurrency] = useState<string | null>(null);
-  const currency = typedCurrency ?? trip.daily_budget_currency ?? home ?? "EUR";
+  const currency = typedCurrency ?? trip.daily_budget_currency ?? (trip.currency || home) ?? "EUR";
   // Fuel cost (road trips with a vehicle): decimals are edited as text; the server sends strings.
   const [consumption, setConsumption] = useState(fuelText(trip.fuel_consumption_per_100));
   const [fuelPrice, setFuelPrice] = useState(fuelText(trip.fuel_price));

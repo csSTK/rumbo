@@ -23,7 +23,7 @@ import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
 import { useBudgetPeople, useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
 import { writeDeleteExpense } from './local'
-import { dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
+import { comparableBudgetMinor, dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
 import { TripBackBar } from '../trips/TripBackBar'
 
@@ -53,7 +53,8 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const [deleting, setDeleting] = useState<Expense | null>(null)
 
   const canEdit = canEditTrip(trip.data)
-  const budget = trip.data?.daily_budget_minor ?? null
+  const ownBudget = trip.data?.daily_budget_minor ?? null
+  const budget = comparableBudgetMinor(trip.data, currency)
   const peopleOn = useBudgetPeople(tripId)
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null, bookings ?? []) : []
 
@@ -75,7 +76,9 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       {expenses !== undefined && expenses.length > 0 && (
         <ul className="budget__stats">
           <li className="budget__chip">{t('spent', { amount: formatPrice(totalSpent(expenses), currency) })}</li>
-          {budget !== null && <li className="budget__chip">{t('dailyBudget', { amount: formatPrice(budget, currency) })}</li>}
+          {ownBudget !== null && (
+            <li className="budget__chip">{t('dailyBudget', { amount: formatPrice(ownBudget, trip.data?.daily_budget_currency || currency) })}</li>
+          )}
         </ul>
       )}
       {fuel && days && (

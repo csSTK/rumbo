@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
 import { useBudgetPeople, useExpenses, useTripCurrency } from "../../budget/hooks";
-import { dailySpendLabel, spendOnDate } from "../../budget/summary";
+import { comparableBudgetMinor, dailySpendLabel, spendOnDate } from "../../budget/summary";
 import { useBookings } from "../../bookings/hooks";
 import { useTrip } from "../hooks";
 import type { TodaySectionProps } from "./TodaySections";
@@ -24,7 +24,7 @@ export function TodaySpending({ tripId, date }: TodaySectionProps) {
 
   const canEdit = trip.data.role !== "viewer";
   const { spentMinor, unconverted } = spendOnDate(expenses, date, bookings ?? []);
-  const spend = dailySpendLabel(spentMinor, trip.data.daily_budget_minor ?? null, currency, peopleOn(date));
+  const spend = dailySpendLabel(spentMinor, comparableBudgetMinor(trip.data, currency), currency, peopleOn(date));
   return (
     <section className="today__spending" aria-labelledby="today-spending-title">
       <h2 id="today-spending-title" className="today__section-title">{t("spending.title")}</h2>
