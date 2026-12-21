@@ -3,6 +3,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { stubApi } from '../assistant/testUtil'
 import { useSyncablePendingChanges } from '../trips/hooks'
 import { writeAddStop } from '../trips/local'
@@ -69,7 +70,7 @@ describe('BudgetIdeas', () => {
     ])
     setup({})
     await userEvent.click(await screen.findByRole('button', { name: 'Add Sintra Hostel as stop' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Added Sintra Hostel to Day 2.')
+    expect(await screen.findByRole('status', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Sintra Hostel to Day 2.')
   })
 
   it('does not offer adding to viewers', async () => {

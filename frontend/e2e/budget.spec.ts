@@ -64,12 +64,13 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
   const day1 = page.getByRole('region', { name: /^Day 1/ })
   await expect(day1.getByText('Dinner')).toBeVisible()
-  await expect(day1.getByText(/42.*of.*60/)).toBeVisible()
+  // The daily budget is per person: 60 for each of the two members.
+  await expect(day1.getByText(/42.*of.*120/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Add expense' }).click()
   const sheet = page.getByRole('dialog', { name: 'Add expense' })
   await expect(sheet.getByRole('button', { name: 'Save expense' })).toBeInViewport() // sheet has slid up
-  await sheet.getByLabel('Amount', { exact: true }).fill('30')
+  await sheet.getByLabel('Amount', { exact: true }).fill('90')
   await sheet.getByLabel('Category').selectOption('fuel')
   await sheet.getByLabel('Date').fill('2026-11-10')
   await sheet.getByLabel('Note').fill('Diesel')
@@ -77,7 +78,7 @@ test('opens the budget from the trip, shows spent vs budget, adds a split expens
   await sheet.getByRole('button', { name: 'Save expense' }).click()
 
   await expect(day1.getByText('Diesel')).toBeVisible()
-  await expect(day1.getByText(/72.*of.*60/)).toBeVisible()
+  await expect(day1.getByText(/132.*of.*120/)).toBeVisible()
   await expect(day1.getByText(/over budget/i)).toBeVisible()
   await expect.poll(() => server.expenses.find((x) => x.note === 'Diesel')?.split_method).toBe('equal')
   expect(server.expenses.find((x) => x.note === 'Diesel')?.shares).toHaveLength(2)
