@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/api'
+import { countDexieRows } from './fixtures/dexie'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 import { blockTiles, withoutWebGL } from './fixtures/tiles'
 
@@ -97,12 +98,12 @@ test('split a long camper drive: pick the second candidate of night 2, apply, th
   await dialog.getByRole('button', { name: 'Split the drive' }).click()
   await expect(dialog).toHaveCount(0)
 
-  // The itinerary: three new days after day 1, the old day 2 moved to day 4 and its date shifted.
+  // The itinerary: two new days after day 1 (four in all), the old day 2 moved to day 4 and its date shifted.
   await expect(sheet.getByRole('button', { name: /^Day 4/ })).toBeVisible()
   await expect(sheet.getByRole('button', { name: /^Day 4/ })).toContainText('13') // Jul 11 became Jul 13
   await expect(sheet.getByRole('button', { name: /^Day 5/ })).toHaveCount(0)
   // The Undo notice sits in the open day (day 1).
-  if ((await sheet.getByRole('button', { name: 'Undo' }).count()) === 0) await sheet.getByRole('button', { name: /^Day 1/ }).click()
+  await sheet.getByRole('button', { name: /^Day 1/ }).click()
   await expect(sheet.getByRole('status').filter({ hasText: 'Drive split into several days.' })).toBeVisible()
 
   // The fake sync server received days, sleep stops, lodgings and the end date.
@@ -142,12 +143,42 @@ test('apply while offline with the preview open, then the changes sync when back
   await dialog.getByRole('button', { name: 'Split the drive' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: /^Day 4/ })).toBeVisible()
+
+  // Locally: shifted dates, sleep stops and lodgings are all in the store, and the outbox holds them.
+  await expect(sheet.getByRole('button', { name: /^Day 2/ })).toContainText('11')
+  await expect(sheet.getByRole('button', { name: /^Day 3/ })).toContainText('12')
+  await expect(sheet.getByRole('button', { name: /^Day 4/ })).toContainText('13')
+  await expect.poll(() => countDexieRows(page, 'outbox')).toBeGreaterThan(0)
+  const local = await page.evaluate(async () => {
+    const dbModule = '/src/shared/offline/db.ts'
+    const { db } = await import(/* @vite-ignore */ dbModule)
+    type Row = { id: string; position: number; place_id: string; kind: string; lodging_id: string | null; deleted_at?: string | null }
+    const live = (rows: Row[]) => rows.filter((r) => !r.deleted_at)
+    const days = live(await db.days.toArray()).sort((a, b) => a.position - b.position)
+    const trips = await db.trips.toArray()
+    return {
+      dayIds: days.map((d) => d.id),
+      withLodging: days.map((d) => !!d.lodging_id),
+      endDate: trips[0]?.end_date,
+      sleeping: live(await db.stops.toArray()).filter((s) => s.kind === 'sleep').map((s) => s.place_id).sort(),
+      lodgings: live(await db.lodgings.toArray()).map((l) => l.place_id).sort(),
+    }
+  })
+  expect(local.dayIds).toHaveLength(4)
+  expect(local.dayIds[0]).toBe('d1')
+  expect(local.dayIds[3]).toBe('d2')
+  expect(local.withLodging).toEqual([true, true, false, false])
+  expect(local.endDate).toBe('2027-07-13')
+  expect(local.sleeping).toEqual(['c-park-a', 'c-park-b'])
+  expect(local.lodgings).toEqual(['c-park-a', 'c-park-b'])
+  // The server saw none of it while offline.
   expect(liveDays(server).length).toBe(2)
 
   await context.setOffline(false)
   await expect.poll(() => liveDays(server).length, { timeout: 30_000 }).toBe(4)
   await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).map((l) => l.place_id).sort()).toEqual(['c-park-a', 'c-park-b'])
   await expect.poll(() => server.stops.filter((s) => !s.deleted_at && s.kind === 'sleep').length).toBe(2)
+  await expect.poll(() => countDexieRows(page, 'outbox')).toBe(0)
 })
 
 test('opening the preview while offline says a connection is needed and sends no request', async ({ page, api, context }) => {

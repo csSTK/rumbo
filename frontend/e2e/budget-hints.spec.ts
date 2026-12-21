@@ -208,18 +208,42 @@ test('empty ideas show the empty state', async ({ page, api }) => {
   await expect(ideas.getByRole('button', { name: /as stop$/ })).toHaveCount(0)
 })
 
-test('going offline replaces the ideas with the offline hint and sends no request', async ({ page, context, api }) => {
+test('going offline replaces the ideas with the offline hint', async ({ page, context, api }) => {
   backend(api)
   await blockTiles(page)
-  let calls = 0
-  api.mock('GET', HINTS, { respond: () => ((calls += 1), hints) })
+  api.mock('GET', HINTS, { body: hints })
 
   const ideas = await openIdeas(page)
   await expect(ideas.getByText('Hostel Lisbon Central')).toBeVisible()
-  const before = calls
   await context.setOffline(true)
   await expect(ideas.getByRole('status')).toHaveText('Ideas need a connection.')
   await expect(ideas.getByText('Hostel Lisbon Central')).toHaveCount(0)
-  expect(calls).toBe(before)
+  await context.setOffline(false)
+})
+
+test('opening the ideas while offline shows the offline hint and sends no request', async ({ page, context, api }) => {
+  backend(api)
+  await blockTiles(page)
+  // Counted at the page, so a request that fails offline still counts (a route handler would not see it).
+  const requests: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/') && r.url().includes('/hints')) requests.push(r.url())
+  })
+  api.mock('GET', HINTS, { body: hints })
+
+  // The section mounts with the day (also while the menu is closed); here that happens offline, with no
+  // cached answer, so it would fetch now if it ignored the offline state.
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  const day1 = sheet.getByRole('button', { name: 'Day 1', exact: true })
+  await expect(day1).toBeVisible()
+  await context.setOffline(true)
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+  await day1.click()
+  await sheet.getByRole('button', { name: 'More for this day' }).click()
+  const ideas = page.getByRole('region', { name: 'Budget ideas' })
+  await expect(ideas.getByRole('status')).toHaveText('Ideas need a connection.')
+  await expect(ideas.getByText('Hostel Lisbon Central')).toHaveCount(0)
+  expect(requests).toEqual([])
   await context.setOffline(false)
 })

@@ -35,9 +35,11 @@ async function blockTiles(page: Page) {
   )
 }
 
+const ME = { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', theme: 'system' }
+
 // Backpacking trip with a stay in Lisbon (PT, 2 nights) and one in A Coruña (ES, 2 nights).
-async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
-  await page.clock.setFixedTime(NOW) // before the trip, so the Plan view is not replaced by Today
+async function setup(page: Page, api: Parameters<Parameters<typeof test>[2]>[0]['api'], now: string = NOW) {
+  await page.clock.setFixedTime(now) // default: before the trip, so the Plan view is not replaced by Today
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
@@ -127,7 +129,51 @@ test('Essentials shows a card per trip country, the attribution, and works offli
   await expect(page.getByText(/Price levels: World Bank/)).toBeVisible()
 })
 
-const ME = { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', theme: 'system' }
+test('Today shows the essentials card of today\'s country and its link opens the Essentials page', async ({ page, api }) => {
+  test.setTimeout(120_000)
+  await setup(page, api, '2026-12-01T10:00:00Z') // day 1, in the Lisbon stay
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`), { timeout: LOAD })
+  const section = page.locator('[data-today-section="essentials"]')
+  await expect(section.getByRole('heading', { name: 'Essentials' })).toBeVisible({ timeout: LOAD })
+  // Only today's country: Portugal, not the Spanish stay of later days.
+  await expect(section.getByRole('heading', { name: 'Portugal' })).toBeVisible()
+  await expect(section.getByText('Spain')).toHaveCount(0)
+  await expect(section.getByRole('link', { name: 'Call General 112' })).toHaveAttribute('href', 'tel:112')
+
+  await section.getByRole('link', { name: 'All essentials' }).click()
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/essentials$`))
+  await expect(page.getByRole('heading', { level: 1, name: 'Essentials' })).toBeVisible({ timeout: LOAD })
+  await expect(page.getByRole('article')).toHaveCount(2)
+})
+
+test('the budget page shows each stay\'s price level, with a home country how it compares and without one a link to Settings', async ({ page, api }) => {
+  test.setTimeout(120_000)
+  await setup(page, api)
+  api.mock('GET', '/api/auth/me', { body: { ...ME, locale: 'en', home_country: 'DE' } })
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  const prices = page.getByRole('region', { name: 'Price level' })
+  await expect(prices).toBeVisible({ timeout: LOAD })
+  const lisbon = prices.getByRole('listitem').filter({ hasText: 'Lisbon' })
+  await expect(lisbon.getByRole('img', { name: 'Price level: 3 of 4' })).toHaveText('€€€')
+  await expect(lisbon).toContainText('2 nights')
+  await expect(lisbon.getByText(/^Prices here are about \d+% of home$/)).toBeVisible()
+  await expect(prices.getByRole('listitem').filter({ hasText: 'A Coruña' }).getByText(/^Prices here are about \d+% of home$/)).toBeVisible()
+  await expect(prices.getByRole('link', { name: 'Set your home country' })).toHaveCount(0)
+})
+
+test('without a home country the budget price level offers a link to Settings and no comparison', async ({ page, api }) => {
+  test.setTimeout(120_000)
+  await setup(page, api)
+  api.mock('GET', '/api/auth/me', { body: { ...ME, locale: 'en', home_country: null } })
+  await page.goto(`/trips/${TRIP_ID}/budget`)
+  const prices = page.getByRole('region', { name: 'Price level' })
+  await expect(prices.getByRole('img', { name: 'Price level: 3 of 4' })).toHaveCount(2, { timeout: LOAD })
+  await expect(prices.getByText(/of home$/)).toHaveCount(0)
+  await prices.getByRole('link', { name: 'Set your home country' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+})
+
 
 test('every card row fits at 360 and 320 px in all four languages: numbers stay whole, other rows stay beside their label', async ({
   page,

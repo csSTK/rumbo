@@ -110,6 +110,66 @@ test('reloading the code screen of a link opened on another device shows the cod
   expect(page.url()).not.toContain('tok-123')
 })
 
+test('a wrong code after a reload points to Use a different email, not to a new link', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/link', { status: 202 })
+  api.mock('POST', '/api/auth/code', { status: 400, body: { code: 'invalid_code', message: 'invalid' } })
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send sign-in link' }).click()
+  await expect(page.getByLabel('Sign-in code')).toBeVisible()
+  await page.reload({ waitUntil: 'load' })
+  await page.getByLabel('Sign-in code').fill('000000')
+  await page.getByRole('button', { name: 'Sign in with code' }).click()
+  await expect(page.getByRole('alert')).toContainText('wrong or expired')
+  // The address is not kept across a reload, so there is nothing to resend to: the hint names the way out.
+  await expect(page.getByText(/use 'Use a different email' and enter your address again/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send a new link' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Use a different email' }).click()
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await expect(page.getByLabel('Sign-in code')).toHaveCount(0)
+})
+
+test('signing out while a code is marked pending clears it, so the next sign-in page shows the email form', async ({ page, api, context }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', { body: user })
+  api.mock('GET', '/api/trips', { body: [] })
+  api.mock('POST', '/api/auth/logout', { status: 204 })
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  await context.addCookies([{ name: 'rumbo_csrf', value: 'csrf-123', url: 'http://localhost' }])
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  // A code was awaited in this tab earlier (the flag is the one LoginPage sets after requesting a link).
+  await page.evaluate(() => window.sessionStorage.setItem('rumbo.login.codePending', String(Date.now())))
+  api.mock('GET', '/api/auth/me', unauthorized)
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await expect(page.getByLabel('Sign-in code')).toHaveCount(0)
+  expect(await page.evaluate(() => window.sessionStorage.getItem('rumbo.login.codePending'))).toBeNull()
+})
+
+test('reloading the confirm page after its stored code is gone shows the invalid-link state', async ({ page, api }) => {
+  twoDocumentLoads()
+  api.mock('GET', '/api/auth/me', unauthorized)
+  api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
+  api.mock('POST', '/api/auth/verify', {
+    body: { status: 'code', code: '482913', device_hint: null, requested_at: '2026-12-06T10:00:00Z' },
+  })
+  await page.goto('/login/confirm#token=tok-123')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('482913')).toBeVisible()
+  // The history entry that held the code is lost (a restored session, evicted state): only the address is left.
+  await page.evaluate(() => window.history.replaceState(null, ''))
+  await page.reload({ waitUntil: 'load' })
+  await expect(page.getByRole('alert')).toContainText('expired or invalid')
+  await expect(page.getByText('482913')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Request a new link' })).toBeVisible()
+})
+
 test('Sign in on this device anyway sends force and lands on the trip list', async ({ page, api }) => {
   twoDocumentLoads()
   api.mock('GET', '/api/auth/me', unauthorized)
