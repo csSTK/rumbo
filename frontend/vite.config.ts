@@ -3,12 +3,13 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { securityHeaders } from './e2e-config/securityHeaders.ts'
+import { previewReferrerPolicy, securityHeaders } from './e2e-config/securityHeaders.ts'
 import { manifest } from './pwa-manifest.ts'
 
 export default defineConfig({
   plugins: [
     react(),
+    previewReferrerPolicy(fileURLToPath(new URL('.', import.meta.url))),
     VitePWA({
       registerType: 'prompt',
       manifest,
