@@ -501,6 +501,10 @@ async def test_private_destination_is_blocked_before_any_request() -> None:
         await client.complete(_plain())
     assert called == []
     assert SECRET not in str(info.value)
+    with pytest.raises(LlmConnectionError):
+        async for _ in client.stream(_plain()):
+            pass
+    assert called == []
 
 
 async def test_each_client_owns_its_http_client_by_default() -> None:

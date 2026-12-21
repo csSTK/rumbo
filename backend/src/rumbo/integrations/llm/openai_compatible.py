@@ -18,7 +18,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse
 
 import httpx
@@ -60,7 +60,7 @@ from rumbo.integrations.llm.types import (
     ToolUsePart,
     Usage,
 )
-from rumbo.integrations.url_safety import create_safe_client
+from rumbo.integrations.url_safety import UnsafeUrlError, create_safe_client
 
 redact_sdk_request_logs("openai._base_client")
 PROVIDER = "openai_compatible"
@@ -92,8 +92,10 @@ class OpenAICompatibleClient(LlmClient):
         self.model = model
         self._http = http_client or create_safe_client()
         # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
+        # openai 3 is typed for httpx2 but still accepts an httpx client at runtime; ours
+        # carries the SSRF check and IP pinning, so it stays.
         self._sdk = openai.AsyncOpenAI(
-            api_key=api_key, base_url=base_url, http_client=self._http, max_retries=1
+            api_key=api_key, base_url=base_url, http_client=cast(Any, self._http), max_retries=1
         )
         # The SDK fills these from OPENAI_ORG_ID / OPENAI_PROJECT_ID / OPENAI_CUSTOM_HEADERS.
         self._sdk.organization = None
@@ -122,7 +124,7 @@ class OpenAICompatibleClient(LlmClient):
             else:
                 completion = await self._sdk.chat.completions.create(**self._params(request))
                 response = _to_response(completion, self.model)
-        except (openai.OpenAIError, httpx.HTTPError) as exc:
+        except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
         else:
             return finalize_response(response, request)
@@ -173,7 +175,7 @@ class OpenAICompatibleClient(LlmClient):
                             slot["name"] += tc.function.name or ""
                             slot["args"] += tc.function.arguments or ""
                     finish = choice.finish_reason or finish
-        except (openai.OpenAIError, httpx.HTTPError) as exc:
+        except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block: the SDK error (request with the API key header)
@@ -421,6 +423,8 @@ def _map_error(exc: Exception, request: LlmRequest) -> LlmError:
     """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
     if isinstance(exc, LlmError):
         return exc
+    if isinstance(exc, UnsafeUrlError):
+        return LlmConnectionError("The AI provider URL is not allowed.")
     if isinstance(exc, openai.APITimeoutError | httpx.TimeoutException):
         return LlmConnectionError("The AI provider timed out.")
     if isinstance(exc, openai.APIConnectionError | httpx.HTTPError):
