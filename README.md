@@ -257,7 +257,7 @@ Manual checks: CI has no emulator or device, so run these by hand on an Android 
 
 ### Build your own
 
-You need Node.js 24 or newer (the Capacitor CLI 9 refuses older versions), pnpm, JDK 21 and Android Studio for Android, and Xcode on a Mac for iOS. The projects are in `frontend/android/` and `frontend/ios/`, and `frontend/capacitor.config.ts` holds the Capacitor settings.
+You need Node.js 24 or newer for the native build (the Capacitor CLI 9 refuses older versions; the web app and its tests also run on Node 22.22.2+, which is what `engines.node` in `frontend/package.json` states, following jsdom's range `^22.22.2 || ^24.15 || >=26`), pnpm, JDK 21 and Android Studio for Android, and Xcode on a Mac for iOS. The projects are in `frontend/android/` and `frontend/ios/`, and `frontend/capacitor.config.ts` holds the Capacitor settings. The launcher icons and launch screens are generated from the PWA icon with `node scripts/nativeAssets.mjs` (run it again after changing `public/icon-512.png`; no extra dependency): Android adaptive icon with a monochrome layer, a Glass Coast light/dark launch background and bar colours, iOS app icon and a launch screen with a light/dark colour.
 
 ```bash
 cd frontend

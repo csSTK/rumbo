@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glass Coast (docs/DESIGN.md): the color-bg token light. Night variant in values-night. -->
+<resources>
+    <color name="rumbo_launch_bg">#F3F7F8</color>
+    <color name="rumbo_bar">#F3F7F8</color>
+</resources>
