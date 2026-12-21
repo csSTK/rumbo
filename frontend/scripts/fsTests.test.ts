@@ -43,6 +43,18 @@ describe('fsBackendPaths', () => {
     expect(fsBackendPaths(root)).toEqual(['backend/src/a/b.py'])
   })
 
+  it('also lists repo-root files such as the README that fs-reading files read, and skips frontend-relative paths', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fsrepo-'))
+    mkdirSync(join(root, 'src'), { recursive: true })
+    const UP = '..'
+    writeFileSync(
+      join(root, 'src', 'readme.test.ts'),
+      `import { readFileSync } from 'node:fs'\nread('${UP}/README.md')\nread('${UP}/backend/src/a/b.py')\nread('${UP}/deeper/x.md')\n`,
+    )
+    writeFileSync(join(root, 'src', 'nofs.test.ts'), `read('${UP}/OTHER.md')\n`)
+    expect(fsBackendPaths(root)).toEqual(['README.md', 'backend/src/a/b.py'])
+  })
+
   it('is listed in the frontend path filter of ci.yml', () => {
     const ci = readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')
     const frontendFilter = ci.slice(ci.indexOf('            frontend:'), ci.indexOf('            docker:'))
@@ -51,6 +63,8 @@ describe('fsBackendPaths', () => {
     expect(paths).toContain('backend/src/rumbo/pois/emission_stickers.py')
     expect(paths).toContain('backend/src/rumbo/assistant/tools/*.py')
     expect(frontendFilter).toContain("- 'backend/src/rumbo/assistant/tools/*.py'")
+    expect(paths).toContain('README.md')
+    expect(frontendFilter).toContain("- 'README.md'")
     for (const path of paths) {
       expect(frontendFilter).toContain(`- '${path}'`)
     }

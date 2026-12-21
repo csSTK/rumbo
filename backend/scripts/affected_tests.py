@@ -19,6 +19,13 @@ SCRIPTS_TESTS_PKG = "ci"
 # Repo-root file read as text by tests/deploy; matched before the backend/ guard.
 PROD_COMPOSE = "docker-compose.prod.yml"
 PROD_COMPOSE_TESTS_PKG = "deploy"
+# Files outside backend/ that tests read as text, and the test package that covers each.
+EXTERNAL_TESTS_PKG = {
+    PROD_COMPOSE: PROD_COMPOSE_TESTS_PKG,
+    ".github/workflows/native.yml": SCRIPTS_TESTS_PKG,
+    ".github/workflows/release.yml": SCRIPTS_TESTS_PKG,
+    "frontend/nginx/app-links.sh": "deploy",
+}
 FULL_FILES = {
     "backend/pyproject.toml",
     "backend/alembic.ini",
@@ -106,8 +113,8 @@ def affected(changed: Iterable[str], backend: Path) -> tuple[str, dict[str, str]
     direct: dict[str, str] = {}
     for raw in changed:
         path = raw.strip().removeprefix("./")
-        if path == PROD_COMPOSE:
-            direct.setdefault(PROD_COMPOSE_TESTS_PKG, path)
+        if path in EXTERNAL_TESTS_PKG:
+            direct.setdefault(EXTERNAL_TESTS_PKG[path], path)
             continue
         if not path.startswith("backend/"):
             continue

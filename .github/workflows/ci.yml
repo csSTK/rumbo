@@ -54,6 +54,10 @@ jobs:
               - 'docker-compose.prod.yml'
               - '.github/workflows/tests.yml'
               - '.github/workflows/ci.yml'
+              # Read as text by backend/tests/ci (native.yml, release.yml) and backend/tests/deploy (app-links.sh).
+              - '.github/workflows/native.yml'
+              - '.github/workflows/release.yml'
+              - 'frontend/nginx/app-links.sh'
             frontend:
               - 'frontend/**'
               - '.github/workflows/tests.yml'
@@ -73,6 +77,9 @@ jobs:
               - 'backend/tests/planner/sun_reference.json'
               - 'backend/tests/trips/transfer_reference.json'
               - 'backend/tests/planner/opening_hours_reference.json'
+              - 'backend/src/rumbo/integrations/country.py'
+              # Repo-root files that fs-tests read.
+              - 'README.md'
             docker:
               - 'backend/Dockerfile'
               - 'backend/.dockerignore'

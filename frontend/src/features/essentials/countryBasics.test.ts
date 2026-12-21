@@ -5,9 +5,15 @@ import { COUNTRY_BASICS, NO_NUMBER, OFFICIAL_EMERGENCY, UNVERIFIED, WIKIPEDIA_ON
 
 // Vitest runs from frontend/.
 const zoneSource = readFileSync(resolve(process.cwd(), '../backend/src/rumbo/integrations/zone_countries.py'), 'utf8')
+const resolverSource = readFileSync(resolve(process.cwd(), '../backend/src/rumbo/integrations/country.py'), 'utf8')
 
 function backendCodes(): string[] {
   return [...new Set([...zoneSource.matchAll(/":\s*"([A-Z]{2})"/g)].map((m) => m[1]))].sort()
+}
+
+// Codes country.py returns itself, outside the zone table (Kosovo by border polygon): `return "XK"`.
+function resolverOnlyCodes(): string[] {
+  return [...new Set([...resolverSource.matchAll(/\breturn\s+"([A-Z]{2})"/g)].map((m) => m[1]))].sort()
 }
 
 const currencies: Set<string> | null =
@@ -20,6 +26,15 @@ describe('country basics table', () => {
 
   it('has a row for every country code the backend resolver can return except ZZ', () => {
     const missing = backendCodes().filter((code) => code !== 'ZZ' && !COUNTRY_BASICS[code])
+    expect(missing).toEqual([])
+  })
+
+  it('reads the codes country.py returns outside the zone table, Kosovo included', () => {
+    expect(resolverOnlyCodes()).toContain('XK')
+  })
+
+  it('has a row for every code country.py returns itself except ZZ', () => {
+    const missing = resolverOnlyCodes().filter((code) => code !== 'ZZ' && !COUNTRY_BASICS[code])
     expect(missing).toEqual([])
   })
 

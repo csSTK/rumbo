@@ -175,3 +175,31 @@ def test_prod_compose_change_with_backend_change_selects_both(backend: Path) -> 
         "tests/deploy",
         "tests/pois",
     ]
+
+
+@pytest.mark.parametrize("path", [".github/workflows/native.yml", ".github/workflows/release.yml"])
+def test_native_and_release_workflow_change_selects_tests_ci(backend: Path, path: str) -> None:
+    assert run(backend, path) == ["tests/ci"]
+
+
+def test_app_links_script_change_selects_tests_deploy(backend: Path) -> None:
+    assert run(backend, "frontend/nginx/app-links.sh") == ["tests/deploy"]
+
+
+def _ci_filter(name: str) -> str:
+    ci = (Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml").read_text()
+    start = ci.index(f"            {name}:\n")
+    nxt = [ci.find(f"            {n}:\n", start + 1) for n in ("frontend", "docker", "scripts")]
+    return ci[start : min(i for i in nxt if i > start)]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/native.yml",
+        ".github/workflows/release.yml",
+        "frontend/nginx/app-links.sh",
+    ],
+)
+def test_ci_backend_filter_lists_files_that_tests_read(path: str) -> None:
+    assert f"- '{path}'" in _ci_filter("backend")

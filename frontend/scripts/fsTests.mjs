@@ -45,11 +45,12 @@ export function fsTests(root) {
     .sort()
 }
 
-// Repo-relative backend paths that fs-reading files (tests or helpers) read: a path string written relative to
+// Repo-relative backend paths (and repo-root files) that fs-reading files (tests or helpers) read: a path string written relative to
 // frontend/ that starts with two dots and then the backend folder. CI's frontend path filter must list each one,
 // or a backend-only change skips these tests. Other forms (path.join segments, variables) are not detected: write
 // a backend path as one literal.
-const BACKEND_REF = /['"`]\.\.\/(backend\/[^'"`]+)['"`]/g
+// Repo-root files (README.md, ...) are detected the same way: a literal `../<name>.<ext>` with no further folder.
+const BACKEND_REF = /['"`]\.\.\/(backend\/[^'"`]+|[\w.-]+\.(?:md|ya?ml|json|toml))['"`]/g
 
 export function fsBackendPaths(root) {
   const paths = new Set()
