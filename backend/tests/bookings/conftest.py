@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import delete
@@ -11,10 +12,12 @@ from rumbo.auth.models import User
 from rumbo.bookings.router import get_storage
 from rumbo.common.crypto import get_cipher
 from rumbo.common.storage import FileStorage
-from rumbo.config import get_settings
-from rumbo.trips.models import Place
+from rumbo.config import Settings, get_settings
+from rumbo.trips.models import Place, Trip
 from tests.ai_settings.conftest import fake_factory
 from tests.auth.conftest import mailer, settings
+from tests.bookings.extraction_helpers import ADDRESS, FakeGeocoder, give_key
+from tests.helpers.llm import DraftClient
 from tests.trips.conftest import Actor, make_actor
 
 # Re-exported so pytest finds the shared fixtures here.
@@ -121,3 +124,50 @@ async def new_booking(actor: Actor, trip: str, **extra: object) -> dict:  # type
 
 def new_id() -> str:
     return str(uuid.uuid4())
+
+
+# --- extraction fixtures (helpers in extraction_helpers.py) ---
+
+
+@pytest.fixture
+def geo() -> FakeGeocoder:
+    return FakeGeocoder()
+
+
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
+    client = DraftClient()
+    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
+    return client
+
+
+@pytest.fixture
+def env(
+    monkeypatch: pytest.MonkeyPatch,
+    maker: async_sessionmaker[AsyncSession],
+    storage: FileStorage,
+    geo: FakeGeocoder,
+    llm: DraftClient,
+) -> Settings:
+    settings = Settings(IMAP_ADDRESS=ADDRESS, IMAP_MAX_BYTES=100_000)  # type: ignore[call-arg]
+    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_settings", lambda: settings)
+    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_sessionmaker", lambda: maker)
+    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_storage", lambda s: storage)
+    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_geocoder", lambda s: geo)
+    return settings
+
+
+@pytest.fixture
+async def user(maker: async_sessionmaker[AsyncSession], llm: DraftClient) -> User:
+    u = await make_inbox_user(maker)
+    await give_key(maker, u)
+    return u
+
+
+@pytest.fixture
+async def cleanup_trips(maker: async_sessionmaker[AsyncSession]) -> Any:
+    yield
+    async with maker() as s:
+        await s.execute(delete(Trip).where(Trip.title == "T"))
+        await s.execute(delete(Place).where(Place.external_ref.like("fake:%")))  # committed cache
+        await s.commit()

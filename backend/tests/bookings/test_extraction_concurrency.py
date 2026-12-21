@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import date
 from typing import Any
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,22 +20,19 @@ from rumbo.bookings.models import InboundEmail
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
 from rumbo.notifications.models import Notification
-from tests.bookings.test_extraction import (  # noqa: F401  (fixtures)
+from tests.bookings.extraction_helpers import (
     NOW,
     FakeGeocoder,
-    _cleanup_trips,
     add_trip,
     answer,
-    env,
-    geo,
     get_row,
     hotel,
-    llm,
     mail,
     put_mail,
-    user,
 )
 from tests.helpers.llm import DraftClient
+
+pytestmark = pytest.mark.usefixtures("cleanup_trips")
 
 
 class BarrierClient(DraftClient):
@@ -51,11 +49,11 @@ class BarrierClient(DraftClient):
 
 
 async def test_concurrent_extraction_of_one_email_creates_one_notification(
-    env: Settings,  # noqa: F811
+    env: Settings,
     maker: async_sessionmaker[AsyncSession],
     storage: FileStorage,
-    user: User,  # noqa: F811
-    geo: FakeGeocoder,  # noqa: F811
+    user: User,
+    geo: FakeGeocoder,
     monkeypatch: Any,
 ) -> None:
     client = BarrierClient(2)

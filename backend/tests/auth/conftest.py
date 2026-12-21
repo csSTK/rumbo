@@ -38,7 +38,7 @@ def mailer(monkeypatch: pytest.MonkeyPatch) -> FakeMailer:
 def settings() -> Settings:
     return Settings(
         database_url="postgresql+asyncpg://x:x@localhost/x",
-        secret_key="test-secret",  # type: ignore[arg-type]  # noqa: S106
+        secret_key="test-secret",  # noqa: S106
         public_app_url="https://app.test",
         cookie_secure=True,
         dev_login=False,

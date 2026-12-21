@@ -5,7 +5,7 @@ import pytest
 
 from rumbo.trips.models import Lodging, Place
 from tests.helpers.trips import _days, _place, _stop, _trip
-from tests.trips.test_stays_api import _cached, _stay
+from tests.trips.stay_helpers import _cached, _stay
 
 
 async def _lodging(actor, trip: str, place: str, day_ids: list[str], **body) -> dict:  # type: ignore[no-untyped-def]

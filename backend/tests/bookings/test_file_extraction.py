@@ -35,22 +35,20 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.jobs.booking_extraction import extract_pending_emails
 from rumbo.notifications.models import Notification
-from tests.bookings import test_extraction as base
+from tests.bookings.extraction_helpers import (
+    NOW,
+    add_trip,
+    answer,
+    get_row,
+    hotel,
+    mail,
+    put_mail,
+    run,
+)
 from tests.helpers.bookings import PDF, image_bytes
 from tests.helpers.llm import DraftClient
 
-# Shared fixtures of the email extraction tests (same scripted LLM, fake geocoder, user with a key).
-NOW = base.NOW
-env = base.env
-geo = base.geo
-llm = base.llm
-user = base.user
-_cleanup_trips = base._cleanup_trips
-add_trip = base.add_trip
-answer = base.answer
-get_row = base.get_row
-hotel = base.hotel
-run = base.run
+pytestmark = pytest.mark.usefixtures("cleanup_trips")
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CTYPES = {"pdf": "application/pdf", "ics": "text/calendar", "jpg": "image/jpeg"}
@@ -145,7 +143,7 @@ async def test_email_that_is_no_booking_is_still_ignored(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:
     llm.script = [answer(is_booking=False)]
-    rid = await base.put_mail(maker, storage, user, base.mail(user, "Hi, lunch?", subject="Hi"))
+    rid = await put_mail(maker, storage, user, mail(user, "Hi, lunch?", subject="Hi"))
     await run(maker, NOW)
     row = await get_row(maker, rid)
     assert (row.status, row.error) == ("ignored", None)

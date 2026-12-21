@@ -14,19 +14,12 @@ from rumbo.bookings.extraction import extract_file
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
 from rumbo.journal import photos
-from tests.bookings.test_file_extraction import (
-    NOW,
-    _cleanup_trips,  # noqa: F401  (autouse: deletes the committed fake:* places)
-    answer,
-    env,  # noqa: F401
-    geo,  # noqa: F401
-    hotel,
-    llm,  # noqa: F401
-    put_file,
-    user,  # noqa: F401
-)
+from tests.bookings.extraction_helpers import NOW, answer, hotel
+from tests.bookings.test_file_extraction import put_file
 from tests.helpers.bookings import image_bytes
 from tests.helpers.llm import DraftClient
+
+pytestmark = pytest.mark.usefixtures("cleanup_trips")
 
 
 class _Gauge:

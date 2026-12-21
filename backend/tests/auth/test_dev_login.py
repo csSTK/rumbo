@@ -16,7 +16,7 @@ from tests.auth.conftest import FakeMailer
 def _dev_settings() -> Settings:
     return Settings(
         database_url="postgresql+asyncpg://x:x@localhost/x",
-        secret_key="test-secret",  # type: ignore[arg-type]  # noqa: S106
+        secret_key="test-secret",  # noqa: S106
         public_app_url="http://localhost",
         cookie_secure=False,
         dev_login=True,

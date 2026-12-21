@@ -3,42 +3,9 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from rumbo.trips.models import Place, Stay, Stop
+from rumbo.trips.models import Stay, Stop
 from tests.helpers.trips import _day, _days, _place, _stop, _trip
-
-
-async def _cached(db_session, name: str = "Lisboa") -> str:  # type: ignore[no-untyped-def]
-    place = Place(
-        name=name,
-        location=(-9.14, 38.72),
-        country_code="PT",
-        timezone="Europe/Lisbon",
-        external_ref=f"osm:{uuid.uuid4()}",
-    )
-    db_session.add(place)
-    await db_session.commit()
-    return str(place.id)
-
-
-async def _stay(actor, trip: str, place: str, nights: int = 2, **body) -> dict:  # type: ignore[no-untyped-def]
-    r = await actor.post(f"/api/trips/{trip}/stays", {"place_id": place, "nights": nights, **body})
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-async def _stays(actor, trip: str) -> list[dict]:  # type: ignore[no-untyped-def]
-    r = await actor.get(f"/api/trips/{trip}/stays")
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-def _layout(days: list[dict]) -> list[str | None]:
-    return [d["stay_id"] for d in days]
-
-
-async def _trip_row(actor, trip: str) -> dict:  # type: ignore[no-untyped-def]
-    r = await actor.get(f"/api/trips/{trip}")
-    return r.json()
+from tests.trips.stay_helpers import _cached, _layout, _stay, _stays, _trip_row
 
 
 async def test_create_stay_creates_its_days(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

@@ -10,7 +10,7 @@ import pytest
 from starlette.datastructures import UploadFile
 
 from rumbo.common.storage import FileStorage
-from tests.bookings.test_extraction import FakeGeocoder
+from tests.bookings.extraction_helpers import FakeGeocoder
 from tests.helpers.bookings import FILES_URL, fixture_bytes, wire_import
 
 ICS = fixture_bytes("two_events.ics")

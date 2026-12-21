@@ -8,7 +8,7 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate
 from rumbo.trips.models import Day, Place, Stay, Trip
 from tests.helpers.trips import _day, _days, _trip
-from tests.trips.test_stays_api import _cached, _layout, _stay, _stays, _trip_row
+from tests.trips.stay_helpers import _cached, _layout, _stay, _stays, _trip_row
 
 
 async def _dated(a, start: str, n: int) -> str:  # type: ignore[no-untyped-def]

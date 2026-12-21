@@ -7,229 +7,48 @@ job may write is the InboundEmail row (plus the AI usage row and the shared plac
 import json
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import select, update
 
-from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
-from rumbo.ai_settings.schemas import ProviderConfigIn
 from rumbo.auth.models import User
 from rumbo.bookings import extraction
 from rumbo.bookings.extraction import html_to_text
-from rumbo.bookings.inbound import ingest_raw_email
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
-from rumbo.integrations.geocoding.base import GeocodedPlace, GeocodingError
 from rumbo.integrations.llm.types import (
     DocumentPart,
     LlmAuthError,
     LlmConnectionError,
     TextPart,
 )
-from rumbo.jobs.booking_extraction import MAX_ATTEMPTS, extract_pending_emails
+from rumbo.jobs.booking_extraction import MAX_ATTEMPTS
 from rumbo.jobs.registry import JOBS
 from rumbo.trips.models import Place, Trip, TripMember
 from tests.bookings.conftest import make_inbox_user
+from tests.bookings.extraction_helpers import (
+    KEY,
+    NOW,
+    FakeGeocoder,
+    add_trip,
+    answer,
+    count,
+    get_row,
+    hotel,
+    mail,
+    put_mail,
+    run,
+)
 from tests.helpers.llm import DraftClient, reply
 
-NOW = datetime(2026, 11, 10, 12, tzinfo=UTC)
-ADDRESS = "trips@example.com"
-KEY = "sk-ant-api03-SECRETSECRETSECRETSECRETSECRETSECRET-a1b2"
-
-
-# --- fixtures ----------------------------------------------------------------------------
-
-
-class FakeGeocoder:
-    def __init__(self) -> None:
-        self.queries: list[str] = []
-        self.langs: list[str | None] = []
-        self.fail = False
-
-    async def search(
-        self,
-        query: str,
-        near: tuple[float, float] | None = None,
-        bbox: tuple[float, float, float, float] | None = None,
-        scope: str | None = None,
-        lang: str | None = None,
-    ) -> list[GeocodedPlace]:
-        self.queries.append(query)
-        self.langs.append(lang)
-        if self.fail:
-            raise GeocodingError("down")
-        if "nowhere" in query.lower():
-            return []
-        name = query.split(",")[0]
-        return [
-            GeocodedPlace(
-                name=name,
-                longitude=-9.1,
-                latitude=38.7,
-                address=None,
-                country_code="PT",
-                timezone="Europe/Lisbon",
-                category=None,
-                external_ref=f"fake:{uuid.uuid4().hex}",
-            )
-        ]
-
-
-@pytest.fixture
-def geo() -> FakeGeocoder:
-    return FakeGeocoder()
-
-
-@pytest.fixture
-def llm(monkeypatch: pytest.MonkeyPatch) -> DraftClient:
-    client = DraftClient()
-    monkeypatch.setattr("rumbo.ai_settings.factory.build_client", lambda provider, **kw: client)
-    return client
-
-
-@pytest.fixture
-def env(
-    monkeypatch: pytest.MonkeyPatch,
-    maker: async_sessionmaker[AsyncSession],
-    storage: FileStorage,
-    geo: FakeGeocoder,
-    llm: DraftClient,
-) -> Settings:
-    settings = Settings(IMAP_ADDRESS=ADDRESS, IMAP_MAX_BYTES=100_000)  # type: ignore[call-arg]
-    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_settings", lambda: settings)
-    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_sessionmaker", lambda: maker)
-    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_storage", lambda s: storage)
-    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_geocoder", lambda s: geo)
-    return settings
-
-
-async def give_key(maker: async_sessionmaker[AsyncSession], user: User) -> None:
-    async with maker() as s:
-        await ai_service.save_config(s, user.id, "anthropic", ProviderConfigIn(api_key=KEY))
-
-
-@pytest.fixture
-async def user(maker: async_sessionmaker[AsyncSession], llm: DraftClient) -> User:
-    u = await make_inbox_user(maker)
-    await give_key(maker, u)
-    return u
-
-
-def mail(
-    user: User,
-    body: str = "Your reservation at Hotel Sol is confirmed.",
-    *,
-    subject: str = "Booking confirmation",
-    message_id: str | None = None,
-    html: str | None = None,
-    headers: dict[str, str] | None = None,
-    pdf: bytes | None = None,
-) -> bytes:
-    msg = EmailMessage()
-    msg["To"] = f"Trips <trips+{user.inbox_token}@example.com>"
-    msg["From"] = "Hotel Sol <noreply@hotelsol.example>"
-    msg["Subject"] = subject
-    msg["Date"] = "Mon, 09 Nov 2026 10:00:00 +0000"
-    msg["Message-ID"] = message_id or f"<{uuid.uuid4().hex}@mail.example>"
-    for k, v in (headers or {}).items():
-        msg[k] = v
-    if body:
-        msg.set_content(body)
-        if html:
-            msg.add_alternative(html, subtype="html")
-    elif html:
-        msg.set_content(html, subtype="html")
-    if pdf is not None:
-        if not body and not html:
-            msg.set_content("")
-        msg.add_attachment(pdf, maintype="application", subtype="pdf", filename="ticket.pdf")
-    return bytes(msg)
-
-
-async def put_mail(
-    maker: async_sessionmaker[AsyncSession], storage: FileStorage, user: User, raw: bytes
-) -> uuid.UUID:
-    outcome = await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
-    assert outcome.value == "stored"
-    async with maker() as s:
-        return (
-            await s.scalars(
-                select(InboundEmail.id)
-                .where(InboundEmail.user_id == user.id)
-                .order_by(InboundEmail.created_at.desc())
-            )
-        ).first()  # type: ignore[return-value]
-
-
-async def run(maker: async_sessionmaker[AsyncSession], now: datetime = NOW) -> int:
-    async with maker() as s:
-        return await extract_pending_emails(s, now)
-
-
-async def get_row(maker: async_sessionmaker[AsyncSession], row_id: uuid.UUID) -> InboundEmail:
-    async with maker() as s:
-        return await s.get(InboundEmail, row_id)  # type: ignore[return-value]
-
-
-async def add_trip(
-    maker: async_sessionmaker[AsyncSession],
-    user: User,
-    start: date | None,
-    end: date | None,
-    role: str = "owner",
-) -> uuid.UUID:
-    async with maker() as s:
-        trip = Trip(title="T", travel_style="road_trip", start_date=start, end_date=end)
-        s.add(trip)
-        await s.flush()
-        s.add(TripMember(trip_id=trip.id, user_id=user.id, role=role))
-        await s.commit()
-        return trip.id
-
-
-@pytest.fixture(autouse=True)
-async def _cleanup_trips(maker: async_sessionmaker[AsyncSession]) -> Any:
-    yield
-    async with maker() as s:
-        await s.execute(delete(Trip).where(Trip.title == "T"))
-        await s.execute(delete(Place).where(Place.external_ref.like("fake:%")))  # committed cache
-        await s.commit()
-
-
-def hotel(**over: Any) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "type": "accommodation",
-        "provider": "Hotel Sol",
-        "confirmation_code": "ABC123",
-        "starts_at": "2026-12-03T15:00:00+00:00",
-        "ends_at": "2026-12-05T11:00:00+00:00",
-        "start_location": "Hotel Sol, Lisboa",
-        "end_location": None,
-        "price": "240.50",
-        "currency": "EUR",
-        "details": [{"key": "room", "value": "12"}, {"key": "address", "value": "Rua 1"}],
-    }
-    base.update(over)
-    return base
-
-
-def answer(*bookings: dict[str, Any], is_booking: bool = True, confidence: float = 0.9) -> Any:
-    return reply(
-        json.dumps({"is_booking": is_booking, "bookings": list(bookings), "confidence": confidence})
-    )
-
-
-async def count(maker: async_sessionmaker[AsyncSession], model: Any) -> int:
-    async with maker() as s:
-        return int(await s.scalar(select(func.count()).select_from(model)) or 0)
+pytestmark = pytest.mark.usefixtures("cleanup_trips")
 
 
 # --- happy path --------------------------------------------------------------------------

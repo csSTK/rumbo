@@ -6,7 +6,7 @@ from sqlalchemy import text
 from rumbo.common.ratelimit import RateLimiter
 from tests.bookings.conftest import new_booking
 from tests.helpers.trips import _day, _trip
-from tests.trips.test_stays_api import _cached, _stay
+from tests.trips.stay_helpers import _cached, _stay
 
 
 def _anon(actor, ip: str = "198.51.100.7") -> AsyncClient:  # type: ignore[no-untyped-def]

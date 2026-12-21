@@ -244,7 +244,7 @@ async def dev_app(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.dependency_overrides[get_session] = override_session
     app.dependency_overrides[get_settings] = lambda: Settings(
         database_url="postgresql+asyncpg://x:x@localhost/x",
-        secret_key="test-secret",  # type: ignore[arg-type]  # noqa: S106
+        secret_key="test-secret",  # noqa: S106
         public_app_url="http://localhost",
         cookie_secure=False,
         dev_login=True,

@@ -460,7 +460,7 @@ async def test_style_change_between_vehicle_styles_keeps_legs(make_actor, db_ses
 
 async def _two_stays(make_actor, db_session, **trip_extra):  # type: ignore[no-untyped-def]
     """Two stays (Lisbon, Porto) of one night each, one stop per day plus a second in Lisbon."""
-    from tests.trips.test_stays_api import _cached, _stay
+    from tests.trips.stay_helpers import _cached, _stay
 
     a = await make_actor("a@example.com")
     router = FakeRouter()
@@ -525,7 +525,7 @@ async def test_recompute_retires_a_leftover_live_leg_of_a_transfer_pair(  # type
 async def test_city_trip_pair_across_stay_and_no_stay_is_a_transfer(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
-    from tests.trips.test_stays_api import _cached, _stay
+    from tests.trips.stay_helpers import _cached, _stay
 
     a = await make_actor("a@example.com")
     router = FakeRouter()

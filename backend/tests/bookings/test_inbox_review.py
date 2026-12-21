@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
 from tests.bookings.conftest import new_id, new_shared_place, new_trip, stored_files
-from tests.bookings.test_extraction import FakeGeocoder
+from tests.bookings.extraction_helpers import FakeGeocoder
 from tests.helpers.bookings import (
     BASE,
     NOW,

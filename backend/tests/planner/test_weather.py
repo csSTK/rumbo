@@ -301,7 +301,7 @@ async def _named(db_session, name: str, lon: float):  # type: ignore[no-untyped-
 
 
 async def test_day_without_stops_uses_its_stay_place(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
-    from tests.trips.test_stays_api import _stay
+    from tests.trips.stay_helpers import _stay
 
     a = await make_actor("a@example.com")
     src = FakeWeather()
@@ -327,7 +327,7 @@ async def test_day_without_stay_or_stops_uses_trip_destination(make_actor, db_se
 
 
 async def test_stay_place_wins_over_destination(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
-    from tests.trips.test_stays_api import _stay
+    from tests.trips.stay_helpers import _stay
 
     a = await make_actor("a@example.com")
     a.app.dependency_overrides[get_weather_source] = lambda: FakeWeather()  # type: ignore[attr-defined]
@@ -361,7 +361,7 @@ async def test_day_with_stops_ignores_stay_and_destination(make_actor, db_sessio
 
 async def test_stay_only_days_respect_window_and_location_cap(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     from rumbo.planner import service
-    from tests.trips.test_stays_api import _stay
+    from tests.trips.stay_helpers import _stay
 
     a = await make_actor("a@example.com")
     src = FakeWeather()

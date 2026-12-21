@@ -2,7 +2,7 @@ from rumbo.planner import service
 from rumbo.trips.models import Trip
 from tests.helpers.routing import FakeRouter, _use
 from tests.helpers.trips import _place, _stop, _trip
-from tests.trips.test_stays_api import _cached, _stay
+from tests.trips.stay_helpers import _cached, _stay
 
 
 async def test_city_trip_transfer_between_stays_adds_no_feasibility_issue(  # type: ignore[no-untyped-def]

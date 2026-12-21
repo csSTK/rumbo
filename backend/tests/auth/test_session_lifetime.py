@@ -66,10 +66,10 @@ async def test_logout_all_deletes_every_session_of_the_user_only(
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
     await sign_in(auth_client, mailer, "a@example.com")
-    phone = AsyncClient(transport=auth_client._transport, base_url="https://app.test")  # type: ignore[attr-defined]
+    phone = AsyncClient(transport=auth_client._transport, base_url="https://app.test")
     async with phone:
         await sign_in(phone, mailer, "a@example.com")
-        other = AsyncClient(transport=auth_client._transport, base_url="https://app.test")  # type: ignore[attr-defined]
+        other = AsyncClient(transport=auth_client._transport, base_url="https://app.test")
         async with other:
             await sign_in(other, mailer, "b@example.com")
             assert await db_session.scalar(select(func.count()).select_from(Session)) == 3

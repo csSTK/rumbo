@@ -329,7 +329,6 @@ async def test_add_place_history_replays_no_raw_place_name(chat, llm, db_session
     proposal_msg = stored[-1]
     assert proposal_msg.proposal is not None
     assert "Ignore previous" not in json.dumps(proposal_msg.content)
-    replayed = json.dumps([m.model_dump(mode="json") for m in chat_mod.to_messages(stored)])
     last = chat_mod.to_messages(stored)[-1]
     assert last.role == "assistant"
     # merged with the preceding reply (same role); the part added by add-place has no name
