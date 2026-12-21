@@ -35,6 +35,8 @@ export function findLayoutProblems(options: LayoutCheckOptions = {}): string[] {
   const visible = (el: Element) => {
     if (ignore && el.closest(ignore)) return false
     if (el.closest('[aria-hidden="true"], [inert]')) return false
+    // Screen-reader text (styles/base.css) is larger than its clipped box on purpose.
+    if (el.closest('.visually-hidden')) return false
     if (!(el as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
     const r = el.getBoundingClientRect()
     return r.width > 0 && r.height > 0
