@@ -57,7 +57,8 @@
       "chat": "Assistenten-Chat",
       "reflow": "Tagesneuplanung",
       "hints": "Hinweise",
-      "import": "Reiseplan-Import"
+      "import": "Reiseplan-Import",
+      "packing": "Packlisten-Vorschläge"
     },
     "settingsSaved": "Einstellungen gespeichert und geprüft",
     "keySaved": "Schlüssel gespeichert und geprüft",

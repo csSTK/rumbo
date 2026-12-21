@@ -9,10 +9,10 @@ const drive = {
   duration_s: 3000, geometry: null, toll_countries: [],
 } as unknown as Leg;
 
-async function setup(leg: Partial<Leg> | undefined, language: "en" | "de" = "en") {
+async function setup(leg: Partial<Leg> | undefined, language: "en" | "de" = "en", hasVehicle = true) {
   return renderWithI18n(
     <ul>
-      <DriveLegRow leg={leg === undefined ? undefined : { ...drive, ...leg }} />
+      <DriveLegRow hasVehicle={hasVehicle} leg={leg === undefined ? undefined : { ...drive, ...leg }} />
     </ul>,
     { language },
   );
@@ -38,6 +38,16 @@ describe("DriveLegRow", () => {
 
   it("renders nothing for a placeholder leg of a trip without a vehicle", async () => {
     await setup({ status: "not_applicable", duration_s: null, distance_m: null });
+    expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+  });
+
+  it("shows 'Drive time unknown' for an uncomputed leg with a ferry when the trip has a vehicle", async () => {
+    await setup({ status: "uncomputed", duration_s: null, distance_m: null, has_ferry: true }, "en", true);
+    expect(screen.getByTestId("drive-leg")).toHaveTextContent("Drive time unknown");
+  });
+
+  it("renders no row for an uncomputed leg when the trip has no vehicle", async () => {
+    await setup({ status: "uncomputed", duration_s: null, distance_m: null, has_ferry: true, unpaved_m: 3000 }, "en", false);
     expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
   });
 

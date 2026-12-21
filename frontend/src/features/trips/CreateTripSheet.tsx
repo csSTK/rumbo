@@ -143,12 +143,17 @@ export function CreateTripSheet({
   const [dimError, setDimError] = useState<DimensionKey | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const showDims = style === "road_trip" && vehicle === "camper";
+  // The vehicle the trip would save: null for every style but road trip, so a switch to another style recalculates too.
+  const savedVehicle = style === "road_trip" && vehicle ? vehicle : null;
+  // The server recalculates the legs when a trip moves to or from a city trip, with or without a vehicle.
+  const cityChanged = (style === "city_trip") !== ((trip.travel_style ?? "road_trip") === "city_trip");
   const dimChanged =
     showDims &&
     DIMENSIONS.some((d) => {
       const parsed = parseDimension(dims[d.key], d);
       return !Number.isNaN(parsed) && parsed !== (trip[d.key] ?? null);
     });
+  const vehicleChanged = savedVehicle !== (trip.vehicle_profile ?? null) || dimChanged;
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -510,9 +515,9 @@ export function CreateTripSheet({
           </fieldset>
         )}
 
-        {(vehicle !== (trip.vehicle_profile ?? "") || dimChanged) && (
+        {(vehicleChanged || cityChanged) && (
           <p className="sheet__text">
-            {t("edit.vehicleChange")}
+            {t(vehicleChanged ? "edit.vehicleChange" : "edit.styleChange")}
           </p>
         )}
 

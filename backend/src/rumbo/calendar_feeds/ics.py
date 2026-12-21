@@ -47,6 +47,7 @@ class CalLodging:
     place_name: str
     day_ids: list[uuid.UUID]
     updated_at: datetime
+    place_address: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,8 @@ def _day_events(
             continue
         begin = start_date + timedelta(days=min(idx))
         stop = start_date + timedelta(days=max(idx) + 1)
+        name = lodging.place_name.strip()
+        summary = text(loc, "lodging", place=name or text(loc, "lodging_fallback"))
         lines = [
             "BEGIN:VEVENT",
             f"UID:{lodging.id}@rumbo",
@@ -126,10 +129,12 @@ def _day_events(
             f"LAST-MODIFIED:{_stamp(lodging.updated_at)}",
             f"DTSTART;VALUE=DATE:{_date_value(begin)}",
             f"DTEND;VALUE=DATE:{_date_value(stop)}",
-            f"SUMMARY:{escape_text(text(loc, 'lodging', place=lodging.place_name))}",
+            f"SUMMARY:{escape_text(summary)}",
         ]
-        if lodging.place_name.strip():
-            lines.append(f"LOCATION:{escape_text(lodging.place_name)}")
+        # LOCATION is the place's address when it has one (as the .ics download), else its name.
+        where = (lodging.place_address or "").strip() or name
+        if where:
+            lines.append(f"LOCATION:{escape_text(where)}")
         lines.append("END:VEVENT")
         events.append(((_date_value(begin), 1, str(lodging.id)), lines))
     return events

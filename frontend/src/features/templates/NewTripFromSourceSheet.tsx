@@ -24,11 +24,14 @@ export function NewTripFromSourceSheet({
   source,
   onClose,
   onCreated,
+  replaceEntry = false,
 }: {
   source: TripSource
   onClose: () => void
   /** Called with the new trip after it was created; the sheet opens the trip itself afterwards. */
   onCreated?: (trip: Trip) => void
+  /** Open the trip by replacing the current history entry (a sheet that lives in the address, like ?new). */
+  replaceEntry?: boolean
 }) {
   const { t } = useTranslation('templates')
   const online = useOnlineStatus()
@@ -53,7 +56,7 @@ export function NewTripFromSourceSheet({
       // The trip exists on the server only: pull it into the local store before the page reads it.
       await syncEngine.syncNow().catch(() => undefined)
       onCreated?.(trip)
-      void navigate({ to: '/trips/$tripId', params: { tripId: trip.id }, search: { overview: true } })
+      void navigate({ to: '/trips/$tripId', params: { tripId: trip.id }, search: { overview: true }, ...(replaceEntry ? { replace: true } : {}) })
       // TripPage stays mounted across trips, so the sheet must close itself.
       onClose()
     } catch (e) {

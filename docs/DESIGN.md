@@ -107,14 +107,14 @@ Decided 2026-11-11. Mock: direction B, phone "B · Start" and desktop "B · Star
 - **Next-up card:** the nearest trip whose `end_date` is today or later. It shows a route preview (the `RoutePreview` SVG line through the trip's stop coordinates from the local store, no map tiles), title, dates, style, stop count and a countdown: "N days to go" in tabular figures, or "Today" / "On the road" while the trip is ongoing.
 - **Later:** a list of the other upcoming trips. Trips without dates go into Later.
 - **Past trips:** a single "Past trips" toggle (with count, only when there are past trips) that reveals the past trips in place.
-- **Primary action:** "Plan a new trip", a 44 px accent button (`--size-touch`) in the bottom half of the phone screen. It opens the New trip sheet.
+- **Primary action:** "Plan a new trip", a 44 px accent button (`--size-touch`) in the bottom half of the phone screen. It opens the New trip sheet. On phones it comes last in the tab and reading order (after Next up, Later and the Past toggle), matching its place at the bottom; on desktop it stays in the headline column.
 - **Empty state:** with no trips the Next-up card is replaced by a clear call to action to plan the first trip.
 - **Offline:** all content comes from the local store, so the screen works without a connection.
 - **Desktop (≥ 1024 px):** a centered max-width column (`--content-wide`, 64rem). The headline sits left and the Next-up card right; Later is laid out as a grid.
 
 ## New trip
 
-Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · New trip · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. "New trip" and "Plan a new trip" open the **"Where to?"** sheet over a full-bleed map: the destination comes first, the rest is optional.
+Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · New trip · Desktop" in https://claude.ai/artifact/JVck9HV56htrteu5c8xmo9. "New trip" and "Plan a new trip" open the **"Where to?"** sheet over a full-bleed map: the destination comes first, the rest is optional. The sheet is the `?new` search param of the start screen: opening it adds one history entry, so browser and Android back close it; Cancel, Escape, the backdrop and a swipe remove that entry again, a created trip replaces it, and a reload or shared link with `?new` opens the sheet.
 
 - **Surface:** phone, a glass bottom sheet over the map. Desktop, the form sits in the 400 px left panel over the map, using the same panel pattern as the trip page.
 - **Where to?:** place search, reusing the existing place search used by stop add. It shows clear "not configured" and offline messages; offline there is no place search. Results are listed, and the map fits to and pins the picked place.
@@ -139,6 +139,8 @@ Start page (see Start screen; tagline "Find your course."), new-trip sheet (see 
 MapLibre with a custom style built at runtime from the `--color-map-*` tokens (light/dark), on keyless OpenFreeMap vector tiles, so no tile API key reaches the client.
 
 **Transport on the map:** flight bookings with start and end places are drawn as great-circle arcs (computed on the device, split at the antimeridian), train, bus and ferry as straight dashed lines, each with the number as a small bold label at the midpoint. They use `--color-ink` (no new token) at 75% opacity and 2 px, so they read apart from the accent route lines and sit above them. A selected day shows only its transport, the overview shows all, and the overview fit includes the transport endpoints.
+
+**Wishlist pins:** on the trip map a tapped wishlist pin (role button, Enter/Space) opens the pin card: focus moves into the card, Escape or Close closes only the card and returns focus to the pin (found again by its id when the map rebuilt its markers, focus without scrolling the map); after Remove or a successful Add to day the pin is gone, so focus goes to the trip title (synchronously, via a callback from the trip page); it is not a modal, so there is no focus trap. On the desktop overview map (non-index trip routes, `useOverviewMap`) the pins are display-only: role img, no tabindex, no card, because the card belongs to the Plan screen's sheets; open Plan to act on a wishlist place.
 
 ## Not decided yet
 

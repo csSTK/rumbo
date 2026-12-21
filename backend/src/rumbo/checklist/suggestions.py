@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 MAX_TOKENS = 2_500
 MAX_EXISTING = 300  # titles sent to the model
 FORECAST_DAYS_AHEAD = 15  # Open-Meteo window: today .. today + 14
-FEATURE = "hints"  # shares the daily AI tips limit; a new key would need a migration
+FEATURE = "packing"  # own usage key and RUMBO_AI_LIMIT_PACKING
 
 
 class SuggestionItem(BaseModel):

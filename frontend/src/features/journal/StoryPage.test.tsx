@@ -53,7 +53,7 @@ async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<
   for (const [dayId, text] of Object.entries(notes)) await entry(dayId, text)
   stubFetch(backend)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  await renderWithI18n(
+  return renderWithI18n(
     <QueryClientProvider client={client}>
       <StoryPage tripId={TRIP} />
     </QueryClientProvider>,
@@ -253,5 +253,29 @@ describe('StoryPage', () => {
       finish(null)
       expect(await screen.findByRole('button', { name: 'Save as PDF' })).toBeEnabled()
     })
+  })
+})
+
+describe('StoryPage print rules', () => {
+  const printStyles = () => Array.from(document.head.querySelectorAll('style[data-story-print]'))
+
+  it('has no print rules before the story is opened', () => {
+    expect(printStyles()).toHaveLength(0)
+  })
+
+  it('adds the A4 print rules while the story is open and removes them when it closes', async () => {
+    const view = await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
+    expect(printStyles()).toHaveLength(1)
+    view.unmount()
+    expect(printStyles()).toHaveLength(0)
+  })
+
+  it('has exactly one set of print rules after leaving the story and coming back', async () => {
+    const days = [day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])]
+    const first = await renderStory(days)
+    first.unmount()
+    expect(printStyles()).toHaveLength(0)
+    await renderStory(days)
+    expect(printStyles()).toHaveLength(1)
   })
 })

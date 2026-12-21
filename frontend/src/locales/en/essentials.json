@@ -17,6 +17,8 @@
     "fire": "Fire"
   },
   "emergencyCall": "Call {{kind}} {{number}}",
+  "noEmergency": "No central emergency number published",
+  "emergencyUnconfirmed": "Not confirmed by an official source. Check locally.",
   "driving": "Driving",
   "drivingSide": {
     "left": "Left",

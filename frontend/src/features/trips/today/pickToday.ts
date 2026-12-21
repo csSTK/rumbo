@@ -1,6 +1,8 @@
+import { calendarDate, daysBetween } from "../../../shared/dates/calendar";
 import type { Day, Trip } from "../api";
 
-const MS_PER_DAY = 86_400_000;
+/** The calendar date (YYYY-MM-DD) at `now` in `timeZone`; the device zone when it is missing or invalid. */
+export const localDate = calendarDate;
 
 function validZone(timeZone: string | null | undefined): string | undefined {
   if (!timeZone) return undefined;
@@ -10,16 +12,6 @@ function validZone(timeZone: string | null | undefined): string | undefined {
   } catch {
     return undefined; // unknown zone: behave as if the place had none
   }
-}
-
-/** The calendar date (YYYY-MM-DD) at `now` in `timeZone`; the device zone when it is missing or invalid. */
-export function localDate(now: Date, timeZone?: string | null): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: validZone(timeZone),
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
 }
 
 /** Minutes since local midnight at `now` in `timeZone` (device zone as fallback). */
@@ -32,11 +24,6 @@ export function localClock(now: Date, timeZone?: string | null): number {
   }).formatToParts(now);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
   return (get("hour") % 24) * 60 + get("minute");
-}
-
-/** Whole days from date `a` to date `b` (both YYYY-MM-DD); calendar arithmetic in UTC, so DST never matters. */
-function daysBetween(a: string, b: string): number {
-  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / MS_PER_DAY);
 }
 
 /** An arrival instant and the IANA zone of the place it arrives at. */

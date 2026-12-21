@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TILE_CACHE_NAME } from './tileConstants'
 import {
   TILEJSON_URL,
   abortTileDownloads,
@@ -202,7 +203,7 @@ describe('clearOfflineTiles', () => {
     await clearOfflineTiles()
     expect(await readTripTiles('t1')).toBeUndefined()
     expect(await totalTileBytes()).toBe(0)
-    expect(del).toHaveBeenCalledWith('rumbo-tiles')
+    expect(del).toHaveBeenCalledWith(TILE_CACHE_NAME)
   })
 })
 
@@ -444,6 +445,34 @@ describe('template change detection', () => {
     const info = await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
     expect(info?.complete).toBe(false)
     expect((await readTripTiles('t1'))?.complete).toBe(false)
+  })
+
+  it('flags a complete trip as outdated by the template, an interrupted one is not flagged', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    const info = await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
+    expect(info?.templateChanged).toBe(true)
+    expect((await readTripTiles('t1'))?.templateChanged).toBe(true)
+    // An interrupted download whose template also changed stays a plain resume.
+    let n = 0
+    const interrupted = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE], maxzoom: 14 }))
+      if (++n >= 3) return new Response('x', { status: 500 })
+      return new Response(new Uint8Array(100))
+    })
+    await downloadTripTiles('t2', planCorridor([[[10, 50], [10.3, 50.2]]], []), { fetchFn: interrupted }).catch(() => undefined)
+    expect((await readTripTiles('t2'))?.complete).toBe(false)
+    const after = await verifyTripTiles('t2', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
+    expect(after?.complete).toBe(false)
+    expect(after?.templateChanged).toBeUndefined()
+  })
+
+  it('does not flag a complete trip whose tiles were only evicted', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    cache.store.delete([...cache.store.keys()].find((k) => k !== TILEJSON_URL)!)
+    const info = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
+    expect(info?.complete).toBe(false)
+    expect(info?.templateChanged).toBeUndefined()
   })
 
   it('flags an older record without a stored template by its URLs', async () => {

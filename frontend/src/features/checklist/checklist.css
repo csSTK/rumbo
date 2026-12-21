@@ -489,3 +489,13 @@
   flex: none;
   color: var(--color-ink-muted);
 }
+
+/* Screen-reader only: the reorder hint and the live region (same pattern as transfer__sr). */
+.checklist__sr {
+  position: absolute;
+  width: var(--space-1);
+  height: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

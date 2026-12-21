@@ -92,7 +92,12 @@ from rumbo.trips.models import (
 from rumbo.trips.schemas import TripCreate, TripUpdate
 from rumbo.wishlist import service as wishlist
 from rumbo.wishlist.models import WishlistItem
-from rumbo.wishlist.schemas import WishlistItemCreate, WishlistItemUpdate
+from rumbo.wishlist.schemas import (
+    WishlistItemCreate,
+    WishlistItemUpdate,
+    clean_name,
+    clean_note,
+)
 
 
 class SyncRejected(CodedHTTPException):
@@ -147,6 +152,10 @@ class SyncTable:
     # {"position": "day_id"} keeps a stop's position when it also changes day (the move would
     # otherwise append it at the end of the target day).
     keep_with: Mapping[str, str] = field(default_factory=dict)
+    # Applied to the pushed `data` before anything is compared or written, so create, update and
+    # their retry checks all see what the server would store (wishlist: cleaned text). Values of
+    # the wrong type pass through untouched, the schema still rejects them.
+    normalize: Callable[[Data], Data] | None = None
 
 
 # A pull reads rows changed since `cursor - PULL_OVERLAP` (jitter margin).
@@ -477,6 +486,14 @@ def _place_changed(
     )
 
 
+def _place_normalize(data: Data) -> Data:
+    out = dict(data)
+    for key in ("name", "address", "category"):
+        if key in out:
+            out[key] = clean_name(out[key])
+    return out
+
+
 def _place_row(place: Place) -> PlaceRow:
     longitude, latitude = place.location
     return PlaceRow(
@@ -591,13 +608,7 @@ async def _trip_id_of_expense(ctx: Ctx, row: Expense) -> uuid.UUID:
 async def _create_expense(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     access = await _access(ctx, trip_id, "editor")
-    try:
-        await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
-    except CodedHTTPException as error:
-        if error.code != "booking_expense_exists":
-            raise
-        # Not 409: the sync loop reads a 409 as "a concurrent create of this id won".
-        raise SyncRejected(422, error.code, str(error.detail)) from None
+    await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
 
 
 def _shares_match(row: Expense, sent: Any, method: Any = None) -> bool:
@@ -790,6 +801,15 @@ async def _delete_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess) ->
 
 
 # --- wishlist items (added_by is the creator, set by the server; the place is fixed) ---
+
+
+def _wishlist_normalize(data: Data) -> Data:
+    out = dict(data)
+    if "note" in out:
+        out["note"] = clean_note(out["note"])
+    if "category" in out:
+        out["category"] = clean_name(out["category"])
+    return out
 
 
 def _wishlist_visible(uid: uuid.UUID) -> ColumnElement[bool]:
@@ -991,6 +1011,7 @@ TABLES: dict[str, SyncTable] = {
             _place_visible,
             _place_changed,
             shared=True,
+            normalize=_place_normalize,
             create=_create_place,
         ),
         SyncTable(
@@ -1101,6 +1122,7 @@ TABLES: dict[str, SyncTable] = {
             _wishlist_visible,
             _wishlist_changed,
             ignored=frozenset({"added_by_user_id"}),
+            normalize=_wishlist_normalize,
             trip_id_of=_trip_id_of_wishlist,
             create=_create_wishlist,
             update=_update_wishlist,

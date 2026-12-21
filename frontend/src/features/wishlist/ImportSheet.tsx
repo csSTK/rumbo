@@ -13,6 +13,8 @@ import { commitImport } from './hooks'
 import './wishlist.css'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024
+/** A commit with no answer by then has an unknown outcome: the sheet can be closed, adding again stays off. */
+const COMMIT_SLOW_MS = 30_000
 
 /** The translation key of an import failure: a known server code, else network or a generic text. */
 function errorKey(error: unknown): string {
@@ -73,10 +75,15 @@ export function ImportButton({ tripId, near, bbox }: { tripId: string; near: [nu
   const online = useOnlineStatus()
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState<number | null>(null)
+  // Which opening is current: the late answer of a closed sheet may report its result but never closes a newer sheet.
+  const [openId, setOpenId] = useState(0)
+  const current = useRef(0)
+  current.current = openId
   return (
     <div className="wishlist__import">
       <button type="button" className="sheet__button sheet__button--quiet" disabled={!online} onClick={() => {
           setResult(null)
+          setOpenId((id) => id + 1)
           setOpen(true)
         }}>
         {t('import.action')}
@@ -93,7 +100,7 @@ export function ImportButton({ tripId, near, bbox }: { tripId: string; near: [nu
           onClose={() => setOpen(false)}
           onDone={(added) => {
             setResult(added)
-            setOpen(false)
+            if (current.current === openId) setOpen(false)
           }}
         />
       )}
@@ -130,6 +137,15 @@ function ImportSheet({
   // Where focus goes after the control that had it unmounted: a row's first control, a named control of a row, or the heading.
   const [refocus, setRefocus] = useState<{ index: number; selector: string } | 'heading' | null>(null)
   const adding = busy === 'adding'
+  // The commit has no answer yet and may or may not have landed: closing is allowed, adding again is not.
+  const [slow, setSlow] = useState(false)
+  const blocked = adding && !slow
+  const status = useRef<HTMLParagraphElement>(null)
+
+  // The focused Add button is disabled while adding; keep focus on the live status instead.
+  useEffect(() => {
+    if (adding) status.current?.focus()
+  }, [adding])
 
   useEffect(() => {
     if (refocus === null) return
@@ -194,17 +210,20 @@ function ImportSheet({
     if (items.length === 0) return
     setError(null)
     setBusy('adding')
+    setSlow(false)
     try {
-      const created = await commitImport(tripId, items)
+      const created = await commitImport(tripId, items, { slowMs: COMMIT_SLOW_MS, onSlow: () => setSlow(true) })
       onDone(created.length)
     } catch (e) {
       setError(errorKey(e))
+      setSlow(false)
       setBusy(null)
+      setRefocus('heading')
     }
   }
 
   return (
-    <Sheet label={t('import.title')} onClose={onClose}>
+    <Sheet label={t('import.title')} dismissible={!blocked} onClose={onClose}>
       <div className="sheet__form">
         <h2 ref={heading} tabIndex={-1} className="sheet__title">{t('import.title')}</h2>
         {rows === null && (
@@ -225,6 +244,11 @@ function ImportSheet({
         {busy === 'reading' && (
           <p role="status" className="wishlist__meta">
             {t('import.reading')}
+          </p>
+        )}
+        {adding && (
+          <p ref={status} role="status" tabIndex={-1} className="wishlist__meta">
+            {slow ? t('import.slow') : t('import.adding')}
           </p>
         )}
         {error && (
@@ -354,7 +378,7 @@ function ImportSheet({
           </>
         )}
         <div className="sheet__actions">
-          <button type="button" className="sheet__button sheet__button--quiet" onClick={onClose}>
+          <button type="button" className="sheet__button sheet__button--quiet" disabled={blocked} onClick={onClose}>
             {t('import.cancel')}
           </button>
           {rows !== null ? (

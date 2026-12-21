@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatters } from "../../shared/i18n";
 import { ApiError } from "../../shared/api/apiFetch";
 import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -263,11 +264,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
             {opened.opening_hours ?? t("search.notListed")}
           </p>
           <ServiceList services={opened.services} />
-          {Object.entries(opened.details).map(([key, value]) => (
-            <p key={key} className="stop-detail__meta">
-              {key}: {value}
-            </p>
-          ))}
+          <DetailRows details={opened.details} />
           {canEdit && (
             <>
               <label className="stop-detail__field">
@@ -372,6 +369,51 @@ function safeUrl(value: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+const SOCKET_TYPES = [
+  "type2",
+  "type2_combo",
+  "chademo",
+  "type1",
+  "type1_combo",
+  "schuko",
+  "cee_blue",
+  "cee_red_16a",
+  "cee_red_32a",
+  "tesla_supercharger",
+  "tesla_destination",
+] as const;
+
+/**
+ * Charging details the backend sends (`capacity`, `socket:<type>`) as labelled rows. Keys without a
+ * label and values that are neither a count nor "yes" are dropped, never shown raw.
+ */
+function DetailRows({ details }: { details: Record<string, string> }) {
+  const { t } = useTranslation("pois");
+  const { formatNumber } = useFormatters();
+  const rows: { key: string; text: string }[] = [];
+  for (const [key, raw] of Object.entries(details)) {
+    const value = raw.trim();
+    let name: string | null = null;
+    if (key === "capacity") name = t("details.capacity");
+    else if (key.startsWith("socket:")) {
+      const type = SOCKET_TYPES.find((s) => key === `socket:${s}`);
+      if (type) name = t(`details.socket.${type}`);
+    }
+    if (!name) continue;
+    if (/^\d{1,5}$/.test(value)) rows.push({ key, text: t("details.row", { name, value: formatNumber(Number(value)) }) });
+    else if (value === "yes") rows.push({ key, text: t("services.yes", { name }) });
+  }
+  return (
+    <>
+      {rows.map((r) => (
+        <p key={r.key} className="stop-detail__meta">
+          {r.text}
+        </p>
+      ))}
+    </>
+  );
 }
 
 /** Camper services as rows with an explicit yes or no; unknown (null) services are left out. */

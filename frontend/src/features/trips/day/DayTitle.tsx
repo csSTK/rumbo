@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { dayName } from "./dayName";
 import { PencilIcon } from "./icons";
 
 interface Props {
@@ -21,7 +22,7 @@ export function DayTitle({ number, title, canEdit, onRename }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
-  const shown = title?.trim() || t("sheet.day", { n: number });
+  const shown = dayName(t, title, number);
 
   useEffect(() => {
     if (draft !== null) input.current?.select();

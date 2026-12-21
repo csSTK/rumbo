@@ -245,7 +245,7 @@ test('a TileJSON answer in flight does not recreate the entry after the offline 
   expect(await cachedTiles(page)).toBe(0)
 })
 
-test('a corridor downloaded under an old tile template offers Resume after the template changes and then renders offline from the new tile path', async ({
+test('a corridor downloaded under an old tile template shows outdated with Update after the template changes and then renders offline from the new tile path', async ({
   page,
   context,
   api,
@@ -265,11 +265,13 @@ test('a corridor downloaded under an old tile template offers Resume after the t
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
   await page.getByRole('button', { name: 'More' }).click()
-  const resume = page.getByRole('button', { name: 'Resume download' })
+  const resume = page.getByRole('button', { name: 'Update offline map' })
   await expect(resume).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Offline map outdated/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume download' })).toHaveCount(0)
   await expect(page.getByText(/Available offline/)).toHaveCount(0)
 
-  // Resume fetches the corridor under the new tile URLs.
+  // Update fetches the corridor under the new tile URLs.
   host.requests.length = 0
   await resume.click()
   await expect(page.getByText(/Available offline · \d+ KB/)).toBeVisible({ timeout: 30_000 })
@@ -287,4 +289,36 @@ test('a corridor downloaded under an old tile template offers Resume after the t
   await expect.poll(() => served.filter((r) => r.ok()).length, { timeout: 15_000 }).toBeGreaterThan(0)
   expect(served.every((r) => r.fromServiceWorker())).toBe(true)
   expect(served.filter((r) => r.ok()).every((r) => r.url().startsWith(`${HOST}/planet/moved/`))).toBe(true)
+})
+
+test('the built app starts the map worker from the precache on /visited while offline', async ({ page, context, api }) => {
+  const host = await fakeTileHost(context)
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
+  api.signedIn()
+  serveSync(api, new FakeSyncServer({ trip, role: 'owner' }))
+  api.mock('GET', '/api/me/visited', {
+    body: {
+      years: [2025],
+      stats: { countries: 1, places: 1, trips: 1, nights: 2, km_driven: 0, km_other: 0, first_trip: null, latest_trip: null },
+      stats_by_year: {},
+      countries: [{ code: 'ES', years: [2025], trip_ids: [TRIP_ID] }],
+      places: [
+        { id: 'a', name: 'Lisbon', lon: -9.14, lat: 38.72, country: 'ES', kind: 'stay', years: [2025], trip_ids: [TRIP_ID], visits: [] },
+        { id: 'b', name: 'Sintra', lon: -9.38, lat: 38.8, country: 'ES', kind: 'stay', years: [2025], trip_ids: [TRIP_ID], visits: [] },
+      ],
+      trips: [],
+    },
+  })
+  await page.goto('/')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: "Where I've been" })).toBeVisible()
+  // Vector tiles are requested by MapLibre's worker only: a tile request proves a worker round trip.
+  await expect.poll(() => host.requests.some((u) => u.endsWith('.pbf')), { timeout: 30_000 }).toBe(true)
+  expect(errors.filter((e) => /worker/i.test(e))).toEqual([])
 })

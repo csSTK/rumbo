@@ -239,6 +239,7 @@ export async function writeSplitDrive(
       const fields = Object.fromEntries(Object.keys(e.data).filter((k) => k !== "source").map((k) => [k, row?.[k] ?? null]));
       undo.touched.push({ table: e.table, id: e.id, seq: e.seq ?? null, rev: e.rev, fields });
     }
+    await pruneSplitRecords(db).catch(() => undefined);
     await db.setMeta(splitUndoKey(dayId), undo);
     const hold: SplitHold = { appliedAt: Date.now(), syncedAt: null, dayIds: partDays, keys: undo.touched.map((t) => outboxKey(t.table as never, t.id)) };
     await db.setMeta(splitHoldKey(dayId), hold);
@@ -275,6 +276,25 @@ export async function readSplitHold(db: RumboDb, dayId: string): Promise<SplitHo
 export async function markSplitSynced(db: RumboDb, dayId: string): Promise<void> {
   const hold = await db.getMeta<SplitHold>(splitHoldKey(dayId));
   if (hold && hold.syncedAt === null) await db.setMeta(splitHoldKey(dayId), { ...hold, syncedAt: Date.now() });
+}
+
+/**
+ * Drops the hold and undo records of days that no longer exist locally (day delete, sync removal, a left or deleted
+ * trip removed with its days), so they do not stay in Dexie meta for good. A record is only written while its day
+ * exists here and an unsynced day has its local row, so a missing or soft-deleted day row means orphaned. Reads only the
+ * few `splitDrive*` meta keys (indexed prefix range); run by each apply, so at most the last split's records are left over.
+ */
+export async function pruneSplitRecords(db: RumboDb): Promise<void> {
+  const rows = await db.meta.where("key").startsWith("splitDrive").toArray();
+  const dayIds = new Set<string>();
+  for (const r of rows) {
+    const m = /^splitDrive(?:Undo|Hold):(.+)$/.exec(r.key);
+    if (m) dayIds.add(m[1]);
+  }
+  for (const dayId of dayIds) {
+    const day = await db.days.get(dayId);
+    if (!day || day.deleted_at) await db.meta.bulkDelete([splitUndoKey(dayId), splitHoldKey(dayId)]);
+  }
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

@@ -83,5 +83,22 @@
     "free": "Kostenlos",
     "maxStay": "Max. Aufenthalt {{value}}",
     "website": "Website"
+  },
+  "details": {
+    "capacity": "Stellplätze",
+    "row": "{{name}}: {{value}}",
+    "socket": {
+      "type2": "Typ-2-Steckdosen",
+      "type2_combo": "CCS-Steckdosen (Typ 2 Combo)",
+      "chademo": "CHAdeMO-Steckdosen",
+      "type1": "Typ-1-Steckdosen",
+      "type1_combo": "CCS-Steckdosen (Typ 1 Combo)",
+      "schuko": "Schuko-Steckdosen",
+      "cee_blue": "Blaue CEE-Steckdosen",
+      "cee_red_16a": "Rote CEE-Steckdosen 16 A",
+      "cee_red_32a": "Rote CEE-Steckdosen 32 A",
+      "tesla_supercharger": "Tesla-Supercharger-Anschlüsse",
+      "tesla_destination": "Tesla-Destination-Anschlüsse"
+    }
   }
 }

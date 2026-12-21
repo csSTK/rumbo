@@ -1,7 +1,22 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures/api'
+import { expect, test as base } from './fixtures/api'
 import { mockMembersPage } from './fixtures/members'
+import { countPixels } from './fixtures/pixels'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+/** Every spec of this file fails on a console error, so a map whose worker never loads cannot pass. */
+const test = base.extend<{ consoleErrors: string[] }>({
+  consoleErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = []
+      page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+      page.on('pageerror', (e) => errors.push(e.message))
+      await use(errors)
+      expect(errors.filter((e) => /worker/i.test(e))).toEqual([])
+    },
+    { auto: true },
+  ],
+})
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const TRIP_A = 'a1111111-1111-4111-8111-111111111111'
@@ -135,14 +150,22 @@ const SPAIN_ONLY = {
 }
 
 /** Answers the map style host locally, as in tiles.ts, so the world map never waits on the network. */
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
+async function blockTiles(page: Page, { hangTiles = false }: { hangTiles?: boolean } = {}) {
+  const state = { tiles: 0 }
+  // On the context, not the page: MapLibre's worker fetches the vector tiles, and page routes skip workers.
+  await page.context().route('https://tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().endsWith('.pbf')) {
+      state.tiles++
+      // A tile that never answers keeps isStyleLoaded() false, as on a slow network.
+      if (hangTiles) return new Promise<void>(() => {})
+    }
+    return route.request().url().endsWith('/planet')
       ? route.fulfill({
           json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 },
         })
-      : route.fulfill({ status: 200, body: '' }),
-  )
+      : route.fulfill({ status: 200, body: '' })
+  })
+  return state
 }
 
 test('shows the countries and stats of both trips, then only the counted trip after switching one off', async ({
@@ -236,6 +259,17 @@ test('a visited page opened offline shows the last result as possibly outdated',
   serveSync(api, new FakeSyncServer({ trip: alpine, role: 'owner' }))
   api.mock('GET', '/api/me/visited', { body: SPAIN_ONLY })
 
+  // The chromium project has no service worker, so nothing keeps MapLibre's worker script on the device
+  // while offline (the built app precaches it, see pwa-offline-map.spec.ts). Replay it from the first
+  // online answer, as the precache would, so the map created while offline still starts.
+  let workerScript: { body: Buffer; contentType: string } | undefined
+  await page.context().route('**/maplibre-gl-worker*', async (route) => {
+    if (workerScript) return route.fulfill({ status: 200, ...workerScript })
+    const response = await route.fetch()
+    workerScript = { body: await response.body(), contentType: response.headers()['content-type'] ?? 'text/javascript' }
+    return route.fulfill({ response, body: workerScript.body })
+  })
+
   // Online: the page loads and stores the payload on this device.
   await page.goto('/visited')
   await expect(page.getByRole('heading', { name: 'Spain', exact: true })).toBeVisible()
@@ -262,6 +296,30 @@ test('a visited page opened offline shows the last result as possibly outdated',
 
   offline = false
   await context.setOffline(false)
+})
+
+test('the world map loads vector tiles through its worker', async ({ page, api }) => {
+  api.signedIn()
+  const state = await blockTiles(page)
+  api.mock('GET', '/api/me/visited', { body: BOTH })
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toBeVisible()
+  // Only MapLibre's worker requests vector tiles, so a tile request proves a worker round trip.
+  await expect.poll(() => state.tiles, { timeout: 30_000 }).toBeGreaterThan(0)
+})
+
+test('the places are painted while the map tiles never load', async ({ page, api }) => {
+  api.signedIn()
+  const state = await blockTiles(page, { hangTiles: true })
+  api.mock('GET', '/api/me/visited', { body: BOTH })
+  await page.goto('/visited')
+  await expect(page.getByRole('heading', { name: 'Austria', exact: true })).toBeVisible()
+  await expect.poll(() => state.tiles, { timeout: 30_000 }).toBeGreaterThan(0)
+  // Place markers are map layers (opaque accent circles), so their pixels show the layers were added
+  // although the style never reports itself loaded.
+  await expect
+    .poll(() => countPixels(page, page.locator('.visited-map'), 'var(--color-accent)', { only: '.visited-map' }), { timeout: 30_000 })
+    .toBeGreaterThan(30)
 })
 
 test('a year chip narrows the stats, countries and trips to that year', async ({ page, api }) => {

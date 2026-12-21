@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
@@ -38,8 +38,9 @@ export function SaveTemplateSheet({
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<unknown>(null)
 
-  // The submit button unmounts on success: move focus to the confirmation so it is announced.
-  useEffect(() => {
+  // The submit button unmounts on success: move focus to the confirmation so it is announced. A layout effect runs in
+  // the same commit that shows the confirmation, so focus is never left on <body> for a frame (or a slow task).
+  useLayoutEffect(() => {
     if (saved) savedRef.current?.focus()
   }, [saved])
 

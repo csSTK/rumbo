@@ -31,7 +31,7 @@ export function useOverviewMap(tripId: string): TripMapData {
   const legs = useMemo(
     () =>
       days && syncedLegs
-        ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null || trip?.travel_style === 'city_trip')
+        ? withPlaceholderLegs(days, syncedLegs, trip?.vehicle_profile != null || trip?.travel_style === 'city_trip', trip?.travel_style === 'city_trip')
         : NO_LEGS,
     [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   )

@@ -70,6 +70,7 @@
     "confirm_other": "{{count}} Orte hinzufügen",
     "cancel": "Abbrechen",
     "adding": "Wird hinzugefügt …",
+    "slow": "Das dauert länger als sonst. Deine Orte werden vielleicht trotzdem hinzugefügt: Schau in die Liste, bevor du es noch einmal versuchst.",
     "noRows": "Nichts mehr zum Hinzufügen.",
     "errors": {
       "wishlist_import_unsupported_format": "Dieser Dateityp wird nicht unterstützt. Nimm die CSV- oder KML-Datei aus Google Takeout.",

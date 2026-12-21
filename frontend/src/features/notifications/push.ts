@@ -65,6 +65,9 @@ function useWebPushSubscription(active: boolean) {
   const [denied, setDenied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<'enable' | 'disable' | null>(null)
+  // True when this visit's check found the browser subscription ended (login changed or removed server-side).
+  // Memory only: nothing about the earlier session is kept.
+  const [ended, setEnded] = useState(false)
 
   const configured = config.data?.configured
   useEffect(() => {
@@ -77,7 +80,10 @@ function useWebPushSubscription(active: boolean) {
       // knows this browser: show off and drop the browser's subscription instead of re-subscribing silently
       // (a different user may be signed in now). If the server can't be asked, trust the browser.
       const known = await checkSubscription(sub.endpoint).then((r) => r.subscribed, () => true)
-      if (!known) await sub.unsubscribe().catch(() => undefined)
+      if (!known) {
+        await sub.unsubscribe().catch(() => undefined)
+        if (live) setEnded(true)
+      }
       return known
     })()
       .then((on) => live && setSubscribed(on))
@@ -115,6 +121,7 @@ function useWebPushSubscription(active: boolean) {
       })
       await registerSubscription(sub.toJSON() as PushSubscriptionBody)
       setSubscribed(true)
+      setEnded(false)
     } catch {
       // Don't keep a browser subscription the server doesn't know about.
       await sub?.unsubscribe().catch(() => undefined)
@@ -141,7 +148,7 @@ function useWebPushSubscription(active: boolean) {
     }
   }, [])
 
-  return { status, busy, failed, enable, disable }
+  return { status, busy, failed, enable, disable, ended: ended && status === 'off' }
 }
 
 type NativeState = { permission: NativePermission; enabled: boolean }
@@ -206,5 +213,5 @@ function useNativePushSubscription(active: boolean) {
     }
   }, [])
 
-  return { status, busy, failed, enable, disable }
+  return { status, busy, failed, enable, disable, ended: false }
 }

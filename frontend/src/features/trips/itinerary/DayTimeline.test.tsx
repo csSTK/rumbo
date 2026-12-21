@@ -68,6 +68,7 @@ async function renderTimeline(o: Opts = {}) {
         days={days}
         legs={o.legs ?? [walk("s1", "s2"), walk("s2", "s3")]}
         walking={o.walking ?? true}
+        hasVehicle
         canEdit={o.canEdit ?? true}
         startDate="2026-12-01"
         etas={new Map()}

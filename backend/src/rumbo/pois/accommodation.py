@@ -7,6 +7,7 @@ from typing import Protocol
 from sqlalchemy.ext.asyncio import AsyncSession
 from tzfpy import get_tz
 
+from rumbo.common.text import clean_text
 from rumbo.common.ttl_cache import TtlCache
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import (
@@ -66,7 +67,7 @@ def _inside(box: BBox | None, lon: float, lat: float) -> bool:
 
 def _from_lodging(r: LodgingResult) -> GeocodedPlace | None:
     timezone = get_tz(r.longitude, r.latitude)
-    if not timezone:
+    if not timezone or not clean_text(r.name):
         return None
     return GeocodedPlace(
         name=r.name,

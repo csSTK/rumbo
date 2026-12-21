@@ -175,9 +175,17 @@ class Settings(BaseSettings):
     routing_matrix_rate_limit: int = Field(
         default=30, gt=0, validation_alias="ROUTING_MATRIX_RATE_LIMIT"
     )
-    # Overnight-suggestion requests per user per minute (each may search several places).
+    # Overnight-suggestion requests per user per minute (charged up front, cached or not).
     overnight_suggestions_rate_limit: int = Field(
         default=10, gt=0, validation_alias="OVERNIGHT_SUGGESTIONS_RATE_LIMIT"
+    )
+    # Uncached place searches per user per minute for overnight suggestions (cache hits are free).
+    # One request searches up to 5 nights x (10 km + 25 km for up to 4 categories + 1 charging
+    # search) = 45 times, so 60 lets one worst-case request through. A lower value only logs a
+    # warning at first use. A request that runs out halfway answers 429; complete answers it
+    # already fetched stay cached for the retry (a full 50-result answer is never cached).
+    overnight_provider_search_limit: int = Field(
+        default=60, gt=0, validation_alias="OVERNIGHT_PROVIDER_SEARCH_LIMIT"
     )
     # Chat proposal previews per user per hour (each one may route up to 10 new legs).
     assistant_preview_rate_limit: int = Field(
@@ -300,6 +308,8 @@ class Settings(BaseSettings):
 
     ai_daily_limit_reflow: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_REFLOW")
     ai_daily_limit_hints: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_HINTS")
+    # Packing suggestions used to share the hints limit (default 50), so 50 keeps the allowance.
+    ai_daily_limit_packing: int = Field(default=50, ge=0, validation_alias="RUMBO_AI_LIMIT_PACKING")
     ai_daily_limit_import: int = Field(default=20, ge=0, validation_alias="RUMBO_AI_LIMIT_IMPORT")
 
     # Overall time limit (seconds) for one draft/reflow pipeline run (LLM + geocoding + routing).

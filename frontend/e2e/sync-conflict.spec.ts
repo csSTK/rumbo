@@ -79,7 +79,7 @@ for (const [name, viewport] of [
     await sheet.getByLabel('Notes').fill('My note')
     await sheet.getByRole('button', { name: 'Save' }).click()
 
-    const panel = page.getByRole('alert', { name: 'Sync problems' })
+    const panel = page.getByRole('region', { name: 'Sync problems' })
     await expect(panel).toContainText('My note')
     await expect(panel).toContainText('Their note')
     const keepMine = panel.getByRole('button', { name: 'Keep mine' })

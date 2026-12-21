@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tzfpy import get_tz
 
+from rumbo.common.text import clean_text
 from rumbo.common.ttl_cache import TtlCache
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace
@@ -247,7 +248,7 @@ async def find_pois(
         found.extend(results)
     unique = list({r.osm_id: r for r in found}.values())
     if named_only:
-        unique = [r for r in unique if r.name]
+        unique = [r for r in unique if r.name and clean_text(r.name)]
     prepared = [(r, g) for r in unique if (g := _to_geocoded(r)) is not None]
     places = await upsert_places(db, [g for _, g in prepared])
     out: list[PoiOut] = []
@@ -273,7 +274,7 @@ def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
     if not timezone:
         return None
     return GeocodedPlace(
-        name=r.name or _FALLBACK_NAMES[r.category],
+        name=clean_text(r.name or "") or _FALLBACK_NAMES[r.category],
         longitude=r.longitude,
         latitude=r.latitude,
         address=None,

@@ -158,7 +158,13 @@ export function ChatSheet({
   const itemsRef = useRef<ChatItem[]>([])
   const canSendRef = useRef(false)
   canSendRef.current = canConfirm && online
+  const runningRef = useRef(false) // the loaded session has a turn running
+  const restoreSettled = useRef(false) // the interrupted-question restore ran, or no longer applies
+  const textRef = useRef('')
+  const streamingRef = useRef(false)
   itemsRef.current = items
+  textRef.current = text
+  streamingRef.current = streaming
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   confirmRef.current = confirmClear
@@ -220,8 +226,27 @@ export function ChatSheet({
     return () => document.removeEventListener('keydown', onKey)
   }, [hidden])
 
+  // The last visible item is the user's question: its turn was cut off. Give the text back, once per open sheet,
+  // at the first moment the user can send (history load, or coming back online after a load offline).
+  const restoreInterrupted = (list: ChatItem[]) => {
+    if (restoreSettled.current || !canSendRef.current) return
+    restoreSettled.current = true
+    const last = list[list.length - 1]
+    if (runningRef.current || streamingRef.current || textRef.current !== '' || last?.role !== 'user') return
+    setText(last.text)
+    setRestored(true)
+    setError(t('interrupted'))
+  }
+
+  useEffect(() => {
+    if (ready && online) restoreInterrupted(itemsRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, online, canConfirm])
+
   useEffect(() => {
     let live = true
+    restoreSettled.current = false
+    runningRef.current = false
     ;(async () => {
       let running = false
       try {
@@ -230,17 +255,13 @@ export function ChatSheet({
         if (latest) {
           sessionId.current = latest.id
           running = latest.turn_running === true
+          runningRef.current = running
           const messages = await listMessages(latest.id)
           const loaded = toItems(messages)
           if (live) {
             setItems(loaded)
-            // The last visible item is the user's question: its turn was cut off. Give the text back, once.
-            if (!running && canSendRef.current && loaded[loaded.length - 1]?.role === 'user') {
-              const question = loaded[loaded.length - 1].text
-              setText((current) => (current === '' ? question : current))
-              setRestored(true)
-              setError(t('interrupted'))
-            }
+            itemsRef.current = loaded
+            restoreInterrupted(loaded)
           }
         }
       } catch {
@@ -355,6 +376,7 @@ export function ChatSheet({
 
   async function send(message: string) {
     if (!message || streaming || !ready || !online) return
+    restoreSettled.current = true
     setText('')
     setError(null)
     setAnnounce('')

@@ -15,7 +15,6 @@ the inbound-mail storage directory and spares blobs younger than ORPHAN_GRACE, w
 to an ingest still in flight. Idempotent.
 """
 
-import contextlib
 import logging
 import uuid
 from datetime import datetime, timedelta
@@ -50,6 +49,34 @@ async def _delete(storage: FileStorage, key: str) -> bool:
     return True
 
 
+class _UnexpectedErrors:
+    """Counts unexpected delete errors of one phase and logs one line per run.
+
+    Count and exception type names only, never keys, paths or exception text.
+    """
+
+    def __init__(self, phase: str) -> None:
+        self.phase = phase
+        self.failures = 0
+        self.types: set[str] = set()
+
+    async def delete(self, storage: FileStorage, key: str) -> None:
+        try:
+            await _delete(storage, key)
+        except Exception as exc:  # CancelledError is a BaseException and propagates
+            self.failures += 1
+            self.types.add(type(exc).__name__)
+
+    def log(self) -> None:
+        if self.failures:
+            logger.warning(
+                "%s: %d blob deletes failed unexpectedly (%s)",
+                self.phase,
+                self.failures,
+                ", ".join(sorted(self.types)),
+            )
+
+
 async def purge_inbound_mail(_session: AsyncSession, now: datetime) -> int:
     """Returns the number of raw mails purged. The runner's session only holds the lock."""
     settings = get_settings()
@@ -58,6 +85,7 @@ async def purge_inbound_mail(_session: AsyncSession, now: datetime) -> int:
     cutoff = now - timedelta(days=settings.inbound_mail_retention_days)
     purged = 0
     skipped: set[uuid.UUID] = set()
+    errors = _UnexpectedErrors("purge")
     while True:
         async with sessionmaker() as db:
             rows = (
@@ -92,8 +120,10 @@ async def purge_inbound_mail(_session: AsyncSession, now: datetime) -> int:
                 skipped.add(email_id)
                 continue
             if key is not None:
-                await _delete(storage, key)
+                # the key is already cleared: a blob that stays is an orphan the sweep retries
+                await errors.delete(storage, key)
             purged += 1
+    errors.log()
     await _sweep_orphans(sessionmaker, storage, now)
     # temp files of crashed writes, in the inbound dir and in the documents/attachments root
     stale = (now - ORPHAN_GRACE).timestamp()
@@ -111,6 +141,7 @@ async def _sweep_orphans(
 ) -> None:
     limit = (now - ORPHAN_GRACE).timestamp()
     old = [key for key, mtime in await storage.list_blobs() if mtime < limit]
+    errors = _UnexpectedErrors("orphan sweep")
     for start in range(0, len(old), BATCH):
         chunk = old[start : start + BATCH]
         async with sessionmaker() as db:
@@ -125,8 +156,8 @@ async def _sweep_orphans(
             )
         for key in chunk:
             if key not in referenced:
-                with contextlib.suppress(Exception):
-                    await _delete(storage, key)
+                await errors.delete(storage, key)
+    errors.log()  # one line per run: a broken storage fails every orphan
 
 
 JOB = Job(name="inbound_mail_purge", func=purge_inbound_mail, interval_seconds=INTERVAL_SECONDS)

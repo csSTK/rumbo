@@ -28,9 +28,7 @@ from rumbo.integrations.geocoding.base import SearchScope, valid_bbox
 from rumbo.integrations.pois import (
     LonLat,
     PoiCategory,
-    PoiDailyLimitError,
     PoiError,
-    PoiRateLimitedError,
     PoiResult,
     PoiSource,
     get_poi_source,
@@ -49,6 +47,7 @@ from rumbo.pois.charging import ChargerInputError, suggest_chargers
 from rumbo.pois.emission_stickers import COUNTRY_STICKERS
 from rumbo.pois.hints import build_hints, day_stops
 from rumbo.pois.hours_fill import REQUEST_MAX_CALLS, fill_places
+from rumbo.pois.http import poi_cache, provider_failure
 from rumbo.pois.indoor import build_indoor_ideas
 from rumbo.pois.schemas import (
     AccommodationOut,
@@ -69,7 +68,6 @@ from rumbo.pois.service import (
     clip_bbox_to_radius,
     explore_bbox,
     find_pois,
-    new_cache,
     rank_search_results,
     reroute_pending,
     sort_by_distance,
@@ -221,14 +219,6 @@ async def search_accommodation_places(
     return results
 
 
-def _poi_cache(request: Request) -> PoiCache:
-    state = request.app.state
-    if not hasattr(state, "poi_cache"):
-        state.poi_cache = new_cache()
-    cache: PoiCache = state.poi_cache
-    return cache
-
-
 def _limiter(request: Request, settings: Settings) -> RateLimiter:
     state = request.app.state
     if not hasattr(state, "poi_limiter"):
@@ -303,7 +293,7 @@ async def nearby_pois(
     user: Annotated[User, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
     anchor_bbox: Annotated[tuple[float, float, float, float] | None, Depends(_bbox)],
     radius_km: Annotated[float, Query(ge=0.1, le=50)] = 10,
 ) -> list[PoiOut]:
@@ -342,7 +332,7 @@ async def trip_pois(
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
     radius_km: Annotated[float, Query(ge=0.1, le=25)] = 5,
 ) -> list[PoiOut]:
     """POIs within `radius_km` of one route leg's geometry."""
@@ -371,24 +361,6 @@ async def _get_leg(session: AsyncSession, access: TripAccess, leg_id: uuid.UUID)
     return leg
 
 
-def _provider_failure(exc: PoiError) -> HTTPException:
-    """A provider rate limit is a 429 (with Retry-After when the provider gave one); any other
-    provider failure is a 502."""
-    if isinstance(exc, PoiDailyLimitError):
-        return CodedHTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "poi_daily_limit",
-            "The daily place-search limit of this server is reached",
-            {"Retry-After": str(DAILY_RETRY_AFTER)},
-        )
-    if isinstance(exc, PoiRateLimitedError):
-        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
-        return HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "POI provider is busy, try again shortly", headers
-        )
-    return HTTPException(status.HTTP_502_BAD_GATEWAY, "POI search failed")
-
-
 def _line(leg: RouteLeg) -> list[LonLat]:
     line = leg.geometry
     if not line or len(line) < 2:
@@ -404,7 +376,7 @@ async def charging_suggestions(
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
     radius_km: Annotated[float, Query(ge=0.1, le=25)] = 10,
 ) -> ChargingSuggestionsOut:
     """Chargers around the point where the trip's EV range runs out on a drive leg."""
@@ -422,7 +394,7 @@ async def charging_suggestions(
                 session, source, cache, line, range_km, round(radius_km * 1000)
             )
     except PoiError as exc:
-        raise _provider_failure(exc) from None
+        raise provider_failure(exc) from None
     except ChargerInputError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid search") from None
     if not targets:
@@ -441,7 +413,7 @@ async def day_hints(
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
 ) -> HintsOut:
     """Cheap accommodation near the night's place plus deep links to booking/transport searches."""
     day = await session.scalar(
@@ -462,7 +434,7 @@ async def day_hints(
                 session, _ChargedSource(source, charge), cache, access.trip, day
             )
     except PoiError as exc:
-        raise _provider_failure(exc) from None
+        raise provider_failure(exc) from None
     await session.commit()
     return hints
 
@@ -476,7 +448,7 @@ async def day_indoor_ideas(
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
 ) -> IndoorIdeasOut:
     """Rainy-day ideas: indoor places and cafes near the day's lodging, stay or last stop that are
     open on the day's date. The anchor comes from the server; the per-user limit is charged only
@@ -503,7 +475,7 @@ async def day_indoor_ideas(
                 session, _ChargedSource(source, charge), cache, access.trip, day
             )
     except PoiError as exc:
-        raise _provider_failure(exc) from None
+        raise provider_failure(exc) from None
     await session.commit()
     return ideas
 
@@ -514,7 +486,7 @@ async def day_hints_ai(
     access: Annotated[TripAccess, Depends(require_trip_role("viewer"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     source: Annotated[PoiSource, Depends(get_poi_source)],
-    cache: Annotated[PoiCache, Depends(_poi_cache)],
+    cache: Annotated[PoiCache, Depends(poi_cache)],
     ai: Annotated[AiAccess | None, Depends(optional_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
     user: Annotated[User, Depends(current_user)],
@@ -577,7 +549,7 @@ async def _run(
             cache_capped=cache_capped,
         )
     except PoiError as exc:
-        raise _provider_failure(exc) from None
+        raise provider_failure(exc) from None
     await session.commit()
     return pois
 

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import type { TransportRow } from '../bookings/transport'
 import type { Day, PlaceBrief, Stay } from '../trips/api'
+import { computeReadiness } from '../trips/plan/readiness'
+import { ReadinessLine } from '../trips/plan/ReadinessLine'
 import { TripStatusCard } from './TripStatusCard'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -129,6 +131,35 @@ describe('TripStatusCard', () => {
     await renderWithI18n(<TripStatusCard {...base} stays={[]} onSend={onSend} />)
     await userEvent.click(screen.getByRole('button', { name: /No route yet/ }))
     expect(onSend).toHaveBeenCalledWith('Help me plan the route for this trip.')
+  })
+
+  it('shows the same open-night and empty-day counts as the readiness line for a trip with days outside any stay', async () => {
+    // d0 and d1 sit before the first stay (travel days, no place to sleep), Beijing d2-d3, d4 last.
+    const ds = [day(0), day(1), day(2, { stops: [stop] }), day(3, { stops: [stop] }), day(4, { stops: [stop] })]
+    const st = [stay('a', 'Beijing', 0, ds.slice(2))]
+    const input = { days: ds, stays: st, transport: new Map(), origin: null, startDate: null }
+    const r = computeReadiness(input)
+    expect(r.nightsOpen).toBe(4)
+    await renderWithI18n(
+      <>
+        <ReadinessLine readiness={r} canEdit={false} onAddLodging={vi.fn()} onAddTransport={vi.fn()} onSetUp={vi.fn()} />
+        <TripStatusCard {...base} {...input} holidays={[]} />
+      </>,
+    )
+    const card = screen.getByRole('region', { name: 'What is still missing' })
+    // 2 nights of Beijing (d2 and d3) plus the 2 nights of the travel days = readiness.nightsOpen
+    expect(card).toHaveTextContent('Beijing: 2 nights without a place to sleep')
+    expect(card).toHaveTextContent('2 nights without a place to sleep outside your stays')
+    expect(card).toHaveTextContent('2 days without stops')
+    expect(screen.getByText(/4 nights without a bed/)).toBeInTheDocument()
+    expect(r.emptyDays).toBe(2)
+  })
+
+  it('shows only the route line for a trip with days but no stays, not the nights outside stays', async () => {
+    const ds = [day(0), day(1), day(2)]
+    await renderWithI18n(<TripStatusCard {...base} days={ds} stays={[]} transport={new Map()} holidays={[]} />)
+    expect(screen.getByRole('button', { name: /No route yet/ })).toBeInTheDocument()
+    expect(screen.queryByText(/outside your stays/)).not.toBeInTheDocument()
   })
 
   it('reads in German', async () => {

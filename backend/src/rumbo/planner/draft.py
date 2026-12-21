@@ -31,7 +31,7 @@ from rumbo.ai_settings.models import UserAiProviderConfig, UserAiSettings
 from rumbo.common.db import get_sessionmaker
 from rumbo.config import Settings
 from rumbo.holidays.service import prompt_holidays, stored_holidays
-from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point, normalize_country
+from rumbo.integrations.country import known_country as resolve_country
 from rumbo.integrations.geocoding import Geocoder, GeocodingError
 from rumbo.integrations.geocoding.base import GeocodedPlace
 from rumbo.integrations.llm.types import (
@@ -126,7 +126,8 @@ class TripSnapshot:
     # [{name, nights, price_tier (omitted when unknown)}] of the trip's live stays in order (see
     # `load_stays`); same provider-data caveat as the destination.
     stays: list[dict[str, Any]] | None = None
-    # {name, country_code, longitude, latitude} of the trip origin (home) place; same caveat
+    # {name, country_code (omitted when unknown), longitude, latitude} of the trip origin (home)
+    # place; same caveat
     origin: dict[str, Any] | None = None
     # Fixed transport bookings as prompt data (see `transport_prompt`): no codes, prices, notes
     transport: list[dict[str, Any]] | None = None
@@ -159,12 +160,11 @@ async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
     if place is None:
         return None
     lon, lat = place.location
-    return {
-        "name": place.name,
-        "country_code": place.country_code,
-        "longitude": lon,
-        "latitude": lat,
-    }
+    out: dict[str, Any] = {"name": place.name, "longitude": lon, "latitude": lat}
+    country = known_country(place)
+    if country is not None:  # no 'ZZ' or empty code reaches the model
+        out["country_code"] = country
+    return out
 
 
 def _local(moment: Any) -> str:
@@ -259,11 +259,8 @@ async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | Non
 def known_country(place: Place) -> str | None:
     """The stored ISO alpha-2 country when valid, else the country of the place's point; None
     when neither resolves (placeholder 'ZZ', empty or malformed code, open sea)."""
-    stored = normalize_country(place.country_code)
-    if stored is not None and stored != UNKNOWN_COUNTRY:
-        return stored
-    found = country_for_point(*place.location)
-    return found if found is not None and found != UNKNOWN_COUNTRY else None
+    lon, lat = place.location
+    return resolve_country(place.country_code, (lon, lat))
 
 
 async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | None:
@@ -1086,9 +1083,12 @@ async def _draft_holiday_flags(
     for i in range(len(draft.days)):
         stay = stay_of_day[i] if i < len(stay_of_day) else None
         last = next((r for r in reversed(resolved[i]) if r is not None), None)
-        country = (stay.country_code if stay else None) or (last.country_code if last else None)
-        country = (country or dest_country or "").strip().upper()
-        if len(country) == 2 and country != UNKNOWN_COUNTRY:
+        country = (
+            (resolve_country(stay.country_code, stay.location) if stay else None)
+            or (resolve_country(last.country_code, last.location) if last else None)
+            or resolve_country(dest_country)
+        )
+        if country is not None:
             dated[i] = (start + timedelta(days=job.day_position + i), country)
     if not dated:
         return {}

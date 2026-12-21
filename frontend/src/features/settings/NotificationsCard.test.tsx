@@ -133,6 +133,28 @@ describe('NotificationsCard', () => {
     expect(JSON.parse(check![1]!.body as string)).toEqual({ endpoint: 'https://push.example/abc' })
     // never re-subscribes on its own
     expect(fn.mock.calls.some(([url, init]) => url === '/api/push/subscriptions' && init?.method === 'POST')).toBe(false)
+    // says only that it is off on this device, tied to the switch, nothing about who was signed in
+    const hint = screen.getByText('Notifications on this device end when you sign out or your sign-in expires. Turn the switch on to get them again.')
+    expect(toggle).toHaveAccessibleDescription(hint.textContent!)
+  })
+
+  it('removes the ended-subscription hint once the switch is turned on', async () => {
+    setup({ permission: 'granted', existing: true, serverKnows: false })
+    renderInApp(<NotificationsCard />)
+    const toggle = await screen.findByRole('switch', { name: 'Notifications on this device' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(screen.getByText(/Notifications on this device end when you sign out/)).toBeInTheDocument()
+    await userEvent.click(toggle)
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(screen.queryByText(/Notifications on this device end when you sign out/)).not.toBeInTheDocument()
+  })
+
+  it('shows no ended-subscription hint for a browser that never had a subscription', async () => {
+    setup({ permission: 'default', existing: false })
+    renderInApp(<NotificationsCard />)
+    const toggle = await screen.findByRole('switch', { name: 'Notifications on this device' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(screen.queryByText(/Notifications on this device end when you sign out/)).not.toBeInTheDocument()
   })
 
   it('keeps showing on from the browser when the server cannot be asked', async () => {

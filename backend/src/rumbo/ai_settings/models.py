@@ -28,6 +28,7 @@ FEATURES = (
     "reflow",
     "hints",
     "import",
+    "packing",
 )
 
 

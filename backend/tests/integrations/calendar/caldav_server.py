@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 import httpx
 
@@ -52,6 +54,11 @@ class Server:
     calendars: list[Calendar] = field(default_factory=list)
     requests: list[httpx.Request] = field(default_factory=list)
     status_override: Callable[[httpx.Request], httpx.Response | None] | None = None
+    reject_reports: str | None = None  # etag | multiget | all (all: only the full query works)
+    href_status: dict[str, int] = field(default_factory=dict)  # name -> status in a multiget
+    omit: set[str] = field(default_factory=set)  # names left out of multiget answers
+    encode_hrefs: bool = False  # write '-' as %2D in answered hrefs
+    served_ics: list[str] = field(default_factory=list)  # resource names whose body went out
     _etag: int = 0
 
     def next_etag(self) -> int:
@@ -104,15 +111,20 @@ class Server:
         if request.method == "REPORT":
             cal = self.calendar_at(path)
             assert cal is not None
-            return ms(
-                *(
-                    entry(
-                        f"{cal.path}{name}",
-                        f'<D:getetag>"{n}"</D:getetag><C:calendar-data>{_x(ics)}</C:calendar-data>',
-                    )
-                    for name, (n, ics) in cal.events.items()
-                )
-            )
+            body = request.content.decode()
+            etag_only = "calendar-data" not in body
+            multiget = "calendar-multiget" in body
+            if self.reject_reports == "all" and (etag_only or multiget):
+                return httpx.Response(501)
+            if self.reject_reports in ("etag", "etag+multiget") and etag_only:
+                return httpx.Response(400)
+            if self.reject_reports in ("multiget", "etag+multiget") and multiget:
+                return httpx.Response(501)
+            if "calendar-multiget" in body:
+                wanted = re.findall(r"<D:href>([^<]*)</D:href>", body)
+                names = [unquote(h)[len(cal.path) :] for h in wanted]
+                return self._report(cal, names, True)
+            return self._report(cal, None, "calendar-data" in body)
         cal = self.calendar_at(path)
         if cal is None:
             return httpx.Response(404)
@@ -148,8 +160,39 @@ class Server:
             return httpx.Response(200, content=ics.encode(), headers={"ETag": f'"{n}"'})
         return httpx.Response(405)
 
+    def _report(self, cal: Calendar, names: list[str] | None, data: bool) -> httpx.Response:
+        out = []
+        for name, (n, ics) in cal.events.items():
+            if names is not None and name not in names:
+                continue
+            if name in self.omit and names is not None:
+                continue
+            href = (
+                f"{cal.path}{name}".replace("-", "%2D")
+                if self.encode_hrefs
+                else f"{cal.path}{name}"
+            )
+            if name in self.href_status and names is not None:
+                code = self.href_status[name]
+                out.append(
+                    f"<D:response><D:href>{href}</D:href><D:status>HTTP/1.1 {code} X</D:status></D:response>"
+                )
+                continue
+            props = f'<D:getetag>"{n}"</D:getetag>'
+            if data:
+                self.served_ics.append(name)
+                props += f"<C:calendar-data>{_x(ics)}</C:calendar-data>"
+            out.append(entry(href, props))
+        return ms(*out)
+
     def propfind(self, request: httpx.Request, path: str) -> httpx.Response:
         body = request.content.decode()
+        if (
+            self.reject_reports == "all"
+            and "getetag" in body
+            and request.headers.get("depth") == "1"
+        ):
+            return httpx.Response(501)
         if path == "/.well-known/caldav":
             if self.style == "icloud":
                 return httpx.Response(301, headers={"Location": "https://caldav.icloud.com/"})
@@ -203,6 +246,13 @@ class Server:
             return httpx.Response(404)
         if "getctag" in body:
             return ms(entry(cal.path, f"<CS:getctag>ctag-{cal.ctag}</CS:getctag>"))
+        if "getetag" in body and path.rstrip("/") == cal.path.rstrip("/"):
+            return ms(
+                *(
+                    entry(f"{cal.path}{n}", f'<D:getetag>"{e}"</D:getetag>')
+                    for n, (e, _) in cal.events.items()
+                )
+            )
         if "getetag" in body:
             name = path[len(cal.path) :]
             if name in cal.events:

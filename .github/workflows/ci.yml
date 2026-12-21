@@ -69,7 +69,9 @@ jobs:
               - 'backend/src/rumbo/planner/price_levels.json'
               - 'backend/tests/checklist/category_labels.json'
               - 'backend/src/rumbo/pois/emission_stickers.py'
+              - 'backend/src/rumbo/sync/tables.py'
               - 'backend/tests/planner/sun_reference.json'
+              - 'backend/tests/trips/transfer_reference.json'
               - 'backend/tests/planner/opening_hours_reference.json'
             docker:
               - 'backend/Dockerfile'

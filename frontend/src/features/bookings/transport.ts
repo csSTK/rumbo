@@ -1,3 +1,4 @@
+import { calendarDate, daysBetween, tripDate } from '../../shared/dates/calendar'
 import { currentFormatters } from '../../shared/i18n'
 import type { Day, Trip } from '../trips/api'
 import { typeLabel, type Booking } from './api'
@@ -30,8 +31,6 @@ export interface TransportRow {
   toName: string | null
 }
 
-const DAY_MS = 86_400_000
-
 function validZone(zone: string | null | undefined): string | null {
   if (!zone) return null
   try {
@@ -42,11 +41,6 @@ function validZone(zone: string | null | undefined): string | null {
   }
 }
 
-/** The calendar date (YYYY-MM-DD) of an instant in a zone (the device's when none). */
-function dateIn(date: Date, zone: string | null): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: zone ?? undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
-}
-
 function timeIn(date: Date, zone: string | null): string {
   return new Intl.DateTimeFormat(currentFormatters().language, {
     timeZone: zone ?? undefined,
@@ -54,12 +48,6 @@ function timeIn(date: Date, zone: string | null): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(date)
-}
-
-const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS)
-
-function dayDate(startDate: string, position: number): string {
-  return new Date(Date.parse(`${startDate}T00:00:00Z`) + position * DAY_MS).toISOString().slice(0, 10)
 }
 
 function numberOf(b: Booking): string | null {
@@ -95,7 +83,7 @@ export function transportForDay(
   day: Pick<Day, 'position'>,
 ): TransportRow[] {
   if (!trip.start_date) return []
-  const date = dayDate(trip.start_date, day.position)
+  const date = tripDate(trip.start_date, day.position)
   const rows: TransportRow[] = []
   for (const booking of bookings) {
     if (!isTransport(booking) || !booking.starts_at || !booking.ends_at || !booking.start_place_id || !booking.end_place_id) continue
@@ -106,16 +94,16 @@ export function transportForDay(
     if (!from || !to || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue
     const fromZone = zoneOf(from, booking)
     const toZone = zoneOf(to, booking)
-    const departDate = dateIn(start, fromZone)
-    const arriveDate = dateIn(end, toZone)
+    const departDate = calendarDate(start, fromZone)
+    const arriveDate = calendarDate(end, toZone)
     const base = { booking, number: numberOf(booking), fromName: from.name, toName: to.name }
-    const offset = dayNumber(date) - dayNumber(departDate)
+    const offset = daysBetween(departDate, date)
     if (date === departDate) rows.push({ ...base, role: 'departs', localTime: timeIn(start, fromZone), zone: fromZone, dayOffset: 0 })
     if (arriveDate > departDate && date >= departDate && date < arriveDate) {
       rows.push({ ...base, role: 'overnight', localTime: timeIn(start, fromZone), zone: fromZone, dayOffset: offset })
     }
     if (date === arriveDate) {
-      rows.push({ ...base, role: 'arrives', localTime: timeIn(end, toZone), zone: toZone, dayOffset: dayNumber(arriveDate) - dayNumber(departDate) })
+      rows.push({ ...base, role: 'arrives', localTime: timeIn(end, toZone), zone: toZone, dayOffset: daysBetween(departDate, arriveDate) })
     }
   }
   return rows

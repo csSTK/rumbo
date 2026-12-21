@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends
 from tzfpy import get_tz
 
+from rumbo.common.text import clean_text
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.daily_cap import DailyCap, shared_cap
 from rumbo.integrations.geocoding.base import (
@@ -120,7 +121,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
     try:
         center = feature["center"]
         lon, lat = float(center[0]), float(center[1])
-        name = str(feature["text"]).strip()
+        name = clean_text(str(feature["text"]))
         ref = str(feature["id"])
         country = _country_code(feature)
         if not name or not country or not (-180 <= lon <= 180 and -90 <= lat <= 90):

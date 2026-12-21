@@ -96,6 +96,11 @@ async def put_file(
 # --- PDF ----------------------------------------------------------------------------------
 
 
+# Only a guard against a hang (the run's own short FILE_RUN_TIMEOUT ends the run): the old 5 s
+# limit failed with TimeoutError on a loaded host, where DB work alone can exceed it.
+HANG_GUARD = 120
+
+
 async def test_pdf_reaches_the_llm_as_one_document_and_becomes_drafts(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:
@@ -522,7 +527,10 @@ async def test_inline_file_run_that_never_returns_is_cut_off_and_backs_off(
     monkeypatch.setattr(llm, "_stream", hang)
     monkeypatch.setattr(extraction, "FILE_RUN_TIMEOUT", timedelta(milliseconds=50))
     rid = await put_file(maker, storage, user, PDF, next_attempt_at=NOW + timedelta(minutes=6))
-    assert await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), 5) == "pending"
+    assert (
+        await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), HANG_GUARD)
+        == "pending"
+    )
     row = await get_row(maker, rid)
     assert (row.status, row.extraction_attempts) == ("pending", 1)
     assert row.next_attempt_at == NOW + extraction.BACKOFF  # backoff, not the in-flight window
@@ -547,7 +555,7 @@ async def test_inline_file_run_that_keeps_timing_out_ends_failed(
     monkeypatch.setattr(extraction, "FILE_RUN_TIMEOUT", timedelta(milliseconds=50))
     rid = await put_file(maker, storage, user, PDF)
     results = [
-        await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), 5)
+        await asyncio.wait_for(extract_file(maker, storage, env, geo, rid, NOW), HANG_GUARD)
         for _ in range(extraction.MAX_ATTEMPTS)
     ]
     assert results[-1] == "failed"

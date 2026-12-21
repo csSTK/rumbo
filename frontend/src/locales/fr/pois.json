@@ -83,5 +83,22 @@
     "free": "Gratuit",
     "maxStay": "Séjour max. {{value}}",
     "website": "Site web"
+  },
+  "details": {
+    "capacity": "Places",
+    "row": "{{name}} : {{value}}",
+    "socket": {
+      "type2": "Prises Type 2",
+      "type2_combo": "Prises CCS (Type 2 Combo)",
+      "chademo": "Prises CHAdeMO",
+      "type1": "Prises Type 1",
+      "type1_combo": "Prises CCS (Type 1 Combo)",
+      "schuko": "Prises Schuko",
+      "cee_blue": "Prises CEE bleues",
+      "cee_red_16a": "Prises CEE rouges 16 A",
+      "cee_red_32a": "Prises CEE rouges 32 A",
+      "tesla_supercharger": "Prises Tesla Supercharger",
+      "tesla_destination": "Prises Tesla Destination"
+    }
   }
 }

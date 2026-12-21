@@ -246,6 +246,19 @@ describe('buildIcs lodgings', () => {
     expect(ics).toContain(String.raw`LOCATION:Hotel Sol\, Plaza\; Norte`)
   })
 
+  it('takes LOCATION from the place address when the lodging has one', () => {
+    const addresses = new Map([['p-Hotel Sol', 'Calle Mayor 1, Madrid']])
+    const ics = unfold(buildIcs(trip(), four, [], { lodgings: [lodging('l1', 'Hotel Sol', [four[0]])], addresses }))
+    expect(ics).toContain(String.raw`LOCATION:Calle Mayor 1\, Madrid`)
+    expect(ics).not.toContain('LOCATION:Hotel Sol')
+  })
+
+  it('names a lodging without a place name with the translated fallback in SUMMARY', () => {
+    const ics = unfold(buildIcs(trip(), four, [], { lodgings: [lodging('l1', '', [four[0]])] }))
+    expect(ics).toContain('SUMMARY:Stay: Lodging')
+    expect(ics).not.toMatch(/^LOCATION:$/m)
+  })
+
   it('writes the lodging summary in German', async () => {
     await i18n.changeLanguage('de')
     const ics = buildIcs(trip(), four, [], { lodgings: [lodging('l1', 'Hotel Sol', [four[0]])] })

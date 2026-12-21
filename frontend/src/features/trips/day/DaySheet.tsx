@@ -33,8 +33,10 @@ import { markSplitSynced, readSplitHold, type SplitHoldState } from "./splitDriv
 import { useDayEdits } from "./useDayEdits";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
+import { dayName } from "./dayName";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
+import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
 import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 const ignoreMarkers = () => {};
@@ -365,6 +367,7 @@ export function DaySheet({
             days={days}
             legs={legs}
             walking={walking}
+            hasVehicle={tripData?.vehicle_profile != null}
             canEdit={canEdit}
             startDate={tripData?.start_date ?? null}
             etas={etas}
@@ -432,7 +435,7 @@ export function DaySheet({
             day={selected}
             index={selectedIndex}
             dayCount={days.length}
-            dayLabel={t("sheet.day", { n: selectedIndex + 1 })}
+            dayLabel={dayName(t, selected.title, selectedIndex + 1)}
             role={role}
             canEdit={canEdit}
             transportRows={dayRows}
@@ -460,6 +463,7 @@ export function DaySheet({
 
   const itinerary = (
     <>
+      {stays === undefined && <ItinerarySkeleton />}
       {stays !== undefined && (
         <ItineraryList
           stays={stays}

@@ -41,7 +41,7 @@ function WebApp() {
       <LanguageSync />
       <OfflineBanner />
       {/* In the layout flow above the routes, so it never covers the trip header or list. */}
-      <SyncConflictWarning />
+      <SyncConflictWarning navigate={(target) => void router.navigate(target)} />
       <RouterProvider router={router} />
       <SyncRunner />
       <NativePushResume />

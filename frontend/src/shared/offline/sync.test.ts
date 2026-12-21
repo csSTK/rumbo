@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange } from './outbox'
+import { enqueueChange, isHeldDeletion } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -731,6 +731,8 @@ describe('push', () => {
     expect(await db.expenses.get(E1)).toBeUndefined()
     expect(await db.expenses.get(E2)).toBeDefined()
     expect(getSyncErrors()[0]).toMatchObject({ table: 'expenses', id: E1, code: 'booking_expense_exists' })
+    // The dropped expense's booking and trip travel with the error, nothing else of it.
+    expect(getSyncErrors()[0]).toEqual({ table: 'expenses', id: E1, code: 'booking_expense_exists', bookingId: B1, tripId: T1 })
     const urls = fetchMock.mock.calls.map((c) => String(c[0]))
     expect(urls.some((u) => u.includes(`full_trips=${T1}`))).toBe(true)
   })
@@ -2151,7 +2153,8 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     return pushes
   }
 
-  const indexOf = (order: string[], prefix: string) => order.findIndex((k) => k.startsWith(prefix))
+  /** Exact row match (`table:id`, any :delete/:create suffix): random new ids can start like 'd2'. */
+  const indexOf = (order: string[], key: string) => order.findIndex((k) => k === key || k.startsWith(`${key}:`))
 
   it('never moves a lodging day by day: the old row stays on day 1 and a fresh row takes the last part', async () => {
     await seed(['d1', 'd2'])
@@ -2170,25 +2173,79 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
-  it('pushes the Undo in steps: stops back, then the day deletes and lodging restore, then the lodging deletes', async () => {
+  /** Apply a split, sync it, undo it and return the pushes of the undo (each in the server's apply order). */
+  async function undoPushes(gate?: { push: number; release: Promise<void>; reached: () => void }) {
     await seed(['d1', 'd2'])
     const result = await writeSplitDrive(db, T1, 'd1', suggestion())
     if (result.status !== 'applied') throw new Error('refused')
-    const [n1] = result.newDayIds
     await syncAll()
     expect(await readSplitUndoState(db, 'd1')).toBe('available')
     expect(await writeUndoSplitDrive(db, 'd1')).toBe(true)
-    const pushes = await syncAll()
-    const at = (key: string) => pushes.findIndex((p) => p.some((k) => k.startsWith(key)))
+    if (!gate) return { pushes: await syncAll(), newDay: result.newDayIds[0] }
+    // The answer to one push is held back by hand: the engine must send nothing else until it arrives.
+    const sent: string[][] = []
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Response.json(pullBody())
+      const body = JSON.parse(init.body as string) as { changes: { table: string; id: string; deleted?: boolean; base_version: number | null }[] }
+      sent.push(body.changes.map((c) => `${c.table}:${c.id}${c.deleted ? ':delete' : ''}`))
+      if (sent.length === gate.push + 1) {
+        gate.reached()
+        await gate.release
+      }
+      return Response.json({
+        results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: ((c.base_version as number | null) ?? 0) + 1, deleted_at: c.deleted ? NOW : null } })),
+      })
+    })
+    return { pushes: sent, newDay: result.newDayIds[0] }
+  }
+
+  /** The index of the first push that holds this exact row (`table:id`), whatever its suffix (:delete, :create). */
+  const pushOf = (pushes: string[][], key: string) => pushes.findIndex((p) => p.some((k) => k === key || k.startsWith(`${key}:`)))
+
+  function expectUndoSteps(pushes: string[][], n1: string) {
+    const at = (key: string) => pushOf(pushes, key)
     // no stop is lost with a deleted day: the stops move back in an earlier push
     expect(at('stops:b')).toBeGreaterThan(-1)
-    expect(at('stops:b')).toBeLessThan(at(`days:${n1}:delete`))
-    expect(at('stops:c')).toBeLessThan(at(`days:${n1}:delete`))
+    expect(at('stops:b')).toBeLessThan(at(`days:${n1}`))
+    expect(at('stops:c')).toBeLessThan(at(`days:${n1}`))
     // day 2 moves back (and takes the old lodging) only after the new day is gone; the lodging deletes come last (a deleted lodging bumps its days)
-    expect(at('days:d2')).toBeGreaterThan(at(`days:${n1}:delete`))
+    expect(at('days:d2')).toBeGreaterThan(at(`days:${n1}`))
     const lodgingDelete = pushes.findIndex((p) => p.some((k) => k.startsWith('lodgings:') && k.endsWith(':delete')))
     expect(lodgingDelete).toBeGreaterThan(at('days:d2'))
+  }
+
+  it('pushes the Undo in steps: stops back, then the day deletes and lodging restore, then the lodging deletes', async () => {
+    const { pushes, newDay } = await undoPushes()
+    expectUndoSteps(pushes, newDay)
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps the Undo steps apart when a new row id starts like an existing one (ids are random, so prefixes collide)', async () => {
+    let i = 0
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `d2${String((i += 1)).padStart(6, '0')}-0000-4000-8000-000000000000`)
+    try {
+      const { pushes, newDay } = await undoPushes()
+      expect(newDay.startsWith('d2')).toBe(true)
+      expectUndoSteps(pushes, newDay)
+    } finally {
+      uuid.mockRestore()
+    }
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('sends nothing of the Undo past a step whose answer is still on its way, then continues in order', async () => {
+    let reached!: () => void
+    const waiting = new Promise<void>((r) => (reached = r))
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { pushes, newDay } = await undoPushes({ push: 0, release: gate, reached })
+    const done = engine.syncNow()
+    await waiting
+    expect(pushes).toHaveLength(1) // only the stops step went out; the day deletes wait for its answer
+    expect(pushes[0].some((k) => k.startsWith('days:') || (k.startsWith('lodgings:') && k.endsWith(':delete')))).toBe(false)
+    release()
+    await done
+    expectUndoSteps(pushes, newDay)
   })
 
   it('holds an entry marked "after" until the entries it waits for are acknowledged, then pushes it in the next round', async () => {
@@ -2320,6 +2377,53 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
       await rejectStopA()
       await enqueueChange(db, 'days', 'd2', {}, { deleted: true })
       expect((await db.outbox.get('days:d2'))?.quarantined).toBe(true)
+    })
+
+    it('a delete refused three times by the server itself (after already acknowledged) is not held behind a refused step and an edit releases it', async () => {
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'] })
+      route({
+        post: (body) =>
+          body.changes.some((c) => c.id === 'd3')
+            ? new Response('bad', { status: 422 })
+            : Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, deleted_at: null } })) }),
+      })
+      for (let i = 0; i < 6; i++) await engine.syncNow()
+      const refused = await db.outbox.get('days:d3')
+      expect(refused?.quarantined).toBe(true)
+      expect(refused?.after).toEqual(['stops:a'])
+      expect(isHeldDeletion(refused!)).toBe(false)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBeUndefined()
+    })
+
+    it('an entry stored without the marker (older version) that is quarantined with after counts as held and stays held on edit', async () => {
+      await seed([])
+      await db.outbox.put({ key: 'days:d3', table: 'days', id: 'd3', base_version: 1, deleted: true, data: {}, rev: 1, quarantined: true, failures: 3, after: ['stops:gone'] })
+      expect(isHeldDeletion((await db.outbox.get('days:d3'))!)).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+    })
+
+    it('a delete already quarantined by its own refusals becomes held when its predecessor is refused later, stays held on edit, is never pushed and is cleared by discard', async () => {
+      // Seeded: through the engine a waiting entry is not pushed, so it cannot collect its own refusals first.
+      await seed([])
+      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
+      await db.outbox.update('days:d3', { after: ['stops:a'], quarantined: true, failures: 3, heldByRefusal: false })
+      expect(isHeldDeletion((await db.outbox.get('days:d3'))!)).toBe(false)
+      const pushes = await rejectStopA()
+      const d3 = await db.outbox.get('days:d3')
+      expect(d3?.heldByRefusal).toBe(true)
+      expect(isHeldDeletion(d3!)).toBe(true)
+      await enqueueChange(db, 'days', 'd3', { title: 'again' })
+      expect((await db.outbox.get('days:d3'))?.quarantined).toBe(true)
+      for (let i = 0; i < 3; i++) await engine.syncNow()
+      expect(pushes.flat()).not.toContain('days:d3')
+      await engine.discardChange('days:d3')
+      expect(await db.outbox.get('days:d3')).toBeUndefined()
     })
 
     it('a delete quarantined only by repeated 4xx (no after) is still released by an edit', async () => {

@@ -1,6 +1,7 @@
 import { currentFormatters, i18n } from "../../../shared/i18n";
 import { fromMinor } from "../../../shared/money";
 import type { Day, Leg } from "../api";
+import { isTransfer } from "./transferRule";
 
 /** The legs shown for a day (every leg arriving at one of its stops), or for the whole trip when `day` is null. */
 export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
@@ -29,18 +30,20 @@ export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
 
 /**
  * The synced legs plus a placeholder for every consecutive stop pair that has none (new or moved
- * stops, or a trip without a vehicle), so the UI never waits for the server to derive them.
+ * stops, or a trip without a vehicle), so the UI never waits for the server to derive them. On a `city` trip a pair
+ * the server treats as a transfer (see `isTransfer`) is a `not_applicable` placeholder at once, so offline or before
+ * the server answers it shows the Transfer row, the same state the server's answer then has.
  */
-export function withPlaceholderLegs(days: Day[], legs: Leg[], routable: boolean): Leg[] {
+export function withPlaceholderLegs(days: Day[], legs: Leg[], routable: boolean, city = false): Leg[] {
   const known = new Set(legs.map((l) => `${l.from_stop_id}>${l.to_stop_id}`));
-  const stops = days.flatMap((d) => d.stops);
+  const stops = days.flatMap((d) => d.stops.map((s) => ({ ...s, stayId: d.stay_id })));
   const missing: Leg[] = [];
   for (let i = 1; i < stops.length; i++) {
     if (known.has(`${stops[i - 1].id}>${stops[i].id}`)) continue;
     missing.push({
       from_stop_id: stops[i - 1].id,
       to_stop_id: stops[i].id,
-      status: routable ? "uncomputed" : "not_applicable",
+      status: routable && !isTransfer(city, stops[i - 1].place, stops[i].place, stops[i - 1].stayId, stops[i].stayId) ? "uncomputed" : "not_applicable",
       mode: null,
       distance_m: null,
       duration_s: null,

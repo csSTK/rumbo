@@ -60,6 +60,11 @@ async function mapReady() {
   await waitFor(() => expect(MockMap.instances.length).toBe(1))
 }
 
+/** The style of the (still tile-loading) map is ready: MapLibre fires 'style.load' while isStyleLoaded() stays false. */
+async function styleLoad() {
+  await act(async () => mapOf().emit('style.load'))
+}
+
 function mapOf() {
   return MockMap.instances[0] as MockMap & Record<string, any>
 }
@@ -73,11 +78,14 @@ beforeEach(() => {
 
 afterEach(() => {
   document.documentElement.removeAttribute('style')
+  document.documentElement.removeAttribute('data-theme')
 })
 
 describe('VisitedMap', () => {
   it('fills exactly the given countries with the accent token', async () => {
     render(<VisitedMap countryCodes={['PT', 'ES']} places={[]} />)
+    await mapReady()
+    await styleLoad()
     await waitFor(() => expect(mapOf().sources[COUNTRY_SOURCE]).toBeDefined())
     const layer = mapOf().layers.find((l: { id: string }) => l.id === COUNTRY_LAYER)!
     expect(layer.filter).toEqual(['in', ['get', 'code'], ['literal', ['PT', 'ES']]])
@@ -87,6 +95,8 @@ describe('VisitedMap', () => {
 
   it('updates the filter when the codes change', async () => {
     const { rerender } = render(<VisitedMap countryCodes={['PT']} places={[]} />)
+    await mapReady()
+    await styleLoad()
     await waitFor(() => expect(mapOf().sources[COUNTRY_SOURCE]).toBeDefined())
     rerender(<VisitedMap countryCodes={['PT', 'FR']} places={[]} />)
     expect(mapOf().setFilter).toHaveBeenLastCalledWith(COUNTRY_LAYER, ['in', ['get', 'code'], ['literal', ['PT', 'FR']]])
@@ -106,6 +116,7 @@ describe('VisitedMap', () => {
     loadCountryShapes.mockReturnValue(new Promise((r) => (resolve = r)))
     render(<VisitedMap countryCodes={['PT']} places={[lisbon]} />)
     await mapReady()
+    await styleLoad()
     expect(mapOf().sources[PLACE_SOURCE]).toBeDefined()
     await act(async () => resolve(shapes))
     const ids = mapOf().layers.map((l: { id: string }) => l.id)
@@ -123,6 +134,7 @@ describe('VisitedMap', () => {
   it('clusters the places and updates them when they change', async () => {
     const { rerender } = render(<VisitedMap countryCodes={[]} places={[lisbon, faro]} />)
     await mapReady()
+    await styleLoad()
     expect(mapOf().sourceSpecs[PLACE_SOURCE]).toMatchObject({ cluster: true })
     expect(mapOf().sources[PLACE_SOURCE].data.features).toHaveLength(2)
     rerender(<VisitedMap countryCodes={[]} places={[faro]} />)
@@ -141,6 +153,7 @@ describe('VisitedMap', () => {
   it('zooms into a clicked cluster', async () => {
     render(<VisitedMap countryCodes={[]} places={[lisbon, faro]} />)
     await mapReady()
+    await styleLoad()
     const [handler] = mapOf().layerHandlers[`click:${CLUSTER_LAYER}`]
     await act(async () => {
       await handler({ features: [{ properties: { cluster_id: 3 }, geometry: { type: 'Point', coordinates: [-8, 38] } }] })
@@ -153,9 +166,39 @@ describe('VisitedMap', () => {
     loadCountryShapes.mockRejectedValue(new Error('offline'))
     render(<VisitedMap countryCodes={['PT']} places={[lisbon]} />)
     await mapReady()
+    await styleLoad()
     await waitFor(() => expect(loadCountryShapes).toHaveBeenCalled())
     await act(async () => {})
     expect(mapOf().sources[COUNTRY_SOURCE]).toBeUndefined()
     expect(mapOf().sources[PLACE_SOURCE].data.features).toHaveLength(1)
+  })
+
+  it('adds nothing before style.load, then the countries and places although isStyleLoaded stays false', async () => {
+    render(<VisitedMap countryCodes={['PT']} places={[lisbon]} />)
+    await mapReady()
+    await act(async () => {})
+    expect(mapOf().isStyleLoaded()).toBe(false)
+    expect(mapOf().addSource).not.toHaveBeenCalled()
+    await styleLoad()
+    expect(mapOf().isStyleLoaded()).toBe(false)
+    expect(mapOf().sources[COUNTRY_SOURCE]).toBeDefined()
+    expect(mapOf().sources[PLACE_SOURCE].data.features).toHaveLength(1)
+  })
+
+  it('rebuilds the style on a theme change and draws the current places at its style.load', async () => {
+    const { rerender } = render(<VisitedMap countryCodes={['PT']} places={[lisbon]} />)
+    await mapReady()
+    await styleLoad()
+    await act(async () => {
+      document.documentElement.dataset.theme = 'dark'
+    })
+    expect(mapOf().setStyle.mock.calls.at(-1)![1]).toEqual({ diff: false })
+    mapOf().resetStyle()
+    const adds = mapOf().addSource.mock.calls.length
+    rerender(<VisitedMap countryCodes={['PT']} places={[lisbon, faro]} />)
+    expect(mapOf().addSource.mock.calls.length).toBe(adds)
+    await styleLoad()
+    expect(mapOf().sources[COUNTRY_SOURCE]).toBeDefined()
+    expect(mapOf().sources[PLACE_SOURCE].data.features).toHaveLength(2)
   })
 })

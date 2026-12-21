@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { countPixels } from './fixtures/pixels'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -143,4 +144,21 @@ test.describe('desktop', () => {
     await page.getByRole('button', { name: 'Collapse panel' }).click()
     await expect(page.getByRole('region', { name: 'Day details' })).toHaveCount(0)
   })
+})
+
+test('the route line is painted while the map tiles never load', async ({ page, api }) => {
+  backend(api)
+  // A TileJSON that never answers keeps isStyleLoaded() false for good, as on a slow network.
+  await page.context().route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().endsWith('/planet') ? new Promise<void>(() => {}) : route.fulfill({ status: 200, body: '' }),
+  )
+  await page.clock.setFixedTime('2027-06-01T08:00:00Z')
+  await page.goto(`/trips/${TRIP_ID}`)
+  await expect(page.getByRole('region', { name: 'Day plan' }).getByRole('group', { name: 'Stay Lisbon' })).toBeVisible()
+  // Route lines are map layers in the accent colour; markers are DOM and hidden from the read.
+  await expect
+    .poll(() => countPixels(page, page.locator('.trip-map'), 'var(--color-accent)', { only: '.trip-map', hide: '.trip-map__marker' }), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(50)
 })

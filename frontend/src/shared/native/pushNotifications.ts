@@ -100,8 +100,10 @@ export async function enableNativePush(platform: NativePlatform): Promise<'enabl
  * resumeNativePush registers again while their switch is on.
  */
 async function clearLocal(): Promise<void> {
-  const [push, prefs] = await Promise.all([plugin(), preferences()])
+  // Preferences first and alone: a push plugin whose import fails or hangs must not keep the flag on.
+  const prefs = await preferences()
   await Promise.allSettled([prefs.remove({ key: ENABLED_KEY }), prefs.remove({ key: TOKEN_KEY })])
+  const push = await plugin()
   await push.unregister().catch(() => undefined)
 }
 

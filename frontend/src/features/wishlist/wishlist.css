@@ -243,6 +243,10 @@
 }
 
 /* The small glass card of a tapped map pin, floating above the day sheet. */
+.wishlist-pin:focus {
+  outline: none; /* focus lands here programmatically; the controls inside show their own ring */
+}
+
 .wishlist-pin {
   position: fixed;
   z-index: var(--z-toast);

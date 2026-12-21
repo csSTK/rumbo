@@ -161,6 +161,7 @@ export function TripPage({
   const [pollMarkers, setPollMarkers] = useState<MapMarker[]>([]);
   const [chargerMarkers, setChargerMarkers] = useState<MapMarker[]>([]);
   const wishlist = useWishlist(tripId);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const [wishId, setWishId] = useState<string | null>(null);
   // Warnings are computed by the server; offline the query answers with the last stored result.
   const issuesResult = useQuery(feasibilityQuery(tripId));
@@ -169,7 +170,7 @@ export function TripPage({
   const legs = useMemo(
     () =>
       dayList && syncedLegs
-        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null || data?.travel_style === "city_trip")
+        ? withPlaceholderLegs(dayList, syncedLegs, data?.vehicle_profile != null || data?.travel_style === "city_trip", data?.travel_style === "city_trip")
         : NO_LEGS,
     [dayList, syncedLegs, data?.vehicle_profile, data?.travel_style],
   );
@@ -297,7 +298,7 @@ export function TripPage({
             </Link>
             {data && (
               <>
-                <h1 className="trip-page__title trip-page__title--compact">{data.title}</h1>
+                <h1 ref={titleRef} tabIndex={-1} className="trip-page__title trip-page__title--compact">{data.title}</h1>
                 <TripOverflowMenu
                   tripId={tripId}
                   selectedDayId={selectedId}
@@ -327,7 +328,7 @@ export function TripPage({
         {desktop && data && (
           <>
             <div className="trip-page__titlebar">
-              <h1 className="trip-page__title">{data.title}</h1>
+              <h1 ref={titleRef} tabIndex={-1} className="trip-page__title">{data.title}</h1>
               <button
                 type="button"
                 className="trip-page__expand"
@@ -457,6 +458,7 @@ export function TripPage({
           startDate={data.start_date}
           canEdit={canEditTrip(data)}
           onClose={() => setWishId(null)}
+          onItemGone={() => titleRef.current?.focus({ preventScroll: true })}
         />
       )}
       {dayList && data && !chatOpen && !plannerOpen && !importOpen && (

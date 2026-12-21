@@ -129,6 +129,7 @@ test('adding an idea writes it to the day as a sleep stop', async ({ page, api }
   const ideas = await openIdeas(page)
   await ideas.getByRole('button', { name: 'Add Hostel Lisbon Central as stop', exact: true }).click()
 
+  await expect(ideas.getByRole('status').filter({ hasText: 'Added Hostel Lisbon Central to Day 1.' })).toBeVisible()
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sleep'])
   // The stop shows in the day's timeline (the ideas list keeps its own row for the place).
   const timeline = page.getByRole('region', { name: 'Day plan' }).getByRole('list', { name: 'Timeline of Day 1' })

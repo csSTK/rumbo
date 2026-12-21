@@ -18,6 +18,7 @@ export function WishlistPinLayer({
   startDate,
   canEdit,
   onClose,
+  onItemGone,
 }: {
   itemId: string | null
   items: WishlistItem[]
@@ -26,6 +27,8 @@ export function WishlistPinLayer({
   startDate: string | null
   canEdit: boolean
   onClose: () => void
+  /** The card and its pin are gone (removed or added to a day): the owner puts focus somewhere stable. */
+  onItemGone?: () => void
 }) {
   const { t } = useTranslation('wishlist')
   const [planning, setPlanning] = useState(false)
@@ -54,6 +57,7 @@ export function WishlistPinLayer({
           onAdded={() => {
             setPlanning(false)
             onClose()
+            onItemGone?.()
           }}
         />
       )}
@@ -67,6 +71,7 @@ export function WishlistPinLayer({
             void writeDeleteItem(db, item.id)
             setRemoving(false)
             onClose()
+            onItemGone?.()
           }}
         />
       )}

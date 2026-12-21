@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
@@ -48,6 +48,17 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
   // Checked up front from the local store, with the same rule the writer refuses by.
   const spansPrevious = useLive(async () => lodgingSpansPreviousDay(await db.days.where("trip_id").equals(tripId).toArray(), dayId), [tripId, dayId]);
   const blocked = !data || data.nights.some((n) => n.candidates.length === 0) || !!spansPrevious;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // A failed fetch that a repeat can fix: a rate limit, a provider error or a dropped connection. Not a 422, which a retry cannot change.
+  const failure = suggestions.isError && !data && !suggestions.isFetching ? suggestions.error : null;
+  const retryable = online && failure !== null && (!(failure instanceof ApiError) || failure.status === 429 || failure.status === 502);
+
+  function retry() {
+    if (suggestions.isFetching) return;
+    // The button and the error text leave the DOM with this press; move focus to the sheet title first so it stays in the sheet.
+    titleRef.current?.focus();
+    void suggestions.refetch();
+  }
 
   async function apply() {
     if (!data || busy) return;
@@ -67,20 +78,22 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
 
   return (
     <Sheet label={t("splitDrive.title")} onClose={onClose}>
-      <h2 className="sheet__title">{t("splitDrive.title")}</h2>
+      <h2 ref={titleRef} tabIndex={-1} className="sheet__title">
+        {t("splitDrive.title")}
+      </h2>
       {!data && !online && (
         <p className="sheet__text" role="status">
           {t("splitDrive.needsConnection")}
         </p>
       )}
-      {!data && online && suggestions.isPending && (
+      {!data && online && (suggestions.isPending || suggestions.isFetching) && (
         <p className="sheet__text" role="status">
           {t("splitDrive.loading")}
         </p>
       )}
-      {suggestions.isError && !data && (
+      {failure !== null && (
         <p className="sheet__text" role="alert">
-          {errorText(suggestions.error, t)}
+          {errorText(failure, t)}
         </p>
       )}
       {data && (
@@ -136,6 +149,11 @@ export function SplitDriveSheet({ tripId, dayId, onClose }: Props) {
         <button type="button" className="sheet__button sheet__button--quiet" onClick={onClose}>
           {t("splitDrive.cancel")}
         </button>
+        {retryable && (
+          <button type="button" className="sheet__button" onClick={retry}>
+            {t("splitDrive.retry")}
+          </button>
+        )}
         {data && (
           <button type="button" className="sheet__button" disabled={blocked || busy} onClick={() => void apply()}>
             {t("splitDrive.apply")}

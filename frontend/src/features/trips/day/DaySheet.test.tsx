@@ -10,6 +10,7 @@ import { useDays } from "../hooks";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { DaySheet } from "./DaySheet";
+import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -101,11 +102,12 @@ async function setup(
     legs?: Record<string, unknown>[];
     startDate?: string | null;
     origin?: boolean;
+    vehicle?: string | null;
     openStopRequest?: { stopId: string; nonce: number } | null;
   } = {},
 ) {
   const role = opts.role ?? "owner";
-  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null, ...(opts.origin ? { origin_place_id: "p-home" } : {}) }, role, structuredClone(days), opts.legs ?? []);
+  await seedItinerary({ ...trip, ...(opts.startDate !== undefined ? { start_date: opts.startDate } : {}), destination_place_id: destination ? "p-dest" : null, ...(opts.origin ? { origin_place_id: "p-home" } : {}), ...(opts.vehicle !== undefined ? { vehicle_profile: opts.vehicle } : {}) }, role, structuredClone(days), opts.legs ?? []);
   if (opts.origin) {
     await db.places.put({ id: "p-home", version: 1, deleted_at: null, name: "Hamburg", longitude: 10, latitude: 53.55, country_code: "DE", timezone: "Europe/Berlin" });
   }
@@ -719,6 +721,23 @@ describe("DaySheet driving leg rows", () => {
     expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
   });
 
+  const uncomputed = (from: string, to: string) => ({
+    from_stop_id: from, to_stop_id: to, status: "uncomputed", mode: null,
+    distance_m: null, duration_s: null, geometry: null, toll_countries: [], has_ferry: true,
+  });
+
+  it("hides the row of an uncomputed leg on a road trip without a vehicle", async () => {
+    await setup(three(), null, "road_trip", null, { vehicle: null, legs: [uncomputed("a", "b"), uncomputed("b", "c")] });
+    await screen.findByText("Alfama");
+    expect(screen.queryByTestId("drive-leg")).not.toBeInTheDocument();
+    expect(screen.queryByText("Drive time unknown")).not.toBeInTheDocument();
+  });
+
+  it("keeps the 'Drive time unknown' row of an uncomputed leg on a road trip with a vehicle", async () => {
+    await setup(three(), null, "road_trip", null, { vehicle: "driving-car", legs: [uncomputed("a", "b"), uncomputed("b", "c")] });
+    expect(await screen.findAllByText("Drive time unknown")).toHaveLength(2);
+  });
+
   it("shows the driving row to a viewer too", async () => {
     await setup(three(), null, "road_trip", null, { role: "viewer", legs: [drive("a", "b"), drive("b", "c")] });
     expect(await screen.findAllByTestId("drive-leg")).toHaveLength(2);
@@ -734,19 +753,26 @@ describe("DaySheet origin leg badges", () => {
     ...extra,
   });
   const two = () => [day("d1", 0, [stop("a", "Alfama", -9.13, 38.71, 0), stop("b", "Belem", -9.2, 38.69, 1)])];
-  const badges = async (name: string) => within(await screen.findByRole("group", { name })).queryAllByTestId("leg-badge").map((b) => b.textContent);
+  const readBadges = async (name: string) => within(await screen.findByRole("group", { name })).queryAllByTestId("leg-badge").map((b) => b.textContent);
+  // The Start/Back rows render before the legs come out of the local store (a live query), so a row
+  // that should show badges is awaited until it does; reading once could see the row without them.
+  const badges = async (name: string, expected?: string[]) => {
+    if (!expected?.length) return readBadges(name);
+    await vi.waitFor(async () => expect(await readBadges(name)).toEqual(expected), { timeout: LOCAL_WRITE_TIMEOUT });
+    return expected;
+  };
 
   it("shows unpaved km and Ferry on the Start row for an origin leg out", async () => {
     await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("start", { unpaved_m: 2400, has_ferry: true })] });
-    expect(await badges("Start: Hamburg")).toEqual(["2.4 km unpaved", "Ferry"]);
+    expect(await badges("Start: Hamburg", ["2.4 km unpaved", "Ferry"])).toEqual(["2.4 km unpaved", "Ferry"]);
     expect(await badges("Back to Hamburg")).toEqual([]);
-  });
+  }, LOCAL_WRITE_TIMEOUT * 4);
 
   it("shows unpaved km and Ferry on the Back row for an origin leg home", async () => {
     await setup(two(), null, "road_trip", null, { origin: true, legs: [originLeg("end", { unpaved_m: 1500, has_ferry: true })] });
-    expect(await badges("Back to Hamburg")).toEqual(["1.5 km unpaved", "Ferry"]);
+    expect(await badges("Back to Hamburg", ["1.5 km unpaved", "Ferry"])).toEqual(["1.5 km unpaved", "Ferry"]);
     expect(await badges("Start: Hamburg")).toEqual([]);
-  });
+  }, LOCAL_WRITE_TIMEOUT * 4);
 
   it("shows nothing for null, short or ferry-free origin legs", async () => {
     await setup(two(), null, "road_trip", null, {

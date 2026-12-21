@@ -19,7 +19,6 @@
     "title": "Nothing planned for today",
     "text": "Add stops to this day in the trip overview."
   },
-  "day": "Day {{n}}",
   "stay": "{{place}} · Night {{n}} of {{total}}",
   "travelDay": "Travel day",
   "nextLeg": "Next leg",

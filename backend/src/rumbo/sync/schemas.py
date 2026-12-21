@@ -3,11 +3,19 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+)
 
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import BookingOut
 from rumbo.budget.schemas import ShareOut
+from rumbo.wishlist.schemas import clean_name
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
 TableName = Literal[
@@ -318,13 +326,22 @@ class PlaceCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    # Cleaned before the length check (invisible characters do not count).
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+        BeforeValidator(clean_name),
+    ]
     longitude: Annotated[float, Field(ge=-180, le=180)]
     latitude: Annotated[float, Field(ge=-90, le=90)]
-    address: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    address: (
+        Annotated[str, StringConstraints(max_length=2000), BeforeValidator(clean_name)] | None
+    ) = None
     country_code: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
     timezone: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-    category: Annotated[str, StringConstraints(max_length=50)] | None = None
+    category: (
+        Annotated[str, StringConstraints(max_length=50), BeforeValidator(clean_name)] | None
+    ) = None
     opening_hours: Annotated[str, StringConstraints(max_length=5000)] | None = None
     price_hint_minor: Annotated[int, Field(ge=0, le=2_000_000_000)] | None = None
     price_hint_currency: CurrencyCode | None = None

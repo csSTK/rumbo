@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMapChannel, type MapPreview } from '../assistant/mapChannel'
 import './workerUrl'
+import { trackStyleReady } from './styleReady'
 import { buildMapStyle, PREVIEW_LAYER_IDS, PREVIEW_SOURCE, previewLayers, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
 import { lngLatBounds } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
@@ -180,9 +181,10 @@ export default function TripMap({
       attributionControl: { compact: true },
     })
     mapRef.current = map
+    const styleState = trackStyleReady(map)
 
     drawRoutes.current = () => {
-      if (!map.isStyleLoaded()) return
+      if (!styleState.ready()) return
       const data = routeData(routesRef.current)
       const lines = transportData(transportRef.current)
       const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined
@@ -198,7 +200,7 @@ export default function TripMap({
       transportLayers(colors).forEach((layer) => map.addLayer(layer))
     }
     drawPreview.current = () => {
-      if (!map.isStyleLoaded()) return
+      if (!styleState.ready()) return
       const preview = previewRef.current
       if (!preview) {
         PREVIEW_LAYER_IDS.forEach((id) => map.getLayer(id) && map.removeLayer(id))
@@ -220,7 +222,7 @@ export default function TripMap({
       drawPreview.current()
     })
 
-    const restyle = () => map.setStyle(buildMapStyle(readMapColors()))
+    const restyle = () => styleState.restyle(buildMapStyle(readMapColors()))
     const observer = new MutationObserver(restyle)
     observer.observe(document.documentElement, {
       attributes: true,
@@ -321,9 +323,17 @@ export default function TripMap({
     const faded = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
       removed.includes(m.getAttribute('data-marker-id') ?? ''),
     )
-    faded.forEach((m) => m.setAttribute('data-preview-removed', ''))
-    return () => faded.forEach((m) => m.removeAttribute('data-preview-removed'))
-  }, [removed, markers])
+    const plain = faded.map((m) => m.getAttribute('aria-label') ?? '')
+    faded.forEach((m, i) => {
+      m.setAttribute('data-preview-removed', '')
+      m.setAttribute('aria-label', t('preview.removed', { name: plain[i] }))
+    })
+    return () =>
+      faded.forEach((m, i) => {
+        m.removeAttribute('data-preview-removed')
+        m.setAttribute('aria-label', plain[i])
+      })
+  }, [removed, markers, t])
 
   // A stop a proposal would move is highlighted until the preview is cleared.
   const movedIds = channel.preview?.movedIds
@@ -333,9 +343,17 @@ export default function TripMap({
     const hit = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
       movedIds.includes(m.getAttribute('data-marker-id') ?? ''),
     )
-    hit.forEach((m) => m.setAttribute('data-preview-moved', ''))
-    return () => hit.forEach((m) => m.removeAttribute('data-preview-moved'))
-  }, [movedIds, markers])
+    const plain = hit.map((m) => m.getAttribute('aria-label') ?? '')
+    hit.forEach((m, i) => {
+      m.setAttribute('data-preview-moved', '')
+      m.setAttribute('aria-label', t('preview.moved', { name: plain[i] }))
+    })
+    return () =>
+      hit.forEach((m, i) => {
+        m.removeAttribute('data-preview-moved')
+        m.setAttribute('aria-label', plain[i])
+      })
+  }, [movedIds, markers, t])
 
   // Fit only to itinerary stops (not POI search results), and only when the
   // set of stops changes, so adding search results never moves the view.

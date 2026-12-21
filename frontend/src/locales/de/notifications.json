@@ -40,6 +40,7 @@
     "denied": "Benachrichtigungen sind in deinen Browser-Einstellungen blockiert. Erlaube sie dort für Rumbo und schalte das dann hier ein.",
     "deniedNative": "Benachrichtigungen sind für Rumbo blockiert. Öffne die Systemeinstellungen deines Handys, erlaube dort Benachrichtigungen für Rumbo und schalte das dann hier ein.",
     "notConfiguredNative": "Dieser Server ist nicht dafür eingerichtet, Push-Benachrichtigungen an dieses Handy zu senden. Die Liste in der App funktioniert weiterhin.",
+    "ended": "Benachrichtigungen auf diesem Gerät enden, wenn du dich abmeldest oder deine Anmeldung abläuft. Schalte den Schalter wieder ein, um sie weiter zu erhalten.",
     "offline": "Du bist offline. Zum Ein- und Ausschalten brauchst du eine Verbindung.",
     "enableError": "Benachrichtigungen konnten nicht aktiviert werden. Versuche es erneut.",
     "disableError": "Benachrichtigungen konnten nicht deaktiviert werden. Versuche es erneut.",

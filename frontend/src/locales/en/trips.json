@@ -97,6 +97,7 @@
     "dailyBudget": "Daily budget",
     "currency": "Currency",
     "vehicleChange": "Changing the vehicle or its size recalculates the routes of this trip.",
+    "styleChange": "Switching to or from a city trip recalculates the routes of this trip.",
     "dimensions": "Camper size",
     "dimensionsHint": "Optional. Routes avoid roads too low, narrow or weak for your camper.",
     "heightLabel": "Height (m)",

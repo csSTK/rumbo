@@ -72,6 +72,7 @@
     "confirm_other": "Ajouter {{count}} lieux",
     "cancel": "Annuler",
     "adding": "Ajout en cours…",
+    "slow": "Cela prend plus de temps que d’habitude. Tes lieux seront peut-être ajoutés quand même : vérifie la liste avant de réessayer.",
     "noRows": "Plus rien à ajouter.",
     "errors": {
       "wishlist_import_unsupported_format": "Ce type de fichier n’est pas pris en charge. Utilise le fichier CSV ou KML de Google Takeout.",

@@ -49,7 +49,8 @@ function toBbox(value: unknown): Bbox | undefined {
   return minLon < maxLon && minLat < maxLat ? [minLon, minLat, maxLon, maxLat] : undefined;
 }
 
-function toPlaceBrief(p: SyncedRow): PlaceBrief {
+/** A place row as the UI's PlaceBrief (shared with the wishlist join). */
+export function toPlaceBrief(p: SyncedRow): PlaceBrief {
   const bbox = toBbox(p.bbox);
   return {
     ...(bbox ? { bbox } : {}),
@@ -1060,7 +1061,7 @@ export async function reconcileStayAfterTheirs(db: RumboDb, stayId: string): Pro
   // (the renumbered data stays). Only the user's own later edit may release it.
   for (const [key, after] of held) {
     const e = await db.outbox.get(key);
-    if (e) await db.outbox.put({ ...e, quarantined: true, after });
+    if (e) await db.outbox.put({ ...e, quarantined: true, heldByRefusal: true, after });
   }
 }
 

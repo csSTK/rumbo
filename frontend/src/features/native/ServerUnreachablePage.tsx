@@ -31,7 +31,10 @@ export function ServerUnreachablePage({ host }: { host: string | null }) {
         <h1 className="server-setup__title">{t('unreachable.title')}</h1>
         <p className="server-setup__text">{host ? t('unreachable.text', { host }) : t('unreachable.textNoHost')}</p>
         <p className="server-setup__hint">{t('unreachable.hint')}</p>
-        <button type="button" className="server-setup__button" disabled={busy} onClick={() => void retry()}>
+        <p role="status" className="server-setup__status">
+          {busy ? t('unreachable.retrying') : ''}
+        </p>
+        <button type="button" className="server-setup__button" aria-disabled={busy} onClick={() => void retry()}>
           {busy ? t('unreachable.retrying') : t('unreachable.retry')}
         </button>
         <button type="button" className="server-setup__button server-setup__button--quiet" onClick={() => setChanging(true)}>

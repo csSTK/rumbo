@@ -323,3 +323,22 @@ async def test_get_trip_and_get_day_expose_lodgings(chat, llm) -> None:  # type:
     results = _tool_results(llm)[-2:]
     assert lid in results[0] and "Hotel Sintra" in results[0]
     assert lid in results[1]
+
+
+async def test_search_accommodation_country_is_normalised_or_left_out(chat, llm, fakes) -> None:  # type: ignore[no-untyped-def]
+    import dataclasses
+
+    a, tid, d1, d2, sid, _ = chat
+    fakes.photon.results = [
+        dataclasses.replace(fakes.photon.results[0], country_code="ZZ"),  # Sintra: PT by point
+        dataclasses.replace(
+            fakes.photon.results[1], country_code="", longitude=-30.0, latitude=-30.0
+        ),
+    ]
+    await _search(a, llm, sid)
+    raw = _tool_results(llm)[-1]
+    data = json.loads(raw.removeprefix("<tool_data>").removesuffix("</tool_data>"))
+    by_name = {p["name"]: p for p in data["places"]}
+    assert by_name["Hotel Sintra"]["country"] == "PT"
+    assert "country" not in by_name["Hostel Sintra"]
+    assert "ZZ" not in raw

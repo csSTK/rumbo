@@ -36,13 +36,14 @@ describe('TripMap assistant channel', () => {
   it('adds preview layers, ghost markers and a fading marker, and removes them on null', () => {
     render(<TripMap markers={[lisbon, porto]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     act(() => setPreview(preview))
     expect(map.sources.preview.data.features.length).toBe(1)
     expect(map.layers.map((l) => l.id)).toContain('preview-route')
-    expect(screen.getByRole('img', { name: 'Porto' })).toHaveAttribute('data-preview-moved')
-    expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-moved')
+    expect(screen.getByRole('img', { name: 'Porto (would move)' })).toHaveAttribute('data-preview-moved')
+    expect(screen.getByRole('img', { name: 'Lisbon (would be removed)' })).not.toHaveAttribute('data-preview-moved')
     expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
-    expect(screen.getByRole('img', { name: 'Lisbon' })).toHaveAttribute('data-preview-removed')
+    expect(screen.getByRole('img', { name: 'Lisbon (would be removed)' })).toHaveAttribute('data-preview-removed')
 
     act(() => setPreview(null))
     expect(map.sources.preview).toBeUndefined()
@@ -50,11 +51,28 @@ describe('TripMap assistant channel', () => {
     expect(screen.queryByRole('img', { name: /Faro/ })).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-removed')
     expect(screen.getByRole('img', { name: 'Porto' })).not.toHaveAttribute('data-preview-moved')
+    expect(screen.queryByRole('img', { name: /would/ })).not.toBeInTheDocument()
+  })
+
+  it('labels removed and moved stops whether the markers or the preview change first', () => {
+    const { rerender } = render(<TripMap markers={[]} />)
+    act(() => setPreview(preview))
+    rerender(<TripMap markers={[lisbon, porto]} />)
+    expect(screen.getByRole('img', { name: 'Lisbon (would be removed)' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Porto (would move)' })).toBeInTheDocument()
+    // markers rebuilt while the preview stays
+    rerender(<TripMap markers={[{ ...lisbon }, { ...porto }]} />)
+    expect(screen.getByRole('img', { name: 'Lisbon (would be removed)' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Porto (would move)' })).toBeInTheDocument()
+    act(() => setPreview(null))
+    expect(screen.getByRole('img', { name: 'Lisbon' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Porto' })).toBeInTheDocument()
   })
 
   it('redraws the preview layers after a restyle', () => {
     render(<TripMap markers={[lisbon]} />)
     const map = MockMap.instances[0]
+    map.emit('style.load')
     act(() => setPreview(preview))
     map.resetStyle()
     map.emit('style.load')
@@ -98,6 +116,7 @@ describe('TripMap assistant channel', () => {
     expect(getSnapshot().preview).toBe(preview)
     render(<TripMap markers={[lisbon]} />)
     const map = MockMap.instances[1]
+    map.emit('style.load')
     expect(screen.getByRole('img', { name: 'Cafe Sol' })).toHaveAttribute('data-place')
     expect(screen.getByRole('img', { name: /Faro/ })).toHaveAttribute('data-preview-added')
     expect(map.layers.map((l) => l.id)).toContain('preview-route')

@@ -159,12 +159,18 @@ Pure code in `planner/feasibility.py`, deterministic and unit-tested. Runs after
 | `drive_time_exceeded` | sum of drive legs per day > `max_drive_minutes_per_day` | RouteLeg |
 | `day_overfull` | stops + legs don't fit between 08:00 and 22:00 | Stop durations + RouteLeg |
 | `closed` | place closed on that date/time | `Place.opening_hours` |
+| `closes_during_visit` | timed stop open on arrival whose visit (arrival + duration, else planned departure) runs past the closing time of the open interval (warning) | `Place.opening_hours`, stop times |
+| `closed_all_day` | untimed stop on a dated day when its hours are closed all day, PH rules on the stored holidays (warning) | `Place.opening_hours` + stored holidays |
 | `no_overnight` | day has no sleep stop | Day / Stop |
 | `ev_range` | leg longer than `ev_range_km` without a charging stop | RouteLeg + Trip |
 | `budget` | planned costs for a day exceed `daily_budget` | price hints (same currency only) + Bookings + Expenses, converted via `budget/fx` into `daily_budget_currency`. A priced booking counts once, on its start day (own time zone); an expense on its `day_id`, else `spent_on`; a booking with a linked expense is skipped (no double count); a cost without a usable rate is skipped |
 | `unresolved_place` | stop could not be matched to a real place | resolve step |
 | `weather` | forecast for the day at its overnight (else last) stop: rain >= 20 mm, or >= 80 % chance with >= 10 mm, gusts >= 75 km/h, max temp >= 38 C | Open-Meteo (`integrations/weather`) |
 | `driving_after_dark` | a drive leg arrives at least 1 min after sunset at its end stop (arrival = end stop `planned_arrival`, else from stop `planned_departure` + leg duration, compared as instants across zones; none for city trips, walking legs, the origin back leg, polar day; polar night always warns) | Stop times + RouteLeg + `Place` position/zone + `planner/sun.py` |
+
+Repair hints: `closes_during_visit` and `closed_all_day` are warnings, not blocking errors, but they are in `draft.REPAIR_CODES`, so a draft's one repair round runs for them. Drafts and Fix this day add the short opening-hours instruction (`prompts.opening_hours_hint`) to their turn when one of the codes is present, and reflow does the same in its first turn. The issue message names the stop and the closing time. `closed` is only a flag and not a repair code.
+
+`opens_later` is no feasibility code and never a server issue. It is a device-only info note, 'Opens at 10:00' under the day's warnings in the day view (`frontend/src/features/trips/hours/opensLater.ts`, `OpensLaterHint.tsx`), computed on the device from the stored hours. It is never sent to the server or AI, never a warning, and never part of the issues, the repair round or Fix this day.
 
 `weather` is a pure check over forecasts passed in (thresholds are named constants in `feasibility.py`). `planner/service.py` fetches Open-Meteo forecasts only for trip days within today..today+14 (UTC date, one day short of the provider's 16 so western time zones stay inside), one request per distinct location, at most 5 locations per trip, each retried once at most; a provider error (not a timeout or rate limit) is retried once without the last day, then skips the check silently (logged without details). Only `GET /feasibility`, `POST /feasibility/explain` and `GET /api/trips/{id}/weather` (daily summaries) include weather; the draft pipeline, reflow, the schedule endpoint and the assistant's `run_feasibility` tool run without forecasts, so they never report weather.
 

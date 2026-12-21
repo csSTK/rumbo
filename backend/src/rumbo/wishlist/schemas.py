@@ -4,13 +4,22 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from rumbo.common.text import clean_text
 from rumbo.trips.itinerary_schemas import PlaceBrief
 
 
-def _blank_to_none(value: object) -> object:
-    """Trim text; an empty string means 'no value'."""
+def clean_name(value: object) -> object:
+    """Names sit on one line; invisible and bidi characters go before the length check, and a
+    name that is empty afterwards counts as no name."""
     if isinstance(value, str):
-        return value.strip() or None
+        return clean_text(value) or None
+    return value
+
+
+def clean_note(value: object) -> object:
+    """Notes keep their line breaks; same cleaning order as `clean_name`."""
+    if isinstance(value, str):
+        return clean_text(value, keep_newlines=True) or None
     return value
 
 
@@ -18,8 +27,8 @@ Note = Annotated[str, Field(max_length=2000)]
 Category = Annotated[str, Field(max_length=50)]
 Position = Annotated[int, Field(ge=0, le=100_000)]
 # Trim first, then check the length: trailing whitespace must not count.
-TrimmedNote = Annotated[Note | None, BeforeValidator(_blank_to_none)]
-TrimmedCategory = Annotated[Category | None, BeforeValidator(_blank_to_none)]
+TrimmedNote = Annotated[Note | None, BeforeValidator(clean_note)]
+TrimmedCategory = Annotated[Category | None, BeforeValidator(clean_name)]
 
 
 class WishlistItemCreate(BaseModel):
@@ -105,7 +114,7 @@ class ImportCommitItem(BaseModel):
 
     place_id: uuid.UUID | None = None
     name: (
-        Annotated[str, Field(min_length=1, max_length=200), BeforeValidator(_blank_to_none)] | None
+        Annotated[str, Field(min_length=1, max_length=200), BeforeValidator(clean_name)] | None
     ) = None
     latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None = None
     longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None = None

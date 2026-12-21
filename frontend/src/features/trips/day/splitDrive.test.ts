@@ -383,3 +383,43 @@ describe('lodging and overnight stop', () => {
     expect((await db.days.get('d1'))!.overnight_stop_id).toBe('a')
   })
 })
+
+describe('records of deleted days', () => {
+  const keys = async () => (await db.meta.toArray()).map((m) => m.key).filter((k) => k.startsWith('splitDrive')).sort()
+  const second = async () => {
+    await db.days.put(dayRow('x1', 5))
+    await writeSplitDrive(db, T, 'x1', { ...suggestion(), nights: [suggestion().nights[0]], last_part_stop_ids: [] })
+  }
+
+  it('a new split removes the records of a deleted day and of a day sync removed', async () => {
+    await writeSplitDrive(db, T, 'd1', suggestion())
+    await db.days.update('d1', { deleted_at: NOW })
+    await second()
+    expect(await keys()).not.toContain('splitDriveHold:d1')
+    expect(await keys()).not.toContain('splitDriveUndo:d1')
+    await db.days.delete('x1')
+    await db.days.put(dayRow('y1', 6))
+    await writeSplitDrive(db, T, 'y1', { ...suggestion(), nights: [suggestion().nights[0]], last_part_stop_ids: [] })
+    expect(await keys()).not.toContain('splitDriveUndo:x1')
+    expect(await keys()).toContain('splitDriveUndo:y1')
+  })
+
+  it('removes the records of days gone with their trip, and keeps an existing unsynced day', async () => {
+    await writeSplitDrive(db, T, 'd1', suggestion())
+    await db.days.bulkDelete(['d1', 'd2', 'd3'])
+    await db.trips.delete(T)
+    await db.trips.put({ id: 'trip-2', version: 1, title: 'Two', start_date: null, end_date: null, deleted_at: null })
+    await db.memberships.put({ trip_id: 'trip-2', role: 'editor' })
+    await db.days.put({ ...dayRow('z1', 0), trip_id: 'trip-2', stay_id: null })
+    await db.places.put({ id: 'sp-z', version: 1, name: 'z', longitude: 0, latitude: 0, country_code: 'ES', deleted_at: null })
+    await db.stops.put(stopRow('z', 'z1', 0))
+    await writeSplitDrive(db, 'trip-2', 'z1', { ...suggestion(), nights: [suggestion().nights[0]], last_part_stop_ids: [], last_part_minutes: 100 })
+    expect(await keys()).toEqual(['splitDriveHold:z1', 'splitDriveUndo:z1'])
+  })
+
+  it('keeps the records of a day that exists, even unsynced', async () => {
+    await writeSplitDrive(db, T, 'd1', suggestion())
+    await second()
+    expect(await keys()).toEqual(expect.arrayContaining(['splitDriveHold:d1', 'splitDriveUndo:d1']))
+  })
+})

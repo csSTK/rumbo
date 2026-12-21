@@ -41,6 +41,7 @@ from rumbo.assistant.tools.base import LodgingSearch
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
+from rumbo.integrations.country import known_country
 from rumbo.integrations.geocoding import Geocoder
 from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import (
@@ -138,9 +139,10 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
         place = await db.get(Place, trip.destination_place_id)
         if place is not None:
             lon, lat = place.location
+            country = known_country(place.country_code, (lon, lat))
+            where = f"{country}; " if country else ""
             lines.append(
-                f"Destination: {untrusted(place.name)} ({place.country_code}; "
-                f"lon {lon:.4f}, lat {lat:.4f})"
+                f"Destination: {untrusted(place.name)} ({where}lon {lon:.4f}, lat {lat:.4f})"
             )
     for n, stay in enumerate(await stays_overview(db, trip.id, days), 1):
         first = "Stays:\n" if n == 1 else ""

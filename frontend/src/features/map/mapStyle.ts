@@ -1,4 +1,5 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl'
+import { TILEJSON_URL } from './tileConstants'
 
 export interface MapColors {
   land: string
@@ -15,9 +16,9 @@ export interface MapColors {
   transport: string
 }
 
+export { TILEJSON_URL }
+
 const SOURCE = 'openfreemap'
-/** TileJSON of the keyless OpenFreeMap vector tiles (also what offline download reads). */
-export const TILEJSON_URL = 'https://tiles.openfreemap.org/planet'
 /** OpenFreeMap glyph PBFs (same host as the tiles; fetched on demand, so labels are absent offline). */
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 const FONT = ['Noto Sans Regular']

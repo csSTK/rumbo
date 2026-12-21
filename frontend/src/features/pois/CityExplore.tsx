@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../shared/api/apiFetch";
 import { AsyncListState } from "../../shared/ui/AsyncListState";
@@ -44,6 +44,8 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   // The text of a failed wishlist save, so the status line shows it as an alert.
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
+  // Result rows by POI id, so a tapped map marker can scroll its row into view.
+  const rows = useRef(new Map<string, HTMLLIElement>());
 
   // The chips update at once; the search waits for a short pause so a burst of toggles sends one request.
   const debouncedCategories = useDebouncedValue(categories, CHIP_DEBOUNCE_MS);
@@ -63,11 +65,20 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
         lngLat: [p.longitude, p.latitude],
         destination: false,
         poi: true,
-        onSelect: () => setHighlightId(p.id),
+        onSelect: () => selectMarker(p.id),
       })),
     );
   }, [pois, onMarkers]);
   useEffect(() => () => onMarkers([]), [onMarkers]);
+
+  function selectMarker(id: string) {
+    setHighlightId(id);
+    // Scrolls only the row, never the page or the focus; reduced motion jumps instead of animating.
+    const row = rows.current.get(id);
+    if (typeof row?.scrollIntoView !== "function") return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }
 
   function toggle(c: CityPoiCategory) {
     setAdded(null);
@@ -132,7 +143,15 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
           if (canEdit && onSaveToWishlist) menu.push({ key: "wishlist", label: t("wishlist:saveToWishlist"), onSelect: () => void save(p) });
           if (canEdit && onAddToVote) menu.push({ key: "vote", label: t("addToVote"), onSelect: () => onAddToVote(p) });
           return (
-            <li key={p.id} className="city-explore__item" aria-current={highlightId === p.id || undefined}>
+            <li
+              key={p.id}
+              ref={(el) => {
+                if (el) rows.current.set(p.id, el);
+                else rows.current.delete(p.id);
+              }}
+              className="city-explore__item"
+              aria-current={highlightId === p.id || undefined}
+            >
               {canEdit ? (
                 <button
                   type="button"

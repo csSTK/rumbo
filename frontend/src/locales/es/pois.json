@@ -83,5 +83,22 @@
     "free": "Gratis",
     "maxStay": "Estancia máx. {{value}}",
     "website": "Sitio web"
+  },
+  "details": {
+    "capacity": "Plazas",
+    "row": "{{name}}: {{value}}",
+    "socket": {
+      "type2": "Tomas Tipo 2",
+      "type2_combo": "Tomas CCS (Tipo 2 Combo)",
+      "chademo": "Tomas CHAdeMO",
+      "type1": "Tomas Tipo 1",
+      "type1_combo": "Tomas CCS (Tipo 1 Combo)",
+      "schuko": "Tomas Schuko",
+      "cee_blue": "Tomas CEE azules",
+      "cee_red_16a": "Tomas CEE rojas de 16 A",
+      "cee_red_32a": "Tomas CEE rojas de 32 A",
+      "tesla_supercharger": "Tomas Tesla Supercharger",
+      "tesla_destination": "Tomas Tesla Destination"
+    }
   }
 }

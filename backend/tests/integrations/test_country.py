@@ -1,6 +1,6 @@
 import pytest
 
-from rumbo.integrations.country import country_for_point, normalize_country
+from rumbo.integrations.country import country_for_point, known_country, normalize_country
 
 
 @pytest.mark.parametrize(
@@ -65,3 +65,32 @@ def test_xk_polygon_data_is_small_and_closed() -> None:
 
     assert _XK_RINGS and all(len(ring) >= 4 for ring in _XK_RINGS)
     assert sum(len(ring) for ring in _XK_RINGS) < 500
+
+
+LISBON = (-9.14, 38.72)
+OPEN_SEA = (-30.0, -30.0)
+
+
+@pytest.mark.parametrize(
+    ("code", "point", "expected"),
+    [
+        ("PT", OPEN_SEA, "PT"),
+        ("pt", OPEN_SEA, "PT"),
+        (" de ", OPEN_SEA, "DE"),
+        ("ZZ", LISBON, "PT"),
+        ("zz", LISBON, "PT"),
+        ("", LISBON, "PT"),
+        (None, LISBON, "PT"),
+        ("XYZ", LISBON, "PT"),
+        ("ZZ", OPEN_SEA, None),
+        ("", OPEN_SEA, None),
+        (None, OPEN_SEA, None),
+        (None, None, None),
+        ("ZZ", None, None),
+        ("fr", None, "FR"),
+    ],
+)
+def test_known_country(
+    code: object, point: tuple[float, float] | None, expected: str | None
+) -> None:
+    assert known_country(code, point) == expected

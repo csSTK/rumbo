@@ -75,7 +75,10 @@ export function ServerSetupPage({ onCancel }: { onCancel?: () => void } = {}) {
             {t(`errors.${error}`)}
           </p>
         )}
-        <button type="submit" className="server-setup__button" disabled={busy}>
+        <p role="status" className="server-setup__status">
+          {busy ? t('setup.checking') : ''}
+        </p>
+        <button type="submit" className="server-setup__button" aria-disabled={busy}>
           {busy ? t('setup.checking') : t('setup.connect')}
         </button>
         {onCancel && (

@@ -1,6 +1,7 @@
 import type { FilterSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl'
 import { useEffect, useRef } from 'react'
 import { lngLatBounds } from '../map/fitBounds'
+import { trackStyleReady } from '../map/styleReady'
 import { buildMapStyle, readMapColors, type MapColors } from '../map/mapStyle'
 import { loadCountryShapes, type CountryShapes } from './countryShapes'
 import './visited-map.css'
@@ -151,9 +152,10 @@ export default function VisitedMap<P extends VisitedMapPlace = VisitedMapPlace>(
     })
     mapRef.current = map
     let mounted = true
+    const styleState = trackStyleReady(map)
 
     draw.current = () => {
-      if (!map.isStyleLoaded()) return
+      if (!styleState.ready()) return
       const colors = readMapColors()
       const loaded = shapes.current
       if (loaded) {
@@ -220,7 +222,7 @@ export default function VisitedMap<P extends VisitedMapPlace = VisitedMapPlace>(
       () => undefined,
     )
 
-    const restyle = () => map.setStyle(buildMapStyle(readMapColors()))
+    const restyle = () => styleState.restyle(buildMapStyle(readMapColors()))
     const observer = new MutationObserver(restyle)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')

@@ -465,6 +465,25 @@ describe('TodayPage', () => {
   })
 })
 
+describe('TodayPage day title', () => {
+  it("names a titled day by its title in the header, not 'Day N'", async () => {
+    await seed()
+    const d1 = (await db.days.toArray()).find((d) => d.position === 1) as { id: string }
+    await db.days.update(d1.id, { title: 'Sintra and the coast' })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByRole('heading', { name: /Sintra and the coast/ })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Day 2/ })).toBeNull()
+  })
+
+  it("keeps 'Day N' for an untitled day", async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    renderToday()
+    expect(await screen.findByRole('heading', { name: /Day 2/ })).toBeInTheDocument()
+  })
+})
+
 describe('TodayPage day link', () => {
   it("links back to the trip with today's day open", async () => {
     await seed()

@@ -804,3 +804,48 @@ async def test_preview_reviving_moved_origin_place_reroutes_origin_legs(  # type
     assert not old_ids & {leg.id for leg in live}
     assert len(router.calls) == 2
     assert all((-8.0, 39.0) in (c[0], c[1]) for c in router.calls)
+
+
+async def test_commit_cleans_name_and_note_of_bidi_and_invisible_characters(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    r = await _commit(
+        a,
+        trip,
+        [
+            {
+                "name": "Caf\u202eé\u200b Sol\nbar\u200d",
+                "latitude": 38.72,
+                "longitude": -9.13,
+                "note": "line1\u202e\n\u200bline2",
+            }
+        ],
+    )
+    assert r.status_code == 201, r.text
+    out = r.json()[0]
+    assert out["place"]["name"] == "Café Sol bar\u200d"
+    assert out["note"] == "line1\nline2"
+    name = (await db_session.execute(select(Place.name).where(Place.name.like("Caf%")))).scalar()
+    assert name == "Café Sol bar\u200d"
+
+
+async def test_commit_rejects_a_name_that_is_empty_after_cleaning(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    r = await _commit(a, trip, [{"name": "\u202e\u200b", "latitude": 1.0, "longitude": 2.0}])
+    assert r.status_code == 422
+
+
+async def test_commit_counts_the_name_length_after_cleaning(
+    make_actor, geocoder, db_session
+) -> None:  # type: ignore[no-untyped-def]
+    a = await _actor(make_actor, geocoder)
+    trip = await _trip(a)
+    name = "a\u200b" * 200
+    r = await _commit(a, trip, [{"name": name, "latitude": 1.0, "longitude": 2.0}])
+    assert r.status_code == 201, r.text
+    assert r.json()[0]["place"]["name"] == "a" * 200

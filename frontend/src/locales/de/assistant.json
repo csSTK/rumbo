@@ -19,7 +19,7 @@
     "search_places": "Orte werden gesucht…",
     "search_accommodation": "Unterkünfte werden gesucht…",
     "search_travel": "Reiseoptionen werden gesucht…",
-    "get_route_leg": "Fahrzeiten werden geprüft…",
+    "get_route_leg": "Route wird geprüft…",
     "run_feasibility": "Plan wird geprüft…",
     "get_weather": "Wetter wird geprüft…",
     "get_bookings": "Buchungen werden gelesen…",
@@ -84,6 +84,8 @@
   },
   "preview": {
     "added": "{{name}} (Vorschlag)",
+    "removed": "{{name}} (würde entfernt)",
+    "moved": "{{name}} (würde verschoben)",
     "label": "Was sich ändert",
     "time": {
       "drive": "Fahrzeit {{before}} → {{after}}",
@@ -190,6 +192,8 @@
     "routeStay_other": "{{name}} {{count}} Nächte",
     "nightsOpen_one": "{{name}}: {{count}} Nacht ohne Schlafplatz",
     "nightsOpen_other": "{{name}}: {{count}} Nächte ohne Schlafplatz",
+    "nightsOpenOutside_one": "{{count}} Nacht ohne Schlafplatz außerhalb deiner Aufenthalte",
+    "nightsOpenOutside_other": "{{count}} Nächte ohne Schlafplatz außerhalb deiner Aufenthalte",
     "transfersOpen_one": "{{count}} Transfer ohne Transport",
     "transfersOpen_other": "{{count}} Transfers ohne Transport",
     "emptyDays_one": "{{count}} Tag ohne Stopps",

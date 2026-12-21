@@ -38,6 +38,16 @@ describe('readWishlist', () => {
     expect(items[0].place).toMatchObject({ id: 'p-a', name: 'Place a', country_code: 'ES' })
   })
 
+  it('keeps the stored geocoder bbox of the place and drops an invalid one', async () => {
+    await seed('a', 0)
+    await db.places.update('p-a', { bbox: [0, 1, 2, 3] })
+    await seed('b', 1)
+    await db.places.update('p-b', { bbox: [2, 1, 0, 3] })
+    const items = await readWishlist(db, TRIP)
+    expect(items[0].place?.bbox).toEqual([0, 1, 2, 3])
+    expect(items[1].place?.bbox).toBeUndefined()
+  })
+
   it('is empty for a deleted trip and keeps an item whose place is missing with place null', async () => {
     await db.wishlist_items.put({ id: 'x', version: 1, trip_id: TRIP, place_id: 'nope', position: 0 })
     expect((await readWishlist(db, TRIP))[0].place).toBeNull()

@@ -17,6 +17,8 @@
     "fire": "Pompiers"
   },
   "emergencyCall": "Appeler {{kind}} {{number}}",
+  "noEmergency": "Aucun numéro d’urgence central publié",
+  "emergencyUnconfirmed": "Non confirmé par une source officielle. Vérifie sur place.",
   "driving": "Conduite",
   "drivingSide": {
     "left": "À gauche",

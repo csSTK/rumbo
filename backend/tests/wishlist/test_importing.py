@@ -225,6 +225,156 @@ def test_kml_too_many_elements_is_malformed() -> None:
     assert code_of("a.kml", data) == "malformed_file"
 
 
+def test_kml_wide_file_is_rejected_before_the_whole_tree_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[str] = []
+    original = importing._GuardedBuilder.start
+
+    def counting(self: object, tag: object, attrs: object) -> object:
+        built.append(str(tag))
+        return original(self, tag, attrs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(importing._GuardedBuilder, "start", counting)
+    total = 5 * importing.MAX_XML_ELEMENTS
+    data = ("<kml>" + "<a/>" * total + "</kml>").encode()
+    assert code_of("a.kml", data) == "malformed_file"
+    assert len(built) <= importing.MAX_XML_ELEMENTS + 1
+
+
+def test_kml_deep_file_is_rejected_before_the_whole_tree_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[str] = []
+    original = importing._GuardedBuilder.start
+
+    def counting(self: object, tag: object, attrs: object) -> object:
+        built.append(str(tag))
+        return original(self, tag, attrs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(importing._GuardedBuilder, "start", counting)
+    depth = 10_000
+    data = ("<kml>" + "<f>" * depth + "</f>" * depth + "</kml>").encode()
+    assert code_of("a.kml", data) == "malformed_file"
+    assert len(built) <= importing.MAX_XML_DEPTH + 1
+
+
+def test_kml_entities_and_dtds_are_refused_by_defusedxml() -> None:
+    from defusedxml import DTDForbidden, EntitiesForbidden
+
+    entity = (
+        b'<?xml version="1.0"?><!DOCTYPE kml [<!ENTITY a "aaaa">]>'
+        b"<kml><Placemark><name>&a;</name></Placemark></kml>"
+    )
+    with pytest.raises(DTDForbidden):
+        importing._parse_tree(entity)
+    external = (
+        b'<?xml version="1.0"?><!DOCTYPE kml SYSTEM "http://example.com/x.dtd">'
+        b"<kml><Placemark><name>x</name></Placemark></kml>"
+    )
+    with pytest.raises(DTDForbidden):
+        importing._parse_tree(external)
+    assert issubclass(EntitiesForbidden, Exception)
+    assert code_of("a.kml", entity) == "malformed_file"
+    assert code_of("a.kml", external) == "malformed_file"
+
+
+def test_kml_predefined_and_numeric_character_references_still_parse() -> None:
+    (row,) = parse_import("a.kml", kml(placemark("Tom &amp; Jerry &#x41;&#66;")))
+    assert row.name == "Tom & Jerry AB"
+
+
+def test_kml_unknown_encoding_is_malformed() -> None:
+    assert code_of("a.kml", b'<?xml version="1.0" encoding="foo"?><kml/>') == "malformed_file"
+
+
+def test_kml_whitespace_heavy_description_keeps_the_real_text() -> None:
+    desc = "<p>" + "   \n" * 1500 + "</p><p>REAL TEXT</p>"
+    data = kml(
+        f"<Placemark><name>A</name><description><![CDATA[{desc}]]></description></Placemark>"
+    )
+    (row,) = parse_import("a.kml", data)
+    assert row.note == "REAL TEXT"
+
+
+def test_kml_pretty_printed_markup_heavy_description_keeps_the_real_text() -> None:
+    rows = "".join(
+        f'<tr>\n    <td class="c{i}">\n      cell {i}\n    </td>\n</tr>\n' for i in range(400)
+    )
+    desc = f"<table>\n{rows}</table>"
+    data = kml(
+        f"<Placemark><name>A</name><description><![CDATA[{desc}]]></description></Placemark>"
+    )
+    (row,) = parse_import("a.kml", data)
+    assert row.note is not None
+    assert row.note.startswith("cell 0\ncell 1")
+    assert len(row.note) == importing.MAX_NOTE_LEN
+
+
+def test_line_and_paragraph_separators_act_like_newlines() -> None:
+    (row,) = parse_import(
+        "a.kml",
+        kml(
+            "<Placemark><name>A\u2028B\u2029C</name><description>x\u2028y</description></Placemark>"
+        ),
+    )
+    assert row.name == "A B C"
+    assert row.note == "x\ny"
+
+
+def test_names_lose_deprecated_format_characters() -> None:
+    (row,) = parse_import("a.kml", kml(placemark("A\u206a\u206b\u206c\u206d\u206e\u206fB")))
+    assert row.name == "AB"
+
+
+def test_csv_note_over_the_limit_is_cut_to_exactly_the_limit() -> None:
+    note = "x" * (importing.MAX_NOTE_LEN + 500)
+    (row,) = parse_import("a.csv", f"Title,Note\nA,{note}\n".encode())
+    assert row.note is not None
+    assert len(row.note) == importing.MAX_NOTE_LEN
+
+
+def test_kml_oversized_description_is_truncated_without_parsing_all_of_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fed: list[int] = []
+    original = importing._TextExtractor.feed
+
+    def counting(self: importing._TextExtractor, data: str) -> None:
+        fed.append(len(data))
+        original(self, data)
+
+    monkeypatch.setattr(importing._TextExtractor, "feed", counting)
+    desc = "<p>" + "abcdef " * 100_000 + "</p>"
+    data = kml(
+        f"<Placemark><name>A</name><description><![CDATA[{desc}]]></description></Placemark>"
+    )
+    (row,) = parse_import("a.kml", data)
+    assert row.note is not None
+    assert len(row.note) == importing.MAX_NOTE_LEN
+    assert sum(fed) < len(desc) // 4
+
+
+def test_csv_field_over_the_csv_limit_is_malformed() -> None:
+    big = "x" * (200 * 1024)
+    assert code_of("a.csv", f'Title,Note\nA,"{big}"\n'.encode()) == "malformed_file"
+
+
+def test_names_lose_bidi_controls_and_invisible_characters() -> None:
+    raw = "\u202eCafe\u200b \u2066Bar\u2069\u200e\ufeff\u00ad\u2060"
+    (row,) = parse_import("a.kml", kml(placemark(raw)))
+    assert row.name == "Cafe Bar"
+
+
+def test_names_keep_joiners_needed_by_scripts_and_emoji() -> None:
+    persian = "می\u200cخواهم"  # ZWNJ
+    hindi = "क\u094d\u200dष"  # ZWJ after virama
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    for name in (persian, hindi, family):
+        (row,) = parse_import("a.kml", kml(placemark(name)))
+        assert row.name == name
+
+
 # --- detection and limits ----------------------------------------------
 
 

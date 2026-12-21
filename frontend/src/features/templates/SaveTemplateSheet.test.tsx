@@ -56,6 +56,25 @@ describe('SaveTemplateSheet', () => {
     expect(screen.getByRole('heading', { name: 'Save as template' })).toHaveFocus()
   })
 
+  it('has moved focus to the confirmation by the time it shows, not in a later task', async () => {
+    apiFetch.mockResolvedValue(SAVED)
+    await renderSheet()
+    // Observed the moment the confirmation enters the DOM (a microtask after React's commit), before any scheduled effect could run.
+    let focusedWhenShown: Element | null = null
+    const seen = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!screen.queryByText('Template saved.')) return
+        focusedWhenShown = document.activeElement
+        observer.disconnect()
+        resolve()
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }))
+    await seen
+    expect(focusedWhenShown).toBe(screen.getByRole('heading', { name: 'Save as template' }))
+  })
+
   it('sends a null description when it is empty', async () => {
     apiFetch.mockResolvedValue(SAVED)
     await renderSheet()

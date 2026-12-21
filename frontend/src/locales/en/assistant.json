@@ -19,7 +19,7 @@
     "search_places": "Searching places…",
     "search_accommodation": "Searching stays…",
     "search_travel": "Searching travel options…",
-    "get_route_leg": "Checking drive times…",
+    "get_route_leg": "Checking the route…",
     "run_feasibility": "Checking the plan…",
     "get_budget_summary": "Checking the budget…",
     "get_weather": "Checking the weather…",
@@ -84,6 +84,8 @@
   },
   "preview": {
     "added": "{{name}} (suggested)",
+    "removed": "{{name}} (would be removed)",
+    "moved": "{{name}} (would move)",
     "label": "What changes",
     "time": {
       "drive": "Drive time {{before}} → {{after}}",
@@ -190,6 +192,8 @@
     "routeStay_other": "{{name}} {{count}} nights",
     "nightsOpen_one": "{{name}}: {{count}} night without a place to sleep",
     "nightsOpen_other": "{{name}}: {{count}} nights without a place to sleep",
+    "nightsOpenOutside_one": "{{count}} night without a place to sleep outside your stays",
+    "nightsOpenOutside_other": "{{count}} nights without a place to sleep outside your stays",
     "transfersOpen_one": "{{count}} transfer without transport",
     "transfersOpen_other": "{{count}} transfers without transport",
     "emptyDays_one": "{{count}} day without stops",

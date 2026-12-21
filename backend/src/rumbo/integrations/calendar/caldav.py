@@ -26,8 +26,9 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 from xml.etree.ElementTree import Element, ParseError
+from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -76,6 +77,8 @@ MAX_REDIRECTS = 5
 MAX_BODY = 20 * 1024 * 1024
 PRODID = "-//Rumbo//Calendar sync//EN"
 TOKEN_VERSION = 1
+MULTIGET_BATCH = 50
+_RUMBO_NAME = re.compile(r"^rumbo-.+\.ics$")
 
 DAV = "DAV:"
 CALDAV = "urn:ietf:params:xml:ns:caldav"
@@ -300,6 +303,7 @@ def _q(ns: str, name: str) -> str:
 class _Response:
     href: str
     props: dict[str, Element]
+    status: str = ""  # the response-level status line, when the server sent one
 
 
 def _multistatus(response: httpx.Response) -> list[_Response]:
@@ -321,7 +325,7 @@ def _multistatus(response: httpx.Response) -> list[_Response]:
             if prop is not None:
                 for child in prop:
                     props[child.tag] = child
-        out.append(_Response(href.strip(), props))
+        out.append(_Response(href.strip(), props, (node.findtext(_q(DAV, "status")) or "")))
     return out
 
 
@@ -350,6 +354,26 @@ _QUERY_BODY = (
     b'<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/>'
     b"</C:comp-filter></C:filter></C:calendar-query>"
 )
+
+
+_ETAG_QUERY_BODY = (
+    b'<?xml version="1.0" encoding="utf-8"?>'
+    b'<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+    b"<D:prop><D:getetag/></D:prop>"
+    b'<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/>'
+    b"</C:comp-filter></C:filter></C:calendar-query>"
+)
+
+
+def _multiget_body(collection: str, urls: list[str]) -> bytes:
+    """`collection` is the path the server answered the listing at (after any redirect)."""
+    names = (quote(unquote(urlsplit(u).path.rstrip("/").rpartition("/")[2])) for u in urls)
+    hrefs = "".join(f"<D:href>{escape(collection.rstrip('/') + '/' + n)}</D:href>" for n in names)
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+        f"<D:prop><D:getetag/><C:calendar-data/></D:prop>{hrefs}</C:calendar-multiget>"
+    ).encode()
 
 
 def _encode_token(ctag: str | None, etags: dict[str, str]) -> str:
@@ -501,7 +525,7 @@ class CalDavProvider:
             raise PreconditionFailed("calendar event changed remotely")
         if status == 429:
             raise RateLimited(_retry_after(response))
-        if status >= 500:
+        if status >= 500 and status != 501:  # 501: the method is not implemented, not down
             raise CalendarUnavailable("calendar server unavailable")
         raise CalendarError(f"calendar request failed ({status})")
 
@@ -685,14 +709,137 @@ class CalDavProvider:
                 return node.text.strip()
         return None
 
-    async def _listing(self, calendar_id: str) -> dict[str, CalendarEvent]:
-        """Every Rumbo event of the calendar by href (events without X-RUMBO-ID are skipped)."""
+    async def _query(
+        self, calendar_id: str, body: bytes, depth: str = "1"
+    ) -> tuple[str, list[_Response]]:
+        """REPORT on the collection: the URL it ended at (after redirects) and the answers."""
         response = await self._request(
-            "REPORT", calendar_id, headers={**_XML, "Depth": "1"}, content=_QUERY_BODY
+            "REPORT", calendar_id, headers={**_XML, "Depth": depth}, content=body
         )
-        base = _final(response)
+        return _final(response), _multistatus(response)
+
+    def _collection(self, base: str) -> str:
+        """The path of the collection a request ended at (after redirects), decoded."""
+        return unquote(urlsplit(base).path).rstrip("/")
+
+    def _in_collection(self, base: str, href: str, calendar_id: str) -> str | None:
+        """The canonical URL of a server href when it is a direct child of the collection
+        `base` (the final URL of the request) on the provider's site, else None. The comparison
+        ignores percent-encoding; the result uses the form `create_event` writes, so ids stay
+        stable when a server encodes hrefs differently. Hrefs from the server are untrusted."""
+        try:
+            url = self._resolve(base, href)
+        except UnsafeCalendarUrl:
+            return None
+        raw = urlsplit(url).path.rstrip("/")
+        parent, _, name = raw.rpartition("/")
+        if not name or unquote(parent) != self._collection(base):
+            return None
+        return self._canon(calendar_id, unquote(name))
+
+    def _canon(self, calendar_id: str, name: str) -> str:
+        return self._resolve(self._base, calendar_id.rstrip("/") + "/" + quote(name))
+
+    def _canon_url(self, calendar_id: str, url: str) -> str:
+        """A stored href (an older token) in canonical form; anything odd stays as it is."""
+        name = unquote(urlsplit(url).path.rstrip("/").rpartition("/")[2])
+        try:
+            return self._canon(calendar_id, name) if name else url
+        except CalendarError:
+            return url
+
+    async def _etag_listing(self, calendar_id: str) -> tuple[str, dict[str, str] | None]:
+        """href -> etag of every resource of the collection, without any event body. Servers
+        that reject the getetag-only calendar-query are asked with a Depth 1 PROPFIND. None
+        when the answer held resources but none of them in this collection (not trustworthy). Also
+        returns the collection URL the answer came from, which the matching and the body fetch
+        use (no state is kept between calls)."""
+        try:
+            base, items = await self._query(calendar_id, _ETAG_QUERY_BODY)
+        except CalendarError as exc:
+            if type(exc) is not CalendarError:  # auth, unavailable, not found, rate limit
+                raise
+            base, items = await self._propfind(calendar_id, [(DAV, "getetag")], depth=1)
+        listing: dict[str, str] = {}
+        others = 0
+        for item in items:
+            if unquote(urlsplit(self._resolve_quiet(base, item.href)).path).rstrip(
+                "/"
+            ) == self._collection(base):
+                continue  # the collection itself
+            url = self._in_collection(base, item.href, calendar_id)
+            if url is None:
+                others += 1
+                continue
+            node = item.props.get(_q(DAV, "getetag"))
+            listing[url] = node.text.strip() if node is not None and node.text else ""
+        return base, (None if others and not listing else listing)
+
+    def _resolve_quiet(self, base: str, href: str) -> str:
+        try:
+            return self._resolve(base, href)
+        except UnsafeCalendarUrl:
+            return base + "/\0unsafe"
+
+    async def _multiget(
+        self, calendar_id: str, collection: str, hrefs: list[str]
+    ) -> tuple[dict[str, CalendarEvent], set[str]]:
+        """The Rumbo events behind `hrefs` (calendar-multiget on `collection`, the URL the
+        listing ended at, in batches; a server that rejects it is read with one GET per href)
+        and the hrefs whose body is readable but no longer a Rumbo event. The fetch never
+        reports a deletion: an href the listing showed a moment ago that answers 404, 410,
+        403, 500 or not at all is unsure, and the next listing decides."""
         events: dict[str, CalendarEvent] = {}
-        for item in _multistatus(response):
+        gone: set[str] = set()
+        for start in range(0, len(hrefs), MULTIGET_BATCH):
+            batch = hrefs[start : start + MULTIGET_BATCH]
+            try:
+                _, items = await self._query_multiget(calendar_id, collection, batch)
+            except CalendarError as exc:
+                if type(exc) is not CalendarError:
+                    raise
+                for url in batch:
+                    try:
+                        event = await self._fetch(url)
+                    except NotFound:
+                        continue
+                    except CalendarError as inner:
+                        if type(inner) is not CalendarError:
+                            raise
+                        continue
+                    if event is not None and event.rumbo_id is not None:
+                        events[url] = event
+                    else:
+                        gone.add(url)
+                continue
+            wanted = set(batch)
+            for item in items:
+                found = self._in_collection(collection, item.href, calendar_id)
+                if found is None or found not in wanted:
+                    continue
+                data = item.props.get(_q(CALDAV, "calendar-data"))
+                if data is None or not data.text:
+                    continue
+                event = parse_ics(data.text)
+                if event is None or event.rumbo_id is None:
+                    gone.add(found)
+                    continue
+                etag_node = item.props.get(_q(DAV, "getetag"))
+                etag = etag_node.text.strip() if etag_node is not None and etag_node.text else None
+                events[found] = dataclasses.replace(event, remote_id=found, etag=etag)
+        return events, gone
+
+    async def _query_multiget(
+        self, calendar_id: str, collection: str, batch: list[str]
+    ) -> tuple[str, list[_Response]]:
+        return await self._query(calendar_id, _multiget_body(urlsplit(collection).path, batch))
+
+    async def _full_listing(self, calendar_id: str) -> dict[str, CalendarEvent]:
+        """Every Rumbo event with its body in one calendar-query. Finds events by X-RUMBO-ID
+        whatever their resource is named, so it serves first listings and the fallbacks."""
+        events: dict[str, CalendarEvent] = {}
+        base, items = await self._query(calendar_id, _QUERY_BODY)
+        for item in items:
             data = item.props.get(_q(CALDAV, "calendar-data"))
             etag_node = item.props.get(_q(DAV, "getetag"))
             if data is None or not data.text:
@@ -700,25 +847,70 @@ class CalDavProvider:
             event = parse_ics(data.text)
             if event is None or event.rumbo_id is None:
                 continue
-            try:
-                href = self._resolve(base, item.href)
-            except UnsafeCalendarUrl:
+            href = self._in_collection(base, item.href, calendar_id)
+            if href is None:
                 continue
             etag = etag_node.text.strip() if etag_node is not None and etag_node.text else None
             events[href] = dataclasses.replace(event, remote_id=href, etag=etag)
         return events
 
+    async def _full_changes(
+        self, calendar_id: str, ctag: str | None, previous: dict[str, str] | None
+    ) -> ChangeSet:
+        everything = await self._full_listing(calendar_id)
+        token = _encode_token(ctag, {h: ev.etag or "" for h, ev in everything.items()})
+        if previous is None:
+            return ChangeSet(list(everything.values()), [], token, full=True)
+        changed = [ev for h, ev in everything.items() if previous.get(h) != (ev.etag or "")]
+        return ChangeSet(changed, [h for h in previous if h not in everything], token)
+
     async def list_changes(self, calendar_id: str, sync_token: str | None) -> ChangeSet:
+        """Asks the server only for hrefs and etags, then fetches the bodies of changed
+        rumbo-*.ics resources with calendar-multiget, so foreign events are never downloaded."""
         previous: dict[str, str] | None = None
         if sync_token is not None:
             old_ctag, previous = _decode_token(sync_token)
         ctag = await self._ctag(calendar_id)
         if previous is not None and ctag is not None and ctag == old_ctag:
             return ChangeSet([], [], sync_token)
-        current = await self._listing(calendar_id)
-        token = _encode_token(ctag, {href: ev.etag or "" for href, ev in current.items()})
         if previous is None:
-            return ChangeSet(list(current.values()), [], token, full=True)
-        changed = [ev for href, ev in current.items() if previous.get(href) != (ev.etag or "")]
+            # a first listing finds Rumbo events by X-RUMBO-ID, whatever the server named them
+            return await self._full_changes(calendar_id, ctag, None)
+        previous = {self._canon_url(calendar_id, h): e for h, e in previous.items()}
+        try:
+            base, listing = await self._etag_listing(calendar_id)
+        except CalendarError as exc:
+            if type(exc) is not CalendarError:
+                raise
+            base, listing = "", None
+        if listing is None or (not listing and previous):
+            # no trustworthy listing: never report deletions from it
+            return await self._full_changes(calendar_id, ctag, previous)
+        # Rumbo's own resources are rumbo-*.ics; anything else is tracked only when an earlier
+        # listing already identified it as a Rumbo event (a server that renamed the resource).
+        tracked = {
+            href: etag
+            for href, etag in listing.items()
+            if _RUMBO_NAME.match(unquote(href.rsplit("/", 1)[-1])) or href in previous
+        }
+        to_fetch = [
+            href for href, etag in tracked.items() if previous.get(href) != etag or not etag
+        ]
+        events, gone = await self._multiget(calendar_id, base, to_fetch)
+        current: dict[str, str] = {}
+        unsure = False
+        for href, etag in tracked.items():
+            if href in gone:
+                continue
+            if href in events:
+                current[href] = events[href].etag or etag
+            elif href in to_fetch:  # no answer: keep the old entry so the next pull retries it
+                unsure = True
+                if href in previous:
+                    current[href] = previous[href]
+            else:
+                current[href] = etag
+        # an unsure token carries no ctag: the next pull must list again
+        token = _encode_token(None if unsure else ctag, current)
         deleted = [href for href in previous if href not in current]
-        return ChangeSet(changed, deleted, token)
+        return ChangeSet(list(events.values()), deleted, token)

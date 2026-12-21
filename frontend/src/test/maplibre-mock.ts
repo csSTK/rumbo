@@ -14,7 +14,8 @@ export class MockMap {
   layers: { id: string; paint: Record<string, unknown>; [key: string]: unknown }[] = []
   private handlers: Record<string, (() => void)[]> = {}
 
-  isStyleLoaded = vi.fn(() => true)
+  // Like the real map while its tiles load: false throughout. Sources and layers belong after 'style.load'.
+  isStyleLoaded = vi.fn(() => false)
   on = vi.fn((event: string, handler: () => void) => {
     ;(this.handlers[event] ??= []).push(handler)
     return this

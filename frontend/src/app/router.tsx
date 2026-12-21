@@ -72,6 +72,9 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
+    // `new` keeps the 'Where to?' sheet in the address, so Back closes it and a reload or shared link reopens it.
+    validateSearch: (search: Record<string, unknown>): { new?: boolean } =>
+      search.new === true || search.new === 'true' ? { new: true } : {},
     beforeLoad: async () => {
       await requireSession(queryClient)
       // Back from the sign-in detour that started on a guarded or shared page.

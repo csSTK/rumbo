@@ -97,6 +97,7 @@
     "dailyBudget": "Tagesbudget",
     "currency": "Währung",
     "vehicleChange": "Wenn du das Fahrzeug oder seine Maße änderst, werden die Routen dieser Reise neu berechnet.",
+    "styleChange": "Wenn du zu einer Städtereise oder davon weg wechselst, werden die Routen dieser Reise neu berechnet.",
     "dimensions": "Maße des Wohnmobils",
     "dimensionsHint": "Optional. Routen meiden Straßen, die für dein Wohnmobil zu niedrig, zu eng oder zu schwach sind.",
     "heightLabel": "Höhe (m)",

@@ -19,7 +19,7 @@
     "search_places": "Buscando lugares…",
     "search_accommodation": "Buscando estancias…",
     "search_travel": "Buscando opciones de viaje…",
-    "get_route_leg": "Comprobando tiempos de trayecto…",
+    "get_route_leg": "Comprobando la ruta…",
     "run_feasibility": "Comprobando el plan…",
     "get_budget_summary": "Revisando el presupuesto…",
     "get_weather": "Consultando el tiempo…",
@@ -88,6 +88,8 @@
   },
   "preview": {
     "added": "{{name}} (sugerido)",
+    "removed": "{{name}} (se quitaría)",
+    "moved": "{{name}} (se movería)",
     "label": "Qué cambia",
     "time": {
       "drive": "Tiempo en coche {{before}} → {{after}}",
@@ -198,6 +200,9 @@
     "nightsOpen_one": "{{name}}: {{count}} noche sin lugar donde dormir",
     "nightsOpen_many": "{{name}}: {{count}} noches sin lugar donde dormir",
     "nightsOpen_other": "{{name}}: {{count}} noches sin lugar donde dormir",
+    "nightsOpenOutside_one": "{{count}} noche sin lugar donde dormir fuera de tus estancias",
+    "nightsOpenOutside_many": "{{count}} noches sin lugar donde dormir fuera de tus estancias",
+    "nightsOpenOutside_other": "{{count}} noches sin lugar donde dormir fuera de tus estancias",
     "transfersOpen_one": "{{count}} traslado sin transporte",
     "transfersOpen_many": "{{count}} traslados sin transporte",
     "transfersOpen_other": "{{count}} traslados sin transporte",

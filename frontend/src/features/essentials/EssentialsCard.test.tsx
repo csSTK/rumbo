@@ -17,12 +17,55 @@ describe('EssentialsCard', () => {
     expect(screen.getByLabelText(/Price level/)).toBeInTheDocument()
   })
 
-  it('hides the emergency row for a country with no published number', async () => {
+  it('shows no call link for a country with no published number', async () => {
     await renderWithI18n(<EssentialsCard code="SS" />)
     expect(screen.getByText('230 V')).toBeInTheDocument()
-    expect(screen.queryByText('Emergency')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Call/ })).not.toBeInTheDocument()
   })
+
+  it('says a country has no central emergency number instead of hiding the row', async () => {
+    await renderWithI18n(<EssentialsCard code="SS" />)
+    expect(screen.getByText('Emergency')).toBeInTheDocument()
+    expect(screen.getByText('No central emergency number published')).toBeInTheDocument()
+  })
+
+  it('marks only the Wikipedia-only numbers of a mixed row and ties the note to them', async () => {
+    await renderWithI18n(<EssentialsCard code="BE" />)
+    const note = screen.getByText('Not confirmed by an official source. Check locally.')
+    const confirmed = screen.getByRole('link', { name: /Call General 112/ })
+    const marked = screen.getByRole('link', { name: /Call Police 101/ })
+    expect(confirmed).not.toHaveAttribute('aria-describedby')
+    expect(marked).toHaveAttribute('aria-describedby', note.id)
+    expect(note.id).not.toBe('')
+    expect(confirmed.compareDocumentPosition(marked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(marked.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps one note for a row with only unconfirmed numbers', async () => {
+    await renderWithI18n(<EssentialsCard code="CX" />)
+    const note = screen.getByText('Not confirmed by an official source. Check locally.')
+    const links = screen.getAllByRole('link', { name: /Call/ })
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) expect(link).toHaveAttribute('aria-describedby', note.id)
+  })
+
+  it('shows no unconfirmed note for officially sourced numbers', async () => {
+    await renderWithI18n(<EssentialsCard code="TH" />)
+    expect(screen.queryByText(/Not confirmed/)).not.toBeInTheDocument()
+  })
+
+  it.each([['de', 'Nicht durch eine offizielle Quelle bestätigt. Vor Ort prüfen.', 'Keine zentrale Notrufnummer veröffentlicht'],
+    ['es', 'No confirmado por una fuente oficial. Compruébalo allí.', 'No hay un número de emergencias central publicado'],
+    ['fr', 'Non confirmé par une source officielle. Vérifie sur place.', 'Aucun numéro d’urgence central publié']] as const)(
+    'has the notes in %s',
+    async (language, note, none) => {
+      const { unmount } = await renderWithI18n(<EssentialsCard code="CZ" />, { language })
+      expect(screen.getByText(note)).toBeInTheDocument()
+      unmount()
+      await renderWithI18n(<EssentialsCard code="SS" />, { language })
+      expect(screen.getByText(none)).toBeInTheDocument()
+    },
+  )
 
   it('shows an international emergency number readably and dials it', async () => {
     await renderWithI18n(<EssentialsCard code="LR" />)

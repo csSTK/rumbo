@@ -30,7 +30,7 @@
     "change": "Change server",
     "offline": "Connect to the internet to change the server.",
     "confirmTitle": "Change server?",
-    "confirmText": "You will be signed out and the data saved on this device will be removed. Then you can enter another server.",
+    "confirmText": "You will be signed out and the data saved on this device will be removed. Your trips stay on the server. Then you can enter another server.",
     "unsynced_one": "{{count}} change has not been synced and will be lost.",
     "unsynced_other": "{{count}} changes have not been synced and will be lost.",
     "cancel": "Cancel",

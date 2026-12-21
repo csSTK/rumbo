@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { TILEJSON_URL } from './mapStyle'
+import { TILE_CACHE_NAME, TILEJSON_URL } from './tileConstants'
 import { SOURCE_MAX_ZOOM, tileUrl, type CorridorPlan } from './tiles'
 
 export { TILEJSON_URL }
@@ -8,7 +8,7 @@ export { TILEJSON_URL }
  * Cache Storage cache for offline map tiles. The service worker answers requests for the tile
  * host from this cache first (see vite.config.ts); it never writes to it, only this module does.
  */
-export const TILE_CACHE = 'rumbo-tiles'
+export const TILE_CACHE = TILE_CACHE_NAME
 
 /** Which tiles a trip needs, so deleting one trip keeps tiles another trip still uses. */
 export interface TripTiles {
@@ -23,6 +23,12 @@ export interface TripTiles {
   fingerprint?: string
   /** Tile URL template the URLs were built from; absent on older records (unknown). */
   template?: string
+  /**
+   * Set when a complete map became incomplete only because the tile template changed (nothing was
+   * interrupted): the UI says "outdated" and offers an update instead of a resume. A new download
+   * rewrites the record and clears it.
+   */
+  templateChanged?: true
   updatedAt: number
 }
 
@@ -319,6 +325,7 @@ export async function verifyTripTiles(
     sizes,
     bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
     complete: trip.complete && !missing && !templateChanged,
+    ...(templateChanged && trip.complete ? { templateChanged: true as const } : {}),
     updatedAt: Date.now(),
   }
   // Write only if the entry is still the one we checked and no wipe happened since: a concurrent

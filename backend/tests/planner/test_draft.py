@@ -1001,3 +1001,73 @@ async def test_no_opening_hours_hint_in_the_repair_turn_without_such_an_issue(  
     llm.repeat = reply(draft_json())
     await _run(db_session, job, FakeGeocoder(missing=("Sight a1",)), FakeRouter(), rid)
     assert "move the visit earlier" not in str(llm.requests[1].messages[2].content)
+
+
+async def _origin_place(db: AsyncSession, *, country: str, location):  # type: ignore[no-untyped-def]
+    from rumbo.trips.models import Place
+
+    place = Place(name="Home", location=location, country_code=country, timezone="Europe/Lisbon")
+    db.add(place)
+    await db.commit()
+    trip = await db.scalar(select(Trip))
+    assert trip is not None
+    trip.origin_place_id = place.id
+    await db.commit()
+    return await draft_mod.load_origin(db, trip)
+
+
+async def test_placeholder_origin_country_is_resolved_not_sent_as_zz(db_session) -> None:  # type: ignore[no-untyped-def]
+    await _trip_for_origin(db_session)
+    origin = await _origin_place(db_session, country="ZZ", location=(-9.14, 38.72))
+    assert origin is not None
+    assert origin["country_code"] == "PT"
+    assert "ZZ" not in json.dumps(origin)
+
+
+async def test_origin_country_is_upper_cased_and_unknown_is_omitted(db_session) -> None:  # type: ignore[no-untyped-def]
+    await _trip_for_origin(db_session)
+    origin = await _origin_place(db_session, country="pt", location=(-30.0, -30.0))
+    assert origin is not None and origin["country_code"] == "PT"
+    origin = await _origin_place(db_session, country="", location=(-30.0, -30.0))
+    assert origin is not None and "country_code" not in origin
+
+
+async def _trip_for_origin(db: AsyncSession) -> None:
+    db.add(Trip(title="T", travel_style="city_trip"))
+    await db.commit()
+
+
+async def test_draft_holiday_country_normalises_the_resolved_stay_country(db_session) -> None:  # type: ignore[no-untyped-def]
+    from types import SimpleNamespace
+
+    db_session.add(_holiday("ES", "2027-05-03", "Fiesta"))
+    await db_session.commit()
+    res = lambda code: draft_mod.Resolved(  # noqa: E731
+        place_id=uuid.uuid4(),
+        location=(-3.7, 40.4),  # Madrid
+        country_code=code,
+        opening_hours=None,
+        price_hint_minor=None,
+        price_hint_currency=None,
+    )
+    job = SimpleNamespace(
+        trip=SimpleNamespace(start_date=date(2027, 5, 1), destination=None), day_position=0
+    )
+    draft = SimpleNamespace(days=[object(), object(), object()], stays=[])
+    # day 2 (3 May): a stop whose stored code is the placeholder ZZ resolves by its point
+    flags = await draft_mod._draft_holiday_flags(
+        db_session,
+        job,
+        draft,
+        [[None], [None], [res("ZZ")]],
+        [],  # type: ignore[arg-type]
+    )
+    assert flags == {2: "Fiesta"}
+    flags = await draft_mod._draft_holiday_flags(
+        db_session,
+        job,
+        draft,
+        [[None], [None], [res("es")]],
+        [],  # type: ignore[arg-type]
+    )
+    assert flags == {2: "Fiesta"}

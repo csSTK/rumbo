@@ -20,6 +20,8 @@ interface Props {
   legs: Leg[];
   /** City trips walk: connectors with transit links; otherwise drive legs. */
   walking: boolean;
+  /** The trip has a vehicle profile; without one uncomputed drive legs show no row. */
+  hasVehicle: boolean;
   canEdit: boolean;
   startDate: string | null;
   /** ETA per stop id from the server schedule. */
@@ -54,6 +56,7 @@ export function DayTimeline({
   days,
   legs,
   walking,
+  hasVehicle,
   canEdit,
   startDate,
   etas,
@@ -89,7 +92,7 @@ export function DayTimeline({
       return walking ? (
         <LegConnector tripId={tripId} date={date} zone={zones?.get(last.place_id) ?? null} from={last} to={first} leg={legBetween(last, first)} />
       ) : (
-        <DriveLegRow leg={legBetween(last, first)} />
+        <DriveLegRow leg={legBetween(last, first)} hasVehicle={hasVehicle} />
       );
     }
     const url = walking && wakeAt ? transitUrl(wakeAt.place, first.place) : null;
@@ -147,7 +150,7 @@ export function DayTimeline({
                   leg={legBetween(s, day.stops[i + 1])}
                 />
               ) : (
-                <DriveLegRow leg={legBetween(s, day.stops[i + 1])} />
+                <DriveLegRow leg={legBetween(s, day.stops[i + 1])} hasVehicle={hasVehicle} />
               ))}
           </Fragment>
         ))}

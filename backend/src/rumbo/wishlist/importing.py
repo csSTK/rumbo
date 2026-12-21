@@ -16,6 +16,8 @@ from defusedxml import DefusedXmlException
 from defusedxml import ElementTree as SafeET
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from rumbo.common.text import clean_text
+
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 300
 MAX_NAME_LEN = 200
@@ -31,7 +33,14 @@ ImportErrorCode = Literal[
     "empty_file",
 ]
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+# Streaming limits: XML is fed in chunks and the description is fed to the HTML
+# parser only until it has produced enough text.
+_XML_CHUNK = 4096
+_HTML_CHUNK = 16 * 1024
+# Raw description input is cut at 512 KB (a quarter of MAX_BYTES, 256x the note
+# limit): pretty-printed tables or inline styles spend far more characters on
+# markup and whitespace than on text, so a tight multiple would lose real text.
+_HTML_MAX_INPUT = 512 * 1024
 _NUMBER = r"-?\d{1,3}(?:\.\d+)?"
 _URL_COORDS = (
     re.compile(rf"@({_NUMBER}),({_NUMBER})"),
@@ -46,13 +55,6 @@ class ImportError(Exception):  # noqa: A001 - the typed error of this module
         self.code: ImportErrorCode = code
 
 
-def _clean(value: str, *, keep_newlines: bool = False) -> str:
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
-    if not keep_newlines:
-        value = value.replace("\n", " ").replace("\t", " ")
-    return _CONTROL_CHARS.sub("", value).strip()
-
-
 class ImportRow(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME_LEN)
     note: str | None = Field(default=None, max_length=MAX_NOTE_LEN)
@@ -62,14 +64,14 @@ class ImportRow(BaseModel):
     @field_validator("name", mode="before")
     @classmethod
     def _name(cls, v: object) -> object:
-        return _clean(v)[:MAX_NAME_LEN].strip() if isinstance(v, str) else v
+        return clean_text(v)[:MAX_NAME_LEN].strip() if isinstance(v, str) else v
 
     @field_validator("note", mode="before")
     @classmethod
     def _note(cls, v: object) -> object:
         if not isinstance(v, str):
             return v
-        return _clean(v, keep_newlines=True)[:MAX_NOTE_LEN].strip() or None
+        return clean_text(v, keep_newlines=True)[:MAX_NOTE_LEN].strip() or None
 
     @model_validator(mode="after")
     def _both_or_none(self) -> ImportRow:
@@ -190,31 +192,65 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n")
 
 
+def _collapse(parts: list[str]) -> str:
+    lines = (re.sub(r"[ \t]+", " ", line).strip() for line in "".join(parts).split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
 def _html_to_text(html: str) -> str:
     parser = _TextExtractor()
     try:
-        parser.feed(html)
-        parser.close()
+        # Stop once the collapsed text (what a note keeps) is long enough; the
+        # rest is cut off anyway. Whitespace and markup do not count.
+        html = html[:_HTML_MAX_INPUT]
+        for start in range(0, len(html), _HTML_CHUNK):
+            parser.feed(html[start : start + _HTML_CHUNK])
+            if len(_collapse(parser.parts)) > MAX_NOTE_LEN + 1:
+                break
+        else:
+            parser.close()
     except Exception:  # noqa: BLE001 - stdlib parser on hostile input: fall back to raw text
-        return html
-    lines = (re.sub(r"[ \t]+", " ", line).strip() for line in "".join(parser.parts).split("\n"))
-    return "\n".join(line for line in lines if line)
+        return html[:MAX_NOTE_LEN]
+    return _collapse(parser.parts)
 
 
 def _local(tag: object) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def _guard(root: ET.Element) -> None:
-    """Iterative depth and element-count guard (no recursion on hostile input)."""
-    elements = 0
-    stack = [(root, 1)]
-    while stack:
-        el, depth = stack.pop()
-        elements += 1
-        if depth > MAX_XML_DEPTH or elements > MAX_XML_ELEMENTS:
+class _GuardedBuilder(ET.TreeBuilder):
+    """Tree builder that enforces depth and element count while parsing.
+
+    Raising from `start` aborts the parse, so a hostile file never builds more
+    than the limit's worth of elements (no recursion, counters only).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._elements = 0
+        self._depth = 0
+
+    def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
+        self._elements += 1
+        self._depth += 1
+        if self._depth > MAX_XML_DEPTH or self._elements > MAX_XML_ELEMENTS:
             raise ImportError("malformed_file")
-        stack.extend((child, depth + 1) for child in el)
+        return super().start(tag, attrs)
+
+    def end(self, tag: str) -> ET.Element:
+        self._depth -= 1
+        return super().end(tag)
+
+
+def _parse_tree(data: bytes) -> ET.Element:
+    builder = _GuardedBuilder()
+    parser = SafeET.DefusedXMLParser(target=builder, forbid_dtd=True)
+    for start in range(0, len(data), _XML_CHUNK):
+        parser.feed(data[start : start + _XML_CHUNK])
+    root = parser.close()
+    if not isinstance(root, ET.Element):
+        raise ImportError("malformed_file")
+    return root
 
 
 def _point(placemark: ET.Element) -> tuple[float | None, float | None]:
@@ -234,10 +270,9 @@ def _point(placemark: ET.Element) -> tuple[float | None, float | None]:
 
 def _parse_kml(data: bytes) -> list[ImportRow]:
     try:
-        root = SafeET.fromstring(data, forbid_dtd=True)
-    except ET.ParseError, DefusedXmlException, ValueError:
+        root = _parse_tree(data)
+    except ET.ParseError, DefusedXmlException, ValueError, LookupError:
         raise ImportError("malformed_file") from None
-    _guard(root)
     placemarks = [el for el in root.iter() if _local(el.tag) == "Placemark"]
     if len(placemarks) > MAX_ROWS:
         raise ImportError("too_many_rows")

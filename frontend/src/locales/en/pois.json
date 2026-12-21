@@ -83,5 +83,22 @@
     "free": "Free",
     "maxStay": "Max stay {{value}}",
     "website": "Website"
+  },
+  "details": {
+    "capacity": "Capacity",
+    "row": "{{name}}: {{value}}",
+    "socket": {
+      "type2": "Type 2 sockets",
+      "type2_combo": "CCS (Type 2 Combo) sockets",
+      "chademo": "CHAdeMO sockets",
+      "type1": "Type 1 sockets",
+      "type1_combo": "CCS (Type 1 Combo) sockets",
+      "schuko": "Schuko sockets",
+      "cee_blue": "CEE blue sockets",
+      "cee_red_16a": "CEE red 16 A sockets",
+      "cee_red_32a": "CEE red 32 A sockets",
+      "tesla_supercharger": "Tesla Supercharger sockets",
+      "tesla_destination": "Tesla Destination sockets"
+    }
   }
 }

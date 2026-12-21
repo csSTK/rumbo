@@ -12,6 +12,7 @@ export type Feature =
   | 'reflow'
   | 'hints'
   | 'import'
+  | 'packing'
 
 export interface ProviderState {
   provider: Provider

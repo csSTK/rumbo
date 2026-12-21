@@ -145,10 +145,34 @@ async def test_daily_limit_is_429_without_a_call(make_actor, llm, settings) -> N
     await save_key(a)
     t = await _trip(a)
     a.app.dependency_overrides[get_settings] = lambda: Settings(
-        **{**settings.model_dump(), "ai_daily_limit_hints": 0}
+        **{**settings.model_dump(), "ai_daily_limit_packing": 0}
     )
     r = await a.post(URL.format(t), {})
     assert r.status_code == 429 and llm.requests == []
+
+
+async def test_hints_limit_does_not_block_packing_and_usage_is_recorded_as_packing(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, settings
+) -> None:
+    from sqlalchemy import select
+
+    from rumbo.ai_settings.models import AiUsage
+
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    t = await _trip(a)
+    a.app.dependency_overrides[get_settings] = lambda: Settings(
+        **{**settings.model_dump(), "ai_daily_limit_hints": 0}
+    )
+    llm.script = [_ok([{"title": "Tent"}])]
+    r = await a.post(URL.format(t), {})
+    assert r.status_code == 200
+    features = (await db_session.execute(select(AiUsage.feature))).scalars().all()
+    assert "packing" in features and "hints" not in features
+
+
+def test_packing_limit_defaults_to_the_hints_default() -> None:
+    assert Settings().ai_daily_limit_packing == Settings().ai_daily_limit_hints == 50
 
 
 async def test_untrusted_text_is_delimited_and_reply_language_follows_user(  # type: ignore[no-untyped-def]

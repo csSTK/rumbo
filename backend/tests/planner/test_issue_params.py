@@ -109,6 +109,30 @@ def test_driving_after_dark_params() -> None:
     assert isinstance(i.params["minutes_after_sunset"], int)
 
 
+def test_driving_after_dark_unnamed_stop_has_empty_name_param() -> None:
+    lisbon = dict(lat=38.72, lon=-9.14, timezone="Europe/Lisbon")
+    stops = [_stop(0, **lisbon), _stop(1, planned_arrival=time(20, 30), **lisbon)]
+    (i,) = f.check_driving_after_dark(f.TripData(start_date=START), _days(), stops, [_leg(60, 50)])
+    assert i.params["name"] == ""
+    assert i.message.startswith("You arrive at A stop at 20:30")  # English fallback unchanged
+
+
+def test_leg_hazards_flag_unnamed_stops_without_english_text_in_params() -> None:
+    stops = [_stop(0), _stop(1, name="Pass")]
+    legs = [
+        f.LegData(S[0], S[1], "drive", 50_000, 3600, unpaved_m=2000, has_ferry=True),
+        f.LegData(S[1], S[0], "drive", 50_000, 3600, has_ferry=True),
+    ]
+    out = f.check_leg_hazards(f.TripData(start_date=START), _days(), stops, legs)
+    assert [i.code for i in out] == ["unpaved_road", "ferry_on_leg", "ferry_on_leg"]
+    for i in out:
+        assert "A stop" not in {v for v in i.params.values() if isinstance(v, str)}
+    assert out[0].params["from_unnamed"] == 1 and "to_unnamed" not in out[0].params
+    assert out[2].params["to_unnamed"] == 1 and "from_unnamed" not in out[2].params
+    assert "from A stop to Pass" in out[1].message  # English fallback unchanged
+    assert out[0].params["from"] != ""  # an unnamed stop is not the origin ("")
+
+
 def test_issue_out_exposes_params_and_message() -> None:
     (i,) = f.check_unresolved_place([_stop(0, name="Nowhere", place_resolved=False)])
     out = IssueOut(**vars(i))

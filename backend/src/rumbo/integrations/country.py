@@ -45,6 +45,19 @@ def normalize_country(value: object) -> str | None:
     return None
 
 
+def known_country(code: object, point: tuple[float, float] | None = None) -> str | None:
+    """The one 'is this a known country' rule: the stored code upper-cased when it is a valid
+    ISO alpha-2 other than the placeholder 'ZZ', else the country of `point` (lon, lat) when given
+    and it resolves, else None. Handles lower case, empty, None and malformed codes."""
+    stored = normalize_country(code)
+    if stored is not None and stored != UNKNOWN_COUNTRY:
+        return stored
+    if point is None:
+        return None
+    found = country_for_point(*point)
+    return found if found is not None and found != UNKNOWN_COUNTRY else None
+
+
 def _in_ring(longitude: float, latitude: float, ring: list[list[float]]) -> bool:
     """Even-odd ray casting; the ring may or may not repeat its first vertex."""
     inside = False

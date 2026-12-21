@@ -285,6 +285,58 @@ def test_booking_location_summary_and_uid() -> None:
     assert "LOCATION:Airport\\; Gate 1" in lines
 
 
+def test_lodging_location_is_the_place_address_when_it_has_one() -> None:
+    d = _day(0, title="Arrival")
+    lodging = CalLodging(
+        id=uuid.uuid4(),
+        place_name="Hotel Sol",
+        place_address="Calle Mayor 1, Madrid",
+        day_ids=[d.id],
+        updated_at=STAMP,
+    )
+    trip = CalTrip(title="Trip", start_date=date(2026, 9, 1))
+    lines = _unfold(build_ics(CalendarContent(trip=trip, days=[d], lodgings=[lodging])))
+    assert "LOCATION:Calle Mayor 1\\, Madrid" in lines
+    assert "LOCATION:Hotel Sol" not in lines
+    assert "SUMMARY:Stay: Hotel Sol" in lines
+
+
+def test_lodging_without_a_place_name_uses_the_translated_fallback() -> None:
+    d = _day(0, title="Arrival")
+    trip = CalTrip(title="Trip", start_date=date(2026, 9, 1))
+    expected = {
+        "en": "SUMMARY:Stay: Lodging",
+        "de": "SUMMARY:Unterkunft: Unterkunft",
+        "es": "SUMMARY:Estancia: Alojamiento",
+        "fr": "SUMMARY:Séjour\u00a0: Hébergement",
+    }
+    for locale, summary in expected.items():
+        lodging = CalLodging(id=uuid.uuid4(), place_name="  ", day_ids=[d.id], updated_at=STAMP)
+        lines = _unfold(
+            build_ics(CalendarContent(trip=trip, locale=locale, days=[d], lodgings=[lodging]))
+        )
+        assert summary in lines, locale
+        assert not any(line.startswith("LOCATION:") for line in lines), locale
+
+
+def test_lodging_uid_and_dtstamp_stay_when_only_the_address_changes() -> None:
+    d = _day(0)
+    trip = CalTrip(title="Trip", start_date=date(2026, 9, 1))
+    before = CalLodging(id=uuid.uuid4(), place_name="Hotel Sol", day_ids=[d.id], updated_at=STAMP)
+    after = CalLodging(
+        id=before.id,
+        place_name="Hotel Sol",
+        place_address="Calle Mayor 1",
+        day_ids=[d.id],
+        updated_at=STAMP,
+    )
+    first = _unfold(build_ics(CalendarContent(trip=trip, days=[d], lodgings=[before])))
+    second = _unfold(build_ics(CalendarContent(trip=trip, days=[d], lodgings=[after])))
+    for lines in (first, second):
+        assert f"UID:{before.id}@rumbo" in lines
+        assert "DTSTAMP:20260501T123015Z" in lines
+
+
 def test_day_and_lodging_uids_are_their_ids() -> None:
     d = _day(0)
     lodging = CalLodging(id=uuid.uuid4(), place_name="H", day_ids=[d.id], updated_at=STAMP)

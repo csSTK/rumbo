@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Day, Leg } from '../trips/api'
+import { i18n } from '../../shared/i18n'
 import { PoiSearch } from './PoiSearch'
 
-afterEach(() => {
+afterEach(async () => {
+  await i18n.changeLanguage('en')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -598,5 +600,36 @@ describe('PoiSearch Use as lodging', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Stellplatz Seeblick' }))
     expect(screen.getByRole('button', { name: 'Add as stop' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Use as lodging' })).not.toBeInTheDocument()
+  })
+})
+
+describe('PoiSearch detail rows', () => {
+  async function openCharger(details: Record<string, string>) {
+    stubApi([{ ...charger, details }])
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: /^(Chargers|Ladesäulen)$/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^(Details for|Details zu) Ionity Sintra$/ }))
+  }
+
+  it('shows labelled English detail rows and drops unknown keys', async () => {
+    await openCharger({ capacity: '1200', 'socket:type2': '2', 'socket:chademo': 'yes', 'socket:made_up': '3', wheelchair: 'yes' })
+    expect(screen.getByText('Capacity: 1,200')).toBeInTheDocument()
+    expect(screen.getByText('Type 2 sockets: 2')).toBeInTheDocument()
+    expect(screen.getByText('CHAdeMO sockets: yes')).toBeInTheDocument()
+    expect(screen.queryByText(/socket:|made_up|wheelchair|capacity:/)).not.toBeInTheDocument()
+  })
+
+  it('shows German labels and no raw keys in German', async () => {
+    await i18n.changeLanguage('de')
+    await openCharger({ capacity: '1200', 'socket:type2': '2', 'socket:chademo': 'yes', 'socket:made_up': '3' })
+    expect(screen.getByText('Stellplätze: 1.200')).toBeInTheDocument()
+    expect(screen.getByText('Typ-2-Steckdosen: 2')).toBeInTheDocument()
+    expect(screen.getByText('CHAdeMO-Steckdosen: ja')).toBeInTheDocument()
+    expect(screen.queryByText(/socket:|made_up|capacity/)).not.toBeInTheDocument()
+  })
+
+  it('drops detail values that are not a count or yes', async () => {
+    await openCharger({ capacity: 'lots', 'socket:type2': '<b>x</b>' })
+    expect(screen.queryByText(/capacity|socket|type 2|lots|<b>/i)).not.toBeInTheDocument()
   })
 })

@@ -17,6 +17,8 @@
     "fire": "Bomberos"
   },
   "emergencyCall": "Llamar a {{kind}} {{number}}",
+  "noEmergency": "No hay un número de emergencias central publicado",
+  "emergencyUnconfirmed": "No confirmado por una fuente oficial. Compruébalo allí.",
   "driving": "Conducción",
   "drivingSide": {
     "left": "Por la izquierda",

@@ -11,7 +11,7 @@ const base = { severity: 'warning', day_id: 'd1', stop_id: null } as const
 const make = (code: Issue['code'] | string, params: Issue['params'], message = 'English fallback.'): Issue =>
   ({ ...base, code, params, message }) as Issue
 
-function text(issue: Issue, language: 'en' | 'de'): string {
+function text(issue: Issue, language: 'en' | 'de' | 'es' | 'fr'): string {
   void i18n.changeLanguage(language)
   return renderHook(() => useIssueText()(issue)).result.current
 }
@@ -25,11 +25,11 @@ describe('useIssueText', () => {
     ['stop after departure', make('stop_outside_presence', { day: 2, name: 'Museum', time: '14:00', kind: 'train', number: 'ICE 1', boundary: 'departure', transport_time: '13:10' }), 'Tag 2: Museum um 14:00 ist nach der Abfahrt per Zug ICE 1 (13:10).'],
     ['stop during transport without number', make('stop_outside_presence', { day: 2, name: 'Hafen', time: '10:00', kind: 'ferry', number: '', boundary: 'during', transport_time: '09:30' }), 'Tag 2: Hafen um 10:00 liegt mitten in der Reise per Fähre.'],
     ['stop before arrival without name or number', make('stop_outside_presence', { day: 1, name: '', time: '06:00', kind: 'bus', number: '', boundary: 'arrival', transport_time: '07:30' }), 'Tag 1: Ein Stopp um 06:00 ist vor der Ankunft per Bus (07:30).'],
-    ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
+    ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 geschlossen.'],
     ['closed on a holiday', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 geschlossen (Tag der Arbeit).'],
-    ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 Uhr geschlossen.'],
-    ['closes_during_visit', make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }), 'Museum schließt um 17:00 Uhr, bevor dein Besuch endet (Ankunft 16:30 Uhr).'],
-    ['closes_during_visit unnamed', make('closes_during_visit', { day: 1, name: '', time: '16:30', closes: '17:00' }), 'Ein Stopp schließt um 17:00 Uhr, bevor dein Besuch endet (Ankunft 16:30 Uhr).'],
+    ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 geschlossen.'],
+    ['closes_during_visit', make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }), 'Museum schließt um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
+    ['closes_during_visit unnamed', make('closes_during_visit', { day: 1, name: '', time: '16:30', closes: '17:00' }), 'Ein Stopp schließt um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
     ['closed_all_day', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09' }), 'Museum hat am 09.11.2026 ganztägig geschlossen.'],
     ['closed_all_day on a holiday', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 ganztägig geschlossen (Tag der Arbeit).'],
     ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
@@ -45,7 +45,7 @@ describe('useIssueText', () => {
     ['unpaved_road from the origin', make('unpaved_road', { day: 1, from: '', to: 'Porto', km: 12, origin_end: 'start' }), 'Tag 1: Die Strecke von Start und Ziel nach Porto hat 12 km unbefestigte Straße.'],
     ['ferry_on_leg', make('ferry_on_leg', { day: 2, from: 'Split', to: 'Hvar' }), 'Tag 2: Die Strecke von Split nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
     ['ferry_on_leg back to the origin', make('ferry_on_leg', { day: 3, from: 'Hvar', to: '', origin_end: 'end' }), 'Tag 3: Die Strecke von Hvar nach Start und Ziel nutzt eine Fähre. Buche sie rechtzeitig.'],
-    ['ferry_on_leg unnamed stop', make('ferry_on_leg', { day: 3, from: 'A stop', to: 'Hvar' }), 'Tag 3: Die Strecke von Ein Stopp nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
+    ['ferry_on_leg unnamed stop', make('ferry_on_leg', { day: 3, from: 'A stop', to: 'Hvar' }), 'Tag 3: Die Strecke von einem Stopp nach Hvar nutzt eine Fähre. Buche sie rechtzeitig.'],
     ['driving_after_dark', make('driving_after_dark', { day: 2, name: 'Hvar', arrival: '21:15', minutes_after_sunset: 45 }), 'Tag 2: Du kommst um 21:15 in Hvar an, 45 Min. nach Sonnenuntergang.'],
     ['driving_after_dark during polar night', make('driving_after_dark', { day: 1, name: 'Tromsø', arrival: '23:30', polar_night: 1 }), 'Tag 1: Du kommst um 23:30 in Tromsø an – es ist Polarnacht.'],
     ['driving_after_dark unnamed stop', make('driving_after_dark', { day: 2, name: 'A stop', arrival: '21:15', minutes_after_sunset: 45 }), 'Tag 2: Du kommst um 21:15 an einem Stopp an, 45 Min. nach Sonnenuntergang.'],
@@ -53,6 +53,62 @@ describe('useIssueText', () => {
     ['weather heat', make('weather', { day: 1, problem: 'heat', temp: 40 }), 'Tag 1: Große Hitze angesagt (40 °C).'],
   ])('renders %s in German from params', (_name, issue, expected) => {
     expect(text(issue, 'de')).toBe(expected)
+  })
+
+  // An unnamed stop reaches the client as an empty name plus a *_unnamed flag (never English text);
+  // the origin side is "" and named by origin_end. Older servers sent the literal "A stop".
+  describe('unnamed stops in leg warnings', () => {
+    const ferry = (params: Issue['params']) => make('ferry_on_leg', { day: 3, ...params })
+    // from/to phrases carry their own preposition (de dative, fr elision), per side and kind.
+    const SENT = {
+      de: (ft: string) => `Tag 3: Die Strecke ${ft} nutzt eine Fähre. Buche sie rechtzeitig.`,
+      es: (ft: string) => `Día 3: el tramo ${ft} usa un ferri. Resérvalo con tiempo.`,
+      fr: (ft: string) => `Jour 3\u00a0: le trajet ${ft} emprunte un ferry. Réserve-le à temps.`,
+    }
+    const CASES: [string, Issue['params'], Record<'de' | 'es' | 'fr', string>][] = [
+      ['unnamed from', { from: '…', from_unnamed: 1, to: 'Hvar' }, { de: 'von einem Stopp nach Hvar', es: 'de una parada a Hvar', fr: 'd’une étape à Hvar' }],
+      ['unnamed to', { from: 'Split', to: '…', to_unnamed: 1 }, { de: 'von Split zu einem Stopp', es: 'de Split a una parada', fr: 'de Split à une étape' }],
+      ['both unnamed', { from: '…', from_unnamed: 1, to: '…', to_unnamed: 1 }, { de: 'von einem Stopp zu einem Stopp', es: 'de una parada a una parada', fr: 'd’une étape à une étape' }],
+      ['origin to unnamed', { from: '', to: '…', to_unnamed: 1, origin_end: 'start' }, { de: 'von Start und Ziel zu einem Stopp', es: 'de Inicio y fin a una parada', fr: 'de Départ et retour à une étape' }],
+      ['unnamed to origin', { from: '…', from_unnamed: 1, to: '', origin_end: 'end' }, { de: 'von einem Stopp nach Start und Ziel', es: 'de una parada a Inicio y fin', fr: 'd’une étape à Départ et retour' }],
+      ['named', { from: 'Split', to: 'Hvar' }, { de: 'von Split nach Hvar', es: 'de Split a Hvar', fr: 'de Split à Hvar' }],
+    ]
+    describe.each(['de', 'es', 'fr'] as const)('ferry_on_leg in %s', (lang) => {
+      it.each(CASES)('%s', (_n, params, want) => {
+        expect(text(ferry(params), lang)).toBe(SENT[lang](want[lang]))
+      })
+    })
+
+    it('has English phrases for the catalog (the English text itself is the server message)', () => {
+      void i18n.changeLanguage('en')
+      expect(i18n.t('day:issues.legFromUnnamed')).toBe('from a stop')
+      expect(i18n.t('day:issues.legToUnnamed')).toBe('to a stop')
+      expect(i18n.t('day:issues.legFrom', { name: 'Split' })).toBe('from Split')
+      expect(i18n.t('day:issues.legTo', { name: 'Hvar' })).toBe('to Hvar')
+    })
+
+    it('keeps the legacy server literal "A stop" readable', () => {
+      expect(text(ferry({ from: 'A stop', to: 'Hvar' }), 'de')).toBe(SENT.de('von einem Stopp nach Hvar'))
+    })
+
+    it('shows the unnamed stop for unpaved_road too', () => {
+      expect(text(make('unpaved_road', { day: 1, from: '…', from_unnamed: 1, to: 'Porto', km: 3 }), 'de')).toBe(
+        'Tag 1: Die Strecke von einem Stopp nach Porto hat 3 km unbefestigte Straße.',
+      )
+    })
+
+    it.each<['de' | 'fr', string]>([
+      ['de', 'Tag 2: Du kommst um 21:15 an einem Stopp an, 45 Min. nach Sonnenuntergang.'],
+      ['fr', 'Jour 2\u00a0: tu arrives à une étape à 21:15, 45 min après le coucher du soleil.'],
+    ])('words an unnamed driving_after_dark stop in %s', (lang, want) => {
+      expect(text(make('driving_after_dark', { day: 2, name: '', arrival: '21:15', minutes_after_sunset: 45 }), lang)).toBe(want)
+    })
+
+    it('shows something sensible for an empty driving_after_dark name', () => {
+      expect(text(make('driving_after_dark', { day: 2, name: '', arrival: '21:15', minutes_after_sunset: 45 }), 'es')).toBe(
+        'Día 2: llegas a una parada a las 21:15, 45 min después de la puesta de sol.',
+      )
+    })
   })
 
   it('renders routing_unavailable without params', () => {

@@ -125,8 +125,8 @@ test('online, the travel-time matrix sets the basis and the applied order', asyn
   await sheet.getByRole('button', { name: 'Optimise order' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
-  await expect(dialog.getByText('Basis: travel time (ORS)')).toBeVisible()
-  await expect(dialog.getByText('Checking travel times…')).toHaveCount(0)
+  await expect(dialog.getByText('Basis: travel time')).toBeVisible()
+  await expect(dialog.getByText('Checking travel time…')).toHaveCount(0)
   await expect(dialog.getByText('1 h 40 min', { exact: true })).toBeVisible()
   await expect(dialog.getByText('50 min', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('list', { name: 'Proposed order' }).getByRole('listitem')).toHaveText([/Porto/, /Lisbon/, /Sintra/])
@@ -159,7 +159,7 @@ test('already in the best order shows the message and no Apply button', async ({
   await matrixRequest
 
   const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
-  await expect(dialog.getByText('Checking travel times…')).toHaveCount(0)
+  await expect(dialog.getByText('Checking travel time…')).toHaveCount(0)
   await expect(dialog.getByRole('status').filter({ hasText: 'This day is already in the best order.' })).toBeVisible()
   await expect(dialog.getByRole('list', { name: 'Proposed order' })).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Apply' })).toHaveCount(0)

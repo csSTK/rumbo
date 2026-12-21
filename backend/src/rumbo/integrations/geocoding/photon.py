@@ -5,6 +5,7 @@ import httpx
 from fastapi import Depends
 from tzfpy import get_tz
 
+from rumbo.common.text import clean_text
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.daily_cap import DailyCap, shared_cap
 from rumbo.integrations.geocoding.base import (
@@ -101,7 +102,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
         if props.get("osm_key") != "tourism" or props.get("osm_value") not in ACCOMMODATION_TYPES:
             return None
         lon, lat = (float(v) for v in feature["geometry"]["coordinates"][:2])
-        name = str(props["name"]).strip()
+        name = clean_text(str(props["name"]))
         osm_type = _OSM_TYPES[str(props["osm_type"]).upper()]
         osm_id = int(props["osm_id"])
         country = props.get("countrycode")
