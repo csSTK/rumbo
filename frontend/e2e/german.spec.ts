@@ -53,7 +53,7 @@ test('German UI: create a trip, then the day sheet, budget and bookings', async 
 
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Finde deinen Kurs.' })).toBeVisible()
-  await page.getByRole('button', { name: 'Neue Reise planen' }).click()
+  await page.getByRole('button', { name: 'Reise planen' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Wohin?' })
   // Error path: the end date may not be before the start date.

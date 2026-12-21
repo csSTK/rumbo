@@ -147,3 +147,28 @@ test.describe('French phone layout', () => {
     await expectFits(page)
   })
 })
+
+// The primary Home button is one line in every UI language, also on the narrowest phones.
+const CTA = { en: 'Plan a new trip', de: 'Reise planen', fr: 'Planifier un voyage', es: 'Planificar un viaje' }
+for (const [locale, label] of Object.entries(CTA)) {
+  for (const width of [375, 320]) {
+    test(`the Home button is one line in ${locale} at ${width} px`, async ({ page, api }) => {
+      await page.setViewportSize({ width, height: 700 })
+      api.signedIn()
+      api.mock('GET', '/api/auth/me', { body: { ...me, locale } })
+      await page.goto('/', { timeout: LOAD, waitUntil: 'domcontentloaded' })
+      const button = page.getByRole('button', { name: label, exact: true })
+      await expect(button).toBeVisible({ timeout: LOAD })
+      await page.evaluate(() => document.fonts.ready)
+      const m = await button.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const touch = parseFloat(getComputedStyle(el).minHeight)
+        return { w: Math.round(r.width), h: r.height, left: r.left, right: r.right, touch, fits: el.scrollWidth <= el.clientWidth, vw: window.innerWidth }
+      })
+      expect(m.fits).toBe(true)
+      expect(m.h).toBeLessThan(m.touch * 1.5)
+      expect(m.left).toBeGreaterThanOrEqual(0)
+      expect(m.right).toBeLessThanOrEqual(m.vw)
+    })
+  }
+}
