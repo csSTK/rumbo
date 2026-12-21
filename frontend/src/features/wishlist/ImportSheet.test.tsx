@@ -391,7 +391,8 @@ describe('ImportButton accessibility and busy state', () => {
       const { answer } = await slowCommit()
       answer(Response.json({ code: 'boom' }, { status: 500 }))
       await screen.findByRole('alert')
-      expect(screen.getByRole('heading', { name: 'Import from Google Maps' })).toHaveFocus()
+      // The focus moves in an effect after the alert is painted.
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Import from Google Maps' })).toHaveFocus())
     })
 
     it('shows the failure and enables Add again when the late answer is an error', async () => {
