@@ -18,8 +18,9 @@ describe('adviceUrl', () => {
     expect(adviceUrl('CI', 'de')).toBe('https://www.auswaertiges-amt.de/de/service/laender/cotedivoire-node')
   })
 
-  it('uses the gov.uk slug for Myanmar and has no own-country pages', () => {
-    expect(adviceUrl('MM', 'en')).toBe('https://www.gov.uk/foreign-travel-advice/burma')
+  it('uses the current gov.uk slugs for Myanmar and Czechia and has no own-country pages', () => {
+    expect(adviceUrl('MM', 'en')).toBe('https://www.gov.uk/foreign-travel-advice/myanmar')
+    expect(adviceUrl('CZ', 'en')).toBe('https://www.gov.uk/foreign-travel-advice/czechia')
     expect(adviceUrl('GB', 'en')).toBe('https://www.gov.uk/foreign-travel-advice')
     expect(adviceUrl('GB', 'de')).toBe('https://www.auswaertiges-amt.de/de/service/laender/vereinigteskoenigreich-node')
     expect(adviceUrl('DE', 'de')).toBe('https://www.auswaertiges-amt.de/de/service/laender')
