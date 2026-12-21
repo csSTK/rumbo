@@ -34,6 +34,7 @@ User ─< TripMember >─ Trip ─< Day ─< Stop >─ Place
 User ─< InboundEmail ─> Booking
 User ─< Notification, PushSubscription, PushMute
 User ─< CalendarFeed >── Trip (one active per user and trip)
+User ─< Document >── (optional) Trip (private vault, set null on trip delete)
 User ─< TripTemplate (private snapshot; optional source_trip_id hint, set null on trip delete)
 User ── UserAiSettings (0..1) ─< UserAiProviderConfig
 User ─< ChatSession >── Trip
@@ -83,7 +84,7 @@ AI is on only if `active_provider` points to a config with status `valid`. Remov
 | --- | --- | --- |
 | id | uuid | |
 | user_id | uuid | |
-| feature | enum | `draft`, `repair`, `feasibility_text`, `extraction`, `chat` |
+| feature | enum | `draft`, `repair`, `feasibility_text`, `extraction`, `chat`, `reflow`, `hints`, `import`, `packing` (since migration 0082) |
 | provider | enum | |
 | model | text | |
 | input_tokens, output_tokens, cache_read_tokens | int | |
