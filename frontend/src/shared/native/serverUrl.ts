@@ -19,13 +19,16 @@ function normalize(value: string): string | null {
   return ok && url.hostname && !bundled ? url.origin : null
 }
 
+// Returns a holder, never the plugin: a Capacitor plugin is a Proxy without a working `then`, so a promise resolved
+// with it never settles.
 async function preferences() {
-  return (await import('@capacitor/preferences')).Preferences
+  return { prefs: (await import('@capacitor/preferences')).Preferences }
 }
 
 /** The stored server origin, or null when none is stored (the bundled app starts). */
 export async function getServerUrl(): Promise<string | null> {
-  const { value } = await (await preferences()).get({ key: KEY })
+  const { prefs } = await preferences()
+  const { value } = await prefs.get({ key: KEY })
   return value ? normalize(value) : null
 }
 
@@ -39,12 +42,14 @@ export async function restartShell(): Promise<void> {
 export async function setServerUrl(value: string): Promise<void> {
   const origin = normalize(value)
   if (!origin) throw new Error('invalid_server_url')
-  await (await preferences()).set({ key: KEY, value: origin })
+  const { prefs } = await preferences()
+  await prefs.set({ key: KEY, value: origin })
   await restartShell()
 }
 
 /** Forgets the server and restarts the WebView on the bundled app. */
 export async function clearServerUrl(): Promise<void> {
-  await (await preferences()).remove({ key: KEY })
+  const { prefs } = await preferences()
+  await prefs.remove({ key: KEY })
   await restartShell()
 }

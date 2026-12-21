@@ -12,8 +12,8 @@ const registerNativeSubscription = vi.fn()
 const removeNativeSubscription = vi.fn()
 let native = true
 
-vi.mock('@capacitor/push-notifications', () => ({
-  PushNotifications: {
+vi.mock('@capacitor/push-notifications', async () => ({
+  PushNotifications: (await import('../../test/pluginTrap')).trapPlugin({
     checkPermissions,
     requestPermissions,
     register,
@@ -22,14 +22,14 @@ vi.mock('@capacitor/push-notifications', () => ({
       listeners.set(name, cb)
       return { remove: removeHandle }
     },
-  },
+  }),
 }))
-vi.mock('@capacitor/preferences', () => ({
-  Preferences: {
+vi.mock('@capacitor/preferences', async () => ({
+  Preferences: (await import('../../test/pluginTrap')).trapPlugin({
     get: async ({ key }: { key: string }) => ({ value: prefsStore.get(key) ?? null }),
     set: async ({ key, value }: { key: string; value: string }) => void prefsStore.set(key, value),
     remove: async ({ key }: { key: string }) => void prefsStore.delete(key),
-  },
+  }),
 }))
 vi.mock('../../features/notifications/api', () => ({ registerNativeSubscription, removeNativeSubscription }))
 vi.mock('./platform', () => ({ isNative: () => native }))

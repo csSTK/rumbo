@@ -21,12 +21,14 @@ export const LOCAL_CLEAR_TIMEOUT_MS = 3000
 
 export type NativePermission = 'granted' | 'denied' | 'prompt'
 
+// Both helpers return a holder object, never the plugin itself: a Capacitor plugin is a Proxy whose `then` is not
+// implemented, so a promise resolved with it never settles (async return, Promise.all, .then(m => m.Plugin)).
 async function plugin() {
-  return (await import('@capacitor/push-notifications')).PushNotifications
+  return { push: (await import('@capacitor/push-notifications')).PushNotifications }
 }
 
 async function preferences() {
-  return (await import('@capacitor/preferences')).Preferences
+  return { prefs: (await import('@capacitor/preferences')).Preferences }
 }
 
 function toPermission(receive: string): NativePermission {
@@ -35,14 +37,14 @@ function toPermission(receive: string): NativePermission {
 
 /** The OS permission and the local switch flag. */
 export async function nativePushState(): Promise<{ permission: NativePermission; enabled: boolean }> {
-  const [push, prefs] = await Promise.all([plugin(), preferences()])
+  const [{ push }, { prefs }] = await Promise.all([plugin(), preferences()])
   const [{ receive }, { value }] = await Promise.all([push.checkPermissions(), prefs.get({ key: ENABLED_KEY })])
   return { permission: toPermission(receive), enabled: value === '1' }
 }
 
 /** Asks the OS for a token. The listeners are added before `register()` so the answer cannot be missed. */
 async function fetchToken(): Promise<string> {
-  const push = await plugin()
+  const { push } = await plugin()
   const handles: Array<{ remove(): Promise<void> }> = []
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -63,7 +65,7 @@ async function fetchToken(): Promise<string> {
 
 /** Gets the token and sends it to the server (the server stores it once per token). */
 async function registerToken(platform: NativePlatform): Promise<void> {
-  const prefs = await preferences()
+  const { prefs } = await preferences()
   const token = await fetchToken()
   const { value: previous } = await prefs.get({ key: TOKEN_KEY })
   await registerNativeSubscription({ platform, token })
@@ -78,7 +80,7 @@ async function registerToken(platform: NativePlatform): Promise<void> {
  * is granted. 'denied' posts nothing. Throws when the OS or the server fails.
  */
 export async function enableNativePush(platform: NativePlatform): Promise<'enabled' | 'denied'> {
-  const push = await plugin()
+  const { push } = await plugin()
   let permission = toPermission((await push.checkPermissions()).receive)
   if (permission === 'prompt') permission = toPermission((await push.requestPermissions()).receive)
   if (permission !== 'granted') return 'denied'
@@ -101,15 +103,15 @@ export async function enableNativePush(platform: NativePlatform): Promise<'enabl
  */
 async function clearLocal(): Promise<void> {
   // Preferences first and alone: a push plugin whose import fails or hangs must not keep the flag on.
-  const prefs = await preferences()
+  const { prefs } = await preferences()
   await Promise.allSettled([prefs.remove({ key: ENABLED_KEY }), prefs.remove({ key: TOKEN_KEY })])
-  const push = await plugin()
+  const { push } = await plugin()
   await push.unregister().catch(() => undefined)
 }
 
 /** Turns notifications off: deletes the token on the server first (throws when that fails, the switch stays on), then clears it here. */
 export async function disableNativePush(): Promise<void> {
-  const prefs = await preferences()
+  const { prefs } = await preferences()
   const { value: token } = await prefs.get({ key: TOKEN_KEY })
   if (token) await removeNativeSubscription(token)
   await clearLocal()

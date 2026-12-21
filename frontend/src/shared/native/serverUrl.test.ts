@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const store = vi.hoisted(() => new Map<string, string>())
 const restart = vi.hoisted(() => vi.fn(async () => undefined))
 
-vi.mock('@capacitor/preferences', () => ({
-  Preferences: {
+vi.mock('@capacitor/preferences', async () => ({
+  Preferences: (await import('../../test/pluginTrap')).trapPlugin({
     get: async ({ key }: { key: string }) => ({ value: store.get(key) ?? null }),
     set: async ({ key, value }: { key: string; value: string }) => void store.set(key, value),
     remove: async ({ key }: { key: string }) => void store.delete(key),
-  },
+  }),
 }))
 vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({ restart }) }))
 
