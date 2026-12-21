@@ -41,16 +41,13 @@ from rumbo.integrations.fx import RateSource
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, DayAbsence, Trip, TripMember
+from rumbo.trips.ordering import invalid
 
 # Fields whose change recomputes the conversion and the shares.
 _FINANCIAL = frozenset(
     {"amount_minor", "currency", "spent_on", "paid_by_user_id", "split_method", "shares"}
 )
 _PLAIN = ("day_id", "booking_id", "category", "note")
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
 def _not_found() -> HTTPException:
@@ -88,7 +85,7 @@ async def _check_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID | N
         select(Day.id).where(Day.id == day_id, Day.trip_id == trip_id, Day.deleted_at.is_(None))
     )
     if found is None:
-        raise _invalid("day_id must be a day of this trip")
+        raise invalid("day_id must be a day of this trip")
 
 
 async def _check_booking(
@@ -102,7 +99,7 @@ async def _check_booking(
         )
     )
     if found is None:
-        raise _invalid("booking_id must be a booking of this trip")
+        raise invalid("booking_id must be a booking of this trip")
 
 
 async def _check_booking_free(
@@ -137,34 +134,34 @@ async def _split(
     are used as weights without the sum check (the total may have changed through the rate).
     """
     if payer not in members:
-        raise _invalid("paid_by_user_id must be a trip member")
+        raise invalid("paid_by_user_id must be a trip member")
     if method == "none":
         if shares_in:
-            raise _invalid("split_method 'none' takes no shares")
+            raise invalid("split_method 'none' takes no shares")
         return {}
     users = [s.user_id for s in shares_in]
     if len(set(users)) != len(users):
-        raise _invalid("a member can appear only once in shares")
+        raise invalid("a member can appear only once in shares")
     if not set(users) <= members:
-        raise _invalid("shares can only name trip members")
+        raise invalid("shares can only name trip members")
     try:
         if method == "equal":
             participants = users or sorted(members, key=str)
             return {u: (v, None) for u, v in split_equal(total, participants, payer).items()}
         if method == "shares":
             if not shares_in or any(s.weight is None for s in shares_in):
-                raise _invalid("split_method 'shares' needs a weight for every member")
+                raise invalid("split_method 'shares' needs a weight for every member")
             weights = {s.user_id: s.weight or 1 for s in shares_in}
             return {u: (v, weights[u]) for u, v in split_shares(total, weights, payer).items()}
         if not shares_in or any(s.amount_minor is None for s in shares_in):
-            raise _invalid("split_method 'exact' needs an amount for every member")
+            raise invalid("split_method 'exact' needs an amount for every member")
         amounts = {s.user_id: s.amount_minor or 0 for s in shares_in}
         if proportional:
             return {u: (v, None) for u, v in allocate(total, amounts, payer).items()}
         exact = split_exact(total, amounts, payer, amounts_total=original_total)
         return {u: (v, None) for u, v in exact.items()}
     except SplitError as error:
-        raise _invalid(str(error)) from None
+        raise invalid(str(error)) from None
 
 
 async def _replace_shares(
@@ -263,7 +260,7 @@ async def create_expense(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "An expense with this id exists"
             ) from None
-        raise _invalid("The payer, day or trip reference is invalid") from None
+        raise invalid("The payer, day or trip reference is invalid") from None
     await _replace_shares(db, expense, shares)
     await db.commit()
     return ExpenseOut.model_validate(await _load(db, trip.id, expense.id))
@@ -412,7 +409,7 @@ async def update_expense(
             same_money = amount == expense.amount_minor and currency == expense.currency
             proportional = True
             if not same_money:
-                raise _invalid(
+                raise invalid(
                     "send shares again when the amount or currency of an exact split changes"
                 )
         else:
@@ -509,11 +506,11 @@ async def create_settlement(
 ) -> SettlementOut:
     trip = access.trip
     if body.from_user_id == body.to_user_id:
-        raise _invalid("a settlement needs two different members")
+        raise invalid("a settlement needs two different members")
     await lock_trip(db, trip.id)
     members = await _member_ids(db, trip.id)
     if not {body.from_user_id, body.to_user_id} <= members:
-        raise _invalid("settlements can only name trip members")
+        raise invalid("settlements can only name trip members")
     row = Settlement(
         trip_id=trip.id,
         from_user_id=body.from_user_id,
@@ -533,7 +530,7 @@ async def create_settlement(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "A settlement with this id exists"
             ) from None
-        raise _invalid("The settlement members are invalid") from None
+        raise invalid("The settlement members are invalid") from None
     return SettlementOut.model_validate(await _load_settlement(db, trip.id, row.id))
 
 

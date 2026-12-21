@@ -11,6 +11,7 @@ drafts are handled.
 """
 
 import copy
+import errno
 import hashlib
 import logging
 import re
@@ -336,7 +337,11 @@ async def create_file_import(
             lambda k: get_cipher().encrypt_bytes(data, mail_context(row_id, k))
         )
     except StorageError as exc:
-        logger.warning("import file blob write failed: %s", exc)
+        # Class name and errno name only: the message and the cause can carry a storage path.
+        code = errno.errorcode.get(getattr(exc.__cause__, "errno", None) or 0)
+        logger.warning(
+            "import file blob write failed: %s%s", type(exc).__name__, f" ({code})" if code else ""
+        )
         raise StorageUnavailable() from exc
     name = clean_file_name(file_name)
     row = InboundEmail(

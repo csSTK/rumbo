@@ -343,7 +343,8 @@ async def trip_pois(
     async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
         return await _provider_input(src.search_along(line, radius_m, cats, limit))
 
-    # The version changes when the leg is recomputed, which retires the old cache entries.
+    # A recompute replaces the leg (soft-deletes it and inserts a new one with a new id), so it
+    # gets a new key; the version covers in-place updates of the same leg.
     key = ("along", leg.id, leg.version, radius_m)
     return await _run(session, source, cache, category, key, search)
 

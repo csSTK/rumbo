@@ -1,9 +1,7 @@
 import math
 
+from rumbo.common.geo import EARTH_RADIUS_M
 from rumbo.integrations.routing.base import LonLat
-
-_EARTH_RADIUS_M = 6_371_000.0
-
 
 # Distance evaluations allowed per input point. Douglas-Peucker is O(n log n) on real tracks but
 # O(n^2) on crafted ones (each split peels one point); real tracks need ~15 per point.
@@ -23,8 +21,8 @@ def simplify_line(
     lat0 = math.radians(sum(p[1] for p in points) / n)
     xy = [
         (
-            math.radians(lon) * math.cos(lat0) * _EARTH_RADIUS_M,
-            math.radians(lat) * _EARTH_RADIUS_M,
+            math.radians(lon) * math.cos(lat0) * EARTH_RADIUS_M,
+            math.radians(lat) * EARTH_RADIUS_M,
         )
         for lon, lat in points
     ]

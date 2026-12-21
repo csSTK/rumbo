@@ -24,10 +24,10 @@ from rumbo.trips import absences, legs, lodgings_service, places
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import StayCreate, StayOut, StayUpdate
 from rumbo.trips.itinerary_service import (
-    _finish,
-    _live_stops,
-    _resequence,
+    finish,
     live_days,
+    live_stops,
+    resequence,
     unlink_bookings_from_stops,
 )
 from rumbo.trips.locks import lock_trip
@@ -64,7 +64,7 @@ async def _splice_days(
     """Make `block` (existing or new days) follow `rest[:index]`, then number every day."""
     order = rest[:index] + block + rest[index:]
     new = [d for d in block if d.position is None]
-    await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d not in new])
+    await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d not in new])
     for day in new:
         day.position = order.index(day)
         db.add(day)
@@ -188,7 +188,7 @@ async def create_stay(
         else:
             await db.flush()
         await _sync_end_date(db, access)
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)
     return _out(stay)
 
@@ -211,7 +211,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
         gone = own[diff:]
         gone_stops: list[uuid.UUID] = []
         for day in gone:
-            for stop in await _live_stops(db, day.id):
+            for stop in await live_stops(db, day.id):
                 stop.deleted_at = now
                 gone_stops.append(stop.id)
             day.deleted_at = now
@@ -224,7 +224,7 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
         await db.flush()
         await lodgings_service.drop_if_empty(db, [d.lodging_id for d in gone], now)
         rest = [d for d in days if d not in gone]
-        await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
+        await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
 
 
 async def _move(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, position: int) -> None:
@@ -273,7 +273,7 @@ async def update_stay(
         order = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
         insert_at(order, stay, position)
         await resequence_stays(db, order)
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)
     return _out(stay)
 
@@ -299,7 +299,7 @@ async def delete_stay(
     gone_stops: list[uuid.UUID] = []
     for day in own:
         if delete_days:
-            for stop in await _live_stops(db, day.id):
+            for stop in await live_stops(db, day.id):
                 stop.deleted_at = now
                 gone_stops.append(stop.id)
             day.deleted_at = now
@@ -319,9 +319,9 @@ async def delete_stay(
         await lodgings_service.drop_if_empty(db, [d.lodging_id for d in own], now)
     if delete_days:
         rest = [d for d in days if d not in own]
-        await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
+        await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
     remaining = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
     await resequence_stays(db, remaining)
     if delete_days:
         await _sync_end_date(db, access)
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)

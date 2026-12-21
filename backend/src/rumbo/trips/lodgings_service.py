@@ -22,12 +22,9 @@ from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import LodgingCreate, LodgingOut, LodgingUpdate, PlaceBrief
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Lodging, Place
+from rumbo.trips.ordering import invalid
 
 LODGING_BOOKING_TYPES = ("accommodation", "campsite")
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
 async def _live_lodgings(db: AsyncSession, trip_id: uuid.UUID) -> list[Lodging]:
@@ -49,7 +46,7 @@ async def _get_lodging(db: AsyncSession, trip_id: uuid.UUID, lodging_id: uuid.UU
 async def require_live_lodging(db: AsyncSession, trip_id: uuid.UUID, lodging_id: uuid.UUID) -> None:
     row = await db.get(Lodging, lodging_id)
     if row is None or row.trip_id != trip_id or row.deleted_at is not None:
-        raise _invalid("lodging_id must be a lodging of this trip")
+        raise invalid("lodging_id must be a lodging of this trip")
 
 
 async def resolve_day_lodging(
@@ -60,7 +57,7 @@ async def resolve_day_lodging(
     (unknown or of another trip) is a 422."""
     row = await db.get(Lodging, lodging_id)
     if row is None or row.trip_id != trip_id:
-        raise _invalid("lodging_id must be a lodging of this trip")
+        raise invalid("lodging_id must be a lodging of this trip")
     return None if row.deleted_at is not None else lodging_id
 
 
@@ -90,7 +87,7 @@ async def require_still_consecutive(
 ) -> None:
     """422 if a change split a lodging's days (lodgings already split before are left alone)."""
     if await non_consecutive_lodgings(db, trip_id) - broken_before:
-        raise _invalid("A lodging's days must be consecutive")
+        raise invalid("A lodging's days must be consecutive")
 
 
 async def drop_if_empty(
@@ -170,7 +167,7 @@ async def list_lodgings(db: AsyncSession, trip_id: uuid.UUID) -> list[LodgingOut
 
 async def _require_place(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:
     if not await place_rules.usable_in_trip(db, trip_id, place_id):
-        raise _invalid("place_id does not exist")
+        raise invalid("place_id does not exist")
 
 
 async def _require_booking(db: AsyncSession, trip_id: uuid.UUID, booking_id: uuid.UUID) -> None:
@@ -181,7 +178,7 @@ async def _require_booking(db: AsyncSession, trip_id: uuid.UUID, booking_id: uui
         or booking.deleted_at is not None
         or booking.type not in LODGING_BOOKING_TYPES
     ):
-        raise _invalid("booking_id must be an accommodation or campsite booking of this trip")
+        raise invalid("booking_id must be an accommodation or campsite booking of this trip")
 
 
 async def _resolve_days(
@@ -189,7 +186,7 @@ async def _resolve_days(
 ) -> list[Day]:
     """The days in position order; 422 unless unique, live, of this trip and consecutive."""
     if len(set(day_ids)) != len(day_ids):
-        raise _invalid("day_ids must not repeat")
+        raise invalid("day_ids must not repeat")
     days = list(
         await db.scalars(
             select(Day)
@@ -198,9 +195,9 @@ async def _resolve_days(
         )
     )
     if len(days) != len(day_ids):
-        raise _invalid("day_ids must be days of this trip")
+        raise invalid("day_ids must be days of this trip")
     if any(b.position != a.position + 1 for a, b in zip(days, days[1:], strict=False)):
-        raise _invalid("day_ids must be consecutive days")
+        raise invalid("day_ids must be consecutive days")
     return days
 
 

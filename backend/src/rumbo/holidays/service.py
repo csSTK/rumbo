@@ -45,7 +45,7 @@ def day_date(trip: Trip, day: Day) -> dt.date | None:
     return trip.start_date + dt.timedelta(days=day.position)
 
 
-def _place_country(place: Place | None) -> str | None:
+def place_country(place: Place | None) -> str | None:
     if place is None:
         return None
     lon, lat = place.location
@@ -71,7 +71,7 @@ async def destination_country(session: AsyncSession, trip: Trip) -> str | None:
     """Country of the trip destination, the fallback for a day without its own country."""
     if trip.destination_place_id is None:
         return None
-    return _place_country(await session.get(Place, trip.destination_place_id))
+    return place_country(await session.get(Place, trip.destination_place_id))
 
 
 async def _countries_of_days(session: AsyncSession, days: list[Day]) -> dict[uuid.UUID, str | None]:
@@ -98,8 +98,8 @@ async def _countries_of_days(session: AsyncSession, days: list[Day]) -> dict[uui
         last_stop[day_id] = place  # ordered by position: the last one wins
     out: dict[uuid.UUID, str | None] = {}
     for d in days:
-        country = _place_country(stay_places.get(d.stay_id)) if d.stay_id else None
-        out[d.id] = country or _place_country(last_stop.get(d.id))
+        country = place_country(stay_places.get(d.stay_id)) if d.stay_id else None
+        out[d.id] = country or place_country(last_stop.get(d.id))
     return out
 
 

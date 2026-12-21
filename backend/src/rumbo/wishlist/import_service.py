@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tzfpy import get_tz
 
+from rumbo.common.geo import EARTH_RADIUS_M
 from rumbo.integrations.country import UNKNOWN_COUNTRY, country_for_point
 from rumbo.integrations.geocoding import GeocodedPlace, Geocoder, GeocodingError
 from rumbo.integrations.geocoding.base import BBox
@@ -36,7 +37,6 @@ from rumbo.wishlist.schemas import (
 GEOCODE_CONCURRENCY = 4
 GEOCODE_DEADLINE_SECONDS = 25.0
 DUPLICATE_RADIUS_M = 30.0
-_EARTH_RADIUS_M = 6_371_000.0
 FAR_KM_CITY_TRIP = 50.0
 FAR_KM_OTHER = 300.0
 
@@ -48,7 +48,7 @@ def _distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
         math.sin((lat2 - lat1) / 2) ** 2
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
-    return 2 * _EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
+    return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
 
 
 def _fold(text: str) -> str:

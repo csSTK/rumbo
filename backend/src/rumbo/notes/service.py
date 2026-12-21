@@ -17,10 +17,7 @@ from rumbo.notes.models import PrivateNote
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stop, TripMember
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(422, message)
+from rumbo.trips.ordering import invalid
 
 
 async def _live_note(db: AsyncSession, note_id: uuid.UUID, author: uuid.UUID) -> PrivateNote:
@@ -43,7 +40,7 @@ async def _check_target(
     db: AsyncSession, access: TripAccess, day_id: uuid.UUID | None, stop_id: uuid.UUID | None
 ) -> None:
     if day_id is not None and stop_id is not None:
-        raise _invalid("A note targets the trip, a day or a stop, not several")
+        raise invalid("A note targets the trip, a day or a stop, not several")
     trip_id = access.trip.id
     if day_id is not None:
         day = await db.get(Day, day_id)
@@ -75,7 +72,7 @@ async def create_note(
         PrivateNote.stop_id.is_(None) if stop_id is None else PrivateNote.stop_id == stop_id,
     )
     if await db.scalar(existing) is not None:
-        raise _invalid("You already have a note here")
+        raise invalid("You already have a note here")
     note = PrivateNote(
         id=note_id,
         trip_id=access.trip.id,

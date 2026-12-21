@@ -27,9 +27,12 @@ CurrencyCode = Annotated[
 ]
 
 
+_HOME_COUNTRIES = frozenset(ZONE_COUNTRY.values()) - {"ZZ"}
+
+
 def _check_country(value: str) -> str:
     # Uppercase ISO alpha-2 only: lowercase is rejected, not normalised.
-    if value == "ZZ" or value not in set(ZONE_COUNTRY.values()):
+    if value not in _HOME_COUNTRIES:
         raise ValueError("unknown ISO 3166-1 country code")
     return value
 

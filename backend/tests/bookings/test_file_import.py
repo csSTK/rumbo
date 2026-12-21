@@ -5,6 +5,8 @@ scripted fake. The stored import file is encrypted, each confirmed booking gets 
 attachment and the import file is deleted once every draft is handled.
 """
 
+import errno
+import logging
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -16,10 +18,10 @@ from starlette.formparsers import MultiPartParser
 
 from rumbo.bookings import extraction
 from rumbo.bookings.models import Booking, InboundEmail
-from rumbo.common.storage import FileStorage
+from rumbo.common.storage import FileStorage, StorageError
 from rumbo.documents import quota
 from tests.bookings.conftest import new_trip, stored_files
-from tests.bookings.test_extraction import FakeGeocoder, answer, hotel
+from tests.bookings.extraction_helpers import FakeGeocoder, answer, hotel
 from tests.helpers.ai import save_key
 from tests.helpers.bookings import (
     BASE,
@@ -37,6 +39,7 @@ from tests.helpers.bookings import (
     wire_import,
 )
 from tests.helpers.llm import DraftClient
+from tests.helpers.storage import FailingStorage
 
 ICS = fixture_bytes("two_events.ics")
 PKPASS = fixture_bytes("train.pkpass")
@@ -169,6 +172,34 @@ async def test_unreadable_ics_is_a_failed_row(  # type: ignore[no-untyped-def]
     assert r.status_code == 201, r.text
     assert (r.json()["status"], r.json()["error"]) == ("failed", "file_unreadable")
     assert r.json()["drafts"] == []
+
+
+async def test_storage_failure_logs_only_the_exception_type(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, tmp_path, caplog
+) -> None:
+    a = await actor(make_actor, db_session, storage, FailingStorage(tmp_path / "failing"))
+    with caplog.at_level(logging.WARNING, logger="rumbo.bookings.inbox_service"):
+        r = await upload_file(a, ICS, "x.ics")
+    assert r.status_code == 503, r.text
+    assert r.json()["code"] == "storage_unavailable"
+    messages = [x.getMessage() for x in caplog.records if "blob write failed" in x.getMessage()]
+    assert messages == ["import file blob write failed: StorageError"]
+
+
+async def test_storage_failure_log_names_the_errno_of_the_cause(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, tmp_path, caplog
+) -> None:
+    class FullDisk(FailingStorage):
+        async def put_with(self, make_blob):  # type: ignore[no-untyped-def]
+            cause = OSError(errno.ENOSPC, "No space left on device", "/secret/path/blob")
+            raise StorageError("could not store blob: No space left on device") from cause
+
+    a = await actor(make_actor, db_session, storage, FullDisk(tmp_path / "full"))
+    with caplog.at_level(logging.WARNING, logger="rumbo.bookings.inbox_service"):
+        r = await upload_file(a, ICS, "x.ics")
+    assert r.status_code == 503, r.text
+    messages = [x.getMessage() for x in caplog.records if "blob write failed" in x.getMessage()]
+    assert messages == ["import file blob write failed: StorageError (ENOSPC)"]
 
 
 # --- PDF / images ---------------------------------------------------------------------------

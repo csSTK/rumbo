@@ -26,6 +26,7 @@ from rumbo.trips import itinerary_service, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import PlaceBrief, StopCreate
 from rumbo.trips.models import Day, Place, TripMember
+from rumbo.trips.ordering import invalid
 from rumbo.trips.places import usable_in_trip
 
 logger = logging.getLogger(__name__)
@@ -37,10 +38,6 @@ MAX_LIST_LIMIT = 200
 
 def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "Poll not found")
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
 
 def _conflict(message: str) -> HTTPException:
@@ -181,14 +178,14 @@ async def get_poll(db: AsyncSession, access: TripAccess, poll_id: uuid.UUID) -> 
 
 async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) -> PollOut:
     if len(set(body.place_ids)) != len(body.place_ids):
-        raise _invalid("place_ids must be distinct")
+        raise invalid("place_ids must be distinct")
     if body.day_id is not None and await _live_day(db, access.trip.id, body.day_id) is None:
-        raise _invalid("day_id does not belong to this trip")
+        raise invalid("day_id does not belong to this trip")
     # Same policy as bookings: private places of other users (or only in deleted stops) read as
     # nonexistent, so a poll cannot leak their name or coordinates.
     for place_id in body.place_ids:
         if not await usable_in_trip(db, access.trip.id, place_id):
-            raise _invalid("place_ids contains a place that does not exist")
+            raise invalid("place_ids contains a place that does not exist")
     poll = Poll(
         trip_id=access.trip.id,
         day_id=body.day_id,
@@ -225,7 +222,7 @@ async def vote(
     )
     if option is None:
         await db.rollback()
-        raise _invalid("option_id is not an option of this poll")
+        raise invalid("option_id is not an option of this poll")
     # The place left the trip after the poll was made: its votes stay, new ones are refused.
     place = await db.get(Place, option.place_id)
     if place is not None and place.deleted_at is not None:
@@ -270,7 +267,7 @@ async def _winner(db: AsyncSession, poll: Poll, option_id: uuid.UUID | None) -> 
     if option_id is not None:
         chosen = next((o for o in all_options if o.id == option_id), None)
         if chosen is None:
-            raise _invalid("option_id is not an option of this poll")
+            raise invalid("option_id is not an option of this poll")
         if chosen.place_id in gone:
             raise _unavailable()
         return chosen
@@ -337,7 +334,7 @@ async def close_poll(
 
         day = await _live_day(db, trip_id, body.day_id or poll.day_id or uuid.uuid4())
         if day is None:
-            raise _invalid("A day of this trip is needed to add the winner")
+            raise invalid("A day of this trip is needed to add the winner")
         winner = await _winner(db, poll, body.option_id)
     except HTTPException:
         await db.rollback()

@@ -39,7 +39,7 @@ from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 from rumbo.trips.stay_order import live_stays, resequence_stays
 
 
-async def _finish(
+async def finish(
     db: AsyncSession,
     access: TripAccess,
     routing: Router | None,
@@ -86,7 +86,7 @@ async def live_days(db: AsyncSession, trip_id: uuid.UUID) -> list[Day]:
         return list(rows)
 
 
-async def _live_stops(db: AsyncSession, day_id: uuid.UUID) -> list[Stop]:
+async def live_stops(db: AsyncSession, day_id: uuid.UUID) -> list[Stop]:
     with db.no_autoflush:
         rows = await db.scalars(
             select(Stop)
@@ -96,7 +96,7 @@ async def _live_stops(db: AsyncSession, day_id: uuid.UUID) -> list[Stop]:
         return list(rows)
 
 
-async def _resequence(
+async def resequence(
     db: AsyncSession, model: type[Day] | type[Stop], placements: list[tuple[Any, uuid.UUID, int]]
 ) -> None:
     """Give each `(row, parent_id, position)` its place; only rows that differ are written."""
@@ -248,12 +248,12 @@ async def create_day(
     day = Day(trip_id=trip_id, position=0, lodging_id=lodging_id, **values)
     order = list(days)
     insert_at(order, day, body.position)
-    await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
+    await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order) if d is not day])
     day.position = order.index(day)
     await _flush_new(db, day, commit=commit, message="A day with this id already exists")
     if lodging_id is not None:
         await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, [])
 
@@ -295,7 +295,7 @@ async def update_day(
     if position is not None:
         order = [d for d in await live_days(db, trip_id) if d.id != day.id]
         insert_at(order, day, position)
-        await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
+        await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
     if check_lodgings:
@@ -303,9 +303,9 @@ async def update_day(
     if old_lodging is not None and day.lodging_id != old_lodging:
         await db.flush()
         await lodgings_service.drop_if_empty(db, [old_lodging], datetime.now(UTC))
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
-    return _day_out(day, await _stop_outs(db, await _live_stops(db, day.id)))
+    return _day_out(day, await _stop_outs(db, await live_stops(db, day.id)))
 
 
 async def delete_day(
@@ -321,7 +321,7 @@ async def delete_day(
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     now = datetime.now(UTC)
-    stops = await _live_stops(db, day.id)
+    stops = await live_stops(db, day.id)
     for stop in stops:
         stop.deleted_at = now
     day.deleted_at = now
@@ -335,7 +335,7 @@ async def delete_day(
     await lodgings_service.drop_if_empty(db, [day.lodging_id], now)
     rest = [d for d in await live_days(db, trip_id) if d.id != day.id]
     was_last = all(d.position < day.position for d in rest)
-    await _resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
+    await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(rest)])
     if day.stay_id is not None:
         await _shrink_stay(db, trip_id, day.stay_id, rest, now)
     trip = access.trip
@@ -344,7 +344,7 @@ async def delete_day(
         end = trip.start_date + timedelta(days=max(len(rest), 1) - 1)
         if trip.end_date != end:
             trip.end_date = end
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
 
 
 async def _follow_day_stay_change(
@@ -400,17 +400,17 @@ async def create_stop(
     before = await legs.snapshot(db, trip_id)
     day = await _get_day(db, trip_id, day_id)
     await _require_place(db, trip_id, body.place_id)
-    stops = await _live_stops(db, day.id)
+    stops = await live_stops(db, day.id)
     if body.id is not None and await db.get(Stop, body.id) is not None:
         raise conflict("A stop with this id already exists")
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stop = Stop(day_id=day.id, position=0, **values)
     order = list(stops)
     insert_at(order, stop, body.position)
-    await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
+    await resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(order) if s is not stop])
     stop.position = order.index(stop)
     await _flush_new(db, stop, commit=commit, message="A stop with this id already exists")
-    await _finish(db, access, routing, before, commit=commit)
+    await finish(db, access, routing, before, commit=commit)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
 
@@ -443,15 +443,15 @@ async def update_stop(
             old_day.overnight_stop_id = None
         placements: list[tuple[Any, uuid.UUID, int]] = []
         if moved_day:
-            source = [s for s in await _live_stops(db, old_day.id) if s.id != stop.id]
+            source = [s for s in await live_stops(db, old_day.id) if s.id != stop.id]
             placements += [(s, old_day.id, i) for i, s in enumerate(source)]
-        order = [s for s in await _live_stops(db, target_day.id) if s.id != stop.id]
+        order = [s for s in await live_stops(db, target_day.id) if s.id != stop.id]
         insert_at(order, stop, position)
         placements += [(s, target_day.id, i) for i, s in enumerate(order)]
         # One call, so the moved stop is parked before its old neighbours shift into its slot.
-        await _resequence(db, Stop, placements)
+        await resequence(db, Stop, placements)
     dirty = frozenset({stop.id}) if "place_id" in changes else frozenset()
-    await _finish(db, access, routing, before, dirty, commit)
+    await finish(db, access, routing, before, dirty, commit)
     await db.refresh(stop)
     return (await _stop_outs(db, [stop]))[0]
 
@@ -475,6 +475,6 @@ async def delete_stop(
     await private_notes.tombstone_for_targets(db, [], [stop.id])
     await unlink_bookings_from_stops(db, [stop.id])
     await db.flush()
-    rest = [s for s in await _live_stops(db, day.id) if s.id != stop.id]
-    await _resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
-    await _finish(db, access, routing, before, commit=commit)
+    rest = [s for s in await live_stops(db, day.id) if s.id != stop.id]
+    await resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
+    await finish(db, access, routing, before, commit=commit)

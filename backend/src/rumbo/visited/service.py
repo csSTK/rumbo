@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.bookings.models import Booking
 from rumbo.common.geo import haversine_m
-from rumbo.holidays.service import _place_country, day_date
+from rumbo.holidays.service import day_date, place_country
 from rumbo.trips.models import (
     Day,
     DayAbsence,
@@ -191,7 +191,7 @@ async def compute_visited(session: AsyncSession, user_id: uuid.UUID, today: dt.d
         found.extend((p, "stop") for p in stops_by_day.get(day.id, []))
         seen_today: set[uuid.UUID] = set()
         for place, kind in found:
-            country = _place_country(place)
+            country = place_country(place)
             acc = accs.get(place.id)
             if acc is None:
                 acc = accs[place.id] = _PlaceAcc(place, country, kind)
@@ -236,7 +236,7 @@ async def compute_visited(session: AsyncSession, user_id: uuid.UUID, today: dt.d
                 continue
             trip_dates[b.trip_id].append(date)
             for end_place in (start, end):
-                country = _place_country(end_place)
+                country = place_country(end_place)
                 if country:
                     country_dates[(country, b.trip_id)].append(date)
             if start is not None and end is not None:

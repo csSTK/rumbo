@@ -19,10 +19,7 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, DayAbsence, TripMember
-
-
-def _invalid(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+from rumbo.trips.ordering import invalid
 
 
 async def create_absence(
@@ -39,7 +36,7 @@ async def create_absence(
     if day is None or day.trip_id != access.trip.id or day.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
     if await db.get(TripMember, (access.trip.id, user_id), populate_existing=True) is None:
-        raise _invalid("user_id must be a member of the trip")
+        raise invalid("user_id must be a member of the trip")
     existing = await db.scalar(
         select(DayAbsence.id).where(
             DayAbsence.day_id == day_id,
