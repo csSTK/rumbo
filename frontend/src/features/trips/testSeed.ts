@@ -1,4 +1,27 @@
 import { db, type SyncedRow } from "../../shared/offline/db";
+import { syncEngine } from "../../shared/offline/instance";
+
+// Captured at import, so a test with fake timers cannot stall the bounded wait below.
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const SETTLE_LIMIT_MS = 2000;
+
+/**
+ * A sync of the previous test may still be in flight (a pull started by it writes into the shared store
+ * when its response arrives). Stop the engine, which drops its retry timer and awaits that run, before the
+ * store is replaced. Bounded, so a fetch that never resolves cannot hang the next test.
+ */
+async function settleSync(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = realSetTimeout(resolve, SETTLE_LIMIT_MS);
+  });
+  try {
+    await Promise.race([syncEngine.stop(), limit]);
+  } finally {
+    realClearTimeout(timer);
+  }
+}
 
 /** A day the way the (nested) API used to return it; `seedItinerary` stores it as synced rows. */
 export interface SeedStop {
@@ -33,6 +56,7 @@ export async function seedItinerary(
   days: SeedDay[],
   legs: Record<string, unknown>[] = [],
 ): Promise<void> {
+  await settleSync();
   await db.clearAll();
   await db.setMeta("cursor", "c0");
   const { role: _role, ...tripRow } = trip;
