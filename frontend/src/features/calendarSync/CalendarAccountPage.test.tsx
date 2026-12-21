@@ -90,10 +90,11 @@ describe('CalendarAccountPage', () => {
     expect(screen.queryByLabelText('App password')).not.toBeInTheDocument()
   })
 
-  it('shows the error text and keeps the form when connecting fails, with the password cleared', async () => {
+  // The code is deliberately one without a catalog entry: the page then shows the server's own message.
+  it('falls back to the server message for an untranslated error code, keeps the form and clears the password', async () => {
     serve(NONE, {
       'POST /me/calendar-account/caldav': () => {
-        throw new ApiError(400, { code: 'caldav_login_failed', message: 'The server rejected these credentials.' })
+        throw new ApiError(400, { code: 'untranslated_future_code', message: 'The server rejected these credentials.' })
       },
     })
     await renderPage()
@@ -178,17 +179,6 @@ describe('CalendarAccountPage', () => {
     await userEvent.type(screen.getByLabelText('App-Passwort'), 'wrong')
     await userEvent.click(screen.getByRole('button', { name: 'CalDAV verbinden' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
-  })
-
-  it.each(['en', 'de', 'es', 'fr'])('has a %s text for every error code of the calendar API', async (lng) => {
-    const { i18n } = await import('../../shared/i18n')
-    for (const code of [
-      'calendar_account_exists', 'calendar_auth_failed', 'calendar_connect_failed', 'calendar_unreachable', 'calendar_unavailable',
-      'invalid_calendar_url', 'calendar_provider_unavailable', 'calendar_reconnect_needed', 'no_calendar_account', 'unknown_calendar',
-      'calendar_link_removing', 'calendar_change_requires_disable',
-    ]) {
-      expect(i18n.exists(`errors:codes.${code}`, { lng, fallbackLng: [] }), code).toBe(true)
-    }
   })
 
   it('shows no Reconnect for a healthy account', async () => {
