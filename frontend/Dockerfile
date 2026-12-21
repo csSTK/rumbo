@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: frontend/. The bundle is environment-agnostic (no VITE_* variables needed).
 
-FROM node:26.14.0-alpine AS build
+FROM node:26.15.1-alpine AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node 25+ no longer bundles corepack: install the exact pnpm from package.json "packageManager".
