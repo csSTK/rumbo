@@ -302,3 +302,21 @@ async def test_failed_attempt_and_its_retry_are_each_counted_once(  # type: igno
             await c.complete(SEARCH_REQ)
         await c.complete(SEARCH_REQ)
     assert (await db_session.scalars(select(AiUsage))).one().web_searches == 3
+
+
+async def test_check_limit_with_a_reservation_is_rejected(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    reservation = await service.reserve_usage(db_session, uid, "chat", "anthropic", "m", settings)
+    with pytest.raises(ValueError, match="reservation"):
+        async with metered_client(
+            db_session,
+            Access(uid, BlockingClient()),  # type: ignore[arg-type]
+            "chat",
+            settings,
+            reservation=reservation,
+        ):
+            pass
+    # the passed reservation was not replaced by a second one
+    assert len((await db_session.scalars(select(AiUsage))).all()) == 1

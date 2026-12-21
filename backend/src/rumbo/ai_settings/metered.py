@@ -135,9 +135,9 @@ async def metered_client(
       (``service.reserve_usage``) and this context only settles that reservation. Entering
       checks nothing and commits nothing. Callers: chat (``assistant/router.py``, reserved before
       the stream starts) and planner drafts/reflows (``planner/router.py`` reserves in the
-      request, ``planner/draft.py:run_draft`` settles it in the background run). Do not pass
-      ``reservation`` with ``check_limit=True``: a new reservation is made and the passed id is
-      silently dropped, so it is left as an orphan.
+      request, ``planner/draft.py:run_draft`` settles it in the background run).
+      ``reservation`` together with ``check_limit=True`` raises ``ValueError``: it would make a
+      second reservation and orphan the passed one.
       ``check_limit=False`` without a reservation records usage on exit without any limit check
       (no caller does this today).
 
@@ -153,6 +153,10 @@ async def metered_client(
     that dies before the response's cleanup releases an unstarted reservation), or
     ``finish_usage`` / ``release_usage`` fails (logged and swallowed), the empty reservation row
     stays and counts as one call against the daily limit."""
+    if check_limit and reservation is not None:
+        raise ValueError(
+            "check_limit=True would orphan the passed reservation; pass check_limit=False"
+        )
     if check_limit:
         # Atomic check + reserve: concurrent runs cannot overshoot the daily limit.
         reservation = await service.reserve_usage(

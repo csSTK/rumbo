@@ -8,6 +8,8 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Depends
 
+from rumbo.common.geo import EARTH_RADIUS_M
+from rumbo.common.text import clean_text
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.country import normalize_country
 from rumbo.integrations.daily_cap import DAILY_RETRY_AFTER, DailyCap, shared_cap
@@ -406,7 +408,7 @@ def _distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
         math.sin((p2 - p1) / 2) ** 2
         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
     )
-    return 2 * 6_371_000 * math.asin(math.sqrt(a))
+    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
 
 
 def _parse_candidate(element: Any, lon: float, lat: float) -> HoursCandidate | None:
@@ -529,7 +531,7 @@ def _parse_emission_zone(element: Any) -> EmissionZoneResult | None:
                 return None
         if not rings:
             return None
-        name = str(tags.get("name") or "").strip()[:MAX_ZONE_NAME_LENGTH]
+        name = clean_text(str(tags.get("name") or ""))[:MAX_ZONE_NAME_LENGTH].strip()
         return EmissionZoneResult(
             osm_ref=f"{kind}/{osm_id}",
             kind=str(tags["boundary"]),

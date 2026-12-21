@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.ai_settings import service as ai_service
 from rumbo.ai_settings.deps import AiAccess
 from rumbo.ai_settings.metered import metered_client
 from rumbo.checklist.categories import PRESET_CATEGORIES, normalize_category
@@ -25,7 +26,7 @@ from rumbo.checklist.schemas import Category, Quantity, Title
 from rumbo.config import Settings
 from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, Message
-from rumbo.integrations.weather import DailyForecast, WeatherError, WeatherSource
+from rumbo.integrations.weather import DailyForecast, WeatherSource
 from rumbo.planner.prompts import with_language
 from rumbo.planner.wording import ask
 from rumbo.trips.models import Day, Place, Stay, Stop, Trip, TripMember
@@ -186,10 +187,7 @@ async def _weather(
         days: list[DailyForecast] = await source.forecast(
             (round(lon, 2), round(lat, 2)), start, end
         )
-    except WeatherError as exc:
-        logger.warning("Weather lookup failed: %s", type(exc).__name__)
-        return None
-    except Exception as exc:
+    except Exception as exc:  # WeatherError or anything else: the summary is optional
         logger.warning("Weather lookup failed: %s", type(exc).__name__)
         return None
     temps_max = [d.temp_max for d in days if d.temp_max is not None]
@@ -257,6 +255,42 @@ async def suggest(
 ) -> list[SuggestionItem]:
     """Suggestions for the trip's packing list, without the titles it already has. The daily
     limit raises 429 before any call; AI or output problems are a 502 (nothing partial)."""
+    # Check the limit and reserve the call first: over the limit nothing external (weather) runs.
+    reservation = await ai_service.reserve_usage(
+        db, access.user_id, FEATURE, access.provider, access.model, settings
+    )
+    try:
+        existing, request = await _build_request(db, trip, weather, locale, user_id, options)
+    except BaseException:
+        await ai_service.release_usage(db, reservation)
+        raise
+    try:
+        async with metered_client(
+            db, access, FEATURE, settings, check_limit=False, reservation=reservation
+        ) as client:
+            try:
+                parsed = await ask(client, request, LlmSuggestions)
+            except LlmOutputError:
+                parsed = await ask(client, request, LlmSuggestions)  # retried once
+    except HTTPException:
+        raise
+    except LlmError:
+        raise _bad_gateway() from None
+    except Exception as exc:
+        logger.error("packing suggestions failed: %s", type(exc).__name__)
+        raise _bad_gateway() from None
+    return clean(parsed, existing)
+
+
+async def _build_request(
+    db: AsyncSession,
+    trip: Trip,
+    weather: WeatherSource | None,
+    locale: str,
+    user_id: uuid.UUID | None,
+    options: SuggestionsIn | None,
+) -> tuple[list[str], LlmRequest]:
+    """The existing titles and the model request (trip context, weather, holidays)."""
     existing = await _existing_titles(db, trip.id, user_id)
     places, stays = await _places(db, trip)
     options = options or SuggestionsIn()
@@ -290,18 +324,4 @@ async def suggest(
         max_tokens=MAX_TOKENS,
         effort="low",
     )
-    try:
-        # AiDailyLimitReached (429) propagates from here, before any call is made.
-        async with metered_client(db, access, FEATURE, settings) as client:
-            try:
-                parsed = await ask(client, request, LlmSuggestions)
-            except LlmOutputError:
-                parsed = await ask(client, request, LlmSuggestions)  # retried once
-    except HTTPException:
-        raise
-    except LlmError:
-        raise _bad_gateway() from None
-    except Exception as exc:
-        logger.error("packing suggestions failed: %s", type(exc).__name__)
-        raise _bad_gateway() from None
-    return clean(parsed, existing)
+    return existing, request

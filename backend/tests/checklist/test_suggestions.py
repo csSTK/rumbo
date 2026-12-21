@@ -151,6 +151,24 @@ async def test_daily_limit_is_429_without_a_call(make_actor, llm, settings) -> N
     assert r.status_code == 429 and llm.requests == []
 
 
+async def test_daily_limit_is_429_before_the_weather_lookup(
+    make_actor, db_session, llm, settings
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    soon = datetime.now(UTC).date() + timedelta(days=2)
+    t = await _trip(a, start_date=soon.isoformat(), end_date=(soon + timedelta(days=3)).isoformat())
+    await _stay(db_session, t, await _place(db_session, "Lisbon"))
+    weather = FakeWeather()
+    a.app.dependency_overrides[get_weather_source] = lambda: weather
+    a.app.dependency_overrides[get_settings] = lambda: Settings(
+        **{**settings.model_dump(), "ai_daily_limit_packing": 0}
+    )
+    r = await a.post(URL.format(t), {})
+    assert r.status_code == 429 and llm.requests == []
+    assert weather.calls == []
+
+
 async def test_hints_limit_does_not_block_packing_and_usage_is_recorded_as_packing(  # type: ignore[no-untyped-def]
     make_actor, db_session, llm, settings
 ) -> None:

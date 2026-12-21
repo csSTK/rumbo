@@ -670,6 +670,17 @@ async def test_emission_zone_website_and_name_limits() -> None:
     assert len(zone.name) == 200
 
 
+async def test_emission_zone_name_loses_bidi_and_invisible_characters() -> None:
+    way = _zone_way(name="\u202eZone\u200b A\u202c")
+    zone = (await _client(_ok([way])).search_emission_zones(_BBOX))[0]
+    assert zone.name == "Zone A"
+
+
+async def test_emission_zone_name_only_invisible_characters_becomes_none() -> None:
+    zone = (await _client(_ok([_zone_way(name="\u202e\u200b")])).search_emission_zones(_BBOX))[0]
+    assert zone.name is None
+
+
 async def test_emission_zone_malformed_and_geometry_less_elements_are_dropped() -> None:
     no_geom = {"type": "way", "id": 1, "tags": {"boundary": "low_emission_zone"}}
     bad_points = {**_zone_way(), "id": 2, "geometry": [{"lat": "x", "lon": 1}]}
