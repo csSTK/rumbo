@@ -33,8 +33,7 @@ test('an unauthenticated visitor lands on sign-in', async ({ page, api }) => {
   api.mock('GET', '/api/auth/me', unauthorized)
   api.mock('GET', '/api/auth/config', { body: { dev_login: false } })
   await page.goto('/')
-  await expect(page).toHaveURL(/\/login$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Rumbo' })).toBeVisible()
+  await expectSignInRedirect(page)
 })
 
 test('requesting a link shows the check-your-mail screen', async ({ page, api }) => {
