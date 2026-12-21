@@ -214,7 +214,7 @@ export function ProposalCard({
       <p className="proposal__summary">
         {proposalTitle(t, { summary, summaryCode, summaryParams })}
       </p>
-      <ul className="proposal__ops">
+      <ul className="proposal__ops" role="list">
         {ops.map((op, i) => (
           <li key={i}>
             {editable ? (

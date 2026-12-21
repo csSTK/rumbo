@@ -20,3 +20,8 @@ it('keeps the composer a normal row below a scrolling message area instead of an
   const scroll = css.slice(css.indexOf('.chat__scroll {'), css.indexOf('}', css.indexOf('.chat__scroll {')))
   expect(scroll).toMatch(/overflow-y:\s*auto/)
 })
+
+it('shows no list marker on the proposal op rows', () => {
+  const ops = css.slice(css.indexOf('.proposal__ops {'), css.indexOf('}', css.indexOf('.proposal__ops {')))
+  expect(ops).toMatch(/list-style:\s*none/)
+})

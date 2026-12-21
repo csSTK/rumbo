@@ -46,7 +46,7 @@
 .chat {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
   height: 100%;
 }
 
@@ -207,7 +207,8 @@
 
 .proposal__ops {
   margin: 0;
-  padding-left: var(--space-8);
+  padding: 0;
+  list-style: none;
   color: var(--color-ink-muted);
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
