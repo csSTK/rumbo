@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { serveDevServerFromNode } from './fixtures/devServer'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 import { blockTiles } from './fixtures/tiles'
 
@@ -40,6 +41,7 @@ const unauthorized = { code: 'unauthorized', message: 'Not signed in' }
 /** An anonymous visitor's page: only the public shared API answers; anything else fails the test. */
 async function anonymousPage(browser: import('@playwright/test').Browser, baseURL: string | undefined, calls: string[], body: unknown = shared): Promise<Page> {
   const context = await browser.newContext({ baseURL })
+  if (baseURL) await serveDevServerFromNode(context, baseURL)
   const page = await context.newPage()
   await blockTiles(page)
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {

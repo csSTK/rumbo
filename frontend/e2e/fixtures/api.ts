@@ -1,5 +1,7 @@
 import { test as base, expect, type Request } from '@playwright/test'
 
+import { serveDevServerFromNode } from './devServer'
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 interface MockResponse {
@@ -21,6 +23,12 @@ export interface ApiMock {
  * is answered with 501 and fails the test at teardown.
  */
 export const test = base.extend<{ api: ApiMock }>({
+  // Dev-server requests are answered from Node (see devServer.ts) so a Docker network change on the
+  // host cannot abort module loads. Not for the pwa project: it tests the built app and its service worker.
+  context: async ({ context, baseURL }, use, testInfo) => {
+    if (baseURL && testInfo.project.name !== 'pwa') await serveDevServerFromNode(context, baseURL)
+    await use(context)
+  },
   api: async ({ page }, use) => {
     // The sync engine pulls as soon as someone is signed in; by default there is nothing to pull.
     const mocks = new Map<string, MockResponse>([

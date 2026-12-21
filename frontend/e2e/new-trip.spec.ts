@@ -230,7 +230,9 @@ test('Where to?: Import a plan creates the trip, syncs it first and opens the im
 
   // The sheet opens on the new trip; its id is only known once the trip page is up.
   const sheet = page.getByRole('region', { name: 'Import a plan' })
-  await expect(sheet).toBeVisible()
+  await page.waitForURL(/\/trips\/[0-9a-f-]{36}/)
+  // The import sheet is a lazy chunk on a trip page that is still loading its map: the default 5 s is too tight under load.
+  await expect(sheet).toBeVisible({ timeout: 15_000 })
   const tripId = new URL(page.url()).pathname.split('/')[2]
   expect(tripId).toMatch(/^[0-9a-f-]{36}$/)
   const runs = `/api/trips/${tripId}/planner-runs`
