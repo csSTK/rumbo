@@ -342,6 +342,69 @@ async def test_update_overwrites_and_bumps_version(env: Env) -> None:
     assert n == 1
 
 
+async def test_unchanged_poll_keeps_version_updated_at_and_fetched_at(env: Env) -> None:
+    b = await env.setup()
+    t0 = DEP - timedelta(hours=2, minutes=30)
+    await env.poll(t0)
+    first = await env.row(b)
+    assert first is not None
+    await env.poll(t0 + 5 * MIN)
+    await env.poll(t0 + 10 * MIN)
+    row = await env.row(b)
+    assert row is not None
+    assert len(env.db_src.queries) == 3  # the 5-minute cadence still runs
+    assert (row.version, row.updated_at, row.fetched_at) == (
+        first.version,
+        first.updated_at,
+        first.fetched_at,
+    )
+
+
+async def test_unchanged_poll_after_the_freshness_throttle_refreshes_fetched_at(
+    env: Env,
+) -> None:
+    b = await env.setup()
+    t0 = DEP - timedelta(hours=2, minutes=30)
+    await env.poll(t0)
+    first = await env.row(b)
+    assert first is not None
+    await env.poll(t0 + 15 * MIN)
+    row = await env.row(b)
+    assert row is not None
+    assert row.fetched_at == t0 + 15 * MIN and row.version > first.version
+
+
+async def test_a_real_change_between_unchanged_polls_bumps_the_version(env: Env) -> None:
+    b = await env.setup()
+    t0 = DEP - timedelta(hours=2, minutes=30)
+    await env.poll(t0)
+    first = await env.row(b)
+    assert first is not None
+    await env.poll(t0 + 5 * MIN)
+    env.db_src.result = st(departure_platform="9", platform_changed=True)
+    await env.poll(t0 + 10 * MIN)
+    row = await env.row(b)
+    assert row is not None
+    assert row.departure_platform == "9" and row.version > first.version
+    assert row.fetched_at == t0 + 10 * MIN
+
+
+async def test_cancelled_then_recovered_updates_the_row_and_announces_a_new_cancel(
+    env: Env,
+) -> None:
+    b = await env.setup()
+    t0 = DEP - timedelta(hours=2, minutes=30)
+    env.db_src.result = st("cancelled")
+    await env.poll(t0)
+    env.db_src.result = st()
+    await env.poll(t0 + 5 * MIN)
+    row = await env.row(b)
+    assert row is not None and row.status == "on_time" and row.notified_status == "on_time"
+    env.db_src.result = st("cancelled")
+    await env.poll(t0 + 10 * MIN)
+    assert len(await env.notes("transport_cancelled")) == 2 * len(env.members)
+
+
 # ---- notifications ----
 
 

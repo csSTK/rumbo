@@ -190,6 +190,9 @@ class TransportStatus(SyncMixin, Base):
     delay_minutes: Mapped[int | None] = mapped_column(default=None)
     provider: Mapped[str] = mapped_column(String(10))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Server-only poll pacing: when the provider was last asked (NULL: use fetched_at). Written
+    # without bumping version/updated_at so an unchanged poll does not re-sync the row.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # Last state a notification was sent for (impact check), so the same change is not announced
     # twice.
     notified_status: Mapped[str | None] = mapped_column(String(20), default=None)

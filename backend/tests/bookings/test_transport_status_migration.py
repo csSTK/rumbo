@@ -45,6 +45,10 @@ def test_transport_status_migration_upgrades_and_downgrades(database_url: str) -
         "fk_transport_status_trip_id_trips",
     }
     assert _indexes(url) >= {"ix_transport_status_trip_id"}
+    assert "checked_at" in _names(
+        url,
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'transport_status'",
+    )
 
     command.downgrade(config, "0028")
     assert "transport_status" not in _tables(url)

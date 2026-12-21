@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.bookings.models import Booking, TransportStatus
@@ -64,6 +64,9 @@ FAR_INTERVAL = timedelta(hours=3)
 SLOW_INTERVAL = timedelta(minutes=30)
 FAST_INTERVAL = timedelta(minutes=5)
 SLACK = timedelta(seconds=60)
+# An unchanged poll rewrites the synced row (fetched_at, so every client re-pulls it) at most this
+# often; the badge's 'Updated' time is therefore at most this stale while nothing changes.
+FRESHNESS_THROTTLE = timedelta(minutes=15)
 ARRIVAL_GRACE = timedelta(minutes=30)
 # A booking without an end time is treated as running this long.
 DEFAULT_DURATION = timedelta(hours=12)
@@ -178,7 +181,8 @@ def _due(cand: _Candidate, now: datetime) -> bool:
         interval = SLOW_INTERVAL
     else:
         interval = FAR_INTERVAL
-    return now - cand.row.fetched_at >= interval - SLACK
+    last = cand.row.checked_at or cand.row.fetched_at
+    return now - last >= interval - SLACK
 
 
 def _tz(place: Place) -> ZoneInfo:
@@ -220,6 +224,7 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
     )
     cand = _Candidate(booking, cand.train_number, cand.provider, cand.origin, cand.destination, row)
     prev = None
+    created = row is None
     if row is None:
         start = booking.starts_at
         if start is None:
@@ -238,16 +243,33 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
         session.add(row)
     else:
         prev = _Prev(row.departure_platform, row.expected_arrival)
-    row.status = r.status
-    row.provider = r.provider
-    row.scheduled_departure = r.scheduled_departure
-    row.expected_departure = r.expected_departure
-    row.scheduled_arrival = r.scheduled_arrival
-    row.expected_arrival = r.expected_arrival
-    row.departure_platform = r.departure_platform
-    row.arrival_platform = r.arrival_platform
-    row.delay_minutes = r.delay_minutes
-    row.fetched_at = now
+    synced = {
+        "status": r.status,
+        "provider": r.provider,
+        "scheduled_departure": r.scheduled_departure,
+        "expected_departure": r.expected_departure,
+        "scheduled_arrival": r.scheduled_arrival,
+        "expected_arrival": r.expected_arrival,
+        "departure_platform": r.departure_platform,
+        "arrival_platform": r.arrival_platform,
+        "delay_minutes": r.delay_minutes,
+    }
+    changed = created or any(getattr(row, k) != v for k, v in synced.items())
+    stale = created or now - row.fetched_at >= FRESHNESS_THROTTLE
+    if changed or stale:
+        # Only a real change (or an old freshness time) touches the synced row.
+        for k, v in synced.items():
+            if getattr(row, k) != v:
+                setattr(row, k, v)
+        row.fetched_at = now
+        row.checked_at = now
+    else:
+        # Unchanged: pacing only, as a Core update that bumps neither version nor updated_at.
+        await session.execute(
+            update(TransportStatus)
+            .where(TransportStatus.id == row.id)
+            .values(checked_at=now, updated_at=TransportStatus.updated_at)
+        )
 
     events = await _events(session, cand, r, row, prev)
     if events:
@@ -308,8 +330,8 @@ async def _events(
             if last is None or delay - last >= DELAY_STEP_MINUTES:
                 events.append(("transport_delay", label, delay, booking.id))
                 row.notified_delay_minutes = delay
-        else:
-            row.notified_delay_minutes = None
+        elif row.notified_delay_minutes is not None:
+            row.notified_delay_minutes = None  # (assigning an equal value would bump the version)
 
     # Platform change: once per new departure platform.
     if (
