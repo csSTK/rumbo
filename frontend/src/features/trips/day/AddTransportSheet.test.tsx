@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { liveQuery } from "dexie";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
@@ -95,8 +96,19 @@ describe("AddTransportSheet", () => {
     await userEvent.type(screen.getByLabelText("From"), "Frank");
     await userEvent.click(await screen.findByRole("button", { name: /Frankfurt Airport/ }));
     // The trip re-emits from the local store; the origin must not overwrite either end.
+    // The sheet's live query and this one watch the same table, so once this one has seen the new version the
+    // re-emitted trip has been delivered; no fixed sleep.
+    const reEmitted = new Promise<void>((resolve) => {
+      const sub = liveQuery(() => db.trips.get(T)).subscribe((row) => {
+        if (row?.version === 2) {
+          queueMicrotask(() => sub.unsubscribe());
+          resolve();
+        }
+      });
+    });
     await db.trips.update(T, { version: 2 } as never);
-    await new Promise((r) => setTimeout(r, 300));
+    await reEmitted;
+    await act(async () => {});
     expect(group("From")).toHaveTextContent("Frankfurt Airport");
     expect(screen.queryByRole("group", { name: "To" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("To")).toBeInTheDocument();

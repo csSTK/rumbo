@@ -256,6 +256,31 @@ describe("DaySheet add-stop kind", { timeout: 20000 }, () => {
   });
 });
 
+describe("DaySheet save to wishlist from the day search", { timeout: 20000 }, () => {
+  it("says saved the first time and already on the wishlist the second time for the same result", async () => {
+    searchResults = [
+      { id: "p-mus", name: "Museu Gulbenkian", longitude: -9.15, latitude: 38.74, address: null, country_code: "PT", timezone: "Europe/Lisbon", category: "museum" },
+    ];
+    try {
+      await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip");
+      await userEvent.type(await screen.findByRole("searchbox", { name: "Search places" }, { timeout: 5000 }), "mus");
+      const save = async () => {
+        await userEvent.click(await screen.findByRole("button", { name: "More actions for Museu Gulbenkian" }, { timeout: 5000 }));
+        await userEvent.click(screen.getByRole("menuitem", { name: "Save to wishlist" }));
+      };
+      await save();
+      expect(await screen.findByText("Museu Gulbenkian saved to the wishlist.", {}, { timeout: 5000 })).toBeInTheDocument();
+      await vi.waitFor(async () => expect(await db.wishlist_items.count()).toBe(1), { timeout: 10000 });
+      await save();
+      expect(await screen.findByText("Museu Gulbenkian is already on the wishlist.", {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.queryByText("Museu Gulbenkian saved to the wishlist.")).not.toBeInTheDocument();
+      expect(await db.wishlist_items.count()).toBe(1);
+    } finally {
+      searchResults = [];
+    }
+  });
+});
+
 describe("DaySheet add-stop search scope", { timeout: 20000 }, () => {
   it.each(["city_trip", "road_trip"] as const)("does not restrict the add-stop search to settlements on a %s", async (style) => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, style);
