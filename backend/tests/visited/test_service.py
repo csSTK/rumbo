@@ -387,3 +387,49 @@ async def test_other_users_trips_never_appear(world: World) -> None:
     theirs = await compute_visited(world.db, other.id, TODAY)
     assert "Not mine" in {t.name for t in theirs.trips}
     assert "FR" in {c.code for c in theirs.countries}
+
+
+async def test_place_with_placeholder_country_adds_no_country(world: World) -> None:
+    me = await world.user("me@example.com")
+    sea = await world.place("Mid Atlantic", "ZZ", (-30.0, 30.0))
+    trip = await world.trip("T", "road_trip", date(2026, 5, 1), [me])
+    await world.stop(await world.day(trip, 0), 0, sea)
+    out = await compute_visited(world.db, me.id, TODAY)
+    assert out.countries == []
+    assert out.stats.countries == 0
+    assert [(p.name, p.country) for p in out.places] == [("Mid Atlantic", None)]
+    assert out.trips[0].countries == []
+
+
+async def test_booking_without_timezone_dates_in_the_start_place_zone(world: World) -> None:
+    me = await world.user("me@example.com")
+    tokyo = await world.place("Tokyo", "JP", TOKYO)  # zone Asia/Tokyo
+    paris = await world.place("Paris", "FR", PARIS)
+    trip = await world.trip("T", "backpacking", date(2026, 5, 1), [me])
+    # 2027-01-01 20:00 UTC is already 2027-01-02 in Tokyo, so after TODAY.
+    late = await world.booking(trip, "flight", tokyo, paris, datetime(2027, 1, 1, 20, tzinfo=UTC))
+    late.timezone = None
+    # 2026-12-31 20:00 UTC is 2027-01-01 in Tokyo: today, so it counts and dates the trip.
+    early = await world.booking(trip, "train", tokyo, paris, datetime(2026, 12, 31, 20, tzinfo=UTC))
+    early.timezone = None
+    await world.db.flush()
+    out = await compute_visited(world.db, me.id, TODAY)
+    assert out.trips[0].last_date == date(2027, 1, 1)
+    assert out.stats.km_other == pytest.approx(haversine_m(TOKYO, PARIS) / 1000, abs=0.1)
+
+    early.starts_at = datetime(2027, 1, 1, 20, tzinfo=UTC)  # now both after TODAY in Tokyo
+    await world.db.flush()
+    out = await compute_visited(world.db, me.id, TODAY)
+    assert out.trips == []
+    assert out.stats.km_other == 0.0
+
+
+async def test_soft_deleted_trip_is_excluded(world: World) -> None:
+    me = await world.user("me@example.com")
+    paris = await world.place("Paris", "FR", PARIS)
+    trip = await world.trip("T", "city_trip", date(2026, 5, 1), [me])
+    await world.stop(await world.day(trip, 0), 0, paris)
+    assert [t.name for t in (await compute_visited(world.db, me.id, TODAY)).trips] == ["T"]
+    trip.deleted_at = NOW
+    await world.db.flush()
+    assert await compute_visited(world.db, me.id, TODAY) == VisitedOut()
