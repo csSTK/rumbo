@@ -42,7 +42,7 @@ export function VisitedPage() {
 
   const header = (
     <>
-      <BackLink to="/" placement="top" />
+      <BackLink to="/" />
       <h1 className="visited__title">{t('title')}</h1>
     </>
   )

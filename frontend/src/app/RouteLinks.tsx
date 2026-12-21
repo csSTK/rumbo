@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { BackChevron } from '../shared/ui/BackControl'
 
 export function SettingsLink() {
   const { t } = useTranslation('ui')
@@ -11,11 +11,11 @@ export function SettingsLink() {
   )
 }
 
-export function BackLink({ to, placement = 'bottom' }: { to: '/' | '/settings'; placement?: 'top' | 'bottom' }) {
+export function BackLink({ to }: { to: '/' | '/settings' }) {
   const { t } = useTranslation('ui')
   return (
-    <Link to={to} className={`settings__back settings__back--${placement}`}>
-      <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+    <Link to={to} className="back-control back-control--page">
+      <BackChevron />
       <span>{t('back')}</span>
     </Link>
   )

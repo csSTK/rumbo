@@ -41,7 +41,7 @@ export function CalendarAccountPage() {
 
   return (
     <section className="settings" aria-busy={isPending && online}>
-      <BackLink to="/settings" placement="top" />
+      <BackLink to="/settings" />
       <h1 className="settings__title">{t('title')}</h1>
       <p className="settings__text">{t('intro')}</p>
       {!online && (

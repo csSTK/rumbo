@@ -32,14 +32,14 @@ export function SettingsPage() {
   if (isPending) {
     return (
       <section className="settings" aria-busy="true">
-        <BackLink to="/" placement="top" />
+        <BackLink to="/" />
       </section>
     )
   }
   if (isError) {
     return (
       <section className="settings">
-        <BackLink to="/" placement="top" />
+        <BackLink to="/" />
         <h1 className="settings__title">{t('title')}</h1>
         <p role="alert" className="settings__notice">
           {t('loadError')}
@@ -95,7 +95,7 @@ function SettingsForm({ user }: { user: CurrentUser }) {
 
   return (
     <section className="settings">
-      <BackLink to="/" placement="top" />
+      <BackLink to="/" />
       <h1 className="settings__title">{t('title')}</h1>
 
       {!online && (

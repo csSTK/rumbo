@@ -1,0 +1,42 @@
+/* Leading back affordance shared by the page back links and the chat sheet. */
+.back-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.back-control:active {
+  transform: scale(var(--press-scale));
+}
+
+.back-control:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+/* Page links line up with the page's cards and title. */
+.back-control--page {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: var(--content-form);
+  margin: 0 auto;
+  padding: 0;
+  transform-origin: left center;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+}
+
+.back-control--chat {
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-radius: var(--radius-pill);
+}

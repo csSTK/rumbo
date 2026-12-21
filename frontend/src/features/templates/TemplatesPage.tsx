@@ -24,7 +24,7 @@ export function TemplatesPage() {
 
   return (
     <section className="templates" aria-busy={isPending}>
-      <BackLink to="/" placement="top" />
+      <BackLink to="/" />
       <h1 className="templates__title">{t('page.title')}</h1>
       {!online && (
         <p role="status" className="templates__notice templates__notice--info">

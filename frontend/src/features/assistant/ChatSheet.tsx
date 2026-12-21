@@ -29,7 +29,8 @@ import {
   type ViewContext,
 } from './api'
 import { ContextChip } from './ContextChip'
-import { ChevronLeftIcon, SendIcon, TrashIcon } from './icons'
+import { SendIcon, TrashIcon } from './icons'
+import { BackChevron } from '../../shared/ui/BackControl'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
 import { markdownToSpeech } from './markdown'
@@ -595,8 +596,8 @@ export function ChatSheet({
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
-          <button type="button" className="chat__back" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
-            <ChevronLeftIcon />
+          <button type="button" className="back-control back-control--chat" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+            <BackChevron />
             <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
           </button>
           <h2 className="chat__title">{t('title')}</h2>

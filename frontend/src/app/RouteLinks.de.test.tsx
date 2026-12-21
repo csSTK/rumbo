@@ -38,3 +38,12 @@ describe('RouteLinks', () => {
     expect(screen.getByRole('link', { name: 'Back' })).toBeInTheDocument()
   })
 })
+
+describe('BackLink markup', () => {
+  it('uses the shared back-control class', async () => {
+    await show('en')
+    const link = await screen.findByRole('link', { name: 'Back' })
+    expect(link).toHaveClass('back-control')
+    expect(link.className).not.toMatch(/settings__back/)
+  })
+})

@@ -35,7 +35,7 @@ export function AiSettingsPage() {
   if (!online && data === undefined) {
     return (
       <section className="ai-settings">
-        <BackLink to="/settings" placement="top" />
+        <BackLink to="/settings" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
           {t('ai.needsConnection')}
@@ -46,7 +46,7 @@ export function AiSettingsPage() {
   if (isPending) {
     return (
       <section className="ai-settings" aria-busy="true">
-        <BackLink to="/settings" placement="top" />
+        <BackLink to="/settings" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="status" className="ai-settings__notice">
           {t('ai.loading')}
@@ -57,7 +57,7 @@ export function AiSettingsPage() {
   if (isError) {
     return (
       <section className="ai-settings">
-        <BackLink to="/settings" placement="top" />
+        <BackLink to="/settings" />
         <h1 className="ai-settings__title">{t('ai.title')}</h1>
         <p role="alert" className="ai-settings__notice">
           {t('ai.loadError')}
@@ -88,7 +88,7 @@ function AiSettingsView({ settings }: { settings: AiSettings }) {
 
   return (
     <section className="ai-settings">
-      <BackLink to="/settings" placement="top" />
+      <BackLink to="/settings" />
       <h1 className="ai-settings__title">{t('ai.title')}</h1>
       {!online && (
         <p role="status" className="ai-settings__notice">

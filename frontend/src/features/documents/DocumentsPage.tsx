@@ -36,7 +36,7 @@ export function DocumentsPage() {
 
   return (
     <section className="documents" aria-busy={!usingStored && isPending}>
-      <BackLink to="/settings" placement="top" />
+      <BackLink to="/settings" />
       <div className="documents__head">
         <h1 className="documents__title">{t('title')}</h1>
         <button type="button" className="documents__button" disabled={!online} onClick={() => setAdding(true)}>
