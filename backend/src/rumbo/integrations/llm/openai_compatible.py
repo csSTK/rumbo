@@ -51,6 +51,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmResponse,
     LlmStream,
+    LlmTruncatedError,
     LlmUnsupportedInputError,
     Message,
     StopReason,
@@ -184,7 +185,10 @@ class OpenAICompatibleClient(LlmClient):
         content: list[ContentPart] = []
         if text:
             content.append(TextPart(text="".join(text)))
-        content.extend(_tool_use(c["id"], c["name"], c["args"]) for _, c in sorted(calls.items()))
+        content.extend(
+            _tool_use(c["id"], c["name"], c["args"], finish, _usage(usage))
+            for _, c in sorted(calls.items())
+        )
         response = LlmResponse(
             content=content,
             stop_reason=_stop_reason(finish, refusal, has_tool_calls=bool(calls)),
@@ -361,13 +365,20 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     return out
 
 
-def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
+def _tool_use(
+    call_id: str, name: str, arguments: str, finish: str | None, usage: Usage
+) -> ToolUsePart:
     try:
         args = json.loads(arguments or "{}")
         return ToolUsePart(id=call_id, name=name, input=args)
     except ValueError, ValidationError:
-        # Never include the arguments: they are model output and may echo user data.
-        raise LlmOutputError("The model returned invalid tool arguments.") from None
+        # The provider answered and billed the call, so the error carries its usage. Never
+        # include the arguments: they are model output and may echo user data.
+        if finish == "length":  # cut off inside the arguments
+            raise LlmTruncatedError(
+                "The output hit max_tokens before it was complete.", usage=usage
+            ) from None
+        raise LlmOutputError("The model returned invalid tool arguments.", usage=usage) from None
 
 
 def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> StopReason:
@@ -406,7 +417,15 @@ def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
         content.append(TextPart(text=message.content))
     for call in message.tool_calls or []:
         if call.type == "function":
-            content.append(_tool_use(call.id, call.function.name, call.function.arguments))
+            content.append(
+                _tool_use(
+                    call.id,
+                    call.function.name,
+                    call.function.arguments,
+                    choice.finish_reason,
+                    _usage(completion.usage),
+                )
+            )
     return LlmResponse(
         content=content,
         stop_reason=_stop_reason(

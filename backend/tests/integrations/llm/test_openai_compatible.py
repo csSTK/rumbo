@@ -20,6 +20,7 @@ from rumbo.integrations.llm.types import (
     LlmRateLimitError,
     LlmRequest,
     LlmRequestError,
+    LlmTruncatedError,
     Message,
     OpaquePart,
     TextDelta,
@@ -666,3 +667,48 @@ async def test_web_search_truncation_is_max_tokens() -> None:
     client = harness.search_client(lambda _r: _json(200, body))
     response = await client.complete(_plain(web_search=True))
     assert response.stop_reason == "max_tokens"
+
+
+def _cut_tool_stream(finish: str) -> list[str]:
+    partial = {"tool_calls": [{"index": 0, "id": "c1", "type": "function"}]}
+    partial["tool_calls"][0]["function"] = {"name": "t", "arguments": '{"a": [1, 2'}  # type: ignore[index]
+    return [
+        _chunk([{"index": 0, "delta": partial}]),
+        _chunk([{"index": 0, "delta": {}, "finish_reason": finish}]),
+        _chunk([], {"prompt_tokens": 5000, "completion_tokens": 4096, "total_tokens": 9096}),
+    ]
+
+
+async def test_streamed_tool_arguments_cut_off_at_length_raise_truncated_with_usage() -> None:
+    client = OpenAIHarness().client(lambda _r: _sse(_cut_tool_stream("length")))
+    with pytest.raises(LlmTruncatedError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage == Usage(input_tokens=5000, output_tokens=4096)
+    assert '"a"' not in str(info.value)
+
+
+async def test_streamed_invalid_tool_arguments_keep_output_error_with_usage() -> None:
+    client = OpenAIHarness().client(lambda _r: _sse(_cut_tool_stream("tool_calls")))
+    with pytest.raises(LlmOutputError) as info:
+        [e async for e in client.stream(_plain())]
+    assert not isinstance(info.value, LlmTruncatedError)
+    assert info.value.usage == Usage(input_tokens=5000, output_tokens=4096)
+
+
+async def test_completion_tool_arguments_cut_off_at_length_raise_truncated_with_usage() -> None:
+    call = {"id": "c1", "type": "function", "function": {"name": "t", "arguments": '{"a": [1'}}
+    usage = Usage(input_tokens=5000, output_tokens=4096)
+    reply = _completion({"content": None, "tool_calls": [call]}, "length", usage)
+    with pytest.raises(LlmTruncatedError) as info:
+        await OpenAIHarness().client(lambda _r: reply).complete(_plain())
+    assert info.value.usage == usage
+
+
+async def test_completion_invalid_tool_arguments_keep_output_error_with_usage() -> None:
+    call = {"id": "c1", "type": "function", "function": {"name": "t", "arguments": "{oops"}}
+    usage = Usage(input_tokens=7, output_tokens=3)
+    reply = _completion({"content": None, "tool_calls": [call]}, "tool_calls", usage)
+    with pytest.raises(LlmOutputError) as info:
+        await OpenAIHarness().client(lambda _r: reply).complete(_plain())
+    assert not isinstance(info.value, LlmTruncatedError)
+    assert info.value.usage == usage
