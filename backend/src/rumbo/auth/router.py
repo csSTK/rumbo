@@ -24,7 +24,7 @@ from rumbo.common.auth import (
     current_user,
     set_session_cookies,
 )
-from rumbo.common.client_ip import client_ip
+from rumbo.common.client_ip import client_limit_key
 from rumbo.common.db import get_session
 from rumbo.common.errors import CodedHTTPException
 from rumbo.config import Settings, get_settings
@@ -69,10 +69,10 @@ async def request_link(
         path="/api/auth",
     )
     limiters = link_limiters(request, settings)
-    ip = client_ip(request, settings)
+    ip_key = client_limit_key(request, settings)
     # Evaluate both so each records the attempt.
     email_ok = limiters.by_email.allow(body.email)
-    ip_ok = limiters.by_ip.allow(ip)
+    ip_ok = limiters.by_ip.allow(ip_key)
     if email_ok and ip_ok:
         await service.request_magic_link(
             db,
@@ -173,7 +173,7 @@ async def sign_in_with_code(
         headers={"Retry-After": str(WINDOW_SECONDS)},
     )
     # Refused per IP first: no database work and no charge to the instance-wide cap.
-    if not limiters.by_ip.allow(client_ip(request, settings)):
+    if not limiters.by_ip.allow(client_limit_key(request, settings)):
         raise limited
     # The instance-wide cap only counts tries of a real requester, so noise from many addresses
     # cannot lock everyone out of code sign-in.

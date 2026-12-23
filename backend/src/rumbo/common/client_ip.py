@@ -62,3 +62,13 @@ def client_ip(request: Request, settings: Settings) -> str:
         if not _trusted(hop, networks):
             break
     return str(result)
+
+
+def client_limit_key(request: Request, settings: Settings) -> str:
+    """`client_ip` as a rate-limiter key: an IPv6 client gets at least a /64, so the whole /64
+    counts as one (a zone id is dropped). IPv4 and unparsable values stay as they are."""
+    address = client_ip(request, settings)
+    ip = _normalize(address)
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return address
+    return str(ipaddress.IPv6Network((int(ip) >> 64 << 64, 64)))

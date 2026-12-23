@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import User
 from rumbo.common.auth import SESSION_COOKIE, current_session, current_user, hash_token
-from rumbo.common.client_ip import client_ip
+from rumbo.common.client_ip import client_limit_key
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
@@ -64,7 +64,7 @@ def _rate_limit(
         state.join_token_limiter = RateLimiter(
             settings.join_token_rate_limit, _TOKEN_WINDOW_SECONDS
         )
-    if not state.join_ip_limiter.allow(client_ip(request, settings)):
+    if not state.join_ip_limiter.allow(client_limit_key(request, settings)):
         raise _limited(_IP_WINDOW_SECONDS)
     if not state.join_token_limiter.allow(hash_token(token)):
         raise _limited(_TOKEN_WINDOW_SECONDS)

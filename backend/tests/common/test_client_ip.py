@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from starlette.datastructures import Headers
 
-from rumbo.common.client_ip import client_ip, parse_trusted_proxies
+from rumbo.common.client_ip import client_ip, client_limit_key, parse_trusted_proxies
 from rumbo.config import Settings
 
 
@@ -77,3 +77,44 @@ def test_multiple_forwarded_for_lines_are_joined() -> None:
     # Client sent its own line; the proxy appended a second one.
     req = _req("10.0.0.5", ["6.6.6.6", "203.0.113.7"])
     assert client_ip(req, _settings("10.0.0.5")) == "203.0.113.7"  # type: ignore[arg-type]
+
+
+def _key(peer: str | None, xff: str | None = None, proxies: str = "") -> str:
+    return client_limit_key(_req(peer, xff), _settings(proxies))  # type: ignore[arg-type]
+
+
+def test_limit_key_is_shared_within_one_ipv6_64() -> None:
+    assert _key("2001:db8:1:2::1") == _key("2001:db8:1:2:ffff:ffff:ffff:ffff")
+
+
+def test_limit_key_differs_between_ipv6_64s() -> None:
+    assert _key("2001:db8:1:2::1") != _key("2001:db8:1:3::1")
+
+
+def test_limit_key_keeps_ipv4_per_address() -> None:
+    assert _key("1.2.3.4") == "1.2.3.4"
+    assert _key("1.2.3.4") != _key("1.2.3.5")
+
+
+def test_limit_key_of_ipv4_mapped_address_equals_ipv4() -> None:
+    assert _key("::ffff:1.2.3.4") == _key("1.2.3.4")
+    assert _key("::ffff:1.2.3.4") != _key("::ffff:1.2.3.5")
+
+
+def test_limit_key_ignores_ipv6_zone_id() -> None:
+    assert _key("fe80::1%eth0") == _key("fe80::2%made-up")
+
+
+def test_limit_key_groups_forwarded_ipv6_behind_trusted_proxy() -> None:
+    a = _key("10.0.0.5", "2001:db8::1%a", "10.0.0.5")
+    b = _key("10.0.0.5", "2001:db8::2%b", "10.0.0.5")
+    assert a == b == _key("2001:db8::3")
+
+
+def test_limit_key_keeps_unparsable_and_missing_peers() -> None:
+    assert _key("testclient") == "testclient"
+    assert _key(None) == "unknown"
+
+
+def test_client_ip_still_returns_the_full_ipv6_address() -> None:
+    assert client_ip(_req("2001:db8::7"), _settings("")) == "2001:db8::7"  # type: ignore[arg-type]

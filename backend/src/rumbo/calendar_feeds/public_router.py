@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.calendar_feeds import service
 from rumbo.calendar_feeds.content import load_calendar_content
 from rumbo.calendar_feeds.ics import build_ics
-from rumbo.common.client_ip import client_ip
+from rumbo.common.client_ip import client_limit_key
 from rumbo.common.db import get_session
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.config import Settings, get_settings
@@ -28,7 +28,7 @@ def _rate_limit(request: Request, settings: Annotated[Settings, Depends(get_sett
         state.calendar_limiter = RateLimiter(
             settings.calendar_feed_rate_limit, _RATE_WINDOW_SECONDS
         )
-    if not state.calendar_limiter.allow(client_ip(request, settings)):
+    if not state.calendar_limiter.allow(client_limit_key(request, settings)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many requests",

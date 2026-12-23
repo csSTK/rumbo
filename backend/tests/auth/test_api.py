@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.auth.models import MagicLinkToken, Session, User
 from rumbo.common.auth import hash_token
+from rumbo.config import Settings
 from tests.auth.conftest import FakeMailer, sign_in
 
 
@@ -70,6 +71,20 @@ async def test_link_rate_limited_per_ip(auth_client: AsyncClient, mailer: FakeMa
         r = await auth_client.post("/api/auth/link", json={"email": f"u{i}@example.com"})
         assert r.status_code == 202
     assert len(mailer.sent) < 60
+
+
+async def test_link_rate_limit_counts_one_ipv6_64_as_one_client(
+    auth_client: AsyncClient, mailer: FakeMailer, settings: Settings
+) -> None:
+    settings.trusted_proxies = "203.0.113.9"  # the fixture client is the proxy
+    for i in range(21):
+        r = await auth_client.post(
+            "/api/auth/link",
+            json={"email": f"u{i}@example.com"},
+            headers={"x-forwarded-for": f"2001:db8:1:2::{i + 1:x}"},
+        )
+        assert r.status_code == 202
+    assert len(mailer.sent) == 20
 
 
 async def test_verify_sets_session_cookies(

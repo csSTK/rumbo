@@ -26,7 +26,7 @@ from rumbo.calendar_sync.schemas import (
     GoogleStartOut,
 )
 from rumbo.common.auth import current_session, current_user
-from rumbo.common.client_ip import client_ip
+from rumbo.common.client_ip import client_limit_key
 from rumbo.common.db import get_session
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
@@ -66,7 +66,7 @@ def _connect_limit(
         )
     by_ip, by_user = state.calendar_connect_limiters
     # Both always run, so a refusal on one still consumes the other's quota.
-    ip_ok = by_ip.allow(client_ip(request, settings))
+    ip_ok = by_ip.allow(client_limit_key(request, settings))
     user_ok = by_user.allow(str(user.id))
     if not (ip_ok and user_ok):
         raise CodedHTTPException(
