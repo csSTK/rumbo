@@ -795,7 +795,8 @@ def _checklist_changed(
 ) -> ColumnElement[bool]:
     """Visible rows plus, on a delta pull, other members' private rows that were ever shared and
     changed since `lo`: `_checklist_render` blanks them, which tombstones an item that turned
-    private. A never-shared private item sends nobody else anything."""
+    private. A never-shared private item sends nobody else anything. `created_at` must not be
+    compared with the cursor: an open transaction holds it back behind items already pulled."""
     mine = and_(_checklist_visible(uid), _fresh(ChecklistItem, lo, ChecklistItem.trip_id.in_(full)))
     if lo is None:
         return mine
@@ -806,8 +807,6 @@ def _checklist_changed(
         ChecklistItem.updated_at > lo,
         # only an item that was ever shared can sit on another member's device
         ChecklistItem.ever_shared.is_(True),
-        # and only one that existed at the last pull (the raw cursor) could have been seen shared
-        ChecklistItem.created_at <= lo + PULL_OVERLAP,
     )
     return or_(mine, foreign)
 

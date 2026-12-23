@@ -1,11 +1,17 @@
 """Checklist items over sync: roles, conflicts, checking, assignee validation, member removal."""
 
 import importlib.util
+import json
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 from rumbo.checklist.models import ChecklistItem
 from tests.helpers.sync import _id, _two_user_trip, change, pull, push
@@ -621,6 +627,81 @@ async def test_item_pulled_within_the_overlap_then_made_private_is_tombstoned(  
     theirs = (await pull(a, since))["checklist_items"]
     assert [(r["id"], r["title"]) for r in theirs] == [(row["id"], "")]
     assert theirs[0]["deleted_at"] is not None
+
+
+@asynccontextmanager
+async def _open_transaction(database_url: str) -> AsyncIterator[None]:
+    """A second database session with a transaction open: it holds the pull cursor back."""
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+            yield
+    finally:
+        await engine.dispose()
+
+
+async def test_item_made_private_is_tombstoned_when_an_open_transaction_held_the_cursor(  # type: ignore[no-untyped-def]
+    make_actor, db_session, database_url
+) -> None:
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    async with _open_transaction(database_url):
+        row = await _create(b, t, title="Diary")
+        await db_session.execute(  # the shared test transaction freezes now(); a real create
+            text(  # starts after the open transaction
+                "UPDATE checklist_items SET created_at = clock_timestamp(),"
+                " updated_at = clock_timestamp() WHERE trip_id = :t"
+            ),
+            {"t": t},
+        )
+        await db_session.commit()
+        first = await pull(a)
+        (seen,) = first["checklist_items"]
+        assert seen["title"] == "Diary"
+        assert datetime.fromisoformat(first["cursor"]) < datetime.fromisoformat(seen["created_at"])
+        res = (await push(b, _upd(row, t, private=True))).json()["results"][0]
+        assert res["status"] == "applied", res
+        await db_session.execute(
+            text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE trip_id = :t"),
+            {"t": t},
+        )
+        await db_session.commit()
+        theirs = (await pull(a, first["cursor"]))["checklist_items"]
+    assert [(r["id"], r["title"]) for r in theirs] == [(row["id"], "")]
+    assert theirs[0]["deleted_at"] is not None
+
+
+async def test_item_created_and_made_private_between_two_pulls_leaks_no_content(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    since = (await pull(a))["cursor"]
+    row = await _create(
+        b,
+        t,
+        title="Diary",
+        category="documents",
+        quantity=3,
+        assignee_user_id=uid["a"],
+        checked_at="2026-01-01T00:00:00Z",
+    )
+    res = (await push(b, _upd(row, t, private=True))).json()["results"][0]
+    assert res["status"] == "applied", res
+    await db_session.execute(  # both writes happen after a's pull
+        text(
+            "UPDATE checklist_items SET created_at = clock_timestamp(),"
+            " updated_at = clock_timestamp() WHERE trip_id = :t"
+        ),
+        {"t": t},
+    )
+    await db_session.commit()
+    body = await pull(a, since)
+    assert "Diary" not in json.dumps(body)
+    blanked = ("category", "quantity", "assignee_user_id", "checked_at", "checked_by_user_id")
+    for item in body["checklist_items"]:
+        assert item["id"] == row["id"] and item["deleted_at"] is not None
+        assert item["title"] == "" and item["private_user_id"] is None
+        assert [item[key] for key in blanked] == [None] * len(blanked)
 
 
 async def test_known_category_labels_are_stored_as_keys(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
