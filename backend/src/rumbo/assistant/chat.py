@@ -79,6 +79,8 @@ MAX_ITERATIONS = 6  # model calls per user message
 MAX_TOOL_CALLS = 12  # tool runs per user message
 MAX_HISTORY_MESSAGES = 60
 MAX_TOOL_RESULT_CHARS = 30_000
+MAX_REPLAY_CHARS = 200_000  # replayed history (without the context and the new question)
+STORED_RESULTS_BYTES = service.MAX_CONTENT_BYTES - 8 * 1024  # headroom for the block wrappers
 MAX_OUTPUT_TOKENS = 4096
 
 Event = tuple[str, dict[str, Any]]
@@ -251,7 +253,66 @@ def to_messages(stored: list[ChatMessage]) -> list[Message]:
     for m in window:
         parts: list[ContentPart] = [p for p in _parts(m.content) if not isinstance(p, OpaquePart)]
         _append(messages, "assistant" if m.role == "assistant" else "user", parts)
-    return _normalise_tool_ids(messages)
+    return _normalise_tool_ids(_fit_replay(messages))
+
+
+def _chars(m: Message) -> int:
+    if isinstance(m.content, str):
+        return len(m.content)
+    total = 0
+    for p in m.content:
+        if isinstance(p, TextPart):
+            total += len(p.text)
+        elif isinstance(p, ToolResultPart):
+            total += len(p.content)
+        elif isinstance(p, ToolUsePart):
+            total += len(json.dumps(p.input)) + len(p.name)
+    return total
+
+
+_DROPPED_RESULT = tool_data(
+    json.dumps(
+        {
+            "truncated": True,
+            "note": "An old tool result was left out to keep the chat short; call the tool again.",
+        }
+    )
+)
+
+
+def _is_turn_start(m: Message) -> bool:
+    return m.role == "user" and not (
+        not isinstance(m.content, str) and any(isinstance(p, ToolResultPart) for p in m.content)
+    )
+
+
+def _fit_replay(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list[Message]:
+    """Keep the replay within `budget` characters: the oldest tool results become a short note
+    first (the call stays paired with its result), then whole old turns go, never the newest."""
+    total = sum(_chars(m) for m in messages)
+    if total <= budget:
+        return messages
+    out = list(messages)
+    for i, m in enumerate(out):
+        if total <= budget:
+            break
+        if isinstance(m.content, str) or not any(isinstance(p, ToolResultPart) for p in m.content):
+            continue
+        parts: list[ContentPart] = []
+        for p in m.content:
+            if isinstance(p, ToolResultPart) and len(p.content) > len(_DROPPED_RESULT):
+                total -= len(p.content) - len(_DROPPED_RESULT)
+                p = p.model_copy(update={"content": _DROPPED_RESULT})
+            parts.append(p)
+        out[i] = Message(role=m.role, content=parts)
+    starts = [i for i, m in enumerate(out) if _is_turn_start(m)]
+    cut = 0
+    for nxt in starts[1:]:
+        if total <= budget:
+            break
+        total -= sum(_chars(m) for m in out[cut:nxt])
+        cut = nxt
+    return out[cut:]
 
 
 def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
@@ -318,16 +379,43 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
     return result
 
 
-def _shorten(content: str) -> str:
+def _shorten(content: str, max_bytes: int | None = None) -> str:
     """An oversized tool result as valid JSON: the start of the text inside a wrapper that says
-    it was cut (a plain slice would hand the model broken JSON)."""
+    it was cut (a plain slice would hand the model broken JSON). With `max_bytes` the result
+    also fits that many bytes as stored (UTF-8, not escaped)."""
     note = "The result was too long and is cut here; ask for less (a narrower query or one day)."
     room = MAX_TOOL_RESULT_CHARS - len(note) - 80  # wrapper and escaping headroom
     while True:
         out = json.dumps({"truncated": True, "note": note, "start": content[:room]})
-        if len(out) <= MAX_TOOL_RESULT_CHARS or room <= 0:
+        over = len(out) - MAX_TOOL_RESULT_CHARS
+        if max_bytes is not None:
+            over = max(over, service._size([{"c": out}]) - max_bytes)
+        if over <= 0 or room <= 0:
             return out
-        room -= max(1, len(out) - MAX_TOOL_RESULT_CHARS)
+        room -= max(1, over // 7)
+
+
+def _fit_results(results: list[ToolResultPart]) -> list[ToolResultPart]:
+    """Shorten the results of one step so that together they fit one stored message."""
+    blocks = [_block(r) for r in results]
+    if service._size(blocks) <= STORED_RESULTS_BYTES:
+        return results
+    share = STORED_RESULTS_BYTES // len(results)
+    return [
+        r.model_copy(update={"content": _shorten_wrapped(r.content, share - 200)})
+        if service._size(b) > share
+        else r
+        for r, b in zip(results, blocks, strict=True)
+    ]
+
+
+def _shorten_wrapped(content: str, max_bytes: int) -> str:
+    """Shorten a `tool_data(...)` result inside its wrapper, so it stays framed as untrusted."""
+    open_tag, close_tag = tool_data("").split("</", 1)[0], "</tool_data>"
+    if content.startswith(open_tag) and content.endswith(close_tag):
+        inner = content[len(open_tag) : len(content) - len(close_tag)]
+        return tool_data(_shorten(inner, max_bytes - len(open_tag) - len(close_tag)))
+    return tool_data(_shorten(content, max_bytes - len(open_tag) - len(close_tag)))
 
 
 def _block(part: ContentPart) -> dict[str, Any]:
@@ -457,6 +545,7 @@ async def run_turn(
                 )
             )
 
+        results = _fit_results(results)
         assistant_msg = await service.append_message(
             db, session, "assistant", _assistant_blocks(response), proposal=proposal
         )

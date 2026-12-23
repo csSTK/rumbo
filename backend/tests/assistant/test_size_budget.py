@@ -1,0 +1,138 @@
+"""Size budgets of the chat: the results of one step fit one stored message, and the replay of a
+long history stays within a budget with whole call/result pairs."""
+
+import json
+import uuid
+
+from sqlalchemy import select
+
+from rumbo.assistant import chat, service
+from rumbo.assistant.models import ChatMessage
+from rumbo.assistant.tools import ToolResult
+from rumbo.integrations.llm.types import ToolResultPart, ToolUsePart
+from tests.assistant.conftest import reply, tool
+from tests.helpers.assistant import send_message, setup_chat
+
+
+async def test_twelve_big_non_ascii_results_complete_the_turn(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, monkeypatch
+) -> None:
+    async def big(ctx, name, args):  # type: ignore[no-untyped-def]
+        return ToolResult("ก" * 30_000)
+
+    monkeypatch.setattr(chat, "run_tool", big)
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [
+        reply(*[tool("get_trip", f"call_{i}") for i in range(12)], stop="tool_use"),
+        reply("All read."),
+    ]
+    r = await send_message(a, sid)
+    assert r.status_code == 200
+    assert "event: error" not in r.text and "All read." in r.text
+    rows = list(
+        await db_session.scalars(
+            select(ChatMessage).where(ChatMessage.session_id == uuid.UUID(sid))
+        )
+    )
+    tool_row = next(m for m in rows if m.role == "tool")
+    assert service._size(tool_row.content) <= service.MAX_CONTENT_BYTES
+    assert len(tool_row.content) == 12
+    sent = [p for p in llm.requests[1].messages[-1].content if isinstance(p, ToolResultPart)]
+    assert len(sent) == 12
+    for text in [b["content"] for b in tool_row.content] + [p.content for p in sent]:
+        assert text.startswith("<tool_data>") and text.endswith("</tool_data>")
+        assert json.loads(text[len("<tool_data>") : -len("</tool_data>")])["truncated"]
+    assert service._size([_block_of(p) for p in sent]) <= service.MAX_CONTENT_BYTES
+
+
+def _block_of(p: ToolResultPart) -> dict:  # type: ignore[type-arg]
+    return p.model_dump(mode="json")
+
+
+def test_results_that_fit_stay_unchanged() -> None:
+    results = [ToolResultPart(tool_use_id=f"c{i}", content="x" * 100) for i in range(12)]
+    assert chat._fit_results(results) == results
+
+
+def _history(turns: int, size: int) -> list[ChatMessage]:
+    rows: list[ChatMessage] = []
+    for t in range(turns):
+        cid = f"call_{t}"
+        rows.append(
+            ChatMessage(
+                position=len(rows), role="user", content=[{"type": "text", "text": f"q{t}"}]
+            )
+        )
+        rows.append(
+            ChatMessage(
+                position=len(rows),
+                role="assistant",
+                content=[{"type": "tool_use", "id": cid, "name": "get_trip", "input": {}}],
+            )
+        )
+        rows.append(
+            ChatMessage(
+                position=len(rows),
+                role="tool",
+                content=[
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": cid,
+                        "content": json.dumps({"d": "y" * size}),
+                        "is_error": False,
+                    }
+                ],
+            )
+        )
+        rows.append(
+            ChatMessage(
+                position=len(rows), role="assistant", content=[{"type": "text", "text": f"a{t}"}]
+            )
+        )
+    return rows
+
+
+def test_history_far_over_the_budget_is_replayed_within_it_with_valid_pairs() -> None:
+    stored = _history(15, 25_000)  # 60 messages, 375,000 characters of results
+    messages = chat.to_messages(stored)
+    assert sum(chat._chars(m) for m in messages) <= chat.MAX_REPLAY_CHARS
+    assert messages[0].role == "user"
+    calls = [p.id for m in messages for p in m.content if isinstance(p, ToolUsePart)]
+    results = [p.tool_use_id for m in messages for p in m.content if isinstance(p, ToolResultPart)]
+    assert calls == results and calls  # every call keeps its result, nothing orphaned
+    for m in messages:
+        for p in m.content:
+            if isinstance(p, ToolResultPart):
+                text = p.content
+                if text.startswith("<tool_data>"):
+                    text = text[len("<tool_data>") : -len("</tool_data>")]
+                json.loads(text)  # shortened results stay valid JSON
+    last = messages[-1].content[0]
+    assert getattr(last, "text", "") == "a14"  # the newest turn is kept in full
+
+
+def test_whole_old_turns_go_when_notes_are_not_enough() -> None:
+    stored = _history(15, 100)
+    stored[0].content = [{"type": "text", "text": "q" * 150_000}]
+    stored[4].content = [{"type": "text", "text": "q" * 150_000}]
+    messages = chat.to_messages(stored)
+    assert sum(chat._chars(m) for m in messages) <= chat.MAX_REPLAY_CHARS
+    assert messages[0].role == "user" and not any(
+        isinstance(p, ToolResultPart) for p in messages[0].content
+    )
+    calls = [p.id for m in messages for p in m.content if isinstance(p, ToolUsePart)]
+    results = [p.tool_use_id for m in messages for p in m.content if isinstance(p, ToolResultPart)]
+    assert calls == results
+
+
+def test_ids_are_still_normalised_on_the_budgeted_history() -> None:
+    stored = _history(15, 25_000)
+    for row in stored:
+        for b in row.content:
+            if b.get("id") or b.get("tool_use_id"):
+                key = "id" if "id" in b else "tool_use_id"
+                b[key] = "dup"  # the same id on every call
+    messages = chat.to_messages(stored)
+    calls = [p.id for m in messages for p in m.content if isinstance(p, ToolUsePart)]
+    results = [p.tool_use_id for m in messages for p in m.content if isinstance(p, ToolResultPart)]
+    assert len(set(calls)) == len(calls) and calls == results
