@@ -390,7 +390,7 @@ async def _events(
 
     # Platform change: once per new departure platform.
     if (
-        r.platform_changed
+        r.departure_platform_changed
         and r.departure_platform is not None
         and (prev is None or prev.departure_platform != r.departure_platform)
     ):

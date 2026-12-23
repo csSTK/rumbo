@@ -311,6 +311,7 @@ class SwissOjpSource:
             expected_arrival=arr.expected if arr is not None else None,
             departure_platform=dep.platform,
             arrival_platform=arr.platform if arr is not None else None,
+            departure_platform_changed=dep.platform_changed,
             platform_changed=dep.platform_changed or (arr is not None and arr.platform_changed),
             delay_minutes=delay,
         )

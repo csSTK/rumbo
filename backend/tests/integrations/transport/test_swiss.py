@@ -75,6 +75,7 @@ async def test_on_time() -> None:
     assert result.departure_platform == "7"
     assert result.arrival_platform == "31"
     assert result.platform_changed is False
+    assert result.departure_platform_changed is False
     assert result.delay_minutes == 0
 
 
@@ -111,6 +112,7 @@ async def test_platform_change() -> None:
     assert result.departure_platform == "9"
     assert result.arrival_platform == "33"
     assert result.platform_changed is True
+    assert result.departure_platform_changed is True
 
 
 async def test_no_estimates_means_scheduled() -> None:
@@ -236,3 +238,12 @@ async def test_previous_operating_day_outside_the_tolerance_does_not_match() -> 
         _query(scheduled_departure=OVERNIGHT_DEP + timedelta(minutes=6))
     )
     assert isinstance(result, TransportNotFound)
+
+
+async def test_arrival_only_platform_change_is_not_a_departure_change() -> None:
+    result = await _source(Server("swiss_arrival_platform.xml")).fetch(_query())
+    assert isinstance(result, TransportStatus)
+    assert result.departure_platform == "7"
+    assert result.arrival_platform == "33"
+    assert result.platform_changed is True
+    assert result.departure_platform_changed is False

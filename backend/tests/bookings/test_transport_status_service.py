@@ -471,11 +471,11 @@ async def test_platform_change_once_per_new_platform(env: Env) -> None:
     t = DEP - timedelta(hours=1)
     await env.poll(t)  # platform 7, no change
     assert await env.notes() == []
-    env.db_src.result = st(departure_platform="9", platform_changed=True)
+    env.db_src.result = st(departure_platform="9", departure_platform_changed=True)
     await env.poll(t + 10 * MIN)
     await env.poll(t + 20 * MIN)
     assert len(await env.notes("platform_change")) == 2
-    env.db_src.result = st(departure_platform="4", platform_changed=True)
+    env.db_src.result = st(departure_platform="4", departure_platform_changed=True)
     await env.poll(t + 30 * MIN)
     assert len(await env.notes("platform_change")) == 4
 
@@ -798,3 +798,34 @@ async def test_booking_edited_during_the_fetch_writes_and_notifies_nothing(
     assert await env.poll(DEP - timedelta(hours=1)) == 0
     assert await env.row(b) is None
     assert await env.notes() == []
+
+
+async def test_arrival_only_platform_change_sends_no_departure_alert(env: Env) -> None:
+    await env.setup()
+    t = DEP - timedelta(hours=1)
+    env.db_src.result = st(platform_changed=True)  # arrival side changed, departure as planned
+    await env.poll(t)
+    assert await env.notes("platform_change") == []
+
+
+async def test_arrival_only_platform_change_when_departure_platform_becomes_known(
+    env: Env,
+) -> None:
+    await env.setup()
+    t = DEP - timedelta(hours=1)
+    env.db_src.result = st(departure_platform=None)
+    await env.poll(t)
+    env.db_src.result = st(platform_changed=True)  # departure platform now known, as planned
+    await env.poll(t + 10 * MIN)
+    assert await env.notes("platform_change") == []
+
+
+async def test_changed_departure_platform_on_first_poll_alerts_once(env: Env) -> None:
+    await env.setup()
+    t = DEP - timedelta(hours=1)
+    env.db_src.result = st(
+        departure_platform="9", platform_changed=True, departure_platform_changed=True
+    )
+    await env.poll(t)
+    await env.poll(t + 10 * MIN)
+    assert len(await env.notes("platform_change")) == 2  # two members, one alert each
