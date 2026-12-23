@@ -85,7 +85,7 @@ test('search chargers along a leg and add one as a stop', async ({ page, api }) 
   await expect(sheet.getByText('Mo-Su 00:00-24:00')).toBeVisible()
   await sheet.getByRole('button', { name: 'Add as stop' }).click()
 
-  await expect(sheet.getByRole('status')).toHaveText('Added Ionity Sintra to Day 1.')
+  await expect(sheet.getByRole('status').filter({ hasText: /^Added .+ to Day 1\.$/ })).toHaveText('Added Ionity Sintra to Day 1.')
   await expect(sheet.getByRole('button', { name: 'Remove Ionity Sintra' })).toBeVisible()
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight', 'charging'])
 })
@@ -147,7 +147,7 @@ test('camper trip finds overnight parking, shows its services and adds a sleep s
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sleep'])
   // The new stop row in the day list and the search result share the label 'Details for ...'; the stop row opens the
   // stop's detail, which has no 'Use as lodging', so scope the click to the results region.
-  await expect(sheet.getByRole('status')).toHaveText('Added Stellplatz Seeblick to Day 1.')
+  await expect(sheet.getByRole('status').filter({ hasText: /^Added .+ to Day 1\.$/ })).toHaveText('Added Stellplatz Seeblick to Day 1.')
   // The new stop moves the search anchor, so the results reload: both rows (stop row and refreshed search result) are
   // present only once the new results have arrived. Clicking earlier hits a result row that is about to be replaced.
   await expect(sheet.getByRole('button', { name: 'Details for Stellplatz Seeblick' })).toHaveCount(2)
@@ -218,7 +218,7 @@ test('camper trip searches dump stations along a leg and adds one as an other st
   await sheet.getByRole('button', { name: 'Details for Entsorgung Sintra' }).click()
   await sheet.getByRole('button', { name: 'Add as stop' }).click()
 
-  await expect(sheet.getByRole('status')).toHaveText('Added Entsorgung Sintra to Day 1.')
+  await expect(sheet.getByRole('status').filter({ hasText: /^Added .+ to Day 1\.$/ })).toHaveText('Added Entsorgung Sintra to Day 1.')
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight', 'other'])
 })
 
