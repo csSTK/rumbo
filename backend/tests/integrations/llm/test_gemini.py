@@ -249,10 +249,10 @@ async def test_function_call_without_id_gets_one_and_signature_is_kept() -> None
     }
     response = await harness.client(lambda _r: _reply([part], "STOP")).complete(_plain())
     assert response.stop_reason == "tool_use"
-    assert response.tool_calls[0].id == "call_0"
+    assert response.tool_calls[0].id.startswith("call_")
     opaque = response.content[1]
     assert isinstance(opaque, OpaquePart)
-    assert opaque.data["tool_use_id"] == "call_0"
+    assert opaque.data["tool_use_id"] == response.tool_calls[0].id
 
 
 async def test_thought_parts_are_dropped() -> None:
@@ -399,3 +399,36 @@ async def test_streamed_web_search_collects_citations_from_chunks() -> None:
     assert isinstance(done, Completed)
     assert [(c.url, c.title) for c in done.response.citations] == [("https://a.example/x", "A")]
     assert done.response.usage.web_searches == 2
+
+
+async def test_two_function_calls_without_ids_get_distinct_ids() -> None:
+    harness = GeminiHarness()
+    part = {"functionCall": {"name": "t", "args": {}}}
+    client = harness.client(lambda _r: _reply([part], "STOP"))
+    first = (await client.complete(_plain())).tool_calls[0].id
+    second = (await client.complete(_plain())).tool_calls[0].id
+    assert first != second
+
+
+async def test_two_step_loop_without_ids_pairs_each_response_with_its_own_call() -> None:
+    harness = GeminiHarness()
+    seen: list[httpx.Request] = []
+    steps = iter(["get_trip", "get_day"])
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return _reply([{"functionCall": {"name": next(steps), "args": {}}}], "STOP")
+
+    client = harness.client(handler)
+    messages = [Message(role="user", content="go")]
+    for result in ("TRIP", "DAY"):
+        call = (await client.complete(_plain(messages=messages))).tool_calls[0]
+        messages += [
+            Message(role="assistant", content=[call]),
+            Message(role="user", content=[ToolResultPart(tool_use_id=call.id, content=result)]),
+        ]
+    sent = _body(await _capture(_plain(messages=messages)))["contents"]
+    responses = [
+        p["functionResponse"]["name"] for c in sent for p in c["parts"] if "functionResponse" in p
+    ]
+    assert responses == ["get_trip", "get_day"]

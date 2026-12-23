@@ -4,9 +4,10 @@
   ``response_mime_type="application/json"`` with ``response_json_schema``. The result is
   always validated with Pydantic afterwards.
 * Gemini function calls carry no result id in every API version, so ``ToolUsePart.id`` is the
-  id Gemini sent or a generated ``call_<n>``; results are matched back to the call's name by
-  that id. A call's ``thought_signature`` (required by Gemini 3 when the call is sent back)
-  travels in an ``OpaquePart(provider="gemini")`` right after its ``ToolUsePart``.
+  id Gemini sent or a generated unique ``call_<hex>``; results are matched back to the
+  name of the latest call with that id before them. A call's ``thought_signature`` (required
+  by Gemini 3 when the call is sent back) travels in an ``OpaquePart(provider="gemini")`` right
+  after its ``ToolUsePart``.
 * Anthropic-only extras (prompt caching, refusal fallback, ``effort``) are skipped.
 * Every request goes through an httpx client from ``create_safe_client`` (SSRF check +
   IP pinning), one client per provider config, handed to the SDK via ``HttpOptions``.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -183,13 +185,6 @@ class GeminiClient(LlmClient):
 
 
 def _params(request: LlmRequest) -> tuple[list[gt.ContentUnion], gt.GenerateContentConfig]:
-    names = {
-        p.id: p.name
-        for m in request.messages
-        if not isinstance(m.content, str)
-        for p in m.content
-        if isinstance(p, ToolUsePart)
-    }
     config: dict[str, Any] = {
         "system_instruction": request.system,
         "max_output_tokens": request.max_tokens,
@@ -216,7 +211,17 @@ def _params(request: LlmRequest) -> tuple[list[gt.ContentUnion], gt.GenerateCont
     if request.response_schema is not None:
         config["response_mime_type"] = "application/json"
         config["response_json_schema"] = request.response_schema.model_json_schema()
-    return [_content(m, names) for m in request.messages], gt.GenerateContentConfig(**config)
+    # A result takes its name from the latest call with its id before it (ids may repeat in old
+    # stored chats), so names are collected while walking the history in order.
+    names: dict[str, str] = {}
+    contents: list[gt.ContentUnion] = []
+    for m in request.messages:
+        if not isinstance(m.content, str):
+            for p in m.content:
+                if isinstance(p, ToolUsePart):
+                    names[p.id] = p.name
+        contents.append(_content(m, names))
+    return contents, gt.GenerateContentConfig(**config)
 
 
 def _content(message: Message, names: dict[str, str]) -> gt.Content:
@@ -289,7 +294,7 @@ class _Accumulator:
         self.finish: str | None = None
         self.blocked = False
         self.usage: Any = None
-        self.calls = 0
+        self.has_calls = False
         self.texts: list[str] = []  # the running text part, joined once
         self.citations: list[Citation] = []
         self.queries: set[str] = set()
@@ -344,8 +349,8 @@ class _Accumulator:
         self.budget.add_model(part)
         call = part.function_call
         self._end_text()
-        call_id = call.id or f"call_{self.calls}"
-        self.calls += 1
+        self.has_calls = True
+        call_id = call.id or f"call_{uuid.uuid4().hex[:24]}"
         self.content.append(ToolUsePart(id=call_id, name=call.name, input=dict(call.args or {})))
         if part.thought_signature:
             signature = base64.b64encode(part.thought_signature).decode()
@@ -371,7 +376,7 @@ class _Accumulator:
             return "refusal"
         if self.finish == "MAX_TOKENS":
             return "max_tokens"
-        if self.calls:
+        if self.has_calls:
             return "tool_use"
         if self.finish == "STOP":
             return "end_turn"

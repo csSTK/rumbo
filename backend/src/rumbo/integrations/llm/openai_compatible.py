@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -413,6 +414,8 @@ def _tool_use(
 ) -> ToolUsePart:
     try:
         args = json.loads(arguments or "{}")
+        if call_id == "":  # a stream that sent no id; a null id stays malformed
+            call_id = f"call_{uuid.uuid4().hex[:24]}"
         return ToolUsePart(id=call_id, name=name, input=args)
     except ValueError, ValidationError:
         pass
