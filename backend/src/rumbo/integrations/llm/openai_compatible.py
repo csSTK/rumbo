@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -370,7 +371,7 @@ def _tool_use(
 ) -> ToolUsePart:
     try:
         args = json.loads(arguments or "{}")
-        return ToolUsePart(id=call_id, name=name, input=args)
+        return ToolUsePart(id=call_id or f"call_{uuid.uuid4().hex[:24]}", name=name, input=args)
     except ValueError, ValidationError:
         # The provider answered and billed the call, so the error carries its usage. Never
         # include the arguments: they are model output and may echo user data.

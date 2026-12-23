@@ -13,6 +13,7 @@ with its tool-result message in ONE commit, so a stored tool_use always has its 
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
@@ -233,6 +234,9 @@ def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
     return last
 
 
+_VALID_TOOL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
 def to_messages(stored: list[ChatMessage]) -> list[Message]:
     """Replay stored messages (the last MAX_HISTORY_MESSAGES, starting at a user message).
 
@@ -247,7 +251,44 @@ def to_messages(stored: list[ChatMessage]) -> list[Message]:
     for m in window:
         parts: list[ContentPart] = [p for p in _parts(m.content) if not isinstance(p, OpaquePart)]
         _append(messages, "assistant" if m.role == "assistant" else "user", parts)
-    return messages
+    return _normalise_tool_ids(messages)
+
+
+def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
+    """Make the tool-call ids of a replayed chat unique and provider-valid, the same on a call
+    and on its result.
+
+    Older chats hold ids that repeat across steps (Gemini numbered calls per response), are empty
+    or carry characters a provider rejects. A bad id gets a fresh one; the results of the next
+    user message take the new ids in call order. Valid, unseen ids stay unchanged."""
+    seen: set[str] = set()
+    pending: dict[str, list[str]] = {}
+    out: list[Message] = []
+    for m in messages:
+        if isinstance(m.content, str):
+            out.append(m)
+            pending = {}
+            continue
+        parts: list[ContentPart] = []
+        if m.role == "assistant":
+            pending = {}
+            for p in m.content:
+                if isinstance(p, ToolUsePart):
+                    new = p.id
+                    if not _VALID_TOOL_ID.match(new) or new in seen:
+                        new = f"call_{uuid.uuid4().hex[:24]}"
+                    seen.add(new)
+                    pending.setdefault(p.id, []).append(new)
+                    p = p.model_copy(update={"id": new})
+                parts.append(p)
+        else:
+            for p in m.content:
+                if isinstance(p, ToolResultPart) and (ids := pending.get(p.tool_use_id)):
+                    p = p.model_copy(update={"tool_use_id": ids.pop(0) if len(ids) > 1 else ids[0]})
+                parts.append(p)
+            pending = {}
+        out.append(Message(role=m.role, content=parts))
+    return out
 
 
 # --- tools ---------------------------------------------------------------------------
