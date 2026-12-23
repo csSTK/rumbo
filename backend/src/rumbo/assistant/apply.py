@@ -166,6 +166,11 @@ async def _validate_transport(
         raise StaleProposal
 
 
+def _shown_params(item: Any) -> dict[str, Any] | None:
+    params = item.get("params") if isinstance(item, dict) else None
+    return params if isinstance(params, dict) else None
+
+
 async def _validate(
     db: AsyncSession,
     trip_id: uuid.UUID,
@@ -197,7 +202,10 @@ async def _validate(
         raise StaleProposal  # kept consciously: set_lodging runs alone
     if any(isinstance(op, AddExpense) for op in ops) and len(ops) != 1:
         raise StaleProposal  # the budget service commits itself: it only runs alone
-    for op in ops:
+    # The card's per-op texts, when they line up with the ops (older proposals may lack them).
+    shown_ops: list[Any] = list(shown) if shown is not None and len(shown) == len(ops) else []
+    for op_index, op in enumerate(ops):
+        shown_params = _shown_params(shown_ops[op_index]) if shown_ops else None
         match op:
             case AddExpense():
                 if await expense_problem(db, trip_id, op, op.paid_by_user_id or user_id):
@@ -208,12 +216,22 @@ async def _validate(
                 allowed |= {x.place_id for x in lodgings.values()} | known_place_ids
                 if lodging_problem(op, days, lodgings, allowed) is not None:
                     raise StaleProposal
+                # A removal shown for one place must not delete whatever the row holds now.
+                if op.remove and shown_params is not None and "name" in shown_params:
+                    if lodgings[op.lodging_id].place.name != shown_params["name"]:  # type: ignore[index]
+                        raise StaleProposal
             case AddStay() | AddTransport():
                 pass  # checked above (`_validate_stays`, `_validate_transport`)
             case SetStayNights():
                 if op.stay_id not in stay_ids or op.stay_id in stay_touched:
                     raise StaleProposal
                 stay_touched.add(op.stay_id)
+                live = stay_rows[op.stay_id].nights
+                if shown_params is not None and "old" in shown_params:
+                    if shown_params["old"] != live:
+                        raise StaleProposal  # the stay changed since the card was shown
+                elif op.nights < live:
+                    raise StaleProposal  # nothing shown to compare: never shrink blindly
             case AddStop():
                 if op.day_id not in days:
                     raise StaleProposal

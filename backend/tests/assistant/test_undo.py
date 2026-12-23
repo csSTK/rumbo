@@ -265,9 +265,12 @@ async def test_undo_of_stay_growth_restores_the_nights_and_drops_the_added_days(
 
 async def test_stay_shrink_is_not_undoable(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, tid, sid, stay = await _stay_chat(make_actor, db_session)
-    applied = await confirm(
-        a, db_session, sid, [{"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}]
-    )
+    op = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
+    shown = [{"code": "set_stay_nights_shrinks", "params": {"old": 2, "new": 1}}]
+    mid = await store_proposal(db_session, sid, [op], shown)
+    r = await a.post(confirm_url(mid))
+    assert r.status_code == 200, r.text
+    applied = r.json()["proposal_applied"]
     assert applied["undo"] is None and applied["op_indexes"] == [0]
     assert await _nights(a, tid) == [1]
 

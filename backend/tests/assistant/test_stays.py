@@ -469,7 +469,7 @@ def _stay_days(days, stay):  # type: ignore[no-untyped-def]
     return sorted((d for d in days if d["stay_id"] == stay["id"]), key=lambda d: d["position"])
 
 
-async def test_shrink_proposal_after_a_day_delete_ends_with_nights_equal_to_live_days(  # type: ignore[no-untyped-def]
+async def test_shrink_proposal_after_a_day_delete_is_stale(  # type: ignore[no-untyped-def]
     make_actor, db_session, llm
 ) -> None:
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
@@ -483,11 +483,11 @@ async def test_shrink_proposal_after_a_day_delete_ends_with_nights_equal_to_live
     assert r.status_code == 204, r.text
     assert await _live_day_counts(a, tid) == [(3, 3)]
     r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
-    assert r.status_code == 200, r.text  # the proposal only needs a live stay
-    assert await _live_day_counts(a, tid) == [(2, 2)]
+    assert r.status_code == 409, r.text  # the card said 4 nights, the stay has 3 now
+    assert await _live_day_counts(a, tid) == [(3, 3)]
 
 
-async def test_extend_proposal_after_a_day_delete_ends_with_nights_equal_to_live_days(  # type: ignore[no-untyped-def]
+async def test_extend_proposal_after_a_day_delete_is_stale(  # type: ignore[no-untyped-def]
     make_actor, db_session, llm
 ) -> None:
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
@@ -499,8 +499,8 @@ async def test_extend_proposal_after_a_day_delete_ends_with_nights_equal_to_live
     assert r.status_code == 204, r.text
     assert await _live_day_counts(a, tid) == [(2, 2)]
     r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
-    assert r.status_code == 200, r.text
-    assert await _live_day_counts(a, tid) == [(5, 5)]
+    assert r.status_code == 409, r.text  # the card said 3 nights, the stay has 2 now
+    assert await _live_day_counts(a, tid) == [(2, 2)]
 
 
 async def test_proposal_for_a_stay_emptied_by_day_deletes_is_stale_not_a_500(  # type: ignore[no-untyped-def]
