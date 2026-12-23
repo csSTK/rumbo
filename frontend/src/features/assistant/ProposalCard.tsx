@@ -7,7 +7,8 @@ import { formatDuration } from '../trips/day/stats'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { syncEngine } from '../../shared/offline/instance'
-import { useDays, useTrip } from '../trips/hooks'
+import { describeLoss, useDayContent } from '../trips/day/dayContent'
+import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
 import { runUndo, useUndoState } from './undo'
 import { useProposalPreview } from './useProposalPreview'
@@ -38,6 +39,22 @@ export function proposalTitle(
   p: { summary: string; summaryCode?: string | null; summaryParams?: Record<string, string | number | boolean> | null },
 ): string {
   return p.summary || (p.summaryCode ? t(`proposal.summary.${p.summaryCode}`, { ...p.summaryParams }) : '')
+}
+
+/** What the last days of a shrinking stay take with them (notes, photos, tracks...), like the Fewer nights dialog. */
+function ShrinkLoss({ tripId, stayId, old, next }: { tripId: string; stayId: string; old: number; next: number }) {
+  const { t } = useTranslation('day')
+  const { formatList } = useFormatters()
+  const stay = useStays(tripId)?.find((s) => s.id === stayId)
+  // The stay as shown: its last (old - new) days go.
+  const gone = stay ? stay.days.slice(Math.max(0, stay.days.length - (old - next))) : []
+  const content = useDayContent(tripId, gone.map((d) => d.id))
+  if (!stay || !content) return null
+  return (
+    <span className="proposal__hint" role="status">
+      {describeLoss(t, formatList, content, gone.length)}
+    </span>
+  )
 }
 
 /** False while the chat is closed but still mounted: its cards publish no map preview. */
@@ -286,6 +303,9 @@ export function ProposalCard({
               text(op)
             )}
             {details(op)}
+            {state === 'pending' && tripId && op.code === 'set_stay_nights_shrinks' && typeof op.stay_id === 'string' && (
+              <ShrinkLoss tripId={tripId} stayId={op.stay_id} old={Number(op.params?.old)} next={Number(op.params?.new)} />
+            )}
             {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
             {notApplied(i) && (
               <>

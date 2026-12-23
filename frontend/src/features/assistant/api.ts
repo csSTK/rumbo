@@ -18,6 +18,8 @@ export interface ProposalOp {
   label: string
   code?: string
   params?: Record<string, string | number | boolean | object>
+  /** Set on stay ops (set_stay_nights). */
+  stay_id?: string
 }
 
 /** A place the assistant named in a reply (from the turn's tool results). */
