@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../api/apiFetch'
 import { meQuery, type CurrentUser } from '../../features/auth/api'
 import { startAttachmentSync, stopAttachmentSync } from './attachments'
@@ -23,6 +23,10 @@ export function SyncRunner() {
     () => client.getQueryData<CurrentUser>(meQuery.queryKey)?.id,
   )
   const previous = useRef<string | undefined>(undefined)
+  // Counts sign-ins of the same user after a 401 in this tab: the user id does not change then (the `me`
+  // query keeps its data), but the wiped store has to be claimed and sync started again.
+  const [claim, setClaim] = useState(0)
+  const sessionEnded = useRef(false)
   // Every stop/wipe/start step joins this chain, so a slow sign-out wipe can never run after (or
   // during) the next sign-in. Extend the sign-out wipe by adding steps to the sign-out `enqueue` callback in the effect below.
   const chain = useRef<Promise<void>>(Promise.resolve())
@@ -40,10 +44,16 @@ export function SyncRunner() {
   useEffect(
     () =>
       client.getQueryCache().subscribe((event) => {
-        if (event.type !== 'updated' || event.action.type !== 'error') return
+        if (event.type !== 'updated') return
         if (event.query.queryKey[0] !== meQuery.queryKey[0] || event.query.queryKey[1] !== meQuery.queryKey[1]) return
+        if (event.action.type === 'success' && !event.action.manual && sessionEnded.current) {
+          sessionEnded.current = false
+          if ((event.query.state.data as CurrentUser).id === previous.current) setClaim((n) => n + 1)
+        }
+        if (event.action.type !== 'error') return
         const error = event.action.error
         if (!(error instanceof ApiError) || error.status !== 401) return
+        sessionEnded.current = true
         client.removeQueries({ predicate: (q) => q.queryKey[0] !== meQuery.queryKey[0] })
         void wipeLocalData().catch(() => undefined)
       }),
@@ -96,7 +106,7 @@ export function SyncRunner() {
       cancelled = true
       void stopBackground?.().catch(() => undefined)
     }
-  }, [userId, client])
+  }, [userId, claim, client])
 
   // Opened while offline: the session was unknown, so the engine never started. Look again once online.
   useEffect(() => {

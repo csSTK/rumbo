@@ -2,6 +2,9 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { meQuery } from '../features/auth/api'
 import { ApiError, apiFetch } from '../shared/api/apiFetch'
+import { db } from '../shared/offline/db'
+import { enqueueChange } from '../shared/offline/outbox'
+import { StaleStoreError, USER_KEY } from '../shared/offline/userKey'
 import { installSessionExpiry } from './sessionExpiry'
 
 const wipeLocalData = vi.hoisted(() => vi.fn(async () => undefined))
@@ -13,9 +16,10 @@ vi.mock('../shared/offline/wipe', () => ({
 function setup(path = '/trips/t1') {
   const client = new QueryClient()
   const navigate = vi.fn()
+  const leave = vi.fn()
   window.history.replaceState({}, '', path)
-  const uninstall = installSessionExpiry(client, navigate)
-  return { client, navigate, uninstall }
+  const uninstall = installSessionExpiry(client, navigate, leave)
+  return { client, navigate, leave, uninstall }
 }
 
 const unauthorized = () => Response.json({ code: 'unauthorized', message: 'No session' }, { status: 401 })
@@ -24,6 +28,18 @@ beforeEach(() => wipeLocalData.mockClear())
 afterEach(() => vi.unstubAllGlobals())
 
 describe('session expiry', () => {
+  it('a write refused because another tab signed out or switched users reloads into sign-in without wiping', async () => {
+    const { leave, uninstall } = setup()
+    db.owner = 'u1'
+    await db.setMeta(USER_KEY, 'u2')
+    await expect(enqueueChange(db, 'trips', 't', { title: 'x' })).rejects.toBeInstanceOf(StaleStoreError)
+    await expect(enqueueChange(db, 'trips', 't', { title: 'y' })).rejects.toBeInstanceOf(StaleStoreError)
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(wipeLocalData).not.toHaveBeenCalled()
+    uninstall()
+    db.owner = undefined
+  })
+
   it('a 401 from an ordinary API call wipes local data and goes to sign-in once /auth/me confirms it', async () => {
     const { client, navigate, uninstall } = setup()
     vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/auth/me' ? unauthorized() : unauthorized())))

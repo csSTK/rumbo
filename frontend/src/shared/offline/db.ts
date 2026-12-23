@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { DEVICE_META_KEYS, USER_KEY, WIPE_KEY } from './userKey'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
 export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'wishlist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
@@ -117,6 +118,9 @@ export class RumboDb extends Dexie {
   attachments!: EntityTable<AttachmentInfo, 'booking_id'>
   attachment_files!: EntityTable<AttachmentFile, 'booking_id'>
 
+  /** The user this tab syncs for, set when its sync engine starts (see `assertOwnData`). */
+  owner?: string
+
   constructor(name = 'rumbo') {
     super(name)
     this.version(1).stores({
@@ -190,14 +194,23 @@ export class RumboDb extends Dexie {
     return (await this.meta.get(key))?.value as T | undefined
   }
 
+  /** Drops the write quietly when it is user data and this tab's user (`owner`) no longer owns the store. */
   async setMeta(key: string, value: unknown): Promise<void> {
-    await this.meta.put({ key, value })
+    if (this.owner === undefined || DEVICE_META_KEYS.has(key)) {
+      await this.meta.put({ key, value })
+      return
+    }
+    await this.transaction('rw', this.meta, async () => {
+      if ((await this.getMeta<string>(USER_KEY)) === this.owner) await this.meta.put({ key, value })
+    })
   }
 
   /** Wipe everything (sign-out: another user may sign in on this device). */
   async clearAll(): Promise<void> {
     await this.transaction('rw', this.tables, async () => {
       await Promise.all(this.tables.map((t) => t.clear()))
+      // Not crypto.randomUUID: that is missing on an insecure origin.
+      await this.setMeta(WIPE_KEY, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
     })
   }
 }

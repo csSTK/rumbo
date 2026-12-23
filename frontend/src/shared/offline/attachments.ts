@@ -2,6 +2,7 @@ import { liveQuery } from 'dexie'
 import { ApiError } from '../api/apiFetch'
 import { fetchAttachment } from '../../features/bookings/api'
 import { db } from './db'
+import { StaleStoreError, storeGuard } from './userKey'
 
 /**
  * Booking tickets kept on the device for trips marked "available offline". The service worker
@@ -70,6 +71,14 @@ export function reconcileAttachments(): Promise<ReconcileResult> {
 
 async function reconcile(started: number): Promise<ReconcileResult> {
   if (epoch !== started) return { failed: 0 }
+  // `epoch` is this tab's only: a wipe or user switch in another tab shows in the store.
+  let assertFresh: () => Promise<void>
+  try {
+    assertFresh = await storeGuard(db)
+  } catch (error) {
+    if (error instanceof StaleStoreError) return { failed: 0 }
+    throw error
+  }
   const marked = (await db.offline_trips.toArray()).map((m) => m.trip_id)
   const [trips, members] = await Promise.all([db.trips.bulkGet(marked), db.memberships.bulkGet(marked)])
   const kept = marked.filter((_, i) => trips[i] && !trips[i].deleted_at && members[i])
@@ -116,11 +125,13 @@ async function reconcile(started: number): Promise<ReconcileResult> {
     }
     if (epoch !== started) break // signed out meanwhile: the wipe must stay empty
     try {
-      await db.transaction('rw', db.attachments, db.attachment_files, async () => {
+      await db.transaction('rw', db.attachments, db.attachment_files, db.meta, async () => {
+        await assertFresh()
         await db.attachment_files.put({ booking_id: id, data })
         await db.attachments.put({ booking_id: id, trip_id: trip, version, type: blob.type, size: data.byteLength })
       })
     } catch (error) {
+      if (error instanceof StaleStoreError) return result()
       if (isQuotaError(error)) {
         quotaExceeded = true
         fullTrips.add(trip)

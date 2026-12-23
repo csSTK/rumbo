@@ -23,6 +23,7 @@ import {
   UNDO_REFUSALS,
   undoRefusedKey,
 } from './outbox'
+import { StaleStoreError, storeGuard, USER_KEY } from './userKey'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
@@ -305,6 +306,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   let detach: (() => void) | null = null
   /** Aborted by stop(), so a run still waiting for another tab's lock ends at once. */
   let lockWait = new AbortController()
+  /** Resolves once start() has noted whose data this tab syncs. */
+  let bound: Promise<void> = Promise.resolve()
+  /** Set per run: throws once a wipe or user switch (in any tab) made the run's data stale. */
+  let assertFresh: () => Promise<void> = async () => undefined
 
   // ---- push -------------------------------------------------------------------------------
 
@@ -371,6 +376,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const errors: SyncError[] = []
     let followUps = false
     await db.transaction('rw', [...db.tables], async () => {
+      await assertFresh()
       const refusedUndos = new Set<string>()
       for (const [i, entry] of entries.entries()) {
         const result = results[i]
@@ -559,6 +565,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         .filter((unit) => !unit.some((e) => held.has(e.id) || dependsOnHeld(e, held)))
         .flat()
       if (chunk.length === 0) continue
+      await assertFresh()
       try {
         const results = await postChanges(chunk, deferred, overnight)
         followUps = (await applyResults(chunk, results, overnight)) || followUps
@@ -617,6 +624,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const memberships = responses[responses.length - 1].memberships
     const leaving = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
+      await assertFresh()
       const pending = new Set((await db.outbox.toArray()).map((e) => e.key))
       for (const response of responses) {
         for (const table of SYNC_TABLES) {
@@ -749,6 +757,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     if (refetch.length > 0) {
       // A discard during the pull may have queued more trips: re-read and drop only the fetched ones.
       await db.transaction('rw', db.meta, async () => {
+        await assertFresh()
         const fetched = new Set(refetch)
         const current = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
         await db.setMeta(REFETCH_KEY, current.filter((id) => !fetched.has(id)))
@@ -777,6 +786,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   async function runOnce(): Promise<SyncOutcome> {
     try {
+      await bound
+      assertFresh = await storeGuard(db)
       try {
         await attemptOnce()
       } catch (error) {
@@ -790,6 +801,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       setSyncBlocked(false)
       return 'ok'
     } catch (error) {
+      if (error instanceof StaleStoreError) return 'stopped' // the store is another run's (or user's) now
       if (isForbidden(error)) {
         setSyncBlocked(true)
         return 'blocked'
@@ -851,6 +863,9 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     start() {
       if (started) return
       started = true
+      // The caller has checked that the stored data is the signed-in user's: from now on this tab writes only for them.
+      db.owner = undefined
+      bound = db.getMeta<string>(USER_KEY).then((id) => void (db.owner = id))
       window.addEventListener('online', onOnline)
       const unsubscribe = onOutboxWrite(() => void syncNow())
       detach = () => {

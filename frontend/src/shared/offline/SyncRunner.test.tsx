@@ -300,6 +300,26 @@ describe('SyncRunner', () => {
     expect(await db.outbox.count()).toBe(1)
   })
 
+  it('claims the store again when the same user signs in without a page load after a 401 wipe', async () => {
+    await seed('u1')
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, user('u1'))
+    mount(client)
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    await act(async () => {
+      await client.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => undefined) // session ended
+    })
+    await vi.waitFor(async () => expect(await db.getMeta('userId')).toBeUndefined())
+    await whenWiped()
+    calls.length = 0
+    vi.mocked(fetch).mockResolvedValue(Response.json(user('u1')))
+    await act(async () => {
+      await client.fetchQuery({ ...meQuery, staleTime: 0 })
+    })
+    await vi.waitFor(() => expect(calls).toContain('start'))
+    expect(await db.getMeta('userId')).toBe('u1')
+  })
+
   it('a user signing in while a 401 wipe hangs ends with a running engine and intact data', async () => {
     await seed('old')
     let release!: () => void

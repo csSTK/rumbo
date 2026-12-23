@@ -111,7 +111,9 @@ describe('wipeLocalData', () => {
       else if (table.name === 'document_files') await db.document_files.put({ id: 'd', data: new ArrayBuffer(1) } as never)
     }
     await wipeLocalData()
-    const counts = await Promise.all(db.tables.map((t) => t.count()))
+    // All that stays is the marker telling other tabs that a wipe happened (no user data).
+    expect(await db.meta.toCollection().primaryKeys()).toEqual(['wipeId'])
+    const counts = await Promise.all(db.tables.filter((t) => t.name !== 'meta').map((t) => t.count()))
     expect(counts.every((c) => c === 0)).toBe(true)
   })
 })

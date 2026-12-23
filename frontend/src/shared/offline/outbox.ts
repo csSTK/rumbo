@@ -1,5 +1,6 @@
 import Dexie from 'dexie'
 import type { OutboxEntry, RumboDb, SyncedRow, SyncTableName } from './db'
+import { assertOwnData } from './userKey'
 
 const listeners = new Set<() => void>()
 
@@ -118,6 +119,7 @@ export async function enqueueChange(
   const key = outboxKey(table, id)
   const outer = Dexie.currentTransaction
   await db.transaction('rw', [db.table(table), db.outbox, db.meta], async () => {
+    await assertOwnData(db) // a form left open in a tab whose user signed out elsewhere
     const rows = db.table<SyncedRow, string>(table)
     const local = await rows.get(id)
     const existing = await db.outbox.get(key)
