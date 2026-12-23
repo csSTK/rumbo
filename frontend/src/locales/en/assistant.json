@@ -16,6 +16,8 @@
   "turnBusy": "Still answering the last message.",
   "working": "Thinking…",
   "interrupted": "The answer was interrupted. Send your message again.",
+  "emptyReply": "The assistant sent no reply. Try again or rephrase.",
+  "cutOff": "This answer was cut off. Ask it to continue.",
   "offline": "You are offline. The assistant needs a connection.",
   "recovering": "Still working on your last message…",
   "genericError": "Something went wrong.",

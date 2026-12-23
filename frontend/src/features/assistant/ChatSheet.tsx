@@ -90,7 +90,8 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     const shown = proposal?.summaryCode && !proposal.summary ? '' : text
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
     const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
-    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel })
+    const cutOff = m.role === 'assistant' && m.content.some((b) => b.type === 'cut_off')
+    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
   }
   return items
 }
@@ -369,10 +370,12 @@ export function ChatSheet({
       setLimitReached(event.limit_reached)
       const places = event.places.length > 0 ? event.places : undefined
       const travel = event.travel_results.length > 0 ? event.travel_results : undefined
-      if (places || travel) {
+      if (places || travel || event.cut_off) {
         setItems((all) =>
           all.map((i) =>
-            i.key === draftKey ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}) } : i,
+            i.key === draftKey
+              ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}), ...(event.cut_off ? { cutOff: true } : {}) }
+              : i,
           ),
         )
       }
@@ -465,6 +468,8 @@ export function ChatSheet({
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
         if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
+        // A reply without text or proposal would leave the question unanswered on screen.
+        if (event.type === 'done' && !reply.trim() && !summary) setError(t('emptyReply'))
       }
     } catch (err) {
       if (!controller.signal.aborted) {

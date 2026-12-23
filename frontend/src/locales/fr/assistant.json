@@ -16,6 +16,8 @@
   "turnBusy": "Réponse au dernier message en cours.",
   "working": "Réflexion en cours…",
   "interrupted": "La réponse a été interrompue. Renvoie ton message.",
+  "emptyReply": "L’assistant n’a pas répondu. Réessaie ou reformule ton message.",
+  "cutOff": "Cette réponse a été coupée. Demande à l’assistant de continuer.",
   "offline": "Tu es hors ligne. L’assistant a besoin d’une connexion.",
   "recovering": "Ton dernier message est toujours en cours de traitement…",
   "genericError": "Une erreur s’est produite.",

@@ -194,9 +194,15 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
 # --- history -------------------------------------------------------------------------
 
 
+CUT_OFF_BLOCK = "cut_off"
+"""Stored beside the text of a reply that hit max_tokens, so the sheet says so after a reload."""
+
+
 def _parts(blocks: list[dict[str, Any]]) -> list[ContentPart]:
     out: list[ContentPart] = []
     for block in blocks:
+        if block.get("type") == CUT_OFF_BLOCK:
+            continue  # a display marker for the sheet, not model content
         try:
             out.append(_PARTS.validate_python(block))
         except ValidationError:
@@ -493,6 +499,14 @@ async def run_turn(
         if calls and response.stop_reason == "max_tokens":
             # Cut off mid-output: tool arguments may be truncated, so nothing is executed.
             raise LlmTruncatedError("The output hit max_tokens before it was complete.")
+        cut_off = False
+        if not calls:
+            if response.stop_reason == "refusal":
+                raise LlmRefusalError("The model refused the request.")
+            if response.stop_reason == "max_tokens":
+                if not response.text.strip():
+                    raise LlmTruncatedError("The output hit max_tokens before any text.")
+                cut_off = True
         if not calls or iteration == MAX_ITERATIONS - 1:
             blocks = (
                 _assistant_blocks(response)
@@ -502,6 +516,8 @@ async def run_turn(
             )
             if calls:
                 yield "text", {"delta": LIMIT_NOTICE}
+            if cut_off:
+                blocks = [*blocks, {"type": CUT_OFF_BLOCK}]
             message = await service.append_message(db, session, "assistant", blocks)
             await db.commit()
             yield (
@@ -509,6 +525,7 @@ async def run_turn(
                 {
                     "message_id": str(message.id),
                     "limit_reached": bool(calls),
+                    "cut_off": cut_off,
                     "places": await places.places_for_event(db, session, message.id),
                     "travel_results": await places.travel_for_event(db, session, message.id),
                 },
