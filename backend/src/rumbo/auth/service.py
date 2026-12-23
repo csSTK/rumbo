@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import logging
-import re
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -57,17 +56,6 @@ def device_hint(user_agent: str | None) -> str | None:
     if browser and system:
         return f"{browser} on {system}"
     return browser or system
-
-
-def new_nonce() -> str:
-    return secrets.token_urlsafe(32)
-
-
-_NONCE_RE = re.compile(r"[A-Za-z0-9_-]{43}")
-
-
-def well_formed_nonce(value: str | None) -> bool:
-    return value is not None and _NONCE_RE.fullmatch(value) is not None
 
 
 async def nonce_is_live(db: AsyncSession, nonce: str | None) -> bool:

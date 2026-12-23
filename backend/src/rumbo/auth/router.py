@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from rumbo.auth import service
 from rumbo.auth.limits import WINDOW_SECONDS, code_limiters, link_limiters
 from rumbo.auth.models import Session, User
+from rumbo.auth.nonce import NONCE_COOKIE, issue_cookie, read_nonce
 from rumbo.auth.schemas import (
     AuthConfig,
     CodeOut,
@@ -36,8 +37,6 @@ from rumbo.common.client_ip import client_limit_key
 from rumbo.common.db import get_session, get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
 from rumbo.config import Settings, get_settings
-
-NONCE_COOKIE = "rumbo_login_nonce"
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 # Mounted at /api by main.py, so the path is /api/me. Write-only: the current user is read
@@ -61,22 +60,12 @@ async def request_link(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
     # The nonce cookie binds the link to this browser. It is set whatever the address is (known,
-    # unknown, not allowed, limited), so the response reveals nothing about the address.
-    # A cookie is kept only while it belongs to an unused, unexpired link (so a second request
-    # does not break the binding of an earlier link); any other value, e.g. one planted by a
-    # sibling subdomain, is replaced. The check uses the cookie only, before any address branching.
-    existing = request.cookies.get(NONCE_COOKIE)
-    if (
-        existing
-        and service.well_formed_nonce(existing)
-        and await service.nonce_is_live(db, existing)
-    ):
-        nonce = existing
-    else:
-        nonce = service.new_nonce()
+    # unknown, not allowed, limited) and whether it keeps its nonce depends on the cookie alone,
+    # so the response reveals nothing about the address.
+    nonce, cookie = issue_cookie(settings, request.cookies.get(NONCE_COOKIE))
     response.set_cookie(
         NONCE_COOKIE,
-        nonce,
+        cookie,
         max_age=int(service.MAGIC_LINK_TTL.total_seconds()),
         httponly=True,
         secure=settings.cookie_secure,
@@ -152,9 +141,8 @@ async def confirm_link(
 ) -> Response:
     """Sign in with the link's token when this is the browser that requested it (or `force`);
     from any other browser answer 200 with a code to type on the requesting device instead."""
-    result = await service.open_link(
-        db, settings, body.token, request.cookies.get(NONCE_COOKIE), force=body.force
-    )
+    nonce = read_nonce(settings, request.cookies.get(NONCE_COOKIE))
+    result = await service.open_link(db, settings, body.token, nonce, force=body.force)
     if result is None:
         # Same answer for unknown, used and expired tokens.
         raise CodedHTTPException(
@@ -184,7 +172,7 @@ async def sign_in_with_code(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
     limiters = code_limiters(request)
-    nonce = request.cookies.get(NONCE_COOKIE)
+    nonce = read_nonce(settings, request.cookies.get(NONCE_COOKIE))
     limited = CodedHTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
         "rate_limited",

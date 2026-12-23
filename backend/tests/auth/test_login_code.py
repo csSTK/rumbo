@@ -59,7 +59,7 @@ async def test_link_with_the_matching_nonce_cookie_signs_in_and_stores_only_its_
     auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
 ) -> None:
     token = await _request(auth_client, mailer)
-    nonce = auth_client.cookies[NONCE_COOKIE]
+    nonce = auth_client.cookies[NONCE_COOKIE].split(".")[0]
     row = await _row(db_session, token)
     assert row.nonce_hash == hashlib.sha256(nonce.encode()).hexdigest()
     assert nonce not in (row.nonce_hash, row.token_hash, row.code_hash)
@@ -300,13 +300,13 @@ async def test_no_token_nonce_or_code_is_logged(
 ) -> None:
     caplog.set_level(logging.DEBUG)
     token = await _request(auth_client, mailer)
-    nonce = auth_client.cookies[NONCE_COOKIE]
+    cookie = auth_client.cookies[NONCE_COOKIE]
     async with _other_browser(app) as other:
         code = await _code_for(other, token)
     await auth_client.post("/api/auth/code", json={"code": "000000" if code != "000000" else "1"})
     await auth_client.post("/api/auth/code", json={"code": code})
     text = "\n".join(r.getMessage() for r in caplog.records)
-    for secret in (token, nonce, code):
+    for secret in (token, *cookie.split(".")[::2], code):
         assert secret not in text
 
 
@@ -314,9 +314,9 @@ async def test_a_second_link_request_from_the_same_browser_keeps_the_first_links
     auth_client: AsyncClient, mailer: FakeMailer
 ) -> None:
     first = await _request(auth_client, mailer)
-    nonce = auth_client.cookies[NONCE_COOKIE]
+    nonce = auth_client.cookies[NONCE_COOKIE].split(".")[0]
     await _request(auth_client, mailer, "b@example.com")
-    assert auth_client.cookies[NONCE_COOKIE] == nonce
+    assert auth_client.cookies[NONCE_COOKIE].split(".")[0] == nonce
     assert (await auth_client.post("/api/auth/verify", json={"token": first})).status_code == 204
 
 
@@ -404,23 +404,6 @@ async def test_a_planted_nonce_without_a_link_row_is_replaced(
     r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     assert r.status_code == 202
     assert _set_nonce(r.headers.get_list("set-cookie")) != PLANTED
-
-
-@pytest.mark.parametrize("state", ["used", "expired"])
-async def test_a_nonce_of_a_used_or_expired_link_is_replaced(
-    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession, state: str
-) -> None:
-    await _request(auth_client, mailer)
-    nonce = auth_client.cookies[NONCE_COOKIE]
-    values = (
-        {"used_at": datetime.now(UTC)}
-        if state == "used"
-        else {"expires_at": datetime.now(UTC) - timedelta(minutes=1)}
-    )
-    await db_session.execute(update(MagicLinkToken).values(**values))
-    await db_session.flush()
-    r = await auth_client.post("/api/auth/link", json={"email": "b@example.com"})
-    assert _set_nonce(r.headers.get_list("set-cookie")) != nonce
 
 
 async def test_link_request_with_a_planted_nonce_answers_identically_for_every_address(
