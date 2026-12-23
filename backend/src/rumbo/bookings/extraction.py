@@ -44,6 +44,7 @@ from email import policy
 from email.message import Message
 from email.parser import BytesParser
 from html.parser import HTMLParser
+from time import monotonic
 from typing import Any
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -107,8 +108,9 @@ MAX_IMAGE_PIXELS = 25_000_000  # decoded size above which an image is refused (b
 MAX_TOKENS = 4_000
 MAX_GEOCODE_CALLS = 6
 MAX_ATTEMPTS = 3
-# Hard cap on the inline run of an uploaded file (`extract_file`): without it a run is bounded only
-# by the SDK's 10 minute request timeout per LLM call (two calls with one retry each). A run that
+# Hard cap on one run of a row, inline (`extract_file`) or in the job, mail or file: without it a
+# run is bounded only by the SDK's request timeout per LLM call (two calls with one retry each), and
+# a user's own very slow LLM server would hold the job and everyone's mail. A run that
 # hits it takes the transient path (`ai_provider_error`, backoff). The upload's in-flight window
 # (`inbox_service.FILE_INFLIGHT_WINDOW`) is this plus a margin, so the job never starts a second
 # run while the first is live.
@@ -630,6 +632,7 @@ class _Snapshot:
     user_id: uuid.UUID
     raw_object_key: str | None
     received_at: datetime
+    created_at: datetime
     subject: str
     sender: str
     attempts: int
@@ -944,6 +947,11 @@ async def extract_email(
     """Process one pending row (an email or a file) in its own transaction(s). Returns the
     resulting status, or `skipped` when the row is gone, no longer pending or not of `only_kind`.
     Never raises."""
+    started = monotonic()
+
+    def failed_at() -> datetime:  # backoff counts from the failure, `now` is the run's start
+        return now + timedelta(seconds=monotonic() - started)
+
     try:
         async with sessionmaker() as db:
             row = await db.get(InboundEmail, email_id)
@@ -956,6 +964,7 @@ async def extract_email(
                 user_id=row.user_id,
                 raw_object_key=row.raw_object_key,
                 received_at=row.received_at,
+                created_at=row.created_at,
                 subject=row.subject,
                 sender=row.sender,
                 attempts=row.extraction_attempts,
@@ -966,9 +975,7 @@ async def extract_email(
             )
             try:
                 try:
-                    async with asyncio.timeout(
-                        FILE_RUN_TIMEOUT.total_seconds() if only_kind == "file" else None
-                    ):
+                    async with asyncio.timeout(FILE_RUN_TIMEOUT.total_seconds()):
                         status, extracted = await _extract(
                             db, storage, settings, geocoder, snap, now
                         )
@@ -998,10 +1005,10 @@ async def extract_email(
                 return "failed"
             except _Retry as exc:
                 await db.rollback()
-                return await _retry_or_fail(db, snap, exc.code, now)
+                return await _retry_or_fail(db, snap, exc.code, failed_at())
             except _Defer:
                 await db.rollback()
-                if now - snap.received_at > DEFER_MAX_AGE:
+                if now - snap.created_at > DEFER_MAX_AGE:  # not the sender's Date
                     await _write(db, snap.id, status="failed", error="ai_daily_limit")
                     return "failed"
                 await _write(db, snap.id, next_attempt_at=now + DEFER)
@@ -1009,7 +1016,7 @@ async def extract_email(
             except Exception as exc:  # a bug or a database error: never stick, never leak
                 logger.error("booking extraction failed: %s", type(exc).__name__)
                 await db.rollback()
-                return await _retry_or_fail(db, snap, "extraction_failed", now)
+                return await _retry_or_fail(db, snap, "extraction_failed", failed_at())
     except Exception as exc:
         logger.error("booking extraction could not update the row: %s", type(exc).__name__)
         return "error"

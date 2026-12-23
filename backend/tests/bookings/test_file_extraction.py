@@ -531,7 +531,8 @@ async def test_inline_file_run_that_never_returns_is_cut_off_and_backs_off(
     )
     row = await get_row(maker, rid)
     assert (row.status, row.extraction_attempts) == ("pending", 1)
-    assert row.next_attempt_at == NOW + extraction.BACKOFF  # backoff, not the in-flight window
+    # Backoff from the failure (just after NOW), not the in-flight window.
+    assert timedelta(0) <= row.next_attempt_at - NOW - extraction.BACKOFF < timedelta(minutes=1)
 
 
 async def test_inline_file_run_that_keeps_timing_out_ends_failed(

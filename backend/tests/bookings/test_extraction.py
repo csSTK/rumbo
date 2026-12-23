@@ -425,6 +425,11 @@ async def test_daily_limit_defers_without_using_an_attempt_and_fails_when_too_ol
     limited = env.model_copy(update={"ai_daily_limit_extractions": 0})
     monkeypatch.setattr("rumbo.jobs.booking_extraction.get_settings", lambda: limited)
     rid = await put_mail(maker, storage, user, mail(user))
+    async with maker() as session:  # the age counts from storing: on the test's clock
+        await session.execute(
+            update(InboundEmail).where(InboundEmail.id == rid).values(created_at=NOW)
+        )
+        await session.commit()
     await run(maker)
     row = await get_row(maker, rid)
     assert row.status == "pending" and row.extraction_attempts == 0
