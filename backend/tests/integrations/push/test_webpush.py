@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import logging
@@ -9,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from py_vapid import Vapid, Vapid02
 
 from rumbo.config import Settings
+from rumbo.integrations.push import webpush as webpush_module
 from rumbo.integrations.push.base import PushResult, PushSubscription
 from rumbo.integrations.push.webpush import WebPushSender, get_push_sender
 
@@ -272,3 +274,107 @@ def test_get_push_sender_configured_exposes_public_key() -> None:
     sender = get_push_sender(settings)
     assert sender is not None
     assert sender.public_key == pub
+
+
+# --- a hostile or broken endpoint cannot hold up delivery, and only the status counts ---
+
+_LIMIT = 0.2  # the sender's total time limit in these tests
+_GUARD = 3.0  # fails a test instead of hanging when the limit does not work
+
+
+class _Drip(httpx.AsyncByteStream):
+    """An answer body that never ends, one byte at a time."""
+
+    async def __aiter__(self):
+        while True:
+            yield b"x"
+            await asyncio.sleep(0.02)
+
+
+@pytest.fixture
+def short_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(webpush_module, "_TOTAL_TIMEOUT", _LIMIT, raising=False)
+
+
+def test_client_has_tight_answer_limits() -> None:
+    pub, priv = _vapid_keys()
+    sender = WebPushSender(public_key=pub, private_key=priv, subject="mailto:a@b.c")
+    transport = sender._client._transport
+    assert transport.max_response_bytes <= 8 * 1024
+    assert transport._total_timeout <= 15
+
+
+@pytest.mark.asyncio
+async def test_slow_endpoint_fails_within_the_limit_and_the_next_one_is_served(
+    short_limit: None,
+) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/slow":
+            await asyncio.sleep(3600)  # the answer's headers never complete
+        return httpx.Response(201)
+
+    sender = _sender(handler)
+    async with asyncio.timeout(_GUARD):
+        slow = await sender.send(_subscription("https://push.example.com/slow"), {"a": 1})
+        following = await sender.send(_subscription(), {"a": 1})
+    assert slow is PushResult.FAILED
+    assert following is PushResult.OK
+
+
+@pytest.mark.asyncio
+async def test_slow_name_lookup_counts_against_the_total_limit(short_limit: None) -> None:
+    async def never(host: str, port: int) -> list[str]:
+        await asyncio.sleep(3600)
+        return ["93.184.216.34"]
+
+    pub, priv = _vapid_keys()
+    sender = WebPushSender(
+        public_key=pub,
+        private_key=priv,
+        subject="mailto:a@b.c",
+        resolver=never,
+        inner=httpx.MockTransport(lambda r: httpx.Response(201)),
+    )
+    async with asyncio.timeout(_GUARD):
+        assert await sender.send(_subscription(), {"a": 1}) is PushResult.FAILED
+
+
+@pytest.mark.asyncio
+async def test_name_lookups_and_answer_share_one_total_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(webpush_module, "_TOTAL_TIMEOUT", 0.5, raising=False)
+
+    async def slow_resolver(host: str, port: int) -> list[str]:
+        await asyncio.sleep(0.3)  # twice per send: the check and the transport
+        return ["93.184.216.34"]
+
+    pub, priv = _vapid_keys()
+    sender = WebPushSender(
+        public_key=pub,
+        private_key=priv,
+        subject="mailto:a@b.c",
+        resolver=slow_resolver,
+        inner=httpx.MockTransport(lambda r: httpx.Response(201)),
+    )
+    assert await sender.send(_subscription(), {"a": 1}) is PushResult.FAILED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(201, PushResult.OK), (410, PushResult.GONE), (500, PushResult.FAILED)],
+)
+async def test_the_status_decides_whatever_the_size_of_the_answer_body(
+    status: int, expected: PushResult
+) -> None:
+    sender = _sender(lambda r: httpx.Response(status, content=b"x" * 100_000))
+    assert await sender.send(_subscription(), {"a": 1}) is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [(201, PushResult.OK), (410, PushResult.GONE)])
+async def test_a_dripping_answer_body_is_not_waited_for(status: int, expected: PushResult) -> None:
+    sender = _sender(lambda r: httpx.Response(status, stream=_Drip()))
+    async with asyncio.timeout(_GUARD):
+        assert await sender.send(_subscription(), {"a": 1}) is expected
