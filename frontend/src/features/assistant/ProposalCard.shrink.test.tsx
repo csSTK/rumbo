@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { renderWithI18n } from '../../test/renderWithI18n'
@@ -11,13 +12,14 @@ const TRIP = 'trip-1'
 
 afterEach(async () => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   await db.clearAll()
 })
 
 /** A stay of three nights (d0..d2) shrunk to two: d2 goes. */
-async function renderShrink(o: { photos?: Record<string, number>; note?: boolean; online?: boolean } = {}) {
-  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(mediaResponse(url, o.photos) ?? Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
+async function renderShrink(o: { photos?: Record<string, number>; note?: boolean; noStay?: boolean; hang?: boolean } = {}) {
+  vi.stubGlobal('fetch', vi.fn((url: string) => o.hang ? new Promise(() => {}) : Promise.resolve(mediaResponse(url, o.photos) ?? Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
   await seedItinerary(
     { id: TRIP, title: 'T', start_date: '2027-05-01' },
     'editor',
@@ -26,7 +28,7 @@ async function renderShrink(o: { photos?: Record<string, number>; note?: boolean
     })) as never,
   )
   await db.places.put({ id: 'p1', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: 'city' } as never)
-  await db.stays.put({ id: 's1', version: 1, trip_id: TRIP, place_id: 'p1', position: 0, nights: 3, notes: null, deleted_at: null } as never)
+  if (!o.noStay) await db.stays.put({ id: 's1', version: 1, trip_id: TRIP, place_id: 'p1', position: 0, nights: 3, notes: null, deleted_at: null } as never)
   if (o.note) await db.journal_entries.put(journalRow('j1', 'd2'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await renderWithI18n(
@@ -67,5 +69,22 @@ describe('ProposalCard stay shrink', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     await renderShrink({ note: true })
     await waitFor(() => expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent(/1 journal note\. Photos and GPX tracks can’t be checked right now/))
+  })
+
+  it('says nothing is known when the stay row is missing locally', async () => {
+    await renderShrink({ noStay: true })
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent('can’t be checked right now'))
+  })
+
+  it('says it is still checking while the photo list is loading', async () => {
+    await renderShrink({ note: true, hang: true })
+    expect(await screen.findByRole('status')).toHaveTextContent('Checking for photos and GPX tracks')
+  })
+
+  it('hides the loss line once the shrink op is unticked', async () => {
+    await renderShrink({ note: true })
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent('1 journal note'))
+    await userEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByRole('group', { name: 'Proposed changes' })).not.toHaveTextContent('journal note')
   })
 })
