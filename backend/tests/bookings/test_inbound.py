@@ -312,3 +312,50 @@ async def test_rotated_token_no_longer_routes_and_the_new_one_does(
         await ingest_raw_email(maker, storage, ok, imap_address=ADDRESS, now=NOW)
         is IngestOutcome.STORED
     )
+
+
+def nul_mail(to: str, *, message_id: str = "<a\x00b@x>", body: str = "Reservation") -> bytes:
+    """Encoded and raw control characters in subject, sender and Message-ID."""
+    return (
+        f"To: {to}\n"
+        "Subject: =?utf-8?q?Hotel=00X=07=7F?=\n"
+        "From: =?utf-8?q?Ho=00tel?= <a\x00b@hotel.example>\n"
+        f"Message-ID: {message_id}\n"
+        f"\n{body}\n"
+    ).encode()
+
+
+async def test_control_characters_are_removed_before_storing(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    user = await make_inbox_user(maker)
+    raw = nul_mail(f"trips+{user.inbox_token}@example.com")
+    outcome = await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
+    assert outcome is IngestOutcome.STORED
+    (row,) = await rows(maker, user)
+    assert row.subject == "HotelX"
+    assert row.sender == "Hotel <ab@hotel.example>"
+    assert row.message_id == "<ab@x>"
+
+
+async def test_message_ids_equal_after_cleaning_do_not_swallow_each_other(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    user = await make_inbox_user(maker)
+    to = f"trips+{user.inbox_token}@example.com"
+    for raw in (nul_mail(to), nul_mail(to, message_id="<ab@x>")):
+        assert (
+            await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
+            is IngestOutcome.STORED
+        )
+    assert [r.message_id for r in await rows(maker, user)] == ["<ab@x>", "<ab@x>"]
+
+
+async def test_message_id_of_only_control_characters_falls_back_to_the_mail_hash(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    user = await make_inbox_user(maker)
+    raw = nul_mail(f"trips+{user.inbox_token}@example.com", message_id="\x00\x01")
+    await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
+    (row,) = await rows(maker, user)
+    assert row.message_id == "sha256:" + hashlib.sha256(raw).hexdigest()

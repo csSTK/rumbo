@@ -77,6 +77,8 @@ def setup(
     monkeypatch.setattr("rumbo.jobs.inbound_email_poll.get_mailbox", lambda s: box["box"])
     monkeypatch.setattr("rumbo.jobs.inbound_email_poll.get_sessionmaker", lambda: maker)
     monkeypatch.setattr("rumbo.jobs.inbound_email_poll.get_storage", lambda s: storage)
+    # The job remembers failed mails in memory; every test starts like a fresh worker.
+    monkeypatch.setattr("rumbo.jobs.inbound_email_poll._failed", {}, raising=False)
     return box
 
 
@@ -308,3 +310,78 @@ async def test_run_job_with_a_crash_keeps_committed_mails(
         await run_job(JOB, maker, lambda: NOW)
     assert len(await rows(maker, user)) == 1
     assert box.seen == {"1"}
+
+
+def fail_commits_for(monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
+    """The database refuses every row whose Message-ID starts with `prefix`."""
+    real = AsyncSession.commit
+
+    async def commit(self: AsyncSession) -> None:
+        if any(isinstance(o, InboundEmail) and o.message_id.startswith(prefix) for o in self.new):
+            raise RuntimeError("refused")
+        await real(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", commit)
+
+
+async def test_fifty_permanently_failing_mails_do_not_stop_mail_51(
+    db_session: AsyncSession,
+    maker: async_sessionmaker[AsyncSession],
+    setup: dict[str, FakeMailbox],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await make_inbox_user(maker)
+    box = setup["box"]
+    box.messages = {str(i): mail(user.inbox_token, f"<bad{i}@x>") for i in range(1, 51)}
+    box.messages["51"] = mail(user.inbox_token, "<good@x>")
+    fail_commits_for(monkeypatch, "<bad")
+    assert await poll_inbound_email(db_session, NOW) == 0
+    assert await poll_inbound_email(db_session, NOW) == 1
+    assert box.seen == {"51"}  # the failing mails stay unread in the mailbox
+
+    # A restarted worker has forgotten them, and still gets past them.
+    monkeypatch.setattr("rumbo.jobs.inbound_email_poll._failed", {})
+    box.messages["52"] = mail(user.inbox_token, "<later@x>")
+    assert await poll_inbound_email(db_session, NOW) == 0
+    assert await poll_inbound_email(db_session, NOW) == 1
+    assert box.seen == {"51", "52"}
+
+
+async def test_a_mail_that_failed_transiently_is_not_lost_behind_failing_mails(
+    db_session: AsyncSession,
+    maker: async_sessionmaker[AsyncSession],
+    setup: dict[str, FakeMailbox],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("rumbo.jobs.inbound_email_poll.MAX_PER_RUN", 2)
+    user = await make_inbox_user(maker)
+    box = setup["box"]
+    box.messages = {str(i): mail(user.inbox_token, f"<bad{i}@x>") for i in range(1, 5)}
+    box.messages["5"] = mail(user.inbox_token, "<good@x>")
+    with monkeypatch.context() as down:
+        fail_commits_for(down, "<")  # database down: every mail fails once
+        for _ in range(3):
+            assert await poll_inbound_email(db_session, NOW) == 0
+    assert box.seen == set()
+    fail_commits_for(monkeypatch, "<bad")
+    stored = [await poll_inbound_email(db_session, NOW) for _ in range(3)]
+    assert sum(stored) == 1
+    assert box.seen == {"5"}
+
+
+async def test_forgets_failed_mails_that_left_the_mailbox(
+    db_session: AsyncSession,
+    maker: async_sessionmaker[AsyncSession],
+    setup: dict[str, FakeMailbox],
+) -> None:
+    from rumbo.jobs import inbound_email_poll
+
+    user = await make_inbox_user(maker)
+    box = setup["box"]
+    box.messages = {"1": mail(user.inbox_token, "<a@x>")}
+    box.fail_fetch = {"1"}
+    await poll_inbound_email(db_session, NOW)
+    assert list(inbound_email_poll._failed) == ["1"]
+    box.messages = {}
+    await poll_inbound_email(db_session, NOW)
+    assert not inbound_email_poll._failed

@@ -8,6 +8,7 @@ store nothing: no row, no bytes.
 import hashlib
 import hmac
 import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from email.message import Message
@@ -78,14 +79,22 @@ def _received_at(msg: Message, now: datetime) -> datetime:
     return min(parsed, now)
 
 
+def _text(value: object) -> str:
+    """One line without control characters or lone surrogates: PostgreSQL refuses a NUL (and
+    UTF-8 a surrogate), so such a mail could never be stored."""
+    spaced = " ".join(str(value or "").split())
+    kept = "".join(c for c in spaced if unicodedata.category(c) not in ("Cc", "Cs"))
+    return " ".join(kept.split())
+
+
 def _clean(value: object) -> str:
-    return " ".join(str(value or "").split())[:_MAX_FIELD]
+    return _text(value)[:_MAX_FIELD]
 
 
 def _message_id(msg: Message, raw: bytes) -> str:
     """Dedupe key, never truncated: the header value, or a sha256 of it when it is too long for
     a sane key; a sha256 of the raw mail when there is no Message-ID."""
-    value = " ".join(str(msg.get("Message-ID") or "").split())
+    value = _text(msg.get("Message-ID"))
     if not value:
         return "sha256:" + hashlib.sha256(raw).hexdigest()
     if len(value) > _MAX_MESSAGE_ID:
