@@ -64,6 +64,7 @@
     "keySaved": "Schlüssel gespeichert und geprüft",
     "keyRemoved": "Schlüssel entfernt",
     "enterKey": "Gib einen API-Schlüssel ein.",
+    "hostChanged": "Die Serveradresse hat sich geändert. Gib deinen API-Schlüssel erneut ein.",
     "active": "Aktiv",
     "invalidKey": "Der Anbieter hat diesen Schlüssel abgelehnt. Gib einen neuen ein, um ihn weiter zu nutzen.",
     "savedKey": "Gespeicherter Schlüssel",

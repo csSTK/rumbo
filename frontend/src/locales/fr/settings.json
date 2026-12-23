@@ -70,6 +70,7 @@
     "keySaved": "Clé enregistrée et vérifiée",
     "keyRemoved": "Clé supprimée",
     "enterKey": "Saisis une clé API.",
+    "hostChanged": "L’adresse du serveur a changé. Saisis à nouveau ta clé API.",
     "active": "Actif",
     "invalidKey": "Le fournisseur a refusé cette clé. Saisis-en une nouvelle pour continuer.",
     "savedKey": "Clé enregistrée",

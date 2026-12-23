@@ -363,6 +363,69 @@ describe('AiSettingsPage', () => {
   })
 })
 
+describe('AI settings: the server address of the saved key', () => {
+  const saved: P[] = [
+    empty[0],
+    { ...empty[1], status: 'valid', hint: 'sk-…a1b2', base_url: 'https://llm.example.com/v1', model: 'm' },
+    empty[2],
+  ]
+  const hint = 'The server address changed. Enter your API key again.'
+  const path = '/api/ai-settings/providers/openai_compatible'
+
+  async function setUrl(url: string) {
+    const oa = await screen.findByRole('group', { name: 'OpenAI-compatible' })
+    const field = within(oa).getByLabelText('Base URL')
+    await userEvent.clear(field)
+    await userEvent.type(field, url)
+    return oa
+  }
+
+  it.each(['https://other.example/v1', 'https://llm.example.com:8443/v1', 'http://llm.example.com/v1'])(
+    'requires the key again for %s and does not save without it',
+    async (url) => {
+      const fn = stubApi({ providers: saved })
+      renderPage()
+      const oa = await setUrl(url)
+      const key = within(oa).getByLabelText('API key')
+      expect(key).toBeRequired()
+      expect(key).toHaveAccessibleDescription(hint)
+      expect(key).toHaveAttribute('placeholder', '')
+      await userEvent.click(within(oa).getByRole('button', { name: 'Save and check' }))
+      expect(await within(oa).findByRole('alert')).toHaveTextContent(hint)
+      expect(calls(fn, 'PUT', path)).toHaveLength(0)
+      await userEvent.type(key, 'sk-new')
+      await userEvent.click(within(oa).getByRole('button', { name: 'Save and check' }))
+      await waitFor(() => expect(calls(fn, 'PUT', path)).toHaveLength(1))
+      expect(await within(card('OpenAI-compatible')).findByText('Key saved and checked')).toBeInTheDocument()
+      expect(within(card('OpenAI-compatible')).getByLabelText('API key')).not.toBeRequired()
+    },
+  )
+
+  it('keeps the saved key for another path on the same origin', async () => {
+    const fn = stubApi({ providers: saved })
+    renderPage()
+    const oa = await setUrl('https://LLM.example.com:443/v2')
+    expect(within(oa).getByLabelText('API key')).not.toBeRequired()
+    expect(within(oa).queryByText(hint)).not.toBeInTheDocument()
+    await userEvent.click(within(oa).getByRole('button', { name: 'Save and check' }))
+    await waitFor(() => expect(calls(fn, 'PUT', path)).toHaveLength(1))
+  })
+
+  it('shows its own text when the server answers that the host changed', async () => {
+    const fn = stubApi({ providers: saved })
+    const base = fn.getMockImplementation()!
+    fn.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? Promise.resolve(Response.json({ code: 'AI_KEY_HOST_CHANGED', message: 'server text' }, { status: 400 }))
+        : base(url, init),
+    )
+    renderPage()
+    const oa = await screen.findByRole('group', { name: 'OpenAI-compatible' })
+    await userEvent.click(within(oa).getByRole('button', { name: 'Save and check' }))
+    expect(await within(oa).findByRole('alert')).toHaveTextContent(hint)
+  })
+})
+
 describe('AI settings offline', () => {
   it('explains that AI settings need a connection when nothing is cached', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)

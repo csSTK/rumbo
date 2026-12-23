@@ -25,8 +25,18 @@ import './ai-settings.css'
 type T = TFunction<'settings'>
 
 function errorMessage(error: unknown, t: T): string {
+  if (error instanceof ApiError && error.code === 'AI_KEY_HOST_CHANGED') return t('ai.hostChanged')
   if (error instanceof ApiError && error.message) return apiErrorText(error)
   return t('ai.unreachable')
+}
+
+/** True when both are URLs with different scheme, host or port. The server decides; this only asks early. */
+function hasOtherOrigin(entered: string, saved: string): boolean {
+  try {
+    return new URL(entered.trim()).origin !== new URL(saved).origin
+  } catch {
+    return false
+  }
 }
 
 export function AiSettingsPage() {
@@ -218,6 +228,8 @@ function ProviderCard({
   }
 
   const keepingKey = !apiKey.trim() && !!state.hint
+  // The saved key only goes to the server address it was saved for.
+  const needsKeyAgain = !!state.hint && !!state.base_url && hasOtherOrigin(baseUrl, state.base_url)
 
   const save = useMutation({
     mutationFn: () =>
@@ -256,8 +268,8 @@ function ProviderCard({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!apiKey.trim() && !state.hint) {
-      setFormError(t('ai.enterKey'))
+    if (!apiKey.trim() && (!state.hint || needsKeyAgain)) {
+      setFormError(t(needsKeyAgain ? 'ai.hostChanged' : 'ai.enterKey'))
       return
     }
     setFormError(null)
@@ -327,10 +339,17 @@ function ProviderCard({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        placeholder={state.hint ? t('ai.keepKey') : ''}
+        placeholder={state.hint && !needsKeyAgain ? t('ai.keepKey') : ''}
+        aria-required={needsKeyAgain || undefined}
+        aria-describedby={needsKeyAgain ? `${id}-key-hint` : undefined}
         value={apiKey}
         onChange={(e) => setApiKey(e.target.value)}
       />
+      {needsKeyAgain && (
+        <p id={`${id}-key-hint`} className="ai-settings__text">
+          {t('ai.hostChanged')}
+        </p>
+      )}
 
       <div className="ai-settings__actions">
         <button type="submit" className="ai-settings__button" disabled={save.isPending || !online}>

@@ -174,19 +174,13 @@ async def test_keep_key_rechecks_with_stored_key_and_new_model(  # type: ignore[
     assert get_cipher().decrypt(row.api_key_ciphertext.decode()).endswith(KEY)
 
 
-async def test_keep_key_new_base_url_is_validated_and_checked(  # type: ignore[no-untyped-def]
+async def test_keep_key_new_path_on_same_origin_is_checked_with_stored_key(  # type: ignore[no-untyped-def]
     make_actor, fake_factory
 ) -> None:
     a = await make_actor("a@example.com")
     await _save(a, "openai_compatible", model="m", base_url=PUBLIC_URL)
-    n = len(fake_factory.clients)
-    # unsafe new URL with the kept key: rejected, no client built, nothing sent to it
-    r = await put(a, f"{CFG}/openai_compatible", {"model": "m", "base_url": "https://10.0.0.5/v1"})
-    assert r.status_code == 422
-    assert len(fake_factory.clients) == n
-    # safe new URL: the connection check runs against it with the stored key
-    new_url = "https://93.184.216.35/v1"
-    r = await put(a, f"{CFG}/openai_compatible", {"model": "m", "base_url": new_url})
+    new_url = "https://93.184.216.34:443/v2"
+    r = await put(a, f"{CFG}/openai_compatible", {"model": "m2", "base_url": new_url})
     assert r.status_code == 200 and r.json()["base_url"] == new_url
     client = fake_factory.clients[-1]
     assert client.checked and client.kwargs["base_url"] == new_url

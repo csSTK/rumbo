@@ -64,6 +64,7 @@
     "keySaved": "Key saved and checked",
     "keyRemoved": "Key removed",
     "enterKey": "Enter an API key.",
+    "hostChanged": "The server address changed. Enter your API key again.",
     "active": "Active",
     "invalidKey": "The provider rejected this key. Enter a new one to keep using it.",
     "savedKey": "Saved key",

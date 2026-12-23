@@ -70,6 +70,7 @@
     "keySaved": "Clave guardada y comprobada",
     "keyRemoved": "Clave eliminada",
     "enterKey": "Introduce una clave de API.",
+    "hostChanged": "La dirección del servidor ha cambiado. Vuelve a introducir tu clave de API.",
     "active": "Activo",
     "invalidKey": "El proveedor ha rechazado esta clave. Introduce una nueva para seguir usándola.",
     "savedKey": "Clave guardada",

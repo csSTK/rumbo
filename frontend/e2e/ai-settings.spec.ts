@@ -52,6 +52,24 @@ test('ai settings: a rejected key shows the server message', async ({ page, api 
   await expect(gemini.getByRole('alert')).toHaveText('The provider rejected this key.')
 })
 
+test('ai settings: another server address asks for the key again', async ({ page, api }) => {
+  api.signedIn()
+  const saved = providers.map((p) =>
+    p.provider === 'openai_compatible'
+      ? { ...p, status: 'valid', hint: 'sk-…a1b2', base_url: 'https://llm.example.com/v1', model: 'm' }
+      : p,
+  )
+  api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers: saved, web_search_enabled: false, web_search_supported: false } })
+  api.mock('GET', '/api/ai-settings/usage', { body: noUsage })
+  await page.goto('/settings/ai')
+  const card = page.getByRole('group', { name: 'OpenAI-compatible' })
+  await card.getByLabel('Base URL').fill('https://other.example/v1')
+  await expect(card.getByLabel('API key')).toHaveAttribute('aria-required', 'true')
+  // no PUT is mocked: a request would fail the test
+  await card.getByRole('button', { name: 'Save and check' }).click()
+  await expect(card.getByRole('alert')).toHaveText('The server address changed. Enter your API key again.')
+})
+
 test('ai settings: turn on web search in chat', async ({ page, api }) => {
   api.signedIn()
   const settings = { active_provider: 'anthropic', providers, web_search_enabled: false, web_search_supported: true }

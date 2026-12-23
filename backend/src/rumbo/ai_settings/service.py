@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -155,6 +156,42 @@ async def _resolve_inputs(
     return model, stored, custom
 
 
+def _origin(url: str) -> tuple[str, bytes, int | None] | None:
+    """(scheme, host, effective port), or None when the URL cannot be read.
+
+    Parsed by httpx like the provider SDKs do, so this and the request agree on the host.
+    """
+    try:
+        parsed = httpx.URL(url.strip())
+    except httpx.InvalidURL:
+        return None
+    port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme, parsed.raw_host, port
+
+
+async def _stored_key(
+    db: AsyncSession, user_id: uuid.UUID, provider: Provider, base_url: str | None
+) -> str | None:
+    """The saved key of this provider, only for the origin it was saved for.
+
+    ``base_url`` is the requested one; None means the provider's default. Runs before the URL
+    is validated, so nothing (not even DNS) reaches a new host.
+    """
+    existing = await get_config(db, user_id, provider)
+    if existing is None:
+        return None
+    target = base_url or DEFAULT_BASE_URLS.get(provider)
+    if target is not None:  # OpenAI-compatible without a URL fails validation
+        origin = _origin(target)
+        if origin is None or origin != _origin(existing.base_url):
+            raise AiError(
+                400,
+                "AI_KEY_HOST_CHANGED",
+                "The server address changed. Enter your API key again.",
+            )
+    return _unseal(existing)
+
+
 async def _check_connection(provider: str, api_key: str, model: str, base_url: str | None) -> None:
     client: LlmClient = factory.build_client(
         provider, api_key=api_key, model=model, base_url=base_url
@@ -177,15 +214,12 @@ async def _check_connection(provider: str, api_key: str, model: str, base_url: s
 async def save_config(
     db: AsyncSession, user_id: uuid.UUID, provider: Provider, body: ProviderConfigIn
 ) -> ProviderOut:
+    # Keep the stored key of *this* provider (the unseal binds user and provider). It is
+    # re-checked against the new model/path, which is validated below like a new one.
+    api_key = body.api_key or await _stored_key(db, user_id, provider, body.base_url)
     model, stored_url, client_url = await _resolve_inputs(provider, body)
-    api_key = body.api_key
     if api_key is None:
-        # Keep the stored key of *this* provider (the unseal binds user and provider). It is
-        # re-checked against the new model/base URL, which was validated above like a new one.
-        existing = await get_config(db, user_id, provider)
-        if existing is None:
-            raise _bad("api_key: an API key is required")
-        api_key = _unseal(existing)
+        raise _bad("api_key: an API key is required")
     # Ends the read transaction, so no pooled connection is held while the provider answers.
     await db.commit()
     await _check_connection(provider, api_key, model, client_url)
