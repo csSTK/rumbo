@@ -8,9 +8,12 @@ import { syncEngine } from '../../shared/offline/instance'
 import { ChatSheet, RECOVERY } from './ChatSheet'
 import { liveStream, sse, stubApi } from './testUtil'
 
+const defaultRecoveryDelays = RECOVERY.delays
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  RECOVERY.delays = defaultRecoveryDelays // tests that shorten the recovery must not leak it
 })
 
 const TRIP = 'trip-1'
@@ -1171,6 +1174,7 @@ describe('ChatSheet', () => {
     })
 
     it('moves focus into the sheet when the chip is removed while a turn is recovering', async () => {
+      RECOVERY.delays = [60_000] // one long wait: the recovery cannot end during the test, however loaded the machine is
       await seed()
       let polls = 0
       stubApi({
