@@ -273,12 +273,20 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
             ctx.access = await get_trip_access(ctx.db, user, trip_id)
         return ToolResult("The tool failed. Try something else.", is_error=True)
     if len(result.content) > MAX_TOOL_RESULT_CHARS:
-        return ToolResult(
-            result.content[:MAX_TOOL_RESULT_CHARS] + "…[truncated]",
-            result.is_error,
-            result.proposal,
-        )
+        return ToolResult(_shorten(result.content), result.is_error, result.proposal)
     return result
+
+
+def _shorten(content: str) -> str:
+    """An oversized tool result as valid JSON: the start of the text inside a wrapper that says
+    it was cut (a plain slice would hand the model broken JSON)."""
+    note = "The result was too long and is cut here; ask for less (a narrower query or one day)."
+    room = MAX_TOOL_RESULT_CHARS - len(note) - 80  # wrapper and escaping headroom
+    while True:
+        out = json.dumps({"truncated": True, "note": note, "start": content[:room]})
+        if len(out) <= MAX_TOOL_RESULT_CHARS or room <= 0:
+            return out
+        room -= max(1, len(out) - MAX_TOOL_RESULT_CHARS)
 
 
 def _block(part: ContentPart) -> dict[str, Any]:
