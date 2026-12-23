@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { i18n } from '../../shared/i18n'
@@ -74,6 +74,8 @@ describe('budget in German', () => {
     await renderBudget([expense('e1')])
     // The balances render after the settlements read from Dexie and the members fetch: the first wait for them gets the longer budget.
     expect(await screen.findByRole('heading', { name: 'Salden' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    // Names (members fetch) and amounts (Dexie read) fill in after the heading: wait for a name-based line before the checks below.
+    await screen.findByText('Bo zahlt dir', {}, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.getByText('bekommt 21,00', { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Ausgleichen' })).toBeInTheDocument()
     expect(screen.getByText('Bo zahlt dir')).toBeInTheDocument()
@@ -113,8 +115,10 @@ describe('fuel estimate in German', () => {
     await db.places.bulkPut([row('p1', { name: 'A', longitude: 0, latitude: 0, country_code: 'PT' }), row('p2', { name: 'B', longitude: 1, latitude: 1, country_code: 'PT' })] as never)
     await db.stops.bulkPut([row('s1', { day_id: 'd1', place_id: 'p1', position: 0 }), row('s2', { day_id: 'd1', place_id: 'p2', position: 1 })] as never)
     await db.route_legs.put(row('l1', { trip_id: TRIP, from_stop_id: 's1', to_stop_id: 's2', distance_m: 100_000 }) as never)
-    const section = await screen.findByRole('region', { name: 'Spritkosten (Schätzung)' })
-    expect(within(section).getAllByText(/7 l/).length).toBeGreaterThan(0)
+    // The region shows before the live query has the new leg, and the estimate replaces it: wait for the value, re-querying the region.
+    const estimateRegion = () => screen.getByRole('region', { name: 'Spritkosten (Schätzung)' })
+    await waitFor(() => expect(within(estimateRegion()).getAllByText(/7 l/).length).toBeGreaterThan(0))
+    const section = estimateRegion()
     expect(within(section).getAllByText(/12,52/).length).toBeGreaterThan(0)
     expect(within(section).getByText(/Kurs vom 09\.11\.2026/)).toBeInTheDocument()
     expect(within(section).getByText('Schätzung')).toBeInTheDocument()

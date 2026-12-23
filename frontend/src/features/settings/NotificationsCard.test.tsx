@@ -227,12 +227,23 @@ describe('NotificationsCard', () => {
     })
 
     it('reverts the switch and shows an error when saving fails', async () => {
-      setup({ prefsPut: () => Response.json({ code: 'rate_limited', message: 'x' }, { status: 500 }) })
+      // Hold the failing answer until the switch is seen off, so the revert is proven rather than assumed.
+      let failPut: ((res: Response) => void) | undefined
+      setup({
+        prefsPut: () =>
+          new Promise<Response>((resolve) => {
+            failPut = resolve
+          }),
+      })
       renderInApp(<NotificationsCard />)
       const sw = await screen.findByRole('switch', { name: /Settle up/ })
-      await userEvent.click(sw)
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save that change. It was reverted.')
       expect(sw).toBeChecked()
+      await userEvent.click(sw)
+      await waitFor(() => expect(sw).not.toBeChecked())
+      await waitFor(() => expect(failPut).toBeDefined())
+      failPut!(Response.json({ code: 'rate_limited', message: 'x' }, { status: 500 }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save that change. It was reverted.')
+      await waitFor(() => expect(sw).toBeChecked())
     })
 
     it('shows the server value after two quick failing toggles of one group', async () => {
