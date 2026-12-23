@@ -1,12 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useFormatters } from "../../../shared/i18n";
 import { ApiError } from "../../../shared/api/apiFetch";
+import { db } from "../../../shared/offline/db";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
 import { type PlaceResult, placeSearchQuery, type Stay } from "../api";
-import { isValidStayNights, MAX_STAY_NIGHTS } from "../local";
+import { isValidStayNights, MAX_STAY_NIGHTS, readStays } from "../local";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { type DayContent, describeLoss, isEmptyDay, localSignature, readDayContent, UNKNOWN_CONTENT, useDayContent } from "../day/dayContent";
 import { PlusIcon } from "../day/icons";
 import "../create-trip-sheet.css";
 
@@ -24,7 +28,8 @@ export function DeleteStayDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
-  const stops = stay.days.reduce((n, d) => n + d.stops.length, 0);
+  const formatters = useFormatters();
+  const content = useDayContent(stay.trip_id, stay.days.map((d) => d.id));
 
   return createPortal(
     <div className="sheet-backdrop" onClick={onCancel}>
@@ -40,13 +45,12 @@ export function DeleteStayDialog({
         <h2 id="stay-delete-title" className="sheet__title">
           {t("stay.deleteTitle", { place: stay.place.name })}
         </h2>
-        <p id="stay-delete-message" className="sheet__text">
+        <p id="stay-delete-message" className="sheet__text" aria-live="polite" aria-atomic="true">
           {stay.days.length === 0
             ? t("stay.deleteNoDays")
-            : t("stay.deleteMessage", {
-                days: t("stay.dayCount", { count: stay.days.length }),
-                stops: t("stay.stopCount", { count: stops }),
-              })}
+            : t("stay.deleteMessage", { days: t("stay.dayCount", { count: stay.days.length }) })}
+          {stay.days.length > 0 && content && !isEmptyDay(content) &&
+            ` ${describeLoss(t, formatters.formatList, content, stay.days.length, "lost.alsoDays")}`}
         </p>
         <div className="sheet__actions stay__dialog-actions">
           <button ref={cancelRef} type="button" className="sheet__button sheet__button--quiet" onClick={onCancel}>
@@ -65,6 +69,125 @@ export function DeleteStayDialog({
     </div>,
     document.body,
   );
+}
+
+/** A last day as it was looked at: what the confirm describes, and what has to be unchanged to remove it. */
+interface Check {
+  stay: Stay;
+  dayId: string;
+  /** The day's local rows (null: they could not be read). */
+  signature: string | null;
+  content: DayContent;
+}
+
+const lastDayId = (stay: Stay) => stay.days[stay.days.length - 1]?.id;
+
+/** The stay as it is now (undefined: it is gone); the given one when it cannot be read. */
+async function currentStay(tripId: string, stay: Stay): Promise<Stay | undefined> {
+  try {
+    return (await readStays(db, tripId)).find((s) => s.id === stay.id);
+  } catch (error) {
+    console.error("The stay could not be read", { tripId }, error);
+    return stay;
+  }
+}
+
+async function signatureOf(tripId: string, dayId: string): Promise<string | null> {
+  try {
+    return await localSignature(db, tripId, dayId);
+  } catch (error) {
+    console.error("The day's content could not be read", { tripId }, error);
+    return null;
+  }
+}
+
+/** Still the last day of the stay, with the same local rows. */
+const unchanged = async (tripId: string, now: Stay, check: Check) =>
+  lastDayId(now) === check.dayId && (await signatureOf(tripId, check.dayId)) === check.signature;
+
+/**
+ * The nights minus button of the stay list and Quick setup. It removes exactly the last day it looked at: at
+ * once when that day is really empty, else after `dialog` has named what goes with it. A stay or day that
+ * changed meanwhile is asked about again. `pending` holds the stays being looked at.
+ */
+export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
+  const { t } = useTranslation("day");
+  const formatters = useFormatters();
+  const client = useQueryClient();
+  // Stays can be checked side by side; their questions are asked one after the other.
+  const [queue, setQueue] = useState<Check[]>([]);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const busy = useRef(new Set<string>());
+  const confirming = useRef(false);
+
+  async function look(stay: Stay): Promise<Check> {
+    const dayId = lastDayId(stay)!;
+    const signature = await signatureOf(tripId, dayId);
+    let content = UNKNOWN_CONTENT;
+    try {
+      content = await readDayContent(db, client, tripId, [dayId]);
+    } catch (error) {
+      console.error("The day's content could not be read", { tripId }, error);
+    }
+    return { stay, dayId, signature, content };
+  }
+
+  // The writer takes a night count: counted from the current days, so only the last one goes.
+  const remove = async (stay: Stay) => {
+    if (stay.days.length > 1) await lower({ ...stay, nights: stay.days.length });
+  };
+
+  async function request(stay: Stay) {
+    if (!lastDayId(stay)) return void lower(stay);
+    if (busy.current.has(stay.id)) return;
+    busy.current.add(stay.id);
+    setPending(new Set(busy.current));
+    try {
+      const check = await look(stay);
+      const now = await currentStay(tripId, stay);
+      if (!now || !lastDayId(now)) return;
+      if (!(await unchanged(tripId, now, check))) {
+        // Something moved while we looked: never remove without asking.
+        const again = await look(now);
+        setQueue((q) => [...q, again]);
+      } else if (isEmptyDay(check.content)) await remove(now);
+      else setQueue((q) => [...q, { ...check, stay: now }]);
+    } finally {
+      busy.current.delete(stay.id);
+      setPending(new Set(busy.current));
+    }
+  }
+
+  async function confirm(asked: Check) {
+    if (confirming.current) return;
+    confirming.current = true;
+    try {
+      const now = await currentStay(tripId, asked.stay);
+      // Cancel while this reads has already dropped the question; the replacement below then does nothing.
+      if (now && lastDayId(now) && !(await unchanged(tripId, now, asked))) {
+        const again = await look(now);
+        setQueue((q) => (q[0] === asked ? [again, ...q.slice(1)] : q));
+        return;
+      }
+      setQueue((q) => q.slice(1));
+      if (now) await remove(now);
+    } finally {
+      confirming.current = false;
+    }
+  }
+
+  const asked = queue[0];
+  const dialog = asked && (
+    <ConfirmDialog
+      key={asked.stay.id}
+      title={t("stay.fewerTitle", { place: asked.stay.place.name })}
+      message={`${t("stay.fewerMessage")} ${describeLoss(t, formatters.formatList, asked.content, 1)}`}
+      confirmLabel={t("stay.removeNight")}
+      onCancel={() => setQueue((q) => q.slice(1))}
+      onConfirm={() => void confirm(asked)}
+    />
+  );
+  return { request: (stay: Stay) => void request(stay), pending, dialog };
 }
 
 /** Place search plus a nights count: picking a result appends the stay with that many days. */

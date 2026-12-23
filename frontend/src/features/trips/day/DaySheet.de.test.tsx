@@ -101,7 +101,7 @@ describe('DaySheet (de)', () => {
     await user.click(await screen.findByRole('button', { name: 'Mehr zu diesem Tag' }))
     await user.click(await screen.findByRole('button', { name: 'Tag löschen' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Tag 1 löschen?' })
-    expect(dialog).toHaveTextContent('2 Stopps werden mit entfernt.')
+    await vi.waitFor(() => expect(dialog).toHaveTextContent('Mit gelöscht wird: 2 Stopps.'))
     expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument()
   })
 
@@ -109,7 +109,7 @@ describe('DaySheet (de)', () => {
     const user = await render([day('d1', 0, [stop('a', 'Lissabon', 0)])], 'd1')
     await user.click(await screen.findByRole('button', { name: 'Mehr zu diesem Tag' }))
     await user.click(await screen.findByRole('button', { name: 'Tag löschen' }))
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('1 Stopp wird mit entfernt.')
+    await vi.waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('Mit gelöscht wird: 1 Stopp.'))
   })
 
   it('shows stop rows, hints and the add-stop control in German', async () => {

@@ -198,7 +198,7 @@ describe("DaySheet more-for-this-day menu", () => {
     await userEvent.click(await screen.findByRole("button", { name: "More for this day" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete day" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Its 3 stops will be removed too.")).toBeInTheDocument();
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("This also removes 3 stops."));
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect((await readDays(db, T)).map((d) => d.id)).toEqual(["d1", "d2"]);
   });

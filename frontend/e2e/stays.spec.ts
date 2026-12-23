@@ -33,6 +33,12 @@ async function blockTiles(page: Page) {
   )
 }
 
+/** Photos and tracks are online only; the delete confirms ask for them before a day goes. */
+async function serveNoMedia(page: Page, tripId: string) {
+  await page.route(`**/api/trips/${tripId}/days/*/photos`, (route) => route.fulfill({ json: [] }))
+  await page.route(`**/api/trips/${tripId}/track-days`, (route) => route.fulfill({ json: { day_ids: [] } }))
+}
+
 test('a two-stay trip: change the nights and the days shift', async ({ page, api }) => {
   // A failed local-store write (e.g. PrematureCommitError) only logs, so the spec must check for it.
   const consoleErrors: string[] = []
@@ -53,6 +59,7 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   server.addDay('d3', TRIP_ID, 2, 'B')
   serveSync(api, server)
   await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  await serveNoMedia(page, TRIP_ID)
 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -82,4 +89,40 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   await expect.poll(() => server.liveStays(TRIP_ID).map((s) => s.id)).toEqual(['B', 'A'])
 
   expect(consoleErrors.filter((text) => /local store|PrematureCommit|Transaction/i.test(text))).toEqual([])
+})
+
+test('fewer nights asks before a day with only a journal note or uncheckable photos goes', async ({ page, api }) => {
+  await page.clock.setFixedTime(NOW)
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-lisbon', 'Lisbon', -9.14, 38.72)
+  server.addStay('A', TRIP_ID, 0, 'p-lisbon', 3)
+  server.addDay('d1', TRIP_ID, 0, 'A')
+  server.addDay('d2', TRIP_ID, 1, 'A')
+  server.addDay('d3', TRIP_ID, 2, 'A')
+  server.journal_entries.push({ id: 'j1', version: 1, day_id: 'd3', author_user_id: 'u2', text: 'Sunset', deleted_at: null })
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  await serveNoMedia(page, TRIP_ID)
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const lisbon = page.getByRole('region', { name: 'Day plan' }).getByRole('group', { name: 'Stay Lisbon' })
+  const fewer = lisbon.getByRole('button', { name: 'Fewer nights in Lisbon' })
+  const dialog = page.getByRole('alertdialog')
+
+  await fewer.click()
+  await expect(dialog).toContainText('This also removes 1 journal note.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(lisbon.getByText('3 nights')).toBeVisible()
+  await fewer.click()
+  await dialog.getByRole('button', { name: 'Remove night' }).click()
+  await expect(lisbon.getByText('2 nights')).toBeVisible()
+
+  // The photo list fails: the day has no other content, yet it is not removed without asking.
+  await page.route(`**/api/trips/${TRIP_ID}/days/*/photos`, (route) => route.fulfill({ status: 500, json: {} }))
+  await fewer.click()
+  await expect(dialog).toContainText('Photos and GPX tracks can’t be checked right now.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(lisbon.getByText('2 nights')).toBeVisible()
 })

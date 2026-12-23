@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Day, type Issue, type Lodging, type OriginLeg, type PlaceBrief, type Stay, type TravelStyle } from "../api";
-import { ConfirmDialog } from "../ConfirmDialog";
 import type { TransportRow } from "../../bookings/transport";
 import { hasLegBadges, LegBadges } from "../day/DriveLegRow";
 import { rowLabel } from "../day/DayTransport";
@@ -14,7 +13,7 @@ import { ReadinessLine } from "../plan/ReadinessLine";
 import { useActiveStay } from "./activeStay";
 import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
-import { AddStay, DeleteStayDialog } from "./stayDialogs";
+import { AddStay, DeleteStayDialog, useFewerNights } from "./stayDialogs";
 import { StaySection } from "./StaySection";
 import { TransferBar, transferItems } from "./TransferBar";
 import "./itinerary.css";
@@ -62,12 +61,13 @@ interface Props {
 export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, originLegs, onStayInView, onQuickSetup }: Props) {
   const { t } = useTranslation("day");
   const { t: tTrips } = useTranslation("trips");
-  const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
   // The day Add day created: its row scrolls into view once, whenever it first shows.
   const [created, setCreated] = useState<string | null>(null);
   const city = travelStyle === "city_trip";
   const root = useRef<HTMLDivElement>(null);
+  // All days of a trip share its id; without days there is no night to remove.
+  const fewer = useFewerNights(days[0]?.trip_id ?? "", (stay) => edits.setNights(stay.id, stay.nights - 1));
   useActiveStay(root, stays.map((s) => s.id), onStayInView);
   const readiness = computeReadiness({ days, stays, transport: transport ?? new Map(), origin, startDate });
   const shown = new Set(stays.flatMap((s) => s.days.map((d) => d.id)));
@@ -126,12 +126,6 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
       </section>
     );
   };
-
-  function lower(stay: Stay) {
-    const last = stay.days[stay.days.length - 1];
-    if (last && last.stops.length > 0) setLowering(stay);
-    else void edits.setNights(stay.id, stay.nights - 1);
-  }
 
   // The transfer before `next` (null: after the last stay): booked transport, or a warning with Add for editors.
   const transfer = (next: Stay | null) => {
@@ -195,7 +189,8 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
             canEdit={canEdit}
             city={city}
             lodgings={lodgings.filter((l) => l.days[0]?.stay_id === stay.id)}
-            onFewer={() => lower(stay)}
+            pending={fewer.pending.has(stay.id)}
+            onFewer={() => fewer.request(stay)}
             onMore={() => void edits.setNights(stay.id, stay.nights + 1)}
             onMove={(to) => void edits.moveStay(stay.id, to === "up" ? i - 1 : i + 1)}
             onDelete={() => setDeleting(stay)}
@@ -237,18 +232,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
 
       {canEdit && <AddStay near={near} onAdd={(place, nights) => void edits.addStay(place, nights)} />}
 
-      {lowering && (
-        <ConfirmDialog
-          title={t("stay.fewerTitle", { place: lowering.place.name })}
-          message={t("stay.fewerMessage", { count: lowering.days[lowering.days.length - 1]?.stops.length ?? 0 })}
-          confirmLabel={t("stay.removeNight")}
-          onCancel={() => setLowering(null)}
-          onConfirm={() => {
-            void edits.setNights(lowering.id, lowering.nights - 1);
-            setLowering(null);
-          }}
-        />
-      )}
+      {fewer.dialog}
 
       {deleting && (
         <DeleteStayDialog

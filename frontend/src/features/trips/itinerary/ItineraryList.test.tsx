@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 import { useDays } from "../hooks";
-import { readDays, readStays } from "../local";
+import { readDays, readStays, writeSetStayNights } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { i18n } from "../../../shared/i18n";
 import { DaySheet } from "../day/DaySheet";
+import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -59,7 +60,7 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean; photos?: Record<string, number> } = {}) {
   const style = opts.style ?? "city_trip";
   await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
@@ -76,6 +77,8 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { sele
         return Promise.resolve(
           Response.json([{ id: "p-faro", name: "Faro", longitude: -7.9, latitude: 37, address: null, country_code: "PT", timezone: null, category: "city" }]),
         );
+      const media = mediaResponse(url, opts.photos);
+      if (media) return Promise.resolve(media);
       return Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 }));
     }),
   );
@@ -229,12 +232,161 @@ describe("stays in the itinerary", () => {
     await setup();
     await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(/1 stop will be removed/)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("This also removes 1 stop.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
     await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove night" }));
     await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 1, 1], ["Porto", 1, 1]]));
+  });
+
+  /** Lisbon's last day (d2) with no stops. */
+  async function emptyLastDay(opts: Parameters<typeof setup>[1] = {}) {
+    await setup("owner", opts);
+    await db.days.update("d2", { stay_id: "A" });
+    await db.stops.clear();
+  }
+  const fewer = async () => userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
+
+  it("- asks first when the removed day only has a journal note, and Cancel changes nothing", async () => {
+    await emptyLastDay();
+    await db.journal_entries.put(journalRow("j1", "d2"));
+    await fewer();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("This also removes 1 journal note.");
+    expect(dialog.querySelector("#confirm-message")).toHaveAttribute("aria-live", "polite");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+    expect((await db.journal_entries.get("j1"))?.deleted_at).toBeNull();
+    expect(await db.outbox.toArray()).toEqual([]);
+  });
+
+  it("- asks first when the removed day only has photos, and says how many", async () => {
+    await emptyLastDay({ photos: { d2: 3 } });
+    await fewer();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("This also removes 3 photos.");
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+
+  it("- says in general terms that photos cannot be checked when offline", async () => {
+    await emptyLastDay();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await fewer();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Photos and GPX tracks can’t be checked right now.");
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+
+  it("delete stay names the journal notes and photos that go with its days", async () => {
+    await setup("owner", { photos: { d1: 2 } });
+    await db.journal_entries.put(journalRow("j1", "d2"));
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Delete stay Lisbon" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("Deleting the days also removes 1 stop, 1 journal note, and 2 photos."), { timeout: LOCAL_WRITE_TIMEOUT });
+  });
+
+  /** Holds every photo request until `release` is called. */
+  function holdPhotos() {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const requested = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/photos")) {
+        requested();
+        await gate;
+      }
+      return mediaResponse(url) ?? Response.json({}, { status: 404 });
+    }));
+    return { release: () => release(), requested };
+  }
+  const liveDayIds = async () => (await readDays(db, T)).map((d) => d.id);
+
+  it("- asks instead of removing when nights are raised while the day is checked", async () => {
+    await emptyLastDay();
+    const photos = holdPhotos();
+    await fewer();
+    await vi.waitFor(() => expect(photos.requested).toHaveBeenCalled());
+    await writeSetStayNights(db, "A", 3);
+    photos.release();
+    const dialog = await screen.findByRole("alertdialog");
+    const added = (await readStays(db, T))[0].days[2].id;
+    expect(await liveDayIds()).toContain(added);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await liveDayIds()).toEqual(["d1", "d2", "d3", "d4"]));
+  });
+
+  it("- asks again when a sync adds a night while the confirm is open, then removes only that day", async () => {
+    await emptyLastDay();
+    await db.journal_entries.put(journalRow("j1", "d2"));
+    await fewer();
+    const dialog = await screen.findByRole("alertdialog");
+    await writeSetStayNights(db, "A", 3);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(() => expect(screen.getByRole("alertdialog")).toHaveTextContent("This day is empty."));
+    expect((await readStays(db, T))[0].days).toHaveLength(3);
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await liveDayIds()).toEqual(["d1", "d2", "d3", "d4"]));
+  });
+
+  it("- asks again when the checked day gets content while the confirm is open", async () => {
+    await emptyLastDay();
+    await db.journal_entries.put(journalRow("j1", "d2"));
+    await fewer();
+    const dialog = await screen.findByRole("alertdialog");
+    await db.journal_entries.put(journalRow("j2", "d2"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("This also removes 2 journal notes."));
+    expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+
+  it("- asks in general terms and deletes nothing when the day cannot be read", async () => {
+    await emptyLastDay();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = vi.spyOn(db.journal_entries, "where").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    await fewer();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Photos and GPX tracks can’t be checked right now.");
+    expect(await liveDayIds()).toEqual(["d1", "d2", "d3", "d4"]);
+    // Readable again: the real content is shown before anything goes.
+    broken.mockRestore();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("This day is empty."));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await liveDayIds()).toEqual(["d1", "d3", "d4"]));
+  });
+
+  it("announces the confirm text politely and words photos as a condition when days can be kept", async () => {
+    await setup();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Delete stay Lisbon" }));
+    const message = (await screen.findByRole("alertdialog")).querySelector("#stay-delete-message") as HTMLElement;
+    expect(message).toHaveAttribute("aria-live", "polite");
+    expect(message).toHaveAttribute("aria-atomic", "true");
+    await vi.waitFor(() => expect(message).toHaveTextContent("If you delete the days, any photos and GPX tracks on these days are removed with them. They can’t be checked right now."));
+  });
+
+  it("- shows its stay as busy and blocks only that stay's plus while the day is checked", async () => {
+    await emptyLastDay();
+    const photos = holdPhotos();
+    await fewer();
+    await vi.waitFor(() => expect(photos.requested).toHaveBeenCalled());
+    const button = async (place: string, name: string) => within(await header(place)).getByRole("button", { name });
+    const minus = await button("Lisbon", "Fewer nights in Lisbon");
+    const plus = await button("Lisbon", "More nights in Lisbon");
+    expect(minus).toHaveAttribute("aria-busy", "true");
+    expect(minus).toBeEnabled();
+    expect(plus).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(plus);
+    const portoPlus = await button("Porto", "More nights in Porto");
+    expect(portoPlus).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(portoPlus);
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]), { timeout: LOCAL_WRITE_TIMEOUT });
+    photos.release();
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 1, 1], ["Porto", 2, 2]]), { timeout: LOCAL_WRITE_TIMEOUT });
+    expect(await button("Lisbon", "Fewer nights in Lisbon")).not.toHaveAttribute("aria-busy");
   });
 
   it("disables - at one night", async () => {

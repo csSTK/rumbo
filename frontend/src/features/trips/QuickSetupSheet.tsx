@@ -3,11 +3,10 @@ import { useTranslation } from "react-i18next";
 import { RowMenu, type RowMenuItem } from "../../shared/ui/RowMenu";
 import { Sheet } from "../../shared/ui/Sheet";
 import { type Stay, formatDateRange } from "./api";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { MinusIcon, PlusIcon } from "./day/icons";
 import { useDayEdits } from "./day/useDayEdits";
 import { useCanEdit, useDays, useStays, useTrip } from "./hooks";
-import { AddStay, DeleteStayDialog } from "./itinerary/stayDialogs";
+import { AddStay, DeleteStayDialog, useFewerNights } from "./itinerary/stayDialogs";
 import { MAX_STAY_NIGHTS } from "./local";
 import { stayRanges } from "./quickSetup";
 import "./day/day.css";
@@ -34,8 +33,11 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const stays = useStays(tripId);
   const days = useDays(tripId);
   const edits = useDayEdits(tripId);
-  const [lowering, setLowering] = useState<Stay | null>(null);
   const [deleting, setDeleting] = useState<Stay | null>(null);
+  const fewer = useFewerNights(tripId, (stay) => {
+    if (stay.nights - 1 <= 1) handoff.current = { id: stay.id, from: "fewer" };
+    return edits.setNights(stay.id, stay.nights - 1);
+  });
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRefs = useRef(new Map<string, HTMLButtonElement>());
   const fewerRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -77,16 +79,6 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null;
   const placedNights = stays.reduce((n, s) => n + s.days.length, 0);
   const open = Math.max(days.length - placedNights, 0);
-
-  function lower(stay: Stay) {
-    const last = stay.days[stay.days.length - 1];
-    if (last && last.stops.length > 0) {
-      setLowering(stay);
-      return;
-    }
-    if (stay.nights - 1 <= 1) handoff.current = { id: stay.id, from: "fewer" };
-    void edits.setNights(stay.id, stay.nights - 1);
-  }
 
   function raise(stay: Stay) {
     if (stay.nights + 1 >= MAX_STAY_NIGHTS) handoff.current = { id: stay.id, from: "more" };
@@ -137,7 +129,8 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
                       ref={(el) => void (el ? fewerRefs.current.set(stay.id, el) : fewerRefs.current.delete(stay.id))}
                       aria-label={t("quickSetup.fewer", { place: stay.place.name })}
                       disabled={stay.nights <= 1}
-                      onClick={() => lower(stay)}
+                      aria-busy={fewer.pending.has(stay.id) || undefined}
+                      onClick={() => fewer.request(stay)}
                     >
                       <MinusIcon />
                     </button>
@@ -148,7 +141,10 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
                       ref={(el) => void (el ? moreRefs.current.set(stay.id, el) : moreRefs.current.delete(stay.id))}
                       aria-label={t("quickSetup.more", { place: stay.place.name })}
                       disabled={stay.nights >= MAX_STAY_NIGHTS}
-                      onClick={() => raise(stay)}
+                      aria-disabled={fewer.pending.has(stay.id) || undefined}
+                      onClick={() => {
+                        if (!fewer.pending.has(stay.id)) raise(stay);
+                      }}
                     >
                       <PlusIcon />
                     </button>
@@ -178,19 +174,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
         </footer>
       </div>
 
-      {lowering && (
-        <ConfirmDialog
-          title={t("day:stay.fewerTitle", { place: lowering.place.name })}
-          message={t("day:stay.fewerMessage", { count: lowering.days[lowering.days.length - 1]?.stops.length ?? 0 })}
-          confirmLabel={t("day:stay.removeNight")}
-          onCancel={() => setLowering(null)}
-          onConfirm={() => {
-            if (lowering.nights - 1 <= 1) handoff.current = { id: lowering.id, from: "fewer" };
-            void edits.setNights(lowering.id, lowering.nights - 1);
-            setLowering(null);
-          }}
-        />
-      )}
+      {fewer.dialog}
       {deleting && (
         <DeleteStayDialog
           stay={deleting}

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatters } from "../../../../shared/i18n";
 import type { Day } from "../../api";
 import { ConfirmDialog } from "../../ConfirmDialog";
+import { describeLoss, useDayContent } from "../dayContent";
 import { dayName } from "../dayName";
 import { TrashIcon } from "../icons";
 
@@ -39,12 +41,9 @@ export function DayActionsSection({ day, index, dayCount, onMove, onRemove }: Pr
         </button>
       </div>
       {confirmDelete && (
-        <ConfirmDialog
-          title={day.title ? t("sheet.deleteTitled", { name: dayName(t, day.title, index + 1) }) : t("sheet.deleteTitle", { n: index + 1 })}
-          message={
-            day.stops.length > 0 ? t("sheet.deleteStops", { count: day.stops.length }) : t("sheet.deleteNoStops")
-          }
-          confirmLabel={t("sheet.deleteConfirm")}
+        <DeleteDayDialog
+          day={day}
+          index={index}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
@@ -53,5 +52,21 @@ export function DayActionsSection({ day, index, dayCount, onMove, onRemove }: Pr
         />
       )}
     </>
+  );
+}
+
+/** Asks before deleting a day, naming everything that goes with it. */
+function DeleteDayDialog({ day, index, onCancel, onConfirm }: { day: Day; index: number; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation("day");
+  const formatters = useFormatters();
+  const content = useDayContent(day.trip_id, [day.id]);
+  return (
+    <ConfirmDialog
+      title={day.title ? t("sheet.deleteTitled", { name: dayName(t, day.title, index + 1) }) : t("sheet.deleteTitle", { n: index + 1 })}
+      message={content ? describeLoss(t, formatters.formatList, content, 1) : t("lost.checking", { count: 1 })}
+      confirmLabel={t("sheet.deleteConfirm")}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }

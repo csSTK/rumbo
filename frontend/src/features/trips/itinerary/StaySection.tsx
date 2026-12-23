@@ -22,6 +22,8 @@ interface Props {
   city: boolean;
   /** The lodgings that start in this stay. */
   lodgings: Lodging[];
+  /** The nights minus is looking at the last day: it shows as busy and plus waits. */
+  pending?: boolean;
   onFewer: () => void;
   onMore: () => void;
   onMove: (to: "up" | "down") => void;
@@ -52,7 +54,7 @@ function lodgingNights(lodging: Lodging, stay: Stay): string {
 }
 
 /** One stay: header with number, place, nights stepper and actions, its lodgings (or Add hotel), then its day rows. */
-export function StaySection({ stay, number, days, startDate, isFirst, isLast, canEdit, city, lodgings, onFewer, onMore, onMove, onDelete, onLodging, onRemoveLodging, children }: Props) {
+export function StaySection({ stay, number, days, startDate, isFirst, isLast, canEdit, city, lodgings, pending = false, onFewer, onMore, onMove, onDelete, onLodging, onRemoveLodging, children }: Props) {
   const { t } = useTranslation(["day", "trips"]);
   const tier = priceTier(stayCountry(stay.place));
   const range = rangeLabel(stay, days, startDate);
@@ -76,10 +78,10 @@ export function StaySection({ stay, number, days, startDate, isFirst, isLast, ca
         </div>
         {canEdit && (
           <div className="stay__controls">
-            <button type="button" className="stay__icon" aria-label={t("stay.fewer", { place: stay.place.name })} disabled={stay.nights <= 1} onClick={onFewer}>
+            <button type="button" className="stay__icon" aria-label={t("stay.fewer", { place: stay.place.name })} disabled={stay.nights <= 1} aria-busy={pending || undefined} onClick={onFewer}>
               <MinusIcon />
             </button>
-            <button type="button" className="stay__icon" aria-label={t("stay.more", { place: stay.place.name })} disabled={stay.nights >= MAX_STAY_NIGHTS} onClick={onMore}>
+            <button type="button" className="stay__icon" aria-label={t("stay.more", { place: stay.place.name })} disabled={stay.nights >= MAX_STAY_NIGHTS} aria-disabled={pending || undefined} onClick={pending ? undefined : onMore}>
               <PlusIcon />
             </button>
             <button type="button" className="stay__icon" aria-label={t("stay.moveUp", { place: stay.place.name })} disabled={isFirst} onClick={() => onMove("up")}>

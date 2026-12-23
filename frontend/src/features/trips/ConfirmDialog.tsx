@@ -35,7 +35,8 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
         <h2 id="confirm-title" className="sheet__title">
           {title}
         </h2>
-        <p id="confirm-message" className="sheet__text">
+        {/* Live: the text can change while the dialog is open (a check arrives, the data moved on). */}
+        <p id="confirm-message" className="sheet__text" aria-live="polite" aria-atomic="true">
           {message}
         </p>
         <div className="sheet__actions">

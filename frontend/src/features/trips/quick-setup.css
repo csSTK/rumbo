@@ -116,6 +116,13 @@
   box-shadow: var(--shadow-focus);
 }
 
+/* The minus is looking at the last day; plus waits for it. Not `disabled`, so focus stays. */
+.quick-setup__icon[aria-busy="true"],
+.quick-setup__icon[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
+  cursor: progress;
+}
+
 .quick-setup__icon:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;

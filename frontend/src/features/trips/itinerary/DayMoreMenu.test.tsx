@@ -6,6 +6,7 @@ import { db } from "../../../shared/offline/db";
 import { renderWithI18n } from "../../../test/renderWithI18n";
 import type { Day } from "../api";
 import { DayMoreMenu } from "./DayMoreMenu";
+import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
 
 afterEach(async () => {
   cleanup();
@@ -22,8 +23,11 @@ const day = (id: string, position: number, stops = 0): Day =>
 
 type Role = "owner" | "editor" | "viewer";
 
-async function renderMenu(o: { role?: Role; index?: number; dayCount?: number; stops?: number; open?: boolean; optimise?: boolean; onRemoveDay?: (id: string) => void; onMoveDay?: (id: string, pos: number) => void; onOpenChange?: (open: boolean) => void } = {}) {
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ code: "nf", message: "no" }, { status: 404 }))));
+async function renderMenu(o: { role?: Role; index?: number; dayCount?: number; stops?: number; open?: boolean; optimise?: boolean; onRemoveDay?: (id: string) => void; onMoveDay?: (id: string, pos: number) => void; onOpenChange?: (open: boolean) => void; photos?: Record<string, number> } = {}) {
+  vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(mediaResponse(url, o.photos) ?? Response.json({ code: "nf", message: "no" }, { status: 404 }))));
+  // The delete confirm reads what hangs off the day from the local store.
+  void db.days.put({ id: "d2", version: 1, deleted_at: null, trip_id: "t", position: 1, title: null, notes: null, lodging_id: null } as never);
+  void db.stops.bulkPut(Array.from({ length: o.stops ?? 0 }, (_, i) => ({ id: `d2-s${i}`, version: 1, deleted_at: null, day_id: "d2", position: i })) as never[]);
   const role = o.role ?? "owner";
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tray = { candidates: [], add: vi.fn(), remove: vi.fn(), clear: vi.fn() } as never;
@@ -129,12 +133,20 @@ describe("DayMoreMenu", () => {
     renderMenu({ stops: 2, onRemoveDay });
     await userEvent.click(screen.getByRole("button", { name: "Delete day" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Its 2 stops will be removed too.")).toBeInTheDocument();
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("This also removes 2 stops."));
     expect(onRemoveDay).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onRemoveDay).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Delete day" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     expect(onRemoveDay).toHaveBeenCalledWith("d2");
+  });
+
+  it("names the journal notes and photos of a day without stops before deleting it", async () => {
+    await db.journal_entries.put(journalRow("j1", "d2"));
+    await renderMenu({ photos: { d2: 4 } });
+    await userEvent.click(screen.getByRole("button", { name: "Delete day" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("This also removes 1 journal note and 4 photos."));
   });
 });

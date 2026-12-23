@@ -326,3 +326,10 @@
   color: var(--color-ink-muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* Fewer nights is looking at the last day; plus waits for it. Not `disabled`, so focus stays. */
+.stay__icon[aria-busy="true"],
+.stay__icon[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
+  cursor: progress;
+}

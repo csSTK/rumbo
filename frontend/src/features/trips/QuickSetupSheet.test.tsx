@@ -7,6 +7,7 @@ import { planStayFill } from "./stayFill";
 import { readDays, readStays, readTrip } from "./local";
 import { QuickSetupSheet } from "./QuickSetupSheet";
 import { seedTrip, T } from "./quickSetupTestSeed";
+import { journalRow, mediaResponse } from "./day/dayContentTestSeed";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,13 +16,13 @@ afterEach(() => {
 
 const FARO = { id: "p-faro", name: "Faro", longitude: -7.9, latitude: 37, address: null, country_code: "PT", timezone: null, category: "city" };
 
-function mount(onClose = vi.fn(), onDone = vi.fn()) {
+function mount(onClose = vi.fn(), onDone = vi.fn(), photos: Record<string, number> = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) =>
       url.startsWith("/api/places/search")
         ? Promise.resolve(Response.json([FARO]))
-        : Promise.resolve(Response.json({ code: "not_found", message: "no" }, { status: 404 })),
+        : Promise.resolve(mediaResponse(url, photos) ?? Response.json({ code: "not_found", message: "no" }, { status: 404 })),
     ),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -262,9 +263,65 @@ describe("QuickSetupSheet", () => {
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Lisbon" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("1 stop will be removed");
+    expect(dialog).toHaveTextContent("This also removes 1 stop.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
+  });
+
+  it("asks before removing a day that only has a journal note, and Cancel changes nothing", async () => {
+    await seedTrip();
+    await db.journal_entries.put(journalRow("j1", "d4"));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("This also removes 1 journal note.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
+    expect(await queued()).toEqual([]);
+  });
+
+  it("asks before removing a day that only has photos, then removes it on confirm", async () => {
+    await seedTrip();
+    mount(vi.fn(), vi.fn(), { d4: 2 });
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("This also removes 2 photos.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]));
+  });
+
+  it("removes a really empty day at once", async () => {
+    await seedTrip();
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("shows the checking stay as busy, blocks its plus and leaves other places usable", async () => {
+    await seedTrip();
+    mount();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/days/d4/photos")) await gate;
+      return mediaResponse(url) ?? Response.json({}, { status: 404 });
+    }));
+    const button = (name: string) => screen.getByRole("button", { name });
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
+    await vi.waitFor(() => expect(button("Fewer nights in Porto")).toHaveAttribute("aria-busy", "true"));
+    expect(button("Fewer nights in Porto")).toBeEnabled();
+    expect(button("Fewer nights in Porto")).toHaveFocus();
+    expect(button("More nights in Porto")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(button("More nights in Porto"));
+    expect(button("More nights in Lisbon")).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(button("More nights in Lisbon"));
+    await vi.waitFor(async () => expect((await summary())[0]).toEqual(["Lisbon", 3, 3]));
+    release();
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 3, 3], ["Porto", 1, 1]]));
+    expect(button("Fewer nights in Porto")).not.toHaveAttribute("aria-busy");
   });
 
   it("works offline: nights, order and removal are written locally, search is disabled", async () => {
