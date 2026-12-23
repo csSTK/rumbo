@@ -25,12 +25,18 @@ from jiter import from_json
 
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
+    MALFORMED_ANSWER,
+    UNEXPECTED_ANSWER,
+    AnswerBudget,
     LlmClient,
     add_citation,
     finalize_response,
     redact_sdk_request_logs,
     rejects_image_input,
     require_api_key,
+    start_call,
+    unexpected_answer,
+    watch_responses,
 )
 from rumbo.integrations.llm.types import (
     Citation,
@@ -97,7 +103,6 @@ _USAGE_FIELDS = (
     "cache_read_input_tokens",
     "server_tool_use",
 )
-_BAD_STREAM = "The AI provider sent an unexpected answer."
 
 
 class _StreamedMessage:
@@ -110,20 +115,23 @@ class _StreamedMessage:
     def __init__(self) -> None:
         self._message: Any = None
         self._parts: dict[tuple[int, str], list[str]] = {}
+        self._budget = AnswerBudget()
 
     def add(self, event: Any) -> str:
         """Take one event in; return the text it adds to the answer."""
         try:
             return self._add(event)
-        except AttributeError, IndexError, TypeError:
-            pass
-        raise LlmProviderError(_BAD_STREAM)
+        except (AttributeError, IndexError, TypeError) as exc:
+            error = unexpected_answer(PROVIDER, exc)
+        raise error
 
     def _add(self, event: Any) -> str:
         if event.type == "message_start":
+            self._budget.add_model(event.message)
             self._message = event.message
         elif event.type == "content_block_start":
             block = event.content_block
+            self._budget.add_model(block)
             self._message.content.append(block)
             if block.type == "fallback":  # names the model that served the answer
                 self._message.model = block.to.model
@@ -142,26 +150,30 @@ class _StreamedMessage:
         if delta.type in _DELTA_FIELDS:
             name = _DELTA_FIELDS[delta.type]
             piece = getattr(delta, name)
+            self._budget.add(piece)
             self._parts.setdefault((index, name), []).append(piece)
             return piece if name == "text" and block.type == "text" else ""
         if delta.type == "citations_delta" and block.type == "text":
             if not block.citations:
                 block.citations = []
+            self._budget.add_model(delta.citation)
             block.citations.append(delta.citation)
         elif delta.type == "signature_delta" and block.type == "thinking":
+            self._budget.add(delta.signature)
             block.signature = delta.signature
         return ""
 
     def finish(self) -> Any:
+        error = LlmProviderError(UNEXPECTED_ANSWER)  # a stream without a message
         if self._message is not None:
             try:
                 for (index, name), parts in self._parts.items():
                     _join(self._message.content[index], name, "".join(parts))
                 self._parts = {}
                 return self._message
-            except AttributeError, TypeError, ValueError:
-                pass
-        raise LlmProviderError(_BAD_STREAM)
+            except (AttributeError, TypeError, ValueError) as exc:
+                error = unexpected_answer(PROVIDER, exc)
+        raise error
 
 
 def _join(block: Any, name: str, joined: str) -> None:
@@ -194,6 +206,7 @@ class AnthropicClient(LlmClient):
             http_client=self._http,
             max_retries=1,
         )
+        watch_responses(self._http)
         self._sdk._custom_headers = {}  # drop headers injected via ANTHROPIC_CUSTOM_HEADERS
 
     def __repr__(self) -> str:  # never show the key
@@ -208,18 +221,28 @@ class AnthropicClient(LlmClient):
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
         self.check_web_search(request)
+        params = self._params(request)  # outside the try: our errors stay ours
+        responses = start_call()
         try:
             if request.max_tokens > STREAM_ABOVE_MAX_TOKENS:
                 collected = _StreamedMessage()
-                async for _ in self._read_stream(request, collected):
+                async for _ in self._read_stream(params, collected):
                     pass
                 message = collected.finish()
             else:
-                message = await self._sdk.beta.messages.create(**self._params(request))
+                raw = await self._sdk.beta.messages.with_raw_response.create(**params)
+                # Counted on the body, before the SDK parses it (tool input included).
+                AnswerBudget().add(raw.text)
+                message = raw.parse()
+            response = _to_response(message, request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         else:
-            return finalize_response(_to_response(message, request), request)
+            return finalize_response(response, request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
         raise error
@@ -231,24 +254,29 @@ class AnthropicClient(LlmClient):
         self.check_web_search(request)
         error: LlmError | None = None
         collected = _StreamedMessage()
+        params = self._params(request)
+        responses = start_call()
         try:
-            async for text in self._read_stream(request, collected):
+            async for text in self._read_stream(params, collected):
                 yield TextDelta(text=text)
+            response = _to_response(collected.finish(), request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
             raise error
-        yield Completed(
-            response=finalize_response(_to_response(collected.finish(), request), request)
-        )
+        yield Completed(response=finalize_response(response, request))
 
     async def _read_stream(
-        self, request: LlmRequest, collected: _StreamedMessage
+        self, params: dict[str, Any], collected: _StreamedMessage
     ) -> AsyncIterator[str]:
         """Feed the raw events into ``collected``; yield the text deltas."""
-        events = await self._sdk.beta.messages.create(**self._params(request), stream=True)
+        events = await self._sdk.beta.messages.create(**params, stream=True)
         async with events:
             async for event in events:
                 if text := collected.add(event):

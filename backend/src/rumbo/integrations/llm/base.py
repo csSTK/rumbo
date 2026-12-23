@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import abc
 import logging
+from contextvars import ContextVar
 from typing import Self
 from urllib.parse import urlsplit
 
+import httpx
 from pydantic import BaseModel, ValidationError
 
 from rumbo.integrations.llm.types import (
@@ -14,6 +16,7 @@ from rumbo.integrations.llm.types import (
     ImagePart,
     LlmAuthError,
     LlmOutputError,
+    LlmProviderError,
     LlmRefusalError,
     LlmRequest,
     LlmRequestError,
@@ -23,6 +26,8 @@ from rumbo.integrations.llm.types import (
     LlmWebSearchUnsupportedError,
     Usage,
 )
+
+logger = logging.getLogger(__name__)
 
 _IMAGE_REJECTION_WORDS = ("image", "vision", "multimodal", "multi-modal")
 
@@ -64,6 +69,25 @@ def require_api_key(api_key: str) -> str:
 # body like ``[{},{},...]`` costs about 27 times its size in memory (4 MiB: about 110 MB).
 LLM_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_CITATIONS = 200
+# Cap on everything kept of one answer, streamed or not: text, tool arguments, thinking,
+# signatures, blocks, tool calls, citations and search queries. The transport's 16 MiB is not
+# enough: a few hundred KB of hostile JSON become hundreds of MB once parsed. Estimated real
+# sizes: an itinerary draft or plan import (32,000 output tokens) is at most about 200,000
+# characters, a chat round (4,096 tokens) 20,000, and a web search answer with three searches of
+# ten encrypted results each well under 700,000.
+# The count is weighted (see below): a comma-dense draft of 200,000 characters counts about
+# 1.2 million, which is why the cap is 2 MiB and not 1.
+LLM_MAX_COLLECTED_CHARS = 2 * 1024 * 1024
+# Parsing and validating cost per JSON element, not per character (2 MiB of ``{},`` validated
+# against a schema took 3 s and 950 MB), so whatever opens an element counts extra.
+_ELEMENT_COST = 32
+# A kept block, call or citation is an object of its own.
+_OBJECT_COST = 512
+# Raised while reading an answer whose values the SDK let through unvalidated, or could not
+# parse at all. Once a response has arrived, the adapters turn these into ``LlmProviderError``;
+# before that they are bugs of ours (building the request) and stay as they are.
+MALFORMED_ANSWER = (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError)
+UNEXPECTED_ANSWER = "The AI provider sent an unexpected answer."
 
 
 class LlmClient(abc.ABC):
@@ -118,6 +142,74 @@ class LlmClient(abc.ABC):
 
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
+
+
+# The responses of the call running in this context.
+_RESPONSES: ContextVar[list[httpx.Response] | None] = ContextVar("llm_responses", default=None)
+
+
+async def _remember_response(response: httpx.Response) -> None:
+    if (responses := _RESPONSES.get()) is not None:
+        responses.append(response)
+
+
+def watch_responses(http: httpx.AsyncClient) -> None:
+    """Let ``start_call`` see the responses ``http`` receives."""
+    if _remember_response not in http.event_hooks["response"]:
+        http.event_hooks["response"].append(_remember_response)
+
+
+def start_call() -> list[httpx.Response]:
+    """The list that fills with the responses of the call starting now."""
+    responses: list[httpx.Response] = []
+    _RESPONSES.set(responses)
+    return responses
+
+
+def unexpected_answer(provider: str, exc: BaseException) -> LlmProviderError:
+    """Log where reading an answer failed and return the error for the caller.
+
+    Only the exception type and the place: its message, arguments and traceback text can hold
+    model content or keys.
+    """
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    logger.warning(
+        "Unexpected AI answer from %s: %s at %s:%d",
+        provider,
+        type(exc).__name__,
+        tb.tb_frame.f_code.co_filename if tb else "?",
+        tb.tb_lineno if tb else 0,
+    )
+    return LlmProviderError(UNEXPECTED_ANSWER)
+
+
+class AnswerBudget:
+    """Counts what an adapter keeps of one answer, as it arrives: before pieces are joined
+    or JSON is parsed. Above ``LLM_MAX_COLLECTED_CHARS`` it raises ``LlmProviderError``."""
+
+    def __init__(self) -> None:
+        self._used = 0
+
+    def add(self, piece: str, *, is_object: bool = False) -> None:
+        if not isinstance(piece, str):  # e.g. a list, which would count as its few items
+            raise LlmProviderError(UNEXPECTED_ANSWER)
+        elements = piece.count(",") + piece.count("{") + piece.count("[")
+        self._used += len(piece) + _ELEMENT_COST * elements + _OBJECT_COST * is_object
+        if self._used > LLM_MAX_COLLECTED_CHARS:
+            raise LlmProviderError("The AI answer is too large.")
+
+    def add_model(self, model: BaseModel) -> None:
+        """Count an SDK object that is kept, by its JSON form."""
+        try:
+            dumped = model.model_dump_json(exclude_none=True, warnings=False)
+        except ValueError:  # e.g. nested deeper than the serializer goes
+            pass
+        else:
+            self.add(dumped, is_object=True)
+            return
+        raise LlmProviderError(UNEXPECTED_ANSWER)
 
 
 def add_citation(citations: list[Citation], url: object, title: object) -> None:

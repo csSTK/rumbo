@@ -29,12 +29,17 @@ from pydantic import ValidationError
 
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
+    MALFORMED_ANSWER,
+    AnswerBudget,
     LlmClient,
     add_citation,
     finalize_response,
     redact_sdk_request_logs,
     rejects_image_input,
     require_api_key,
+    start_call,
+    unexpected_answer,
+    watch_responses,
 )
 from rumbo.integrations.llm.types import (
     Citation,
@@ -108,6 +113,7 @@ class OpenAICompatibleClient(LlmClient):
         self._sdk = openai.AsyncOpenAI(
             api_key=api_key, base_url=base_url, http_client=cast(Any, self._http), max_retries=1
         )
+        watch_responses(self._http)
         # The SDK fills these from OPENAI_ORG_ID / OPENAI_PROJECT_ID / OPENAI_CUSTOM_HEADERS.
         self._sdk.organization = None
         self._sdk.project = None
@@ -126,17 +132,24 @@ class OpenAICompatibleClient(LlmClient):
 
     async def complete(self, request: LlmRequest) -> LlmResponse:
         self.check_web_search(request)
+        # Outside the try: an error while building the request stays ours.
+        params = self._search_params(request) if request.web_search else self._params(request)
+        responses = start_call()
         try:
             if request.web_search:
-                result = await self._sdk.responses.create(**self._search_params(request))
+                result = await self._sdk.responses.create(**params)
                 response = _search_response(result, self.model).model_copy(
                     update={"web_search_filter_applied": bool(request.web_search_allowed_domains)}
                 )
             else:
-                completion = await self._sdk.chat.completions.create(**self._params(request))
+                completion = await self._sdk.chat.completions.create(**params)
                 response = _to_response(completion, self.model)
         except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         else:
             return finalize_response(response, request)
         # Raised outside the except block so the SDK error (its request carries the API key
@@ -162,48 +175,65 @@ class OpenAICompatibleClient(LlmClient):
         error: LlmError | None = None
         usage: Any = None
         model = self.model
+        budget = AnswerBudget()
+        params = self._params(request)
+        responses = start_call()
         try:
             stream = await self._sdk.chat.completions.create(
-                **self._params(request),
+                **params,
                 stream=True,
                 stream_options={"include_usage": True},
             )
-            async for chunk in stream:
-                model = chunk.model or model
-                if chunk.usage is not None:
-                    usage = chunk.usage
-                for choice in chunk.choices:
-                    delta = choice.delta
-                    if delta.content:
-                        text.append(delta.content)
-                        yield TextDelta(text=delta.content)
-                    if getattr(delta, "refusal", None):
-                        refusal = True
-                    for tc in delta.tool_calls or []:
-                        slot = calls.setdefault(tc.index, _CallParts())
-                        slot.id = tc.id or slot.id
-                        if tc.function is not None:
-                            slot.name.append(tc.function.name or "")
-                            slot.args.append(tc.function.arguments or "")
-                    finish = choice.finish_reason or finish
+            async with stream:
+                async for chunk in stream:
+                    model = chunk.model or model
+                    if chunk.usage is not None:
+                        usage = chunk.usage
+                    for choice in chunk.choices:
+                        delta = choice.delta
+                        if delta.content:
+                            budget.add(delta.content)
+                            text.append(delta.content)
+                            yield TextDelta(text=delta.content)
+                        if getattr(delta, "refusal", None):
+                            refusal = True
+                        for tc in delta.tool_calls or []:
+                            if tc.index not in calls:
+                                budget.add("", is_object=True)
+                            slot = calls.setdefault(tc.index, _CallParts())
+                            if tc.id:
+                                budget.add(tc.id)
+                                slot.id = tc.id
+                            if tc.function is not None:
+                                if tc.function.name:
+                                    budget.add(tc.function.name)
+                                    slot.name.append(tc.function.name)
+                                if tc.function.arguments:
+                                    budget.add(tc.function.arguments)
+                                    slot.args.append(tc.function.arguments)
+                        finish = choice.finish_reason or finish
+            content: list[ContentPart] = []
+            if text:
+                content.append(TextPart(text="".join(text)))
+            content.extend(
+                _tool_use(c.id, "".join(c.name), "".join(c.args)) for _, c in sorted(calls.items())
+            )
+            response = LlmResponse(
+                content=content,
+                stop_reason=_stop_reason(finish, refusal, has_tool_calls=bool(calls)),
+                usage=_usage(usage),
+                model=model,
+            )
         except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         if error is not None:
             # Raised outside the except block: the SDK error (request with the API key header)
             # must not be __context__.
             raise error
-        content: list[ContentPart] = []
-        if text:
-            content.append(TextPart(text="".join(text)))
-        content.extend(
-            _tool_use(c.id, "".join(c.name), "".join(c.args)) for _, c in sorted(calls.items())
-        )
-        response = LlmResponse(
-            content=content,
-            stop_reason=_stop_reason(finish, refusal, has_tool_calls=bool(calls)),
-            usage=_usage(usage),
-            model=model,
-        )
         yield Completed(response=finalize_response(response, request))
 
     async def check_connection(self) -> None:
@@ -288,12 +318,14 @@ def _search_response(result: Any, fallback_model: str) -> LlmResponse:
     citations: list[Citation] = []
     searches = 0
     refusal = False
+    budget = AnswerBudget()
     for item in result.output or []:
         if item.type == "web_search_call":
             searches += 1
         elif item.type == "message":
             for part in item.content:
                 if part.type == "output_text":
+                    budget.add(part.text)
                     texts.append(part.text)
                     for note in part.annotations or []:
                         if note.type == "url_citation":
@@ -379,8 +411,10 @@ def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
         args = json.loads(arguments or "{}")
         return ToolUsePart(id=call_id, name=name, input=args)
     except ValueError, ValidationError:
-        # Never include the arguments: they are model output and may echo user data.
-        raise LlmOutputError("The model returned invalid tool arguments.") from None
+        pass
+    # Never include the arguments: they are model output and may echo user data. Raised outside
+    # the except block so the validation error (which holds them) is not ``__context__``.
+    raise LlmOutputError("The model returned invalid tool arguments.")
 
 
 def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> StopReason:
@@ -415,10 +449,16 @@ def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
     choice = completion.choices[0]
     message = choice.message
     content: list[ContentPart] = []
+    budget = AnswerBudget()
     if message.content:
+        budget.add(message.content)
         content.append(TextPart(text=message.content))
     for call in message.tool_calls or []:
         if call.type == "function":
+            # A missing field counts as nothing; ``_tool_use`` judges the real value.
+            budget.add(call.id or "", is_object=True)
+            budget.add(call.function.name or "")
+            budget.add(call.function.arguments or "")
             content.append(_tool_use(call.id, call.function.name, call.function.arguments))
     return LlmResponse(
         content=content,

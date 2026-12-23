@@ -26,11 +26,16 @@ from google.genai import types as gt
 
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
+    MALFORMED_ANSWER,
+    AnswerBudget,
     LlmClient,
     add_citation,
     finalize_response,
     rejects_image_input,
     require_api_key,
+    start_call,
+    unexpected_answer,
+    watch_responses,
 )
 from rumbo.integrations.llm.types import (
     Citation,
@@ -91,6 +96,7 @@ class GeminiClient(LlmClient):
         api_key = require_api_key(api_key)
         self.model = model
         self._http = http_client or create_safe_client(max_response_bytes=LLM_MAX_RESPONSE_BYTES)
+        watch_responses(self._http)
         # Explicit base URL and vertexai=False: the SDK would otherwise read
         # GOOGLE_GEMINI_BASE_URL / GOOGLE_GENAI_USE_VERTEXAI / GOOGLE_CLOUD_* from the env.
         options = gt.HttpOptions(
@@ -113,14 +119,20 @@ class GeminiClient(LlmClient):
     async def complete(self, request: LlmRequest) -> LlmResponse:
         self.check_web_search(request)
         contents, config = _params(request)
+        responses = start_call()
         try:
             result = await self._sdk.aio.models.generate_content(
                 model=self.model, contents=contents, config=config
             )
+            response = _to_response(result, self.model)
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         else:
-            return finalize_response(_to_response(result, self.model), request)
+            return finalize_response(response, request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
         raise error
@@ -133,6 +145,7 @@ class GeminiClient(LlmClient):
         contents, config = _params(request)
         acc = _Accumulator(self.model)
         error: LlmError | None = None
+        responses = start_call()
         try:
             chunks = await self._sdk.aio.models.generate_content_stream(
                 model=self.model, contents=contents, config=config
@@ -141,13 +154,24 @@ class GeminiClient(LlmClient):
                 delta = acc.add(chunk)
                 if delta:
                     yield TextDelta(text=delta)
+            answer = acc.response()
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or unexpected
+            error = exc
+        except MALFORMED_ANSWER as exc:
+            if not responses:
+                raise  # nothing received: a bug in building the request
+            error = unexpected_answer(PROVIDER, exc)
         if error is not None:
+            # The SDK's nested generators can keep the answer open (in a reference cycle), so
+            # close the responses of this stream ourselves.
+            for response in responses:
+                await response.aclose()
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
             raise error
-        yield Completed(response=finalize_response(acc.response(), request))
+        yield Completed(response=finalize_response(answer, request))
 
     async def check_connection(self) -> None:
         request = LlmRequest(
@@ -269,6 +293,7 @@ class _Accumulator:
         self.texts: list[str] = []  # the running text part, joined once
         self.citations: list[Citation] = []
         self.queries: set[str] = set()
+        self.budget = AnswerBudget()
 
     def add(self, result: Any) -> str:
         self.model = result.model_version or self.model
@@ -297,10 +322,17 @@ class _Accumulator:
             return
         for chunk in meta.grounding_chunks or []:
             if chunk.web is not None:
+                known = len(self.citations)
                 add_citation(self.citations, chunk.web.uri, chunk.web.title or chunk.web.domain)
-        self.queries.update(q for q in meta.web_search_queries or [] if q)
+                for new in self.citations[known:]:
+                    self.budget.add(new.url + new.title, is_object=True)
+        for query in meta.web_search_queries or []:
+            if query and query not in self.queries:
+                self.budget.add(query, is_object=True)
+                self.queries.add(query)
 
     def _text(self, text: str) -> None:
+        self.budget.add(text)
         self.texts.append(text)
 
     def _end_text(self) -> None:
@@ -309,6 +341,7 @@ class _Accumulator:
             self.texts = []
 
     def _call(self, part: Any) -> None:
+        self.budget.add_model(part)
         call = part.function_call
         self._end_text()
         call_id = call.id or f"call_{self.calls}"
