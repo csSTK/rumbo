@@ -1,4 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { db } from '../../shared/offline/db'
+import { StaleStoreError, storeGuard, watchStore, WIPE_KEY } from '../../shared/offline/userKey'
 import { photosKey, trackDaysKey, trackKey, UploadError, uploadPhoto, uploadTrack } from './api'
 
 export type UploadKind = 'photo' | 'track'
@@ -48,14 +50,57 @@ export function dismissUpload(tripId: string, dayId: string, key: number) {
   set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => i.key !== key))
 }
 
+/** `read`, tried once more when it fails for another reason than a stale store (Dexie reopens a lost connection). */
+function retrying<T>(read: () => Promise<T>): Promise<T> {
+  return read().catch((error: unknown) => {
+    if (error instanceof StaleStoreError) throw error
+    return read()
+  })
+}
+
+/**
+ * For a batch whose guard could not be read when it was queued: passes when the wipe id is still the one
+ * seen then. A sign-out or user switch throws `StaleStoreError` (from `storeGuard`); a wipe after which
+ * the same user is back is a plain error, so the item fails where the user sees it.
+ */
+async function checkSinceQueued(wipeAtQueue: string | undefined): Promise<void> {
+  await storeGuard(db)
+  if ((await db.getMeta<string>(WIPE_KEY)) !== wipeAtQueue) throw new Error('wiped_since_queued')
+}
+
 /** Queues files; the upload and the list refresh continue regardless of what is mounted. */
 export function enqueueUploads(client: QueryClient, tripId: string, dayId: string, kind: UploadKind, files: File[]) {
   const scope = scopeOf(tripId, dayId)
   const mine = epoch
+  const batch = new Set<number>()
+  const drop = () => set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => !batch.has(i.key)))
+  // The store as it is now: a wipe or user switch, also in another tab, ends this batch.
+  const wipeAtQueue = db.seenWipe
+  let unwatch: (() => void) | undefined
+  const guard = retrying(() => storeGuard(db)).then(
+    (check) => {
+      unwatch = watchStore(check, drop)
+      return check
+    },
+    (error: unknown) =>
+      error instanceof StaleStoreError
+        ? () => Promise.reject(error) // this tab's user is gone already
+        : () => checkSinceQueued(wipeAtQueue),
+  )
   for (const file of files) {
     const key = nextKey++
+    batch.add(key)
     set(scope, [...(scopes.get(scope) ?? EMPTY), { key, name: file.name, kind, progress: 0, failure: null }])
     chain = chain.then(async () => {
+      // The signal can arrive late: look again right before sending.
+      try {
+        await retrying(await guard)
+      } catch (error) {
+        if (mine !== epoch) return
+        // A store that cannot be read says nothing about the user: keep the file listed, unsent.
+        if (error instanceof StaleStoreError) return drop()
+        return patch(scope, key, { failure: { status: 0, retryAfter: null, code: null } })
+      }
       if (mine !== epoch) return
       try {
         const onProgress = (progress: number) => mine === epoch && patch(scope, key, { progress })
@@ -74,6 +119,10 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
       }
     })
   }
+  chain = chain.then(async () => {
+    await guard
+    unwatch?.()
+  })
 }
 
 /** Drops every item and stops queued uploads from starting (sign-out, user switch, tests). */

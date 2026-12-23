@@ -1,3 +1,4 @@
+import { liveQuery } from 'dexie'
 import type { RumboDb } from './db'
 
 /** Dexie `meta` key holding the id of the user the local data belongs to. */
@@ -31,12 +32,15 @@ export class StaleStoreError extends Error {
 }
 
 /**
- * Throws unless the stored data still belongs to the user this tab syncs for (`db.owner`, unset until the
- * engine started). Another tab may have signed out or switched users. Call inside the write's transaction,
- * which must include `meta`.
+ * Throws unless the stored data still belongs to this tab's user: the one it syncs for (`db.owner`), or
+ * without a running engine the one it has seen (`db.seenUser`). Another tab may have signed out or
+ * switched users. A tab that never saw a user writes. Call inside the write's transaction, which must
+ * include `meta`.
  */
 export async function assertOwnData(db: RumboDb): Promise<void> {
-  if (db.owner === undefined || (await db.getMeta<string>(USER_KEY)) === db.owner) return
+  const stored = await db.getMeta<string>(USER_KEY) // first: opening the database sets `seenUser`
+  const mine = db.owner ?? db.seenUser
+  if (mine === undefined || stored === mine) return
   staleHandler?.()
   throw new StaleStoreError()
 }
@@ -52,4 +56,18 @@ export async function storeGuard(db: RumboDb): Promise<() => Promise<void>> {
     if ((await db.getMeta<string>(WIPE_KEY)) !== wipe) throw new StaleStoreError()
     await assertOwnData(db)
   }
+}
+
+/**
+ * Calls `onStale` as soon as `check` (from `storeGuard`) refuses, whichever tab wiped the data or
+ * switched users: Dexie's live queries reach every tab. The signal can arrive late, so still run `check`
+ * right before writing. Returns the unsubscribe function.
+ */
+export function watchStore(check: () => Promise<void>, onStale: () => void): () => void {
+  const subscription = liveQuery(check).subscribe({
+    error: (error) => {
+      if (error instanceof StaleStoreError) onStale()
+    },
+  })
+  return () => subscription.unsubscribe()
 }

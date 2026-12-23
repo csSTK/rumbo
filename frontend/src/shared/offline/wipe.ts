@@ -21,7 +21,12 @@ export function wipeLocalData(): Promise<void> {
     await Promise.all([syncEngine.stop(), stopAttachmentSync()])
     // A running tile download would re-create cache/index entries after the wipe.
     await abortTileDownloads()
-    await Promise.all([db.clearAll(), clearOfflineTiles(), clearPhotoThumbs()])
+    // The new wipe id first: it tells the other tabs, and whatever they cached before seeing it is removed next.
+    try {
+      await db.clearAll()
+    } finally {
+      await Promise.all([clearOfflineTiles(), clearPhotoThumbs()])
+    }
   })()
   const tracked = run.finally(() => {
     if (pending === tracked) pending = null

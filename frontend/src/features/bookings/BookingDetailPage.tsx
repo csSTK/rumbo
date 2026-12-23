@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
+import { StaleStoreError, storeGuard } from '../../shared/offline/userKey'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { bookingExpenseInput, readBookingExpense, writeCreateExpenseFromBooking } from '../budget/local'
@@ -143,7 +144,8 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
     try {
       await action()
     } catch (e) {
-      setError(errorText(e))
+      // Signed out or switched users elsewhere: nothing to tell this screen's user.
+      if (!(e instanceof StaleStoreError)) setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -151,22 +153,28 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
 
   // The server bumps the version on every attachment change. Take its row unless a local edit is
   // waiting for its push, so the next edit does not go out on a stale base version.
-  async function takeServerRow(row: Booking) {
-    const local = await db.bookings.get(bookingId)
-    if (local && !(await db.outbox.get(`bookings:${bookingId}`)) && row.version >= local.version) {
-      await db.bookings.put({ ...local, ...row, deleted_at: null })
-    }
+  // `assertFresh` comes from before the request: a wipe or user switch meanwhile keeps the answer out.
+  async function takeServerRow(row: Booking, assertFresh: () => Promise<void>) {
+    await db.transaction('rw', db.bookings, db.outbox, db.meta, async () => {
+      await assertFresh()
+      const local = await db.bookings.get(bookingId)
+      if (local && !(await db.outbox.get(`bookings:${bookingId}`)) && row.version >= local.version) {
+        await db.bookings.put({ ...local, ...row, deleted_at: null })
+      }
+    })
   }
 
   const upload = (file: File) =>
     run(async () => {
-      await takeServerRow(await uploadAttachment(tripId, bookingId, file))
+      const assertFresh = await storeGuard(db)
+      await takeServerRow(await uploadAttachment(tripId, bookingId, file), assertFresh)
     })
 
   const removeTicket = () =>
     run(async () => {
+      const assertFresh = await storeGuard(db)
       await deleteAttachment(tripId, bookingId)
-      await takeServerRow(await fetchBooking(tripId, bookingId))
+      await takeServerRow(await fetchBooking(tripId, bookingId), assertFresh)
     })
 
   const uploadBlocked = !online || pending

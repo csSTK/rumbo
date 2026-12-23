@@ -865,6 +865,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       started = true
       // The caller has checked that the stored data is the signed-in user's: from now on this tab writes only for them.
       db.owner = undefined
+      db.seenUser = undefined
       bound = db.getMeta<string>(USER_KEY).then((id) => void (db.owner = id))
       window.addEventListener('online', onOnline)
       const unsubscribe = onOutboxWrite(() => void syncNow())

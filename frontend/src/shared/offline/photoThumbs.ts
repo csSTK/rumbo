@@ -21,8 +21,10 @@ export async function deleteTripPhotoThumbs(tripId: string): Promise<void> {
 
 /** Tells the service worker to purge (one trip or all) and waits for it, so no in-flight fetch refills the cache. */
 async function askWorkerToPurge(tripId?: string): Promise<void> {
-  const controller = typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null
-  if (!controller) return
+  const container = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined
+  // A hard-reloaded page has no controller, but the worker still caches for the other tabs.
+  const worker = container?.controller ?? (await container?.getRegistration?.())?.active
+  if (!worker) return
   await new Promise<void>((resolve) => {
     const channel = new MessageChannel()
     const timer = setTimeout(resolve, ACK_TIMEOUT_MS)
@@ -30,7 +32,7 @@ async function askWorkerToPurge(tripId?: string): Promise<void> {
       clearTimeout(timer)
       resolve()
     }
-    controller.postMessage(tripId ? { type: PURGE_MESSAGE, tripId } : { type: PURGE_MESSAGE }, [channel.port2])
+    worker.postMessage(tripId ? { type: PURGE_MESSAGE, tripId } : { type: PURGE_MESSAGE }, [channel.port2])
   })
 }
 

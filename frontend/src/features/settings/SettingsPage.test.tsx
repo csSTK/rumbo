@@ -20,7 +20,7 @@ const me = {
 }
 
 afterEach(async () => {
-  await db.meta.clear()
+  await db.clearAll()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   document.documentElement.removeAttribute('data-theme')

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readDays, readLodgings } from '../trips/local'
 import { createAppRouter } from '../../app/router'
-import { db } from '../../shared/offline/db'
+import { db, RumboDb } from '../../shared/offline/db'
 import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 
@@ -222,5 +222,37 @@ describe('add as expense', () => {
     await renderDetail(booking('b-view'), { role: 'viewer' })
     await screen.findByText('Confirmation code', {}, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
+describe('a booking answer that arrives after a wipe in another tab', () => {
+  it('is not stored and shows no error', async () => {
+    const row = booking('b-late', { has_attachment: false })
+    await renderDetail(row, { role: 'owner' })
+    let answer!: (r: Response) => void
+    const uploaded = vi.fn(() => new Promise<Response>((r) => (answer = r)))
+    const fallback = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url.endsWith('/attachment') ? uploaded() : fallback(url, init))))
+    const user = userEvent.setup()
+    const input = await screen.findByLabelText('Ticket file', {}, { timeout: LAZY_CHUNK_TIMEOUT })
+    await user.upload(input, new File(['x'], 'ticket.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(uploaded).toHaveBeenCalled(), { timeout: LOCAL_WRITE_TIMEOUT })
+
+    // Signed out and in again elsewhere: the store is new, this tab's answer belongs to the old one.
+    const other = new RumboDb()
+    const trips = await db.trips.toArray()
+    await other.transaction('rw', other.tables, async () => {
+      await other.clearAll()
+      await other.setMeta('userId', 'u1')
+      await other.trips.bulkPut(trips)
+      await other.memberships.put({ trip_id: TRIP, role: 'owner' })
+      await other.bookings.put(row as never)
+    })
+    answer(Response.json({ ...row, version: 2, has_attachment: false, provider: 'Old answer' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Ticket file')).toBeEnabled(), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect((await db.bookings.get('b-late'))?.version).toBe(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    other.close()
   }, LAZY_CHUNK_TIMEOUT * 2)
 })

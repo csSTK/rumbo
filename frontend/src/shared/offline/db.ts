@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie'
+import Dexie, { liveQuery, type EntityTable } from 'dexie'
 import { DEVICE_META_KEYS, USER_KEY, WIPE_KEY } from './userKey'
 
 /** Synced tables, in the order the server applies a batch (parents before children). */
@@ -121,8 +121,21 @@ export class RumboDb extends Dexie {
   /** The user this tab syncs for, set when its sync engine starts (see `assertOwnData`). */
   owner?: string
 
+  /**
+   * The user whose data this tab has seen, for the time it syncs for nobody (the engine never started,
+   * e.g. /auth/me failing): read when the database opens, or the first user stored afterwards.
+   */
+  seenUser?: string
+
+  /**
+   * The wipe id last seen, for work that must notice a wipe although it could not read the store when it
+   * was queued. May lag behind the store: a difference proves a wipe, not when it happened.
+   */
+  seenWipe?: string
+
   constructor(name = 'rumbo') {
     super(name)
+    this.on('ready', (vip) => this.noteUser(vip))
     this.version(1).stores({
       trips: 'id',
       days: 'id, trip_id',
@@ -190,28 +203,53 @@ export class RumboDb extends Dexie {
       .upgrade((tx) => tx.table('meta').delete('cursor'))
   }
 
+  /** See `seenUser`. Runs once, before any other operation of this connection. */
+  private async noteUser(vip: Dexie): Promise<void> {
+    this.seenUser = (await vip.table<{ value: string }>('meta').get(USER_KEY))?.value
+    this.seenWipe = (await vip.table<{ value: string }>('meta').get(WIPE_KEY))?.value
+    // Both end with an error once the database is closed; nothing to do then.
+    Dexie.ignoreTransaction(() =>
+      liveQuery(() => this.getMeta<string>(USER_KEY)).subscribe({
+        next: (id) => void (this.seenUser ??= id),
+        error: () => undefined,
+      }),
+    )
+    Dexie.ignoreTransaction(() =>
+      liveQuery(() => this.getMeta<string>(WIPE_KEY)).subscribe({
+        next: (id) => void (this.seenWipe = id),
+        error: () => undefined,
+      }),
+    )
+  }
+
   async getMeta<T>(key: string): Promise<T | undefined> {
     return (await this.meta.get(key))?.value as T | undefined
   }
 
-  /** Drops the write quietly when it is user data and this tab's user (`owner`) no longer owns the store. */
+  /** Drops the write quietly when it is user data and this tab's user no longer owns the store. */
   async setMeta(key: string, value: unknown): Promise<void> {
-    if (this.owner === undefined || DEVICE_META_KEYS.has(key)) {
+    if (DEVICE_META_KEYS.has(key)) {
       await this.meta.put({ key, value })
+      if (key === USER_KEY) this.seenUser = value as string // this tab named the user itself
       return
     }
     await this.transaction('rw', this.meta, async () => {
-      if ((await this.getMeta<string>(USER_KEY)) === this.owner) await this.meta.put({ key, value })
+      const stored = await this.getMeta<string>(USER_KEY)
+      const mine = this.owner ?? this.seenUser
+      if (mine === undefined || stored === mine) await this.meta.put({ key, value })
     })
   }
 
   /** Wipe everything (sign-out: another user may sign in on this device). */
   async clearAll(): Promise<void> {
+    // Not crypto.randomUUID: that is missing on an insecure origin.
+    const wipeId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
     await this.transaction('rw', this.tables, async () => {
       await Promise.all(this.tables.map((t) => t.clear()))
-      // Not crypto.randomUUID: that is missing on an insecure origin.
-      await this.setMeta(WIPE_KEY, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+      await this.setMeta(WIPE_KEY, wipeId)
     })
+    this.seenWipe = wipeId
+    this.seenUser = undefined // this tab wiped, so it knows
   }
 }
 

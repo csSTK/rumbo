@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   PHOTO_THUMB_CACHE,
   PHOTO_THUMB_PATH,
+  clearPhotoThumbs,
   createPhotoThumbGuard,
   deleteTripPhotoThumbs,
   handlePhotoThumbPurge,
@@ -97,5 +98,15 @@ describe('thumbnail cache guard (service worker)', () => {
     await Promise.all(waits)
     expect([...kept]).toEqual(['https://x.test/api/trips/t2/photos/p2/thumb'])
     expect(await guard.plugin.cacheWillUpdate({ request: req, response: res, state })).toBeNull()
+  })
+})
+
+describe('clearPhotoThumbs from a page the worker does not control (hard reload)', () => {
+  it('still tells the active worker to purge, so fetches of other tabs are not cached', async () => {
+    fakeCaches([])
+    const postMessage = vi.fn((_message: unknown, ports: MessagePort[]) => ports[0].postMessage('done'))
+    vi.stubGlobal('navigator', { serviceWorker: { controller: null, getRegistration: async () => ({ active: { postMessage } }) } })
+    await clearPhotoThumbs()
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PURGE_PHOTO_THUMBS' }, expect.anything())
   })
 })

@@ -7,7 +7,7 @@ vi.mock('../api/apiFetch', async (orig) => ({ ...(await orig<object>()), apiFetc
 import { RumboDb } from './db'
 import { enqueueChange } from './outbox'
 import { createSyncEngine, type SyncEngine } from './sync'
-import { USER_KEY } from './userKey'
+import { onStaleStore, USER_KEY } from './userKey'
 
 /** Two tabs: two connections and two engines on one database. */
 let tabA: RumboDb
@@ -186,5 +186,102 @@ describe('setMeta in a tab that syncs for a user', () => {
     tabB.owner = undefined
     await tabB.setMeta('settings', 'x')
     expect(await tabA.getMeta('settings')).toBe('x')
+  })
+})
+
+describe('a tab without a running sync engine', () => {
+  const stale = vi.fn()
+  let off: () => void
+
+  beforeEach(() => {
+    stale.mockReset()
+    off = onStaleStore(stale)
+  })
+
+  afterEach(() => off())
+
+  const write = () => enqueueChange(tabB, 'trips', 't1', { title: 'typed' })
+
+  async function expectAllowed() {
+    await write()
+    await tabB.setMeta('visited', 'mine')
+    expect(await tabA.outbox.get('trips:t1')).toBeDefined()
+    expect(await tabA.getMeta('visited')).toBe('mine')
+    expect(stale).not.toHaveBeenCalled()
+  }
+
+  async function expectRefused() {
+    await expect(write()).rejects.toThrow(/wiped/)
+    await tabB.setMeta('visited', 'old')
+    expect(await tabA.getMeta('visited')).toBeUndefined()
+    expect(await tabA.outbox.count()).toBe(0)
+    expect(stale).toHaveBeenCalled()
+  }
+
+  it('refuses writes after a sign-out in another tab', async () => {
+    await tabB.open()
+    await tabA.clearAll()
+    await expectRefused()
+  })
+
+  it('refuses writes after another user signed in in another tab', async () => {
+    await tabB.open()
+    await tabA.clearAll()
+    await tabA.setMeta(USER_KEY, 'u2')
+    await expectRefused()
+  })
+
+  it('refuses writes after a sign-out when the first sign-in happened while it was open', async () => {
+    await tabA.clearAll()
+    await tabA.meta.delete(USER_KEY)
+    await tabB.open()
+    await tabA.setMeta(USER_KEY, 'u1')
+    await vi.waitFor(() => expect(tabB.seenUser).toBe('u1'))
+    await tabA.clearAll()
+    await expectRefused()
+  })
+
+  it('writes while the stored user is unchanged (offline start, /auth/me failing, two tabs of one user)', async () => {
+    await tabB.open()
+    await enqueueChange(tabA, 'trips', 't2', { title: 'other tab' })
+    await expectAllowed()
+  })
+
+  it('writes on a fresh or evicted database that names no user', async () => {
+    await tabA.delete()
+    tabA = new RumboDb(tabB.name)
+    await tabB.open()
+    await expectAllowed()
+  })
+
+  it('writes on the first sign-in on a fresh database', async () => {
+    await tabA.meta.delete(USER_KEY)
+    await tabB.open()
+    await tabA.clearAll()
+    await tabA.setMeta(USER_KEY, 'u1')
+    await expectAllowed()
+  })
+
+  it('writes again once the same user signed in again in another tab', async () => {
+    await tabB.open()
+    await tabA.clearAll()
+    await tabA.setMeta(USER_KEY, 'u1')
+    await expectAllowed()
+  })
+
+  it('writes after signing in as another user in this tab without a page load', async () => {
+    await tabB.open()
+    await tabB.clearAll()
+    await tabB.setMeta(USER_KEY, 'u2')
+    await expectAllowed()
+  })
+
+  it('follows the user its engine starts for, also while the engine is still starting', async () => {
+    await tabB.open()
+    await tabA.clearAll()
+    await tabA.setMeta(USER_KEY, 'u2')
+    apiFetch.mockResolvedValue(pullBody())
+    engine.start()
+    await expectAllowed()
   })
 })

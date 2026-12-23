@@ -11,6 +11,8 @@ import {
   totalTileBytes,
   verifyTripTiles,
 } from './offlineTiles'
+import { RumboDb } from '../../shared/offline/db'
+import { USER_KEY } from '../../shared/offline/userKey'
 import { FakeCache } from '../../test/fakeCaches'
 import { planCorridor } from './tiles'
 
@@ -545,5 +547,144 @@ describe('verifyTripTiles in flight during a removal', () => {
     release()
     await verifying
     expect(cache.store.has(TILEJSON_URL)).toBe(false)
+  })
+})
+
+describe('a wipe in another tab', () => {
+  const plan = planCorridor([line], [])
+  let other: RumboDb
+
+  beforeEach(async () => {
+    other = new RumboDb()
+    await other.setMeta(USER_KEY, 'u1')
+  })
+  afterEach(async () => {
+    await other.delete()
+    const { db } = await import('../../shared/offline/db')
+    await db.open()
+  })
+
+  const tiles = () => [...cache.store.keys()].filter((u) => u.endsWith('.pbf'))
+
+  /** What the other tab's wipe does: new wipe id first, then index and cache. */
+  async function wipeElsewhere() {
+    await other.clearAll()
+    const { clearTileIndex } = await import('./offlineTiles')
+    await clearTileIndex()
+    cache.store.clear()
+  }
+
+  /** The TileJSON answers at once, tiles wait for `release` (and ignore or honour the abort signal). */
+  function gatedFetch(honourAbort: boolean) {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const base = fakeFetch()
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== TILEJSON_URL) {
+        await new Promise<void>((resolve, reject) => {
+          void gate.then(resolve)
+          if (honourAbort) init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      }
+      return base(input)
+    })
+    return { fetchFn, release }
+  }
+
+  it('stops the running download', async () => {
+    const { fetchFn } = gatedFetch(true)
+    const run = downloadTripTiles('t1', plan, { fetchFn })
+    const aborted = expect(run).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(fetchFn.mock.calls.length).toBeGreaterThan(1))
+    await wipeElsewhere()
+    await aborted
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
+  it('does not cache a tile answered after the wipe', async () => {
+    const { fetchFn, release } = gatedFetch(false)
+    const run = downloadTripTiles('t1', plan, { fetchFn })
+    const aborted = expect(run).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(fetchFn.mock.calls.length).toBeGreaterThan(1))
+    await wipeElsewhere()
+    release()
+    await aborted
+    expect(tiles()).toEqual([])
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+
+  it('takes back a tile whose cache write overlapped the wipe', async () => {
+    let wiped = false
+    const put = cache.put.bind(cache)
+    vi.spyOn(cache, 'put').mockImplementation(async (key, res) => {
+      if (!wiped && String(key).endsWith('.pbf')) {
+        wiped = true
+        await wipeElsewhere()
+      }
+      await put(key, res)
+    })
+    await expect(downloadTripTiles('t1', plan, { fetchFn: fakeFetch(), concurrency: 1 })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(tiles()).toEqual([])
+    expect(await readTripTiles('t1')).toBeUndefined()
+  })
+})
+
+describe('a failing read of the store', () => {
+  const plan = planCorridor([line], [])
+
+  beforeEach(async () => {
+    // The tests above leave a user this tab has seen behind.
+    const { db } = await import('../../shared/offline/db')
+    await db.clearAll()
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  async function failReads(times: number) {
+    const { db } = await import('../../shared/offline/db')
+    const real = db.getMeta.bind(db)
+    let left = times
+    vi.spyOn(db, 'getMeta').mockImplementation(((key: string) =>
+      left-- > 0 ? Promise.reject(new Error('Connection lost')) : real(key)) as typeof db.getMeta)
+  }
+
+  /** Reads start to fail when `url` is asked for. */
+  function failingFrom(matches: (url: string) => boolean, times: number) {
+    const base = fakeFetch()
+    let armed = true
+    return vi.fn(async (input: RequestInfo | URL) => {
+      if (armed && matches(String(input))) {
+        armed = false
+        await failReads(times)
+      }
+      return base(input)
+    })
+  }
+
+  const moments: [string, (url: string) => boolean][] = [
+    ['while the TileJSON is stored', (url) => url === TILEJSON_URL],
+    ['while a tile is stored', (url) => url !== TILEJSON_URL],
+  ]
+
+  for (const times of [1, Infinity]) {
+    const how = times === 1 ? 'once' : 'for good'
+
+    it(`before the download starts (${how}) is passed on as it is`, async () => {
+      await failReads(times)
+      await expect(downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })).rejects.toThrow('Connection lost')
+    })
+
+    for (const [moment, matches] of moments) {
+      it(`${moment} (${how}) is passed on as it is`, async () => {
+        const run = downloadTripTiles('t1', plan, { fetchFn: failingFrom(matches, times), concurrency: 1 })
+        await expect(run).rejects.toMatchObject({ name: 'Error', message: 'Connection lost' })
+      })
+    }
+  }
+
+  it('leaves a later download able to finish', async () => {
+    const run = downloadTripTiles('t1', plan, { fetchFn: failingFrom((url) => url !== TILEJSON_URL, 1) })
+    await expect(run).rejects.toThrow('Connection lost')
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
   })
 })

@@ -1,4 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { db } from '../../shared/offline/db'
+import { StaleStoreError, storeGuard, watchStore } from '../../shared/offline/userKey'
 import { TILE_CACHE_NAME, TILEJSON_URL } from './tileConstants'
 import { SOURCE_MAX_ZOOM, tileUrl, type CorridorPlan } from './tiles'
 
@@ -92,9 +94,22 @@ export interface DownloadOptions {
 const DEFAULT_CONCURRENCY = 6
 const SAVE_EVERY = 50
 
-async function storeResponse(cache: Cache, url: string, res: Response): Promise<number> {
-  const copy = res.clone()
+/** Throws once the download must not write any more (a wipe or user switch in any tab). */
+type AssertFresh = () => Promise<void>
+
+/** A cache write no wipe can slip past: checked right before, and taken back when one happened during it. */
+async function putIfFresh(cache: Cache, url: string, res: Response, assertFresh: AssertFresh): Promise<void> {
+  await assertFresh()
   await cache.put(url, res)
+  await assertFresh().catch(async (error: unknown) => {
+    await cache.delete(url)
+    throw error
+  })
+}
+
+async function storeResponse(cache: Cache, url: string, res: Response, assertFresh: AssertFresh): Promise<number> {
+  const copy = res.clone()
+  await putIfFresh(cache, url, res, assertFresh)
   return (await copy.arrayBuffer()).byteLength
 }
 
@@ -107,26 +122,28 @@ function templateOf(json: { tiles?: string[] }): string {
 /**
  * The current tile URL template, network first: a fresh TileJSON (bypassing the HTTP cache)
  * overwrites the cached copy. The cached copy is used only when the fetch fails (offline) or
- * answers non-OK; with neither it throws. `write: false` only reads (verify must not recreate the
- * entry after a removal or wipe). `fresh` tells whether the network answered.
+ * answers non-OK; with neither it throws. Without `assertFresh` it only reads (verify must not
+ * recreate the entry after a removal or wipe). `fresh` tells whether the network answered.
  */
 async function currentTemplate(
   cache: Cache,
   fetchFn: typeof fetch,
   signal?: AbortSignal,
-  write = true,
+  assertFresh?: AssertFresh,
 ): Promise<{ template: string; fresh: boolean }> {
   let status = 0
+  let answer: { res: Response; template: string } | undefined
   try {
     const res = await fetchFn(TILEJSON_URL, { signal, cache: 'no-store' })
-    if (res.ok) {
-      const template = templateOf((await res.clone().json()) as { tiles?: string[] })
-      if (write) await cache.put(TILEJSON_URL, res)
-      return { template, fresh: true }
-    }
-    status = res.status
+    if (res.ok) answer = { res, template: templateOf((await res.clone().json()) as { tiles?: string[] }) }
+    else status = res.status
   } catch (error) {
     if (signal?.aborted) throw error
+  }
+  if (answer) {
+    // Outside the try: a refused or failed write is an error, not a reason to use the cached copy.
+    if (assertFresh) await putIfFresh(cache, TILEJSON_URL, answer.res, assertFresh)
+    return { template: answer.template, fresh: true }
   }
   const cached = await cache.match(TILEJSON_URL)
   if (!cached) throw new Error(`Map style unavailable (${status || 'offline'})`)
@@ -170,22 +187,45 @@ export function downloadTripTiles(tripId: string, plan: CorridorPlan, options: D
   const outer = options.signal
   if (outer?.aborted) controller.abort()
   else outer?.addEventListener('abort', () => controller.abort(), { once: true })
-  const run = runDownload(tripId, plan, { ...options, signal: controller.signal })
+  const run = runGuarded(tripId, plan, controller, options)
   const entry: ActiveDownload = { tripId, controller, settled: run.catch(() => undefined) }
   active.add(entry)
   void entry.settled.then(() => active.delete(entry))
   return run
 }
 
+/**
+ * Runs the download for the store as it is now: a wipe or user switch, also in another tab (which
+ * cannot call `abortTileDownloads` here), aborts it and nothing more is written.
+ */
+async function runGuarded(tripId: string, plan: CorridorPlan, controller: AbortController, options: DownloadOptions): Promise<void> {
+  // A wipe (clearOfflineTiles) during the download: its index rows must not be written back.
+  const generation = wipeGeneration
+  // Only a stale store reads as an abort; a failed read is passed on, the map control shows it.
+  const refused = (error: unknown): never => {
+    if (!(error instanceof StaleStoreError)) throw error
+    controller.abort()
+    throw new DOMException('The download was aborted', 'AbortError')
+  }
+  const check = await storeGuard(db).catch(refused)
+  const unwatch = watchStore(check, () => controller.abort())
+  const assertFresh = () => check().catch(refused)
+  try {
+    await runDownload(tripId, plan, { ...options, signal: controller.signal }, generation, assertFresh)
+  } finally {
+    unwatch()
+  }
+}
+
 async function runDownload(
   tripId: string,
   plan: CorridorPlan,
   { fetchFn = fetch, concurrency = DEFAULT_CONCURRENCY, signal, onProgress }: DownloadOptions,
+  generation: number,
+  assertFresh: AssertFresh,
 ): Promise<void> {
-  // A wipe (clearOfflineTiles) during the download: its index rows must not be written back.
-  const generation = wipeGeneration
   const cache = await caches.open(TILE_CACHE)
-  const { template } = await currentTemplate(cache, fetchFn, signal)
+  const { template } = await currentTemplate(cache, fetchFn, signal, assertFresh)
   const urls = plan.tiles
     .filter((t) => t.z <= SOURCE_MAX_ZOOM)
     .map((t) => tileUrl(template, t))
@@ -204,6 +244,7 @@ async function runDownload(
   const total = urls.length
   const save = async (complete: boolean) => {
     if (generation !== wipeGeneration) return
+    await assertFresh()
     await index.trips.put({
       tripId,
       urls,
@@ -213,6 +254,11 @@ async function runDownload(
       fingerprint,
       template,
       updatedAt: Date.now(),
+    })
+    // The index is its own database: take the row back when a wipe happened during the write.
+    await assertFresh().catch(async (error: unknown) => {
+      await index.trips.delete(tripId)
+      throw error
     })
   }
   await save(false)
@@ -234,7 +280,7 @@ async function runDownload(
           delete sizes[url]
           const res = await fetchFn(url, { signal })
           if (!res.ok) throw new Error(`Tile download failed (${res.status})`)
-          sizes[url] = await storeResponse(cache, url, res)
+          sizes[url] = await storeResponse(cache, url, res, assertFresh)
         }
       } catch (error) {
         failure ??= error
@@ -251,7 +297,7 @@ async function runDownload(
   )
   await Promise.all(workers)
   if (failure !== null) {
-    await save(false)
+    await save(false).catch(() => undefined) // the first error is the one to report
     throw failure
   }
   await save(true)
@@ -277,7 +323,7 @@ async function refreshTemplateWithTimeout(
   })
   try {
     return await Promise.race([
-      currentTemplate(cache, fetchFn, controller.signal, false).catch(() => null),
+      currentTemplate(cache, fetchFn, controller.signal).catch(() => null),
       timedOut,
     ])
   } finally {
