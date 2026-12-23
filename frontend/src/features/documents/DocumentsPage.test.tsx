@@ -243,6 +243,14 @@ describe('DocumentsPage', () => {
     expect(await within(viewer).findByRole('link', { name: 'Download' })).toHaveAttribute('download')
   })
 
+  it('drops the offline copy of a document that was deleted on another device', async () => {
+    for (const id of ['a', 'b']) await db.document_files.put({ id, meta: doc({ id, title: id }), data: bytes().buffer })
+    stubApi({ docs: [doc({ id: 'a', title: 'a' })] })
+    renderPage()
+    await waitFor(async () => expect(await db.document_files.toCollection().primaryKeys()).toEqual(['a']))
+    expect(screen.queryByText('b')).not.toBeInTheDocument()
+  })
+
   it('shows an error when the list cannot be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'x', message: 'boom' }, { status: 500 }))))
     renderPage()

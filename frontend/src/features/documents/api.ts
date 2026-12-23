@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { apiFetch, apiFetchBytes } from '../../shared/api/apiFetch'
+import { copiesBeforeList, dropDeletedCopies } from './prune'
 
 export type DocumentKind = 'passport' | 'visa' | 'insurance' | 'id_card' | 'other'
 
@@ -21,9 +22,21 @@ export interface UploadInput {
   expires_on?: string
 }
 
+/**
+ * The vault list. Every successful answer also drops the offline copies of documents it no longer
+ * names (deleted on another device). `no-store`: a cached answer must never delete a copy.
+ */
+async function listDocuments(): Promise<VaultDocument[]> {
+  const copies = await copiesBeforeList()
+  const docs = await apiFetch<VaultDocument[]>('/documents', { cache: 'no-store' })
+  // A failed clean-up must not hide the list; the next load tries again.
+  await dropDeletedCopies(copies, docs).catch(() => console.error('Removing deleted document copies failed'))
+  return docs
+}
+
 export const documentsQuery = queryOptions({
   queryKey: ['documents'],
-  queryFn: () => apiFetch<VaultDocument[]>('/documents'),
+  queryFn: listDocuments,
 })
 
 /** Multipart upload. apiFetch leaves the multipart Content-Type to the browser for FormData. */

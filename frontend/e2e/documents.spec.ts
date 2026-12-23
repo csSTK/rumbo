@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/api'
+import { countDexieRows } from './fixtures/dexie'
 
 const me = {
   id: 'u1',
@@ -116,4 +117,29 @@ test('documents: the back link at the top returns to settings', async ({ page, a
   await expect(back).toBeVisible()
   await back.click()
   await expect(page).toHaveURL(/\/settings$/)
+})
+
+test('documents: a copy of a document deleted on another device goes on the next app start', async ({ page, api }) => {
+  api.signedIn()
+  api.mock('GET', '/api/auth/me', { body: me })
+  api.mock('GET', '/api/trips', { body: [] })
+  let docs: unknown[] = [stored]
+  api.mock('GET', '/api/documents', { respond: () => docs })
+  await page.route('**/api/documents/d1/file', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
+  )
+  await page.goto('/documents')
+  const toggle = page.getByRole('checkbox', { name: 'Available offline' })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+
+  // Control: a reload alone keeps the copy.
+  const listed = page.waitForResponse((r) => r.url().endsWith('/api/documents'))
+  await page.goto('/settings')
+  await listed
+  await expect.poll(() => countDexieRows(page, 'document_files')).toBe(1)
+
+  docs = []
+  await page.reload()
+  await expect.poll(() => countDexieRows(page, 'document_files')).toBe(0)
 })

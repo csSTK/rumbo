@@ -10,6 +10,7 @@ import { queryClient } from '../shared/api/queryClient'
 import { installSessionExpiry } from './sessionExpiry'
 import { router } from './router'
 import { NativePushResume } from '../features/notifications/NativePushResume'
+import { PruneDocumentCopies } from '../features/documents/PruneDocumentCopies'
 import { ServerSetupPage } from '../features/native/ServerSetupPage'
 import { ServerUnreachablePage } from '../features/native/ServerUnreachablePage'
 import { isShellOrigin } from '../shared/native/platform'
@@ -45,6 +46,7 @@ function WebApp() {
       <RouterProvider router={router} />
       <SyncRunner />
       <NativePushResume />
+      <PruneDocumentCopies />
       <UpdatePrompt />
     </QueryClientProvider>
   )
