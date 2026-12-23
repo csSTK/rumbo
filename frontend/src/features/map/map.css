@@ -4,6 +4,14 @@
   background: var(--color-map-land);
 }
 
+/*
+ * maplibre-gl.css is its own chunk in the built app and may load after this file. Where one of our
+ * declarations competes with a `.maplibregl-*` rule, the selector names both classes so it wins in any order.
+ */
+.trip-map.maplibregl-map {
+  position: fixed;
+}
+
 .trip-map__marker {
   width: var(--space-9);
   height: var(--space-9);
@@ -110,7 +118,7 @@
 }
 
 /* A stop a proposal would remove fades. */
-.trip-map__marker {
+.trip-map__marker.maplibregl-marker {
   transition: opacity var(--duration-base);
 }
 
