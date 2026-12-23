@@ -27,6 +27,7 @@ import {
   type BookingInput,
 } from './api'
 import { calendarDate, knownZone } from '../../shared/dates/calendar'
+import { IMPORT_FILE_ACCEPT } from './import/api'
 import { BookingForm } from './BookingForm'
 import { bookingTitle } from './transport'
 import { useBooking, useBookingPending } from './hooks'
@@ -270,7 +271,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   <span>{t('detail.ticketFile')}</span>
                   <input
                     type="file"
-                    accept="application/pdf,image/png,image/jpeg"
+                    accept={IMPORT_FILE_ACCEPT}
                     disabled={uploadBlocked || busy}
                     onChange={(e) => {
                       const file = e.target.files?.[0]

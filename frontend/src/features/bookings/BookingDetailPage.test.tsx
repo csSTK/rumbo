@@ -245,6 +245,22 @@ describe('ticket version', () => {
   }, LAZY_CHUNK_TIMEOUT * 2)
 })
 
+describe('the ticket file input', () => {
+  it('offers every type the server stores and uploads a .pkpass', async () => {
+    const row = booking('b-pass', { has_attachment: false })
+    await renderDetail(row, { role: 'owner' })
+    const uploaded = vi.fn(async () => Response.json({ ...row, version: 2, has_attachment: true }))
+    const fallback = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url.endsWith('/attachment') ? uploaded() : fallback(url, init))))
+    const user = userEvent.setup()
+    const input = await screen.findByLabelText('Ticket file', {}, { timeout: LAZY_CHUNK_TIMEOUT })
+    const accept = input.getAttribute('accept') ?? ''
+    for (const type of ['.pkpass', '.ics', '.webp', 'application/pdf', 'image/png', 'image/jpeg']) expect(accept).toContain(type)
+    await user.upload(input, new File(['x'], 'boarding.pkpass', { type: '' }))
+    await waitFor(() => expect(uploaded).toHaveBeenCalled(), { timeout: LOCAL_WRITE_TIMEOUT })
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
 describe('a booking answer that arrives after a wipe in another tab', () => {
   it('is not stored and shows no error', async () => {
     const row = booking('b-late', { has_attachment: false })

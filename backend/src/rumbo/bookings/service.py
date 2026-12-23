@@ -390,10 +390,11 @@ async def set_attachment(
     booking = await get_booking(db, access.trip.id, booking_id, lock=True)
     declared = declared_type.split(";", 1)[0].strip().lower()
     declared = _TYPE_ALIASES.get(declared, declared)
+    generic = declared in ("", "application/octet-stream")
     if len(data) > max_bytes:
         await db.rollback()
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-    if (real := sniff(data)) is None or real != declared:
+    if (real := sniff(data)) is None or (real != declared and not generic):
         await db.rollback()
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
