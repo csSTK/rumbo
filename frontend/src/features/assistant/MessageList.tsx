@@ -29,6 +29,8 @@ export interface ChatItem {
   places?: ChatPlace[]
   /** Travel searches of the reply; shown as cards and search links under it. */
   travel?: TravelSearch[]
+  /** The reply hit the provider's output limit and stops mid-answer. */
+  cutOff?: boolean
 }
 
 export function MessageList({
@@ -128,6 +130,11 @@ export function MessageList({
                 ) : (
                   <p className="chat__bubble">{item.text}</p>
                 ))}
+              {item.cutOff && (
+                <p className="chat__cutoff" role="note">
+                  {t('cutOff')}
+                </p>
+              )}
               {tripId && item.messageId && item.places && item.places.length > 0 && (
                 <PlaceCards
                   tripId={tripId}

@@ -126,7 +126,7 @@ export type StreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { type: 'proposal'; message_id: string; summary: string; ops: ProposalOp[]; status: ProposalStatus }
-  | { type: 'done'; message_id: string; limit_reached: boolean; places: ChatPlace[]; travel_results: TravelSearch[] }
+  | { type: 'done'; message_id: string; limit_reached: boolean; cut_off: boolean; places: ChatPlace[]; travel_results: TravelSearch[] }
   | { type: 'error'; code: string; message: string }
 
 export const listSessions = (tripId: string) =>
@@ -217,6 +217,7 @@ function asEvent(event: string, data: unknown): StreamEvent | null {
             type: 'done',
             message_id: d.message_id,
             limit_reached: d.limit_reached === true,
+            cut_off: d.cut_off === true,
             places: Array.isArray(d.places) ? (d.places as ChatPlace[]) : [],
             travel_results: Array.isArray(d.travel_results) ? (d.travel_results as TravelSearch[]) : [],
           }
