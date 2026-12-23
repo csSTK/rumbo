@@ -7,8 +7,12 @@ import { bookingTitle } from '../../features/bookings/transport'
 import type { Booking } from '../../features/bookings/api'
 import { useFormatters } from '../i18n'
 import type { Formatters } from '../i18n/formatters'
+import { fromMinor } from '../money'
+import { Sheet } from '../ui/Sheet'
+// The shared Sheet's panel and backdrop styles.
+import '../../features/trips/create-trip-sheet.css'
 import { syncEngine } from './instance'
-import { isHeldDeletion, UNDO_REFUSALS } from './outbox'
+import { isHeldDeletion, UNDO_REFUSALS, writtenValues } from './outbox'
 import type { SyncEngine } from './sync'
 import { refusalReason, tableLabel } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
@@ -101,6 +105,17 @@ interface BookingTarget {
   params: { tripId: string; bookingId: string }
 }
 
+/** Where focus goes when nothing of the panel is left: the page's content. */
+function focusPage() {
+  const page = document.querySelector<HTMLElement>('main') ?? document.querySelector<HTMLElement>('a[href], button:not(:disabled), input')
+  if (!page) return
+  if (page.tagName === 'MAIN') page.tabIndex = -1
+  page.focus()
+}
+
+/** Why a kept create was refused; "it no longer exists" would contradict "it is kept". */
+const keptReason = (code: string, t: T) => (code === 'not_found' ? t('keptRefusals.not_found') : refusalReason(code, t))
+
 /** Vertical margins of the panel (its box height excludes them). */
 const panelMargins = (el: HTMLElement) => {
   const style = getComputedStyle(el)
@@ -119,6 +134,36 @@ function formatValue(field: string, value: unknown, t: T, f: Formatters, kindLab
   }
   if (field === 'position' && typeof value === 'number') return String(value + 1)
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+/** Columns shown with a kept create besides the written ones, to tell which one it was. */
+const CONTEXT_COLUMNS: Partial<Record<OutboxEntry['table'], readonly string[]>> = {
+  expenses: ['spent_on'],
+  settlements: ['settled_on'],
+  checklist_items: ['quantity'],
+}
+
+/**
+ * What the user wrote in a refused create, in full: a note's text alone, else one labelled line per value.
+ */
+function writtenText(entry: OutboxEntry, t: T, f: Formatters, known: (key: string) => boolean): string {
+  const { data, table } = entry
+  if (table === 'journal_entries' || table === 'private_notes') return String(data.text ?? '')
+  const label = (field: string) => {
+    const key = [`keptFields.${field}`, `fields.${field}`].find(known)
+    return key ? t(key) : t('fieldOther')
+  }
+  const line = (field: string, value: string) => `${label(field)}: ${value}`
+  const context = (CONTEXT_COLUMNS[table] ?? []).map((column): [string, unknown] => [column, data[column]])
+  return [...writtenValues(entry), ...context]
+    .flatMap(([column, value]) => {
+      if (value == null || value === '') return []
+      if ((column === 'amount_minor' || column === 'price_minor') && typeof value === 'number' && typeof data.currency === 'string') {
+        return [line(column, f.formatCurrency(fromMinor(value, data.currency), data.currency))]
+      }
+      return [line(column, formatValue(column, value, t, f, () => null))]
+    })
+    .join('\n')
 }
 
 interface FieldChange {
@@ -229,6 +274,23 @@ export function SyncConflictWarning({
     }
   }, [confirming])
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
+  /** The last "Copy" of a kept text: which entry, and whether the clipboard took it. */
+  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null)
+  const copy = (id: string, text: string) => {
+    setCopied(null) // so that a second try is announced too
+    return Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => setCopied({ id, ok: true }),
+        () => setCopied({ id, ok: false }),
+      )
+  }
+  /** The row about to leave the list, and what takes the focus once it has (else the row then at its place). */
+  const leaving = useRef<{ row: string; index: number; to?: string } | null>(null)
+  const panelRows = () => [...(panelRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])]
+  const leave = (row: string, to?: string) => {
+    leaving.current = { row, index: panelRows().findIndex((r) => r.dataset.row === row), to }
+  }
   useEffect(() => {
     const subscription = liveQuery(() =>
       db.outbox.toArray().then((all) => all.filter((e) => e.conflict)),
@@ -296,13 +358,48 @@ export function SyncConflictWarning({
     }
   }, [views, engine])
 
+  if (confirming !== null && !held.some((e) => e.key === confirming)) setConfirming(null)
   const quarantined = held.filter((e) => !dismissed.has(episodeId(e)) && `held:${e.key}` in names)
+  // A kept text read in full, in a sheet outside the panel: the panel's height is what other sheets subtract from theirs.
+  const [reading, setReading] = useState<string | null>(null)
+  const readingEntry = reading === null ? undefined : held.find((e) => e.key === reading && e.refused)
+  /** True while the sheet's own history entry is there, so that "back" closes it. */
+  const readingPushed = useRef(false)
+  // The sheet opens on its title: focusing a button after a long text would open it scrolled to the end.
+  const readingTitle = useRef<HTMLHeadingElement>(null)
+  const openReading = (key: string) => {
+    window.history.pushState({ ...(window.history.state as object | null), rumboKeptText: true }, '')
+    readingPushed.current = true
+    setReading(key)
+  }
+  const closeReading = () => {
+    setReading(null)
+    if (!readingPushed.current) return
+    readingPushed.current = false
+    window.history.back()
+  }
+  useEffect(() => {
+    const onPop = () => {
+      readingPushed.current = false
+      setReading(null)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  // Its entry left (discarded elsewhere, signed out): the sheet and its history entry go too.
+  useEffect(() => {
+    if (reading !== null && !readingEntry) closeReading()
+  })
+  const keptText = (entry: OutboxEntry) => writtenText(entry, t, formatters, (k) => i18n.exists(`offline:${k}`))
+  // Kept texts the user has hidden: still counted on a button that opens them again.
+  const collapsed = held.filter((e) => e.refused && dismissed.has(episodeId(e)))
   // The changes of a refused undo are rejected together: one line says it, not one per row.
   const isRepeat = (e: SyncError, i: number) => UNDO_REFUSALS.includes(e.code) && errors.findIndex((o) => o.code === e.code) !== i
   const refused = errors.filter((e, i) => !isRepeat(e, i) && `error:${e.table}:${e.id}` in names)
   const dismiss = (error: SyncError) =>
     UNDO_REFUSALS.includes(error.code) ? errors.filter((e) => e.code === error.code).forEach(dismissSyncError) : dismissSyncError(error)
-  const visible = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
+  const open = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
+  const visible = open || collapsed.length > 0
   // Fixed layers of the trip screens start below the panel instead of under it. A layout effect (no dependency list: the
   // height can change with any render), so the property is set and removed in the commit that shows or hides the panel,
   // never a frame later with the fixed layers at the wrong height.
@@ -324,10 +421,29 @@ export function SyncConflictWarning({
     }
   })
 
+  // After a row left (discarded, hidden, dismissed) its buttons are gone: move the focus on, never to the body.
+  useLayoutEffect(() => {
+    const gone = leaving.current
+    if (!gone) return
+    const rows = panelRows()
+    if (rows.some((r) => r.dataset.row === gone.row)) return
+    leaving.current = null
+    const next = rows.find((r) => r.dataset.row === gone.to) ?? rows[Math.min(gone.index, rows.length - 1)]
+    const target = next?.querySelector<HTMLElement>('button') ?? panelRef.current
+    if (target) target.focus()
+    else focusPage()
+  })
+
   if (!visible) return null
 
   return (
-    <section ref={panelRef} className="sync-warning" role="region" aria-label={t('problems')}>
+    <section
+      ref={panelRef}
+      tabIndex={-1}
+      className={`sync-warning${open ? '' : ' sync-warning--collapsed'}`}
+      role="region"
+      aria-label={t('problems')}
+    >
       {conflicts.length > 0 && (
         <p className="sync-warning__title">
           {t('conflictTitle', { count: conflicts.length })}
@@ -374,13 +490,25 @@ export function SyncConflictWarning({
             </li>
           )
         })}
-        {quarantined.map((entry) => (
-          <li key={`quarantined:${entry.key}`} className="sync-warning__row">
+        {quarantined.map((entry) => {
+          const label = labelWithName(entry.table, names[`held:${entry.key}`], t)
+          const text = entry.refused ? keptText(entry) : null
+          const result = copied?.id === episodeId(entry) ? copied : null
+          return (
+          <li key={`quarantined:${entry.key}`} data-row={`quarantined:${entry.key}`} className="sync-warning__row">
             <p id={textId(`q:${entry.key}`)} role="alert" className="sync-warning__text">
               {confirming === entry.key
-                ? t('discardConfirm', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })
-                : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label: labelWithName(entry.table, names[`held:${entry.key}`], t) })}
+                ? t(entry.refused ? 'discardKeptConfirm' : 'discardConfirm', { label })
+                : entry.refused
+                  ? `${t('notSaved', { label, reason: keptReason(entry.refused.code, t) })} ${t('keptNotice')}`
+                  : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label })}
             </p>
+            {entry.refused && (
+              // Always there, so that a change of its text is announced.
+              <p role="status" className="sync-warning__text">
+                {result && t(result.ok ? 'copied' : 'copyFailed')}
+              </p>
+            )}
             <div className="sync-warning__actions">
               {confirming === entry.key ? (
                 <>
@@ -401,8 +529,9 @@ export function SyncConflictWarning({
                     aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button sync-warning__button--danger"
                     onClick={() => {
-                      setConfirming(null)
-                      void engine.discardChange(entry.key)
+                      // The confirmation stays (and keeps the focus) until the row is gone.
+                      leave(`quarantined:${entry.key}`)
+                      void Promise.resolve(engine.discardChange(entry.key)).catch(() => setConfirming(null))
                     }}
                   >
                     {t('discard')}
@@ -414,9 +543,12 @@ export function SyncConflictWarning({
                     type="button"
                     aria-describedby={textId(`q:${entry.key}`)}
                     className="sync-warning__button"
-                    onClick={() => setDismissed((d) => new Set(d).add(episodeId(entry)))}
+                    onClick={() => {
+                      leave(`quarantined:${entry.key}`)
+                      setDismissed((d) => new Set(d).add(episodeId(entry)))
+                    }}
                   >
-                    {t('dismiss')}
+                    {t(entry.refused ? 'collapse' : 'dismiss')}
                   </button>
                   <button
                     ref={(el) => void discardRefs.current.set(entry.key, el)}
@@ -425,15 +557,44 @@ export function SyncConflictWarning({
                     className="sync-warning__button"
                     onClick={() => setConfirming(entry.key)}
                   >
-                    {t('discardChange')}
+                    {t(entry.refused ? 'discard' : 'discardChange')}
                   </button>
+                  {text !== null && (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-describedby={textId(`q:${entry.key}`)}
+                      className="sync-warning__button"
+                      onClick={() => openReading(entry.key)}
+                    >
+                      {t('showAll')}
+                    </button>
+                  )}
+                  {text !== null && (
+                    <button
+                      type="button"
+                      aria-describedby={textId(`q:${entry.key}`)}
+                      className="sync-warning__button sync-warning__button--primary"
+                      onClick={() => void copy(episodeId(entry), text)}
+                    >
+                      {t('copy')}
+                    </button>
+                  )}
                 </>
               )}
             </div>
+            {/* Last, so that a long text does not push the row's buttons below the panel's fold. */}
+            {text !== null && (
+              // Focusable so a long text can be scrolled with the keyboard.
+              <div className="sync-warning__content" role="group" aria-label={t('keptContent')} tabIndex={0}>
+                {text}
+              </div>
+            )}
           </li>
-        ))}
+          )
+        })}
         {refused.map((error) => (
-          <li key={`${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
+          <li key={`${error.table}:${error.id}:${error.code}`} data-row={`error:${error.table}:${error.id}:${error.code}`} className="sync-warning__row">
             <p id={textId(`e:${error.table}:${error.id}:${error.code}`)} role="alert" className="sync-warning__text">
               {refusedText(error, t, names[`error:${error.table}:${error.id}`], bookingNameOf(error))}
             </p>
@@ -442,7 +603,10 @@ export function SyncConflictWarning({
                 type="button"
                 aria-describedby={textId(`e:${error.table}:${error.id}:${error.code}`)}
                 className="sync-warning__button"
-                onClick={() => dismiss(error)}
+                onClick={() => {
+                  leave(`error:${error.table}:${error.id}:${error.code}`)
+                  dismiss(error)
+                }}
               >
                 {t('dismiss')}
               </button>
@@ -464,7 +628,48 @@ export function SyncConflictWarning({
             </div>
           </li>
         ))}
+        {collapsed.length > 0 && (
+          <li data-row="unsaved" className="sync-warning__row">
+            <button
+              type="button"
+              aria-expanded={false}
+              className="sync-warning__button sync-warning__summary"
+              onClick={() => {
+                leave('unsaved', `quarantined:${collapsed[0].key}`)
+                setDismissed((d) => new Set([...d].filter((id) => !collapsed.some((e) => episodeId(e) === id))))
+              }}
+            >
+              {t('unsavedTexts', { count: collapsed.length })}
+            </button>
+          </li>
+        )}
       </ul>
+      {readingEntry && (
+        <Sheet label={t('keptContent')} onClose={closeReading} initialFocus={readingTitle}>
+          <h2 ref={readingTitle} tabIndex={-1} className="sheet__title">
+            {t('keptContent')}
+          </h2>
+          {/* Above the text: reachable without scrolling to its end. */}
+          <div className="sync-warning__actions">
+            <button type="button" className="sync-warning__button" onClick={closeReading}>
+              {t('close')}
+            </button>
+            <button
+              type="button"
+              className="sync-warning__button sync-warning__button--primary"
+              onClick={() => void copy(episodeId(readingEntry), keptText(readingEntry))}
+            >
+              {t('copy')}
+            </button>
+          </div>
+          <p role="status" className="sync-warning__text">
+            {copied?.id === episodeId(readingEntry) && t(copied.ok ? 'copied' : 'copyFailed')}
+          </p>
+          <div className="sync-warning__full" data-testid="kept-full-text">
+            {keptText(readingEntry)}
+          </div>
+        </Sheet>
+      )}
     </section>
   )
 }

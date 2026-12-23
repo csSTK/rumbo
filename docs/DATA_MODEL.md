@@ -778,6 +778,8 @@ State machine: a new event is `synced`. When its subject disappears from the des
 - Pull: `GET /sync?since=<cursor>` returns all rows changed since the cursor, deleted ones included.
 - Push: the client sends its changed rows with the `version` it last saw. The server rejects stale versions (409) and the client re-pulls. Conflicts are resolved per row, last writer wins after the user is warned.
 - ExpenseShare and Settlement sync like Expense.
+- Dead optional links: a pushed `expenses.day_id`/`booking_id`, `bookings.stop_id` or `lodgings.booking_id` that points at a deleted row of the same trip is stored as null (as `days.lodging_id` is); unknown ids and rows of other trips are rejected, and the REST API still rejects deleted ones.
+- A rejected create that holds something the user wrote stays in the client outbox (marked `refused`, never retried, local row removed) until the user discards it; signing out wipes it with everything else.
 - Not synced: InboundEmail, Poll, PollOption, PollVote, PlannerRun, UserAiSettings, UserAiProviderConfig, AiUsage, ChatSession, ChatMessage (online-only or secret).
 - TransportStatus syncs read-only (last known status stays visible offline); the sync registry entry is not added yet.
 - ChecklistItem syncs like Expense (synced row, editors write, viewers read). A client only says checked or not through `checked_at` (null = unchecked, any value = checked): the server stamps the time and records the caller as `checked_by_user_id` (also ignored when sent). Removing a member clears their `assignee_user_id` on all the trip's items, soft-deleted ones included, and bumps `version`.

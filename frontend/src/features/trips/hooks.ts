@@ -56,9 +56,9 @@ export function useOriginLegs(tripId: string): OriginLeg[] | undefined {
   return useLive(() => readOriginLegs(db, tripId), [tripId]);
 }
 
-/** Number of local changes not yet confirmed by the server. */
+/** Number of local changes not yet confirmed by the server. Kept refused creates never will be and do not count. */
 export function usePendingChanges(): number | undefined {
-  return useLive(() => db.outbox.count(), []);
+  return useLive(() => db.outbox.toArray().then((all) => all.filter((e) => !e.refused).length), []);
 }
 
 /** Local changes the sync engine will push now: not quarantined, not a conflict, not held behind a quarantined create. */

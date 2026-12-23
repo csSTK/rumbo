@@ -21,12 +21,26 @@ export function project(velocity: number, decelerationRate = 0.998): number {
 }
 
 /**
+ * Snap points with different heights, smallest first. Where there is no room for two of them they are one detent,
+ * named after the larger (so a sheet is never stuck in 'peek', which does not scroll).
+ */
+export function detents(heights: Record<Snap, number>): Snap[] {
+  return SNAPS.filter((s, i) => SNAPS.slice(i + 1).every((t) => heights[t] - heights[s] > 1))
+}
+
+/** The next detent above (1) or below (-1) `from`, if there is one. */
+export function stepSnap(heights: Record<Snap, number>, from: Snap, direction: 1 | -1): Snap | undefined {
+  const ordered = direction > 0 ? detents(heights) : detents(heights).reverse()
+  return ordered.find((s) => (heights[s] - heights[from]) * direction > 1)
+}
+
+/**
  * Snap point nearest to where the flick is heading.
  * `velocity` is the rate of change of the sheet height (positive = growing).
  */
 export function snapTarget(heights: Record<Snap, number>, height: number, velocity: number): Snap {
   const projected = height + project(velocity)
-  return SNAPS.reduce((best, s) =>
+  return detents(heights).reduce((best, s) =>
     Math.abs(heights[s] - projected) < Math.abs(heights[best] - projected) ? s : best,
   )
 }

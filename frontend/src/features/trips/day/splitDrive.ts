@@ -268,7 +268,8 @@ export async function readSplitHold(db: RumboDb, dayId: string): Promise<SplitHo
   if (!hold) return null;
   const dayIds = hold.dayIds ?? null;
   if (hold.syncedAt !== null) return { drained: true, syncedAt: hold.syncedAt, dayIds };
-  for (const key of hold.keys) if (await db.outbox.get(key)) return { drained: false, syncedAt: null, dayIds };
+  // A refused create that is only kept for its text will never sync: it does not hold the offer back.
+  for (const e of await db.outbox.bulkGet(hold.keys)) if (e && !e.refused) return { drained: false, syncedAt: null, dayIds };
   return { drained: true, syncedAt: null, dayIds };
 }
 

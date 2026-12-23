@@ -18,7 +18,7 @@ import {
   writeSetStayNights,
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
-import { readSplitUndoState, writeSplitDrive, writeUndoSplitDrive } from '../../features/trips/day/splitDrive'
+import { readSplitHold, readSplitUndoState, splitHoldKey, writeSplitDrive, writeUndoSplitDrive } from '../../features/trips/day/splitDrive'
 import { onUnauthorized } from '../api/unauthorized'
 import { addSyncErrors, clearSyncErrors, getSyncErrors, getSyncBlocked, setSyncBlocked } from './syncState'
 
@@ -3011,6 +3011,179 @@ describe('the entries of one undo', () => {
     const posts = await refusedThenAccepted()
     expect(posts).toHaveLength(1)
     expect((await db.days.get(D1))?.overnight_stop_id).toBeNull()
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('a refused create keeps what the user wrote', () => {
+  const J1 = '00000000-0000-4000-8000-0000000000e1'
+  const text = 'Long walk along the cliffs.\nDinner by the harbour.'
+  const refuse =
+    (code = 'not_found') =>
+    (body: { changes: Record<string, unknown>[] }) =>
+      Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code })) })
+
+  async function writeNote() {
+    await enqueueChange(db, 'journal_entries', J1, { day_id: D1, text })
+  }
+
+  it('keeps a refused journal note text across reload and pull, without retrying it', async () => {
+    const post = vi.fn(refuse())
+    route({ post, get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await writeNote()
+
+    await engine.syncNow()
+
+    expect(await db.outbox.get(`journal_entries:${J1}`)).toMatchObject({
+      data: { day_id: D1, text },
+      quarantined: true,
+      refused: { code: 'not_found' },
+    })
+    // The unsaved row does not pose as saved, and the warning shows the entry instead of a one-off error.
+    expect(await db.journal_entries.get(J1)).toBeUndefined()
+    expect(getSyncErrors()).toEqual([])
+
+    const reloaded = new RumboDb(db.name)
+    const next = createSyncEngine(reloaded)
+    await next.syncNow()
+    expect((await reloaded.outbox.get(`journal_entries:${J1}`))?.data.text).toBe(text)
+    expect(post).toHaveBeenCalledTimes(1)
+    await next.stop()
+    reloaded.close()
+  })
+
+  it('does not block other changes and is wiped with the rest of the database', async () => {
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) =>
+            c.id === J1
+              ? { table: c.table, id: c.id, status: 'rejected', code: 'not_found' }
+              : { table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null } },
+          ),
+        }),
+    })
+    await writeNote()
+    await engine.syncNow()
+
+    await enqueueChange(db, 'trips', T1, { title: 'Later' })
+    await engine.syncNow()
+
+    expect(await db.outbox.get(`trips:${T1}`)).toBeUndefined()
+    expect(await db.outbox.count()).toBe(1)
+    await db.clearAll()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps the text when the trip is gone for me, but not the trip', async () => {
+    route({ post: refuse('forbidden'), get: () => Response.json(pullBody({ memberships: [] })) })
+    await db.trips.put(tripRow())
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    await enqueueChange(db, 'expenses', 'e1', { trip_id: T1, day_id: D1, amount_minor: 500, note: 'Ferry snacks' })
+
+    await engine.syncNow()
+
+    expect(await db.trips.get(T1)).toBeUndefined()
+    expect((await db.outbox.get('expenses:e1'))?.data.note).toBe('Ferry snacks')
+  })
+
+  it.each([
+    ['private_notes', { trip_id: T1, day_id: D1, text: 'secret' }],
+    ['bookings', { trip_id: T1, type: 'activity', provider: 'Tours' }],
+    ['checklist_items', { trip_id: T1, title: 'Sunscreen' }],
+    ['stops', { day_id: D1, place_id: 'p1', notes: 'Ask for Ana' }],
+  ] as const)('keeps a refused %s create', async (table, data) => {
+    route({ post: refuse() })
+    await enqueueChange(db, table, 'x1', data)
+
+    await engine.syncNow()
+
+    expect((await db.outbox.get(`${table}:x1`))?.data).toEqual(data)
+    expect(await db.table(table).get('x1')).toBeUndefined()
+  })
+
+  it('drops a refused booking that only has a type or empty details', async () => {
+    route({ post: refuse() })
+    await enqueueChange(db, 'bookings', 'b1', { trip_id: T1, type: 'activity', details: {}, provider: '  ' })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors()).toHaveLength(1)
+  })
+
+  it('does not let a kept refused create hold up the split-drive offer', async () => {
+    await db.setMeta(splitHoldKey(D1), { appliedAt: 1, syncedAt: null, keys: ['stops:s1'] })
+    route({ post: refuse() })
+    await enqueueChange(db, 'stops', 's1', { day_id: D1, place_id: 'p1', notes: 'late check-in' })
+
+    await engine.syncNow()
+
+    expect((await readSplitHold(db, D1))?.drained).toBe(true)
+  })
+
+  it('still drops a refused create with nothing written in it', async () => {
+    route({ post: refuse() })
+    await enqueueChange(db, 'stops', 's1', { day_id: D1, place_id: 'p1', kind: 'sight' })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors()).toHaveLength(1)
+  })
+
+  it('pushes a kept entry again only after a new edit', async () => {
+    const post = vi.fn(refuse())
+    route({ post })
+    await writeNote()
+    await engine.syncNow()
+
+    await enqueueChange(db, 'journal_entries', J1, { text: 'Shorter' })
+
+    expect(await db.journal_entries.get(J1)).toMatchObject({ day_id: D1, text: 'Shorter' })
+    expect((await db.outbox.get(`journal_entries:${J1}`))?.refused).toBeUndefined()
+  })
+
+  it('discarding removes the kept text and nothing else', async () => {
+    route({ post: refuse() })
+    await writeNote()
+    await enqueueChange(db, 'private_notes', 'n1', { trip_id: T1, text: 'keep me' })
+    await engine.syncNow()
+
+    await engine.discardChange(`journal_entries:${J1}`)
+
+    expect((await db.outbox.toArray()).map((e) => e.key)).toEqual(['private_notes:n1'])
+  })
+
+  it('does not send a day update pointing at a refused stop forever', async () => {
+    const post = vi.fn(refuse('invalid'))
+    route({ post })
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    await enqueueChange(db, 'stops', 's1', { day_id: D1, place_id: 'p1', notes: 'late check-in' })
+    await enqueueChange(db, 'days', D1, { overnight_stop_id: 's1' })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.get(`days:${D1}`)).toBeUndefined()
+  })
+
+  it('takes the server row without the dropped link over the local one', async () => {
+    route({
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: { id: c.id, version: 1, deleted_at: null, trip_id: T1, day_id: null, booking_id: null, note: 'Dinner' },
+          })),
+        }),
+    })
+    await enqueueChange(db, 'expenses', 'e1', { trip_id: T1, day_id: D1, booking_id: 'b1', note: 'Dinner' })
+
+    await engine.syncNow()
+
+    expect(await db.expenses.get('e1')).toMatchObject({ day_id: null, booking_id: null })
     expect(await db.outbox.count()).toBe(0)
   })
 })

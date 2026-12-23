@@ -67,8 +67,36 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
+/** Per table the columns with something the user typed. A refused create with any of them is kept on the device. */
+export const WRITTEN_COLUMNS: Partial<Record<SyncTableName, readonly string[]>> = {
+  trips: ['title'],
+  days: ['title', 'notes'],
+  stays: ['notes'],
+  lodgings: ['notes'],
+  stops: ['notes'],
+  bookings: ['provider', 'confirmation_code', 'price_minor', 'starts_at', 'ends_at', 'details'],
+  expenses: ['note', 'amount_minor'],
+  settlements: ['amount_minor'],
+  checklist_items: ['title'],
+  wishlist_items: ['note'],
+  journal_entries: ['text'],
+  private_notes: ['text'],
+}
+
+const filled = ([, value]: [string, unknown]) => value != null && String(value).trim() !== ''
+
+/** The values the user wrote, as `[column or details key, value]`: what is kept, and what the warning shows. */
+export const writtenValues = (entry: OutboxEntry): [string, unknown][] =>
+  (WRITTEN_COLUMNS[entry.table] ?? []).flatMap((column): [string, unknown][] => {
+    const value = entry.data[column]
+    if (column === 'details') return Object.entries((value ?? {}) as Record<string, unknown>).filter(filled)
+    return filled([column, value]) ? [[column, value]] : []
+  })
+
+export const hasWritten = (entry: OutboxEntry) => writtenValues(entry).length > 0
+
 function withoutFailures(entry: OutboxEntry): OutboxEntry {
-  const { failures: _failures, quarantined: _quarantined, heldByRefusal: _held, ...rest } = entry
+  const { failures: _failures, quarantined: _quarantined, heldByRefusal: _held, refused: _refused, ...rest } = entry
   return rest
 }
 
@@ -142,7 +170,8 @@ export async function enqueueChange(
     if (deleted) {
       if (local) await rows.put({ ...local, deleted_at: local.deleted_at ?? new Date().toISOString() })
     } else {
-      await rows.put({ version: 0, ...local, ...data, id } as SyncedRow)
+      // A refused create has no local row any more: rebuild it from what the entry kept.
+      await rows.put({ version: 0, ...(existing?.refused ? existing.data : {}), ...local, ...data, id } as SyncedRow)
     }
   })
   // A listener starts async work (the sync engine's push). Inside a caller's transaction that work would

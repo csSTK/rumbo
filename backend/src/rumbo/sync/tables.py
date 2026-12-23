@@ -78,6 +78,7 @@ from rumbo.trips.itinerary_schemas import (
     StopUpdate,
 )
 from rumbo.trips.legs import live_leg_clause
+from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import (
     Day,
     DayAbsence,
@@ -156,6 +157,8 @@ class SyncTable:
     # their retry checks all see what the server would store (wishlist: cleaned text). Values of
     # the wrong type pass through untouched, the schema still rejects them.
     normalize: Callable[[Data], Data] | None = None
+    # Optional links to rows of the trip that are stored as null once their target is deleted.
+    links: tuple[str, ...] = ()
 
 
 # A pull reads rows changed since `cursor - PULL_OVERLAP` (jitter margin).
@@ -191,6 +194,60 @@ def _days_of(trips: Select[Any] | set[uuid.UUID]) -> Select[Any]:
 
 def _fresh(model: Any, lo: datetime | None, extra: ColumnElement[bool]) -> ColumnElement[bool]:
     return true() if lo is None else or_(model.updated_at > lo, extra)
+
+
+# --- optional links that may point at a row someone else deleted meanwhile ---
+
+
+def _deleted_in_trip(key: str, id: uuid.UUID, trip_id: uuid.UUID) -> Select[Any]:
+    """Selects the row behind the link `key` only if it belongs to the trip and is deleted."""
+    if key == "day_id":
+        return select(Day.id).where(
+            Day.id == id, Day.trip_id == trip_id, Day.deleted_at.is_not(None)
+        )
+    if key == "booking_id":
+        return select(Booking.id).where(
+            Booking.id == id, Booking.trip_id == trip_id, Booking.deleted_at.is_not(None)
+        )
+    return (
+        select(Stop.id)
+        .join(Day, Day.id == Stop.day_id)
+        .where(
+            Stop.id == id,
+            Day.trip_id == trip_id,
+            or_(Stop.deleted_at.is_not(None), Day.deleted_at.is_not(None)),
+        )
+    )
+
+
+async def _drop_deleted_links(ctx: Ctx, trip_id: uuid.UUID, data: Data, *keys: str) -> None:
+    """A client that was offline may still link to a row of this trip that is deleted by now: the
+    link is stored as null, like a day's `lodging_id`, so the rest of the row is not lost. Every
+    other value (unknown, of another trip, malformed) is left for the service to refuse. Only
+    sync does this; REST callers are online and get the error. Call after the role check."""
+    for key in keys:
+        if data.get(key) is None:
+            continue
+        try:
+            id = _UUID.validate_python(data[key])
+        except ValidationError:
+            continue
+        # The deletes take the trip lock too: none can slip in between this check and the write.
+        await lock_trip(ctx.db, trip_id)
+        if await ctx.db.scalar(_deleted_in_trip(key, id, trip_id)) is not None:
+            data[key] = None
+
+
+async def without_dead_links(ctx: Ctx, table: SyncTable, row: Any, data: Data) -> Data:
+    """For a retried create: a sent link the row does not carry counts as matching only if it
+    points at a deleted row of the trip (the first try stored null for it). A live, unknown or
+    foreign one stays in `data`, so the retry is not taken for the same create."""
+    missing = [k for k in table.links if getattr(row, k) is None and data.get(k) is not None]
+    if not missing:
+        return data
+    out = dict(data)
+    await _drop_deleted_links(ctx, await table.trip_id_of(ctx, row), out, *missing)  # type: ignore[misc]
+    return out
 
 
 # --- trips ---
@@ -337,6 +394,7 @@ async def _trip_id_of_lodging(ctx: Ctx, row: Lodging) -> uuid.UUID:
 async def _create_lodging(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     access = await _access(ctx, trip_id, "editor")
+    await _drop_deleted_links(ctx, trip_id, data, "booking_id")
     body = LodgingWrite(**data)
     await lodgings.create_lodging_row(
         ctx.db, access, id=id, place_id=body.place_id, notes=body.notes, booking_id=body.booking_id
@@ -346,6 +404,7 @@ async def _create_lodging(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
 async def _update_lodging(ctx: Ctx, row: Lodging, access: TripAccess, data: Data) -> None:
     if "trip_id" in data:
         raise SyncRejected(422, "invalid", "A lodging cannot move to another trip")
+    await _drop_deleted_links(ctx, row.trip_id, data, "booking_id")
     LodgingWrite.model_validate({"place_id": row.place_id, **data})  # rejects unknown keys
     await lodgings.update_lodging(ctx.db, access, row.id, LodgingUpdate(**data))
 
@@ -565,12 +624,14 @@ async def _trip_id_of_booking(ctx: Ctx, row: Booking) -> uuid.UUID:
 async def _create_booking(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     access = await _access(ctx, trip_id, "editor")
+    await _drop_deleted_links(ctx, trip_id, data, "stop_id")
     await booking_service.create_booking(ctx.db, access, BookingCreate(id=id, **data))
 
 
 async def _update_booking(ctx: Ctx, row: Booking, access: TripAccess, data: Data) -> None:
     if "trip_id" in data and _uuid(data, "trip_id") != row.trip_id:
         raise SyncRejected(422, "invalid", "A booking cannot move to another trip")
+    await _drop_deleted_links(ctx, row.trip_id, data, "stop_id")
     await booking_service.update_booking(ctx.db, access, row.id, BookingUpdate(**data))
 
 
@@ -608,6 +669,7 @@ async def _trip_id_of_expense(ctx: Ctx, row: Expense) -> uuid.UUID:
 async def _create_expense(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
     trip_id = _uuid(data, "trip_id")
     access = await _access(ctx, trip_id, "editor")
+    await _drop_deleted_links(ctx, trip_id, data, "day_id", "booking_id")
     await budget.create_expense(ctx.db, access, ExpenseCreate(id=id, **data), get_rate_source())
 
 
@@ -680,6 +742,7 @@ async def _update_expense(ctx: Ctx, row: Expense, access: TripAccess, data: Data
         del data["shares"]
         if not data:
             return
+    await _drop_deleted_links(ctx, row.trip_id, data, "day_id", "booking_id")
     await budget.update_expense(ctx.db, access, row.id, ExpenseUpdate(**data), get_rate_source())
 
 
@@ -1035,6 +1098,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_lodging,
             update=_update_lodging,
             delete=_delete_lodging,
+            links=("booking_id",),
         ),
         SyncTable(
             "days",
@@ -1070,6 +1134,7 @@ TABLES: dict[str, SyncTable] = {
             # Server-owned: the attachment is only ever set through the upload endpoint.
             ignored=frozenset({"attachment_key", "has_attachment", "attachment_version", "source"}),
             same=_booking_same,
+            links=("stop_id",),
             trip_id_of=_trip_id_of_booking,
             create=_create_booking,
             update=_update_booking,
@@ -1083,6 +1148,7 @@ TABLES: dict[str, SyncTable] = {
             _expense_changed,
             ignored=frozenset({"amount_trip_minor", "fx_rate"}),
             same=_expense_same,
+            links=("day_id", "booking_id"),
             trip_id_of=_trip_id_of_expense,
             create=_create_expense,
             update=_update_expense,

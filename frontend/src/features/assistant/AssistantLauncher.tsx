@@ -73,6 +73,8 @@ export function AssistantLauncher({
         }
         return
       }
+      // Landing on the chat's own entry means something above it (a sheet's entry) was popped, not the chat.
+      if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat) return
       if (entry.current) dropEntryRef.current()
     }
     window.addEventListener('popstate', onPop)

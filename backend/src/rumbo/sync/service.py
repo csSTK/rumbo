@@ -60,7 +60,14 @@ from rumbo.sync.schemas import (
     SyncPushResponse,
     UndoDelete,
 )
-from rumbo.sync.tables import PULL_OVERLAP, TABLES, Ctx, SyncRejected, SyncTable
+from rumbo.sync.tables import (
+    PULL_OVERLAP,
+    TABLES,
+    Ctx,
+    SyncRejected,
+    SyncTable,
+    without_dead_links,
+)
 from rumbo.trips import itinerary_service as itinerary
 from rumbo.trips import legs
 from rumbo.trips.access import ROLE_RANK, TripAccess, get_trip_access
@@ -505,6 +512,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     current = _json(table, row)
     if not updating:
         # Create of an id that exists: a retry of the same create is a no-op, else a conflict.
+        data = await without_dead_links(ctx, table, row, data)
         if table.same is not None:
             same = table.same(row, current, data)
         else:

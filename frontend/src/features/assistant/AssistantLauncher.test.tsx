@@ -128,6 +128,24 @@ describe('AssistantLauncher', () => {
       expect(window.location.href).toBe(here)
     })
 
+    it('stays open when something above it pops its own history entry', async () => {
+      setup(settings('anthropic', 'valid'))
+      await open()
+      await screen.findByRole('region', { name: 'Assistant' })
+      // Like a sheet opened over the chat: it pushes on top of the chat's entry and takes that back on close.
+      window.history.pushState({ ...(window.history.state as object), other: true }, '')
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument()
+      await act(async () => {
+        window.history.back()
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    })
+
     it('names the tab it goes back to with a visible label and returns focus to the sparkle button', async () => {
       setup(settings('anthropic', 'valid'))
       await open()

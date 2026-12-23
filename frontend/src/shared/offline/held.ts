@@ -15,7 +15,8 @@ export function dependsOnHeld(entry: OutboxEntry, held: ReadonlySet<string>): bo
  * their own, so releasing the parent releases them.
  */
 export function heldIds(entries: readonly OutboxEntry[]): Set<string> {
-  const held = new Set(entries.filter((e) => e.quarantined && isCreate(e)).map((e) => e.id))
+  // A refused create holds nothing: what points at it gets its own answer, and its own text is kept if it has any.
+  const held = new Set(entries.filter((e) => e.quarantined && !e.refused && isCreate(e)).map((e) => e.id))
   for (let grew = true; grew; ) {
     grew = false
     for (const e of entries) if (!held.has(e.id) && dependsOnHeld(e, held)) grew = !!held.add(e.id)

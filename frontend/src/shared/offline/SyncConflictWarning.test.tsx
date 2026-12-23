@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
@@ -938,6 +938,272 @@ describe('SyncConflictWarning screen reader behaviour', () => {
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
     const keepMine = await screen.findByRole('button', { name: 'Keep mine' })
     expect(keepMine).toHaveAccessibleDescription(/Title: yours “Mine”, newer “Theirs”/)
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning kept (refused) creates', () => {
+  const text = 'Long walk along the cliffs.\nDinner by the harbour.'
+  const kept = {
+    key: 'journal_entries:j1',
+    table: 'journal_entries' as const,
+    id: 'j1',
+    base_version: null,
+    deleted: false,
+    data: { day_id: 'd1', text },
+    rev: 1,
+    before: null,
+    quarantined: true,
+    refused: { code: 'not_found' },
+  }
+
+  it('shows a refused journal note as not saved with its whole text, and copies it', async () => {
+    const user = userEvent.setup()
+    const db = new RumboDb('warn-kept-copy')
+    await db.outbox.put(kept)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+
+    const content = await screen.findByRole('group', { name: 'Unsaved text' })
+    expect(content.textContent).toBe(text)
+    expect(screen.getByRole('alert')).toHaveTextContent('A change (journal entry) was not saved: the day or item it belongs to was deleted.')
+    expect(screen.getByRole('alert')).toHaveTextContent('kept on this device until you discard it')
+    expect(screen.queryByText(/on hold/i)).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /^copy$/i }))
+    expect(await navigator.clipboard.readText()).toBe(text)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied'))
+    await db.delete()
+  })
+
+  it('says so when copying fails', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    const db = new RumboDb('warn-kept-copy-fail')
+    await db.outbox.put(kept)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+
+    const button = await screen.findByRole('button', { name: /^copy$/i })
+    // The region exists before there is anything to say, so the change of its text is announced.
+    const status = screen.getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+    await user.click(button)
+
+    await waitFor(() => expect(status).toHaveTextContent('Couldn’t copy. Select the text and copy it yourself.'))
+    expect(screen.getByRole('status')).toBe(status)
+    await db.delete()
+  })
+
+  it('asks before discarding the kept text', async () => {
+    const db = new RumboDb('warn-kept-discard')
+    await db.outbox.put(kept)
+    const engine = { discardChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /^discard$/i }))
+    expect(engine.discardChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Discard this journal entry?')
+    expect(screen.getByRole('group', { name: 'Unsaved text' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^discard$/i }))
+
+    expect(engine.discardChange).toHaveBeenCalledWith('journal_entries:j1')
+    await db.delete()
+  })
+
+  it('lists what was typed into a refused expense with labels', async () => {
+    const db = new RumboDb('warn-kept-expense')
+    await db.outbox.put({
+      ...kept,
+      key: 'expenses:e1',
+      table: 'expenses',
+      id: 'e1',
+      data: { trip_id: 't1', note: 'Ferry snacks', amount_minor: 1250, currency: 'EUR', spent_on: '2027-05-01' },
+    })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+
+    const content = await screen.findByRole('group', { name: 'Unsaved text' })
+    expect(content).toHaveTextContent('Note: Ferry snacks')
+    expect(content).toHaveTextContent('Amount: €12.50')
+    expect(content).toHaveTextContent('Date: 05/01/2027')
+    expect(content).not.toHaveTextContent('t1')
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning kept creates: reasons, collapsing and focus', () => {
+  const note = (id: string, over: Record<string, unknown> = {}) => ({
+    key: `journal_entries:${id}`,
+    table: 'journal_entries' as const,
+    id,
+    base_version: null,
+    deleted: false,
+    data: { day_id: 'd1', text: `Note ${id}` },
+    rev: 1,
+    before: null,
+    quarantined: true,
+    refused: { code: 'not_found' },
+    ...over,
+  })
+  const removing = (db: RumboDb) =>
+    ({ discardChange: vi.fn((key: string) => db.outbox.delete(key)) }) as unknown as SyncEngine
+
+  it.each([
+    ['en', 'the day or item it belongs to was deleted'],
+    ['de', 'Der zugehörige Tag oder das zugehörige Element wurde gelöscht'],
+    ['es', 'se ha eliminado el día o el elemento al que pertenece'],
+    ['fr', 'le jour ou l’élément auquel elle appartient a été supprimé'],
+  ])('gives a kept entry its own not-found reason in %s', (locale, reason) => {
+    const catalog = JSON.parse(readFileSync(`src/locales/${locale}/offline.json`, 'utf8')) as {
+      keptRefusals: { not_found: string }
+    }
+    expect(catalog.keptRefusals.not_found).toBe(reason)
+  })
+
+  it('collapses a kept text into a labelled button that opens it again', async () => {
+    const db = new RumboDb('warn-kept-collapse')
+    await db.outbox.put(note('j1'))
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /^hide$/i }))
+
+    expect(screen.queryByRole('group', { name: 'Unsaved text' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^dismiss$/i })).toBeNull()
+    const summary = screen.getByRole('button', { name: '1 unsaved text' })
+    expect(summary).toHaveFocus()
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(summary)
+    expect(screen.getByRole('group', { name: 'Unsaved text' })).toHaveTextContent('Note j1')
+    expect(document.activeElement).not.toBe(document.body)
+    await db.delete()
+  })
+
+  it('counts every collapsed text', async () => {
+    const db = new RumboDb('warn-kept-collapse-two')
+    await db.outbox.bulkPut([note('j1'), note('j2')])
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^hide$/i })).toHaveLength(2))
+
+    await userEvent.click(screen.getAllByRole('button', { name: /^hide$/i })[0])
+    // the next row takes the focus
+    expect(screen.getByRole('button', { name: /^hide$/i })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: /^hide$/i }))
+
+    expect(screen.getByRole('button', { name: '2 unsaved texts' })).toHaveFocus()
+    await db.delete()
+  })
+
+  it('moves focus to the next row after Discard, and out of the panel after the last one', async () => {
+    const db = new RumboDb('warn-kept-discard-focus')
+    await db.outbox.bulkPut([note('j1'), note('j2')])
+    render(
+      <>
+        <SyncConflictWarning db={db} engine={removing(db)} />
+        <main />
+      </>,
+    )
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^discard$/i })).toHaveLength(2))
+    const discardFirst = async () => {
+      await userEvent.click(screen.getAllByRole('button', { name: /^discard$/i })[0])
+      await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+      await userEvent.click(screen.getAllByRole('button', { name: /^discard$/i })[0])
+      await userEvent.click(screen.getAllByRole('button', { name: /^discard$/i })[0])
+    }
+
+    await discardFirst()
+    await waitFor(() => expect(screen.getAllByRole('group', { name: 'Unsaved text' })).toHaveLength(1))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('region', { name: 'Sync problems' })).toContainElement(document.activeElement as HTMLElement)
+
+    await discardFirst()
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Sync problems' })).toBeNull())
+    expect(screen.getByRole('main')).toHaveFocus()
+    await db.delete()
+  })
+
+  it('moves focus on after a held row is dismissed', async () => {
+    const db = new RumboDb('warn-held-dismiss-focus')
+    const held = { key: 'stops:s1', table: 'stops' as const, id: 's1', base_version: 1, deleted: false, data: {}, rev: 1, failures: 3, quarantined: true }
+    await db.outbox.bulkPut([held, { ...held, key: 'stops:s2', id: 's2' }])
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^dismiss$/i })).toHaveLength(2))
+
+    await userEvent.click(screen.getAllByRole('button', { name: /^dismiss$/i })[0])
+
+    expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('region', { name: 'Sync problems' })).toContainElement(document.activeElement as HTMLElement)
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning kept text in full', () => {
+  const text = `First line.\n${'More.\n'.repeat(40)}The end.`
+  const kept = {
+    key: 'journal_entries:j1',
+    table: 'journal_entries' as const,
+    id: 'j1',
+    base_version: null,
+    deleted: false,
+    data: { day_id: 'd1', text },
+    rev: 1,
+    before: null,
+    quarantined: true,
+    refused: { code: 'not_found' },
+  }
+  const open = async (name: string) => {
+    const user = userEvent.setup()
+    const db = new RumboDb(name)
+    await db.outbox.put(kept)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const trigger = await screen.findByRole('button', { name: /^show all$/i })
+    await user.click(trigger)
+    return { user, db, trigger, dialog: screen.getByRole('dialog', { name: 'Unsaved text' }) }
+  }
+
+  it('shows the whole text with Copy in a dialog; Escape closes it and focus returns', async () => {
+    const { user, db, trigger, dialog } = await open('warn-full-escape')
+    expect(screen.getByRole('region', { name: 'Sync problems' })).not.toContainElement(dialog)
+    expect(dialog).toHaveTextContent('The end.')
+    await user.click(within(dialog).getByRole('button', { name: /^copy$/i }))
+    expect(await navigator.clipboard.readText()).toBe(text)
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Copied'))
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+    await db.delete()
+  })
+
+  it('focuses the title and puts Close and Copy before the text, so a long text opens at its top', async () => {
+    const { db, dialog } = await open('warn-full-focus')
+    expect(within(dialog).getByRole('heading', { name: 'Unsaved text' })).toHaveFocus()
+    const body = within(dialog).getByTestId('kept-full-text')
+    for (const name of [/^close$/i, /^copy$/i]) {
+      const button = within(dialog).getByRole('button', { name })
+      expect(button.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    await db.delete()
+  })
+
+  it('closes on the browser back button', async () => {
+    const { db, trigger } = await open('warn-full-back')
+
+    act(() => window.history.back())
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(trigger).toHaveFocus()
+    await db.delete()
+  })
+
+  it('leaves no history entry behind when closed with its button', async () => {
+    const back = vi.spyOn(window.history, 'back')
+    const { user, db, dialog } = await open('warn-full-close')
+    expect((window.history.state as { rumboKeptText?: boolean }).rumboKeptText).toBe(true)
+
+    await user.click(within(dialog).getByRole('button', { name: /^close$/i }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(back).toHaveBeenCalledTimes(1)
+    back.mockRestore()
     await db.delete()
   })
 })

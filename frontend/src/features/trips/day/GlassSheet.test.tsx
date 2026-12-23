@@ -335,3 +335,98 @@ describe('GlassSheet width changes on desktop', () => {
     expect(onInset).toHaveBeenCalledTimes(calls)
   })
 })
+
+describe('GlassSheet in a page made shorter by the sync panel', () => {
+  // A 667 px phone: tab bar clearance 88, a header 74 px below the top of its page. `top` is the panel above the page.
+  const VIEWPORT = 667
+  const CLEARANCE = 88
+  const HEADER = 74
+
+  function renderInPage(top: number, onInset?: (i: { bottom: number; left: number }) => void) {
+    vi.stubGlobal('innerHeight', VIEWPORT)
+    const state = { top, fire: () => {}, observed: [] as Element[] }
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { state.fire = cb }
+      observe(el: Element) { state.observed.push(el) }
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('trip-page')) return { top: state.top } as DOMRect
+      if (this.classList.contains('trip-page__header')) return { bottom: state.top + HEADER } as DOMRect
+      return { bottom: VIEWPORT - CLEARANCE, height: 200 } as DOMRect
+    })
+    render(
+      <div className="trip-page">
+        <div className="trip-page__header" />
+        <GlassSheet label="Test" aboveBar onInsetChange={onInset}>
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    const handle = screen.getByRole('button', { name: 'Resize sheet' })
+    const sheet = screen.getByRole('region', { name: 'Test' })
+    const tap = () => {
+      fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300 })
+      fireEvent.pointerUp(handle, { pointerId: 1, clientY: 300 })
+    }
+    const key = (k: string) => fireEvent.keyDown(handle, { key: k })
+    return { state, handle, sheet, tap, key }
+  }
+  const roomBelow = (top: number) => VIEWPORT - top - HEADER - CLEARANCE
+
+  it('keeps every detent as before without a panel', () => {
+    stubReducedMotion(true)
+    const { key } = renderInPage(0)
+    expect(sheetHeight()).toBe(VIEWPORT * 0.5)
+    key('ArrowUp')
+    expect(sheetHeight()).toBe(roomBelow(0))
+  })
+
+  it('limits half and full to the room below the header, and the map inset with them', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    const { key } = renderInPage(206, onInset)
+    expect(sheetHeight()).toBe(roomBelow(206))
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: roomBelow(206) + CLEARANCE, left: 0 })
+    key('ArrowDown')
+    expect(sheetHeight()).toBe(176)
+  })
+
+  it('follows the page when the panel opens and goes away, without a window resize', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    const { state, key } = renderInPage(0, onInset)
+    key('ArrowUp')
+    expect(state.observed).toContain(document.querySelector('.trip-page'))
+    state.top = 206
+    act(() => state.fire())
+    expect(sheetHeight()).toBe(roomBelow(206))
+    act(() => void vi.advanceTimersByTime(500))
+    expect(onInset).toHaveBeenLastCalledWith({ bottom: roomBelow(206) + CLEARANCE, left: 0 })
+    state.top = 0
+    act(() => state.fire())
+    expect(sheetHeight()).toBe(roomBelow(0))
+  })
+
+  it('skips a detent as tall as the next one when cycling and stepping', () => {
+    stubReducedMotion(true)
+    // half and full are both the room left (299): one detent.
+    const { sheet, tap, key } = renderInPage(206)
+    expect(sheet).toHaveAttribute('data-snap', 'half')
+    tap()
+    expect(sheet).toHaveAttribute('data-snap', 'peek')
+    tap()
+    expect(sheet).toHaveAttribute('data-snap', 'full')
+    expect(sheetHeight()).toBe(roomBelow(206))
+    key('ArrowDown')
+    expect(sheet).toHaveAttribute('data-snap', 'peek')
+    key('ArrowUp')
+    expect(sheet).toHaveAttribute('data-snap', 'full')
+  })
+
+  it('never shrinks below its handle', () => {
+    stubReducedMotion(true)
+    renderInPage(600)
+    expect(sheetHeight()).toBe(44)
+  })
+})

@@ -86,7 +86,9 @@
   flex-direction: column;
   justify-content: space-between;
   width: 100%;
-  min-height: 100dvh;
+  /* Less the sync panel above it: a full screen here would let the page scroll and slide the header under the
+     sticky panel. */
+  min-height: calc(100dvh - var(--sync-warning-offset));
   padding: var(--space-7);
   pointer-events: none;
   animation: trip-page-in var(--duration-slow) var(--ease-out) both;

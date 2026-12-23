@@ -22,6 +22,16 @@
   animation: sync-warning-in var(--duration-base) var(--ease-out) both;
 }
 
+/* Only the button that reopens hidden texts: as small as it can be. */
+.sync-warning--collapsed {
+  width: fit-content;
+  padding: var(--space-3);
+}
+
+.sync-warning__summary {
+  width: 100%;
+}
+
 .sync-warning__title {
   margin: 0;
   padding: var(--space-3) var(--space-5);
@@ -53,8 +63,40 @@
   display: block;
 }
 
+.sync-warning__content {
+  max-height: calc(var(--size-touch) * 3);
+  margin-top: var(--space-3);
+  padding: var(--space-5);
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-leading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* The sheet reading a kept text covers the panel and has the whole screen: it is modal and repeats what it needs of it. */
+.sheet-backdrop:has(.sync-warning__full) {
+  top: 0;
+}
+
+.sheet:has(> .sync-warning__full) {
+  max-height: 92dvh;
+}
+
+/* In the sheet, which scrolls as a whole. */
+.sync-warning__full {
+  flex: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .sync-warning__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
   margin-top: var(--space-3);

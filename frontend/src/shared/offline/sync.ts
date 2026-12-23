@@ -13,6 +13,7 @@ import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
 import {
   forgottenKey,
+  hasWritten,
   holdAfterDependents,
   isSameEntry,
   MAX_CHANGES,
@@ -177,7 +178,7 @@ function withoutDeferredBooking(e: OutboxEntry, deferred: ReadonlySet<string>): 
  * see `holdsOnlyOvernight`) and applyResults queues the link as an update once the stop exists.
  */
 function deferredOvernightKeys(all: OutboxEntry[]): Set<string> {
-  const newStops = new Set(all.filter((e) => e.table === 'stops' && isCreate(e) && !e.deleted).map((e) => e.id))
+  const newStops = new Set(all.filter((e) => e.table === 'stops' && isCreate(e) && !e.refused).map((e) => e.id))
   const keys = new Set<string>()
   for (const e of all) {
     const wanted = e.data.overnight_stop_id
@@ -495,6 +496,15 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           // Gone from the outbox: the entries ordered behind it must not run without it. An entry edited during the push stays queued and keeps them waiting.
           if (unchanged) await holdAfterDependents(db, entry.key)
           const before = current.before
+          // What the user wrote in a create the server refused stays on the device until they discard it.
+          // Not an undo's rows, nor a second expense for a booking (made from the booking, which keeps its own).
+          if (entry.base_version === null && !entry.deleted && !entry.undo && result.code !== 'booking_expense_exists' && hasWritten(current)) {
+            if (unchanged) {
+              await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: result.code ?? 'rejected' } })
+              await rows.delete(entry.id)
+            } else followUps = true // edited meanwhile: the next push judges the newer version
+            continue
+          }
           if (unchanged || entry.base_version === null) {
             if (before) await rows.put(before)
             else await rows.delete(entry.id)
@@ -526,7 +536,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function push(): Promise<boolean> {
     const all = await db.outbox.toArray()
     const held = heldIds(all)
-    const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e)).map((e) => e.id))
+    const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e) && !e.refused).map((e) => e.id))
     const overnight = deferredOvernightKeys(all)
     const keys = new Set(all.map((e) => e.key))
     const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
@@ -621,7 +631,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       }
       // A trip created here is not in the server's memberships until its create is pushed.
       const createdTrips = new Set(
-        (await db.outbox.toArray()).filter((e) => e.table === 'trips' && e.base_version === null).map((e) => e.id),
+        (await db.outbox.toArray()).filter((e) => e.table === 'trips' && e.base_version === null && !e.refused).map((e) => e.id),
       )
       const keep = (await db.memberships.bulkGet([...createdTrips])).filter(
         (m): m is Membership => m !== undefined && !memberships.some((s) => s.trip_id === m.trip_id),
@@ -631,7 +641,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
       const allowed = new Set(memberships.map((m) => m.trip_id))
       // Trips with a pending create (their own, or a child's) are not in memberships yet.
-      const created = (await db.outbox.toArray()).filter((e) => e.base_version === null)
+      // A kept refused create is only its text: it must not keep a trip I have lost on the device.
+      const created = (await db.outbox.toArray()).filter((e) => e.base_version === null && !e.refused)
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
         else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
@@ -869,12 +880,19 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.quarantined) return
+        if (entry.refused) {
+          // Only its text is left, so nothing to restore or fetch.
+          await db.outbox.delete(key)
+          await holdAfterDependents(db, key)
+          return
+        }
         const all = await db.outbox.toArray()
         // Only this entry's own dependents go with it: other quarantined creates are separate problems.
         const others = all.filter((e) => e.key !== key).map(({ quarantined: _q, ...rest }) => rest)
         const doomedIds = heldIds([{ ...entry, quarantined: true }, ...others])
         // An undo goes as a whole: discarding one of its entries must not send the rest.
-        const doomed = all.filter((e) => e.key === key || doomedIds.has(e.id) || (entry.undo && e.undo?.group === entry.undo.group))
+        // A kept refused create is never discarded along the way: only by its own button.
+        const doomed = all.filter((e) => e.key === key || (!e.refused && (doomedIds.has(e.id) || (entry.undo && e.undo?.group === entry.undo.group))))
         // Resolve trips first: a doomed day may be deleted before its stops are visited.
         for (const e of doomed) {
           const local = await db.table<SyncedRow, string>(e.table).get(e.id)
