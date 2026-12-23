@@ -1,11 +1,13 @@
 import re
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rumbo.auth.router import get_background_sessionmaker
 from rumbo.common.db import get_session
 from rumbo.config import Settings, get_settings
 from rumbo.integrations.email import MailError
@@ -45,6 +47,13 @@ def settings() -> Settings:
     )
 
 
+def share_session_with_background(app: FastAPI) -> None:
+    """The login mail runs after the answer on its own session; in tests that must be the one the
+    app's `get_session` override yields, where the rolled-back test data lives."""
+    session = asynccontextmanager(app.dependency_overrides[get_session])
+    app.dependency_overrides[get_background_sessionmaker] = lambda: session
+
+
 @pytest.fixture
 async def auth_client(
     app: FastAPI, db_session: AsyncSession, settings: Settings, mailer: FakeMailer
@@ -56,6 +65,7 @@ async def auth_client(
 
     app.dependency_overrides[get_session] = override_session
     app.dependency_overrides[get_settings] = lambda: settings
+    share_session_with_background(app)
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("203.0.113.9", 1234)),
         base_url="https://app.test",
@@ -64,6 +74,8 @@ async def auth_client(
 
 
 async def sign_in(client: AsyncClient, mailer: FakeMailer, email: str = "a@example.com") -> None:
+    # Every actor factory signs in through here, on whichever app it built.
+    share_session_with_background(client._transport.app)  # type: ignore[attr-defined]
     r = await client.post("/api/auth/link", json={"email": email})
     assert r.status_code == 202
     r = await client.post("/api/auth/verify", json={"token": mailer.last_token()})

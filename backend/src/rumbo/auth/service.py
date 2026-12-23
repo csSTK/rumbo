@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth.models import MagicLinkToken, Session, User, new_inbox_token
 from rumbo.common.auth import SESSION_TTL, hash_token
@@ -168,6 +168,34 @@ async def request_magic_link(
         await get_mailer().send(to=email, subject=mail.subject, text=mail.text, html=mail.html)
     except MailError:
         logger.warning("Sending the login mail failed")
+
+
+async def request_magic_link_after_answer(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    email: str,
+    *,
+    mail_cap: RateLimiter,
+    nonce: str,
+    user_agent: str | None,
+    locale: str | None,
+) -> None:
+    """`request_magic_link` as a background task, on its own session: the request's answer has
+    already gone out, so its time shows nothing about the address. Never raises. Only the error's
+    type is logged: database and mail errors can carry the address."""
+    try:
+        async with sessionmaker() as db:
+            await request_magic_link(
+                db,
+                settings,
+                email,
+                mail_cap=mail_cap,
+                nonce=nonce,
+                user_agent=user_agent,
+                locale=locale,
+            )
+    except Exception as exc:
+        logger.error("Login link not sent: %s", type(exc).__name__)
 
 
 async def _consume(db: AsyncSession, *conditions: ColumnElement[bool]) -> User | None:

@@ -1,9 +1,17 @@
 from typing import Annotated
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth import service
 from rumbo.auth.limits import WINDOW_SECONDS, code_limiters, link_limiters
@@ -25,7 +33,7 @@ from rumbo.common.auth import (
     set_session_cookies,
 )
 from rumbo.common.client_ip import client_limit_key
-from rumbo.common.db import get_session
+from rumbo.common.db import get_session, get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
 from rumbo.config import Settings, get_settings
 
@@ -37,12 +45,19 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 me_router = APIRouter(prefix="/me", tags=["auth"])
 
 
+def get_background_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    """The sessions the login mail run after the answer uses (its own, not the request's)."""
+    return get_sessionmaker()
+
+
 @router.post("/link", status_code=status.HTTP_202_ACCEPTED)
 async def request_link(
     body: LinkRequest,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_session)],
+    sessionmaker: Annotated[async_sessionmaker[AsyncSession], Depends(get_background_sessionmaker)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
     # The nonce cookie binds the link to this browser. It is set whatever the address is (known,
@@ -73,8 +88,11 @@ async def request_link(
     # IP first, and a refused IP never charges the address: otherwise one client past its own
     # limit could still use up the quota of any number of addresses.
     if limiters.by_ip.allow(ip_key) and limiters.by_email.allow(body.email):
-        await service.request_magic_link(
-            db,
+        # Lookup, insert and mail all run after the answer, so that its time is the same for
+        # every address. The server waits for them on a normal shutdown.
+        background.add_task(
+            service.request_magic_link_after_answer,
+            sessionmaker,
             settings,
             body.email,
             mail_cap=limiters.instance,
@@ -82,6 +100,8 @@ async def request_link(
             user_agent=request.headers.get("user-agent"),
             locale=body.locale,
         )
+    # The request's session outlives the background task: give its connection back now.
+    await db.commit()
     return {"status": "accepted"}
 
 
