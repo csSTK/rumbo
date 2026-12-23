@@ -45,6 +45,18 @@
     "rejected": "Rejeté",
     "stale": "Ne s’applique plus",
     "estimated": "Horaires estimés",
+    "detail": {
+      "day": "Jour {{n}}",
+      "note": "Note : {{note}}",
+      "sharesLabel": "Partagé avec",
+      "shareAmount": "{{name}} : {{amount}}",
+      "shareWeight": "{{name}} : poids {{weight}}",
+      "shareEqual": "{{name}}",
+      "allItems_one": "Afficher l’élément",
+      "allItems_many": "Afficher les {{count}} éléments",
+      "allItems_other": "Afficher les {{count}} éléments",
+      "item": "{{title}} × {{quantity}}"
+    },
     "mode": {
       "flight": "Vol",
       "train": "Train",

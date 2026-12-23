@@ -656,3 +656,83 @@ describe('ProposalCard applied ops and Undo', () => {
     expect(await screen.findByRole('button', { name: 'Rückgängig' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard expense and packing details', () => {
+  const view = async (op: { code: string; params: Record<string, unknown> }, language: 'en' | 'de' = 'en') =>
+    await renderWithI18n(
+      <ProposalCard
+        summary="x"
+        ops={[{ op: 'x', label: 'fallback', ...op } as never]}
+        state="pending"
+        canConfirm
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onReject={vi.fn()}
+      />,
+      { language },
+    )
+
+  it('names each member of an exact split with the amount, plus day and note', async () => {
+    await view({
+      code: 'add_expense_split',
+      params: {
+        amount: '42.50',
+        currency: 'EUR',
+        category: 'food',
+        date: '2026-11-10',
+        payer: 'Ana',
+        split: 'exact',
+        day: 2,
+        note: 'Tapas',
+        shares: [
+          { user_id: 'u1', name: 'Ana', amount: '40.00' },
+          { user_id: 'u2', name: 'Ben', amount: '2.50' },
+        ],
+      },
+    })
+    expect(screen.getByText('Ana: €40.00')).toBeInTheDocument()
+    expect(screen.getByText('Ben: €2.50')).toBeInTheDocument()
+    expect(screen.getByText('Day 2')).toBeInTheDocument()
+    expect(screen.getByText('Note: Tapas')).toBeInTheDocument()
+  })
+
+  it('shows the weight of a shares split in German', async () => {
+    await view(
+      {
+        code: 'add_expense_split',
+        params: {
+          amount: '10.00', currency: 'EUR', category: 'food', date: '2026-11-10', payer: 'Ana', split: 'shares',
+          shares: [{ user_id: 'u1', name: 'Ana', weight: 3 }],
+        },
+      },
+      'de',
+    )
+    expect(screen.getByText('Ana: Gewicht 3')).toBeInTheDocument()
+  })
+
+  it('lists all 12 packing items before Confirm', async () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ title: `Thing ${i + 1}` }))
+    await view({ code: 'add_checklist_items', params: { count: 12, names: 'Thing 1, Thing 2, Thing 3, Thing 4, Thing 5, ...', items } })
+    for (const item of items) expect(screen.getByText(item.title)).toBeInTheDocument()
+    expect(screen.getByText('Show all 12 items')).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard localized amounts and item counts', () => {
+  const op = (params: Record<string, unknown>) => [{ op: 'x', label: 'fallback', code: 'add_expense_split', params } as never]
+  const base = { amount: '1234.50', currency: 'EUR', category: 'food', date: '2026-11-10', payer: 'Ana', split: 'exact' }
+  it('formats share amounts per UI language', async () => {
+    await renderWithI18n(
+      <ProposalCard summary="x" ops={op({ ...base, shares: [{ user_id: 'u1', name: 'Ana', amount: '1234.50' }] })} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+      { language: 'de' },
+    )
+    expect(screen.getByText(/^Ana: 1\.234,50\s€$/)).toBeInTheDocument()
+  })
+  it('uses the singular for one packing item', async () => {
+    await renderWithI18n(
+      <ProposalCard summary="x" ops={[{ op: 'x', label: 'f', code: 'add_checklist_items', params: { count: 1, names: 'Hat', items: [{ title: 'Hat' }] } } as never]} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
+    )
+    expect(screen.getByText('Show the item')).toBeInTheDocument()
+  })
+})

@@ -45,6 +45,17 @@
     "rejected": "Abgelehnt",
     "stale": "Gilt nicht mehr",
     "estimated": "Geschätzte Zeiten",
+    "detail": {
+      "day": "Tag {{n}}",
+      "note": "Notiz: {{note}}",
+      "sharesLabel": "Geteilt mit",
+      "shareAmount": "{{name}}: {{amount}}",
+      "shareWeight": "{{name}}: Gewicht {{weight}}",
+      "shareEqual": "{{name}}",
+      "allItems_one": "Den Eintrag anzeigen",
+      "allItems_other": "Alle {{count}} Einträge anzeigen",
+      "item": "{{title}} × {{quantity}}"
+    },
     "mode": {
       "flight": "Flug",
       "train": "Zug",

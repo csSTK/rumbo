@@ -924,3 +924,37 @@ button.chat__status-line:disabled {
   margin-inline-start: auto;
   color: var(--color-ink-muted);
 }
+
+.proposal__detail {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-6);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.proposal__more {
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.proposal__more > summary {
+  cursor: pointer;
+}
+
+.proposal__detail,
+.proposal__more {
+  overflow-wrap: anywhere;
+}
+
+.proposal__more > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+}
+
+.proposal__more > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
