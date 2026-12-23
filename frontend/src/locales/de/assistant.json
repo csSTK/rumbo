@@ -11,6 +11,7 @@
   },
   "hint": "Frag nach Ideen, Änderungen oder einem Check dieser Reise.",
   "loadFailed": "Das Gespräch konnte nicht geladen werden.",
+  "loadingHistory": "Das Gespräch wird geladen …",
   "unreachable": "Der Assistent ist nicht erreichbar.",
   "turnBusy": "Der Assistent antwortet noch auf deine letzte Nachricht.",
   "working": "Denke nach…",

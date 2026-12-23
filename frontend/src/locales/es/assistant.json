@@ -11,6 +11,7 @@
   },
   "hint": "Pide ideas, cambios o una revisión de este viaje.",
   "loadFailed": "No se pudo cargar la conversación.",
+  "loadingHistory": "Cargando la conversación…",
   "unreachable": "No se pudo contactar con el asistente.",
   "turnBusy": "Aún está respondiendo al último mensaje.",
   "working": "Pensando…",
