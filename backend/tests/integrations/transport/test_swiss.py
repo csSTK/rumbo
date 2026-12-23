@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -198,3 +198,41 @@ async def test_key_never_logged(caplog: pytest.LogCaptureFixture) -> None:
     await _source(Server((429, b"", {}))).fetch(_query())
     assert API_KEY not in caplog.text
     assert logging.getLogger("httpx").level >= logging.WARNING
+
+
+# Departs Bern 2026-11-13 00:10 Zurich time (23:10Z) on a run whose operating day is the 12th.
+OVERNIGHT_DEP = datetime(2026, 11, 12, 23, 12, tzinfo=UTC)
+
+
+async def test_train_started_before_midnight_matches_with_departure_hint() -> None:
+    result = await _source(Server("swiss_overnight.xml")).fetch(
+        _query(scheduled_departure=OVERNIGHT_DEP)
+    )
+    assert isinstance(result, TransportStatus)
+    assert result.scheduled_departure == OVERNIGHT_DEP
+
+
+async def test_same_number_a_day_later_does_not_match_with_departure_hint() -> None:
+    result = await _source(Server("swiss_next_day_same_number.xml")).fetch(
+        _query(scheduled_departure=OVERNIGHT_DEP)
+    )
+    assert isinstance(result, TransportNotFound)
+
+
+async def test_previous_operating_day_needs_a_departure_hint() -> None:
+    result = await _source(Server("swiss_overnight.xml")).fetch(_query())
+    assert isinstance(result, TransportNotFound)
+
+
+async def test_same_day_event_a_few_minutes_off_the_hint_still_matches() -> None:
+    result = await _source(Server("swiss_ontime.xml")).fetch(
+        _query(scheduled_departure=DEP + timedelta(minutes=10))
+    )
+    assert isinstance(result, TransportStatus)
+
+
+async def test_previous_operating_day_outside_the_tolerance_does_not_match() -> None:
+    result = await _source(Server("swiss_overnight.xml")).fetch(
+        _query(scheduled_departure=OVERNIGHT_DEP + timedelta(minutes=6))
+    )
+    assert isinstance(result, TransportNotFound)

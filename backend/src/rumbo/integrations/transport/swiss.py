@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 
 URL = "https://api.opentransportdata.swiss/ojp20"
 ZURICH = ZoneInfo("Europe/Zurich")
+OPERATING_DAY_TOLERANCE = timedelta(minutes=5)
+SAME_DAY_TOLERANCE = timedelta(hours=3)
 PAGE_SIZE = 50
 MAX_PAGES = 8
 MAX_EVENTS = 200
@@ -244,6 +246,27 @@ class SwissOjpSource:
     def _departure_time(event: ET.Element) -> datetime | None:
         return _time(_child(event, "ThisCall", "CallAtStop"), "ServiceDeparture", "TimetabledTime")
 
+    @staticmethod
+    def _operating_day_matches(
+        service: ET.Element, this_call: ET.Element, query: TrainQuery
+    ) -> bool:
+        day = _text(service, "OperatingDayRef")
+        if day == query.service_date.isoformat():
+            # With a departure hint the timetabled departure must still be near it (a booked
+            # time may be a few minutes off), so the same number a day later is not taken.
+            hint = query.scheduled_departure
+            if hint is None:
+                return True
+            timetabled = _time(this_call, "ServiceDeparture", "TimetabledTime")
+            return timetabled is None or abs(timetabled - hint) <= SAME_DAY_TOLERANCE
+        # A run that began before midnight keeps the previous operating day at later stops.
+        # Only trusted with a departure hint that the timetabled departure matches closely.
+        hint = query.scheduled_departure
+        if hint is None or day != (query.service_date - timedelta(days=1)).isoformat():
+            return False
+        timetabled = _time(this_call, "ServiceDeparture", "TimetabledTime")
+        return timetabled is not None and abs(timetabled - hint) <= OPERATING_DAY_TOLERANCE
+
     def _status_for(
         self, event: ET.Element, query: TrainQuery, number: str
     ) -> TransportStatus | None:
@@ -253,10 +276,10 @@ class SwissOjpSource:
         train = (_text(service, "TrainNumber") or "").lstrip("0")
         if train != number.lstrip("0"):
             return None
-        if _text(service, "OperatingDayRef") != query.service_date.isoformat():
-            return None
         this_call = _child(event, "ThisCall", "CallAtStop")
         if this_call is None:
+            return None
+        if not self._operating_day_matches(service, this_call, query):
             return None
         dep = _Call(this_call, "ServiceDeparture")
         arr = self._destination_call(event, query)
