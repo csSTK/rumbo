@@ -78,6 +78,8 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const placeZones = usePlaceZones(booking ? [booking] : undefined)
   const linkedExpense = useLive(() => readBookingExpense(db, bookingId), [bookingId])
   const [editing, setEditing] = useState(false)
+  // the row as the edit form opened: later pulls must not leak into what a save sends
+  const [opened, setOpened] = useState<Booking | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -121,7 +123,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))
 
   async function save(input: BookingInput) {
-    await writePatchBooking(db, bookingId, input)
+    await writePatchBooking(db, bookingId, input, opened ?? undefined)
     setEditing(false)
   }
 
@@ -187,7 +189,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
       {editing ? (
         <BookingForm
           tripId={tripId}
-          initial={booking}
+          initial={opened ?? booking}
           onSubmit={(input) => void save(input)}
           onCancel={() => setEditing(false)}
         />
@@ -313,7 +315,10 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   <button type="button" className="bookings__button bookings__button--danger" onClick={() => setConfirmDelete(true)}>
                     {t('detail.delete')}
                   </button>
-                  <button type="button" className="bookings__button" onClick={() => setEditing(true)}>
+                  <button type="button" className="bookings__button" onClick={() => {
+                      setOpened(booking)
+                      setEditing(true)
+                    }}>
                     {t('detail.edit')}
                   </button>
                 </>

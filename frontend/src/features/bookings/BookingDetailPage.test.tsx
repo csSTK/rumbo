@@ -256,3 +256,30 @@ describe('a booking answer that arrives after a wipe in another tab', () => {
     other.close()
   }, LAZY_CHUNK_TIMEOUT * 2)
 })
+
+describe('editing a booking', () => {
+  const openEdit = async () => userEvent.click(await screen.findByRole('button', { name: 'Edit' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+
+  it('queues only the changed columns and keeps a code pulled while the form was open', async () => {
+    await renderDetail(booking('b-ed', { confirmation_code: null }), { role: 'owner' })
+    await openEdit()
+    await db.bookings.update('b-ed', { confirmation_code: 'BEN42', version: 2 })
+    const price = await screen.findByLabelText('Price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '50')
+    await save()
+    await waitFor(async () => expect(await db.outbox.toArray()).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT })
+    const entry = (await db.outbox.toArray())[0]
+    expect(entry.data).toEqual({ price_minor: 5000 })
+    expect((await db.bookings.get('b-ed'))?.confirmation_code).toBe('BEN42')
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
+  it('queues nothing when saved without changes', async () => {
+    await renderDetail(booking('b-same'), { role: 'owner' })
+    await openEdit()
+    await save()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save booking' })).not.toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(await db.outbox.toArray()).toHaveLength(0)
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
