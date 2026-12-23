@@ -497,6 +497,30 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
     payer_id = op.paid_by_user_id or ctx.access.user.id
     payer = (await member_names(ctx)).get(payer_id, "Member")
     item["label"] += f" on {op.spent_on.isoformat()}, paid by {payer}"
+    names = await member_names(ctx)
+    extra: dict[str, Any] = {}
+    if op.note:
+        extra["note"] = op.note
+    if op.day_id is not None:
+        day = await ctx.db.get(Day, op.day_id)
+        if day is not None:
+            extra["day"] = day.position + 1
+    if op.split_method != "none":
+        # The card names who shares and how much: an equal split without shares is everyone.
+        rows = op.shares or [ShareIn(user_id=uid) for uid in names]
+        extra["shares"] = [
+            {
+                "user_id": str(s.user_id),
+                "name": names.get(s.user_id, "Member"),
+                **(
+                    {"amount": format_amount(s.amount_minor, op.currency)}
+                    if s.amount_minor is not None
+                    else {}
+                ),
+                **({"weight": s.weight} if s.weight is not None else {}),
+            }
+            for s in rows
+        ]
     shown = describe(
         "add_expense" if op.split_method == "equal" else "add_expense_split",
         amount=amount,
@@ -505,6 +529,7 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
         date=op.spent_on.isoformat(),
         payer=payer,
         split=op.split_method,
+        **extra,
     )
     return Output(
         {
@@ -743,7 +768,12 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
     item = op.model_dump(mode="json", exclude_none=True)
     names = ", ".join(i.title for i in items[:5]) + (", ..." if len(items) > 5 else "")
     item["label"] = f"Add {len(items)} packing item(s): {names}"
-    shown = describe("add_checklist_items", count=len(items), names=names)
+    shown = describe(
+        "add_checklist_items",
+        count=len(items),
+        names=names,
+        items=[i.model_dump(mode="json", exclude_none=True) for i in items],
+    )
     return Output(
         {
             "status": "proposal_created",
