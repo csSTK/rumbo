@@ -619,3 +619,42 @@ async def test_failure_rolls_back_row_and_notification(
     await env.poll(DEP - timedelta(minutes=55))
     assert await env.row(b) is not None
     assert len(await env.notes("transport_delay")) == 2
+
+
+# ---- deleted trips ----
+
+
+async def _soft_delete_trip(env: Env) -> None:
+    async with env.maker() as s:
+        trip = await s.get(Trip, env.trip.id)
+        assert trip is not None
+        trip.deleted_at = DEP - timedelta(days=1)
+        await s.commit()
+
+
+async def test_soft_deleted_trip_is_not_polled_and_notifies_nobody(env: Env) -> None:
+    b = await env.setup()
+    env.db_src.result = delayed(20)
+    await _soft_delete_trip(env)
+    assert await env.poll(DEP - timedelta(hours=1)) == 0
+    assert env.db_src.queries == [] and env.sbb_src.queries == []
+    assert await env.row(b) is None
+    assert await env.notes() == []
+
+
+async def test_trip_deleted_after_the_candidate_read_writes_nothing(env: Env) -> None:
+    b = await env.setup()
+    env.db_src.result = delayed(20)
+    original_fetch = env.db_src.fetch
+
+    async def fetch_then_delete(query):  # type: ignore[no-untyped-def]
+        # The trip is deleted while the provider call is in flight (after the candidate read).
+        result = await original_fetch(query)
+        await _soft_delete_trip(env)
+        return result
+
+    env.db_src.fetch = fetch_then_delete  # type: ignore[method-assign]
+    assert await env.poll(DEP - timedelta(hours=1)) == 0
+    assert len(env.db_src.queries) == 1
+    assert await env.row(b) is None
+    assert await env.notes() == []

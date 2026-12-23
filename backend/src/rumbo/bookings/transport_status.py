@@ -124,7 +124,9 @@ async def _candidates(session: AsyncSession, now: datetime) -> list[_Candidate]:
     rows = (
         await session.execute(
             select(Booking)
+            .join(Trip, Trip.id == Booking.trip_id)
             .where(
+                Trip.deleted_at.is_(None),
                 Booking.deleted_at.is_(None),
                 Booking.type == "train",
                 Booking.starts_at.is_not(None),
@@ -219,6 +221,9 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
     booking = await session.get(Booking, cand.booking.id)
     if booking is None or booking.deleted_at is not None:
         return False
+    trip = await session.get(Trip, booking.trip_id)
+    if trip is None or trip.deleted_at is not None:
+        return False
     row = await session.scalar(
         select(TransportStatus).where(TransportStatus.booking_id == booking.id)
     )
@@ -278,8 +283,7 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
                 select(TripMember.user_id).where(TripMember.trip_id == booking.trip_id)
             )
         ).all()
-        trip = await session.get(Trip, booking.trip_id)
-        title = trip.title if trip else ""
+        title = trip.title
         for kind, label, minutes, target in events:
             payload: dict[str, object] = {
                 "label": label,
