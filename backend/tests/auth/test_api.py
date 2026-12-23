@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,6 +85,28 @@ async def test_link_rate_limit_counts_one_ipv6_64_as_one_client(
         )
         assert r.status_code == 202
     assert len(mailer.sent) == 20
+
+
+async def test_requests_over_the_ip_limit_do_not_use_up_an_address_quota(
+    auth_client: AsyncClient, mailer: FakeMailer, settings: Settings
+) -> None:
+    settings.trusted_proxies = "203.0.113.9"  # the fixture client is the proxy
+
+    async def request_from(ip: str, email: str) -> Response:
+        return await auth_client.post(
+            "/api/auth/link", json={"email": email}, headers={"x-forwarded-for": ip}
+        )
+
+    for i in range(20):
+        await request_from("198.51.100.1", f"u{i}@example.com")
+    refused = [await request_from("198.51.100.1", "victim@example.com") for _ in range(5)]
+    mailed_before = len(mailer.sent)
+
+    victim = await request_from("198.51.100.2", "victim@example.com")
+
+    assert {(r.status_code, r.content) for r in [*refused, victim]} == {(202, victim.content)}
+    assert mailed_before == 20
+    assert [m["to"] for m in mailer.sent[mailed_before:]] == ["victim@example.com"]
 
 
 async def test_verify_sets_session_cookies(

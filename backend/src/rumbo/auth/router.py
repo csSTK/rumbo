@@ -70,10 +70,9 @@ async def request_link(
     )
     limiters = link_limiters(request, settings)
     ip_key = client_limit_key(request, settings)
-    # Evaluate both so each records the attempt.
-    email_ok = limiters.by_email.allow(body.email)
-    ip_ok = limiters.by_ip.allow(ip_key)
-    if email_ok and ip_ok:
+    # IP first, and a refused IP never charges the address: otherwise one client past its own
+    # limit could still use up the quota of any number of addresses.
+    if limiters.by_ip.allow(ip_key) and limiters.by_email.allow(body.email):
         await service.request_magic_link(
             db,
             settings,
