@@ -475,8 +475,10 @@ async def confirm(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This proposal was already answered."
         ) from None
-    except HTTPException:
+    except HTTPException as exc:
         await db.rollback()  # undoes the status change and every op applied so far
+        if exc.status_code >= 500:  # a service problem, not a stale proposal: stays pending
+            raise
         message = await db.get(ChatMessage, message_pk) or message
         raise await _reject_stale(db, message) from None
     except Exception:
