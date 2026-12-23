@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDays, readLodgings } from '../trips/local'
 import { createAppRouter } from '../../app/router'
 import { db, RumboDb } from '../../shared/offline/db'
@@ -222,6 +222,26 @@ describe('add as expense', () => {
     await renderDetail(booking('b-view'), { role: 'viewer' })
     await screen.findByText('Confirmation code', {}, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.queryByRole('button', { name: 'Add as expense' })).not.toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
+describe('ticket version', () => {
+  const store = (version: number) => async () => {
+    await db.attachments.put({ booking_id: 'b-tk', trip_id: TRIP, version, type: 'image/png', size: 3 } as never)
+    await db.attachment_files.put({ booking_id: 'b-tk', data: new Uint8Array([1, 2, 3]).buffer } as never)
+  }
+  const ticketCalls = () => (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => String(u).endsWith('/attachment'))
+  beforeEach(() => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:ticket'), revokeObjectURL: vi.fn() }))
+  })
+  it('shows the stored ticket without a request when its version matches attachment_version (version 5, attachment_version 2)', async () => {
+    await renderDetail(booking('b-tk', { has_attachment: true, version: 5, attachment_version: 2 }), { extra: store(2) })
+    expect(await screen.findByRole('img', { name: 'Ticket' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(ticketCalls()).toHaveLength(0)
+  }, LAZY_CHUNK_TIMEOUT * 2)
+  it('fetches the ticket again when attachment_version is newer than the stored file', async () => {
+    await renderDetail(booking('b-tk', { has_attachment: true, version: 5, attachment_version: 3 }), { extra: store(2) })
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1), { timeout: LAZY_CHUNK_TIMEOUT })
   }, LAZY_CHUNK_TIMEOUT * 2)
 })
 

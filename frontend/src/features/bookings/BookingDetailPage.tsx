@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
+import { attachmentVersion } from '../../shared/offline/attachments'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { StaleStoreError, storeGuard } from '../../shared/offline/userKey'
@@ -259,7 +260,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
           <section className="bookings__ticket" aria-label={t('detail.ticketTitle')}>
             <h2 className="bookings__group-title">{t('detail.ticketTitle')}</h2>
             {booking.has_attachment ? (
-              <TicketView tripId={tripId} bookingId={bookingId} version={booking.version} online={online} />
+              <TicketView tripId={tripId} bookingId={bookingId} version={attachmentVersion(booking)} online={online} />
             ) : (
               <p className="bookings__hint">{t('detail.noTicket')}</p>
             )}

@@ -43,7 +43,7 @@ const isQuotaError = (error: unknown): boolean => {
 }
 
 /** The version of a booking's ticket; rows pulled before `attachment_version` existed fall back to the booking `version`. */
-const attachmentVersion = (b: { version: number; attachment_version?: unknown }): number =>
+export const attachmentVersion = (b: { version: number; attachment_version?: unknown }): number =>
   typeof b.attachment_version === 'number' ? b.attachment_version : b.version
 
 let epoch = 0
