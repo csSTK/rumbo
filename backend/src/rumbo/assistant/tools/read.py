@@ -13,7 +13,7 @@ from pydantic.types import StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
+from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError, compact
 from rumbo.integrations.country import known_country as resolve_country
 from rumbo.integrations.geocoding import GeocodingError
 from rumbo.planner import service as planner
@@ -136,17 +136,22 @@ async def stays_overview(
 
 
 async def lodgings_overview(
-    db: AsyncSession, trip_id: uuid.UUID, days: list[DayOut]
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    days: list[DayOut],
+    id_days: list[DayOut] | None = None,
 ) -> list[dict[str, Any]]:
-    """The trip's live lodgings: id, place and the numbers of the days they cover."""
+    """The trip's live lodgings: id, place and the numbers of the days they cover. `id_days`
+    limits the listed `day_ids` to those days (a get_trip page); None lists all."""
     number = {d.id: d.position + 1 for d in days}
+    listed = None if id_days is None else {d.id for d in id_days}
     return [
         {
             "id": x.id,
             "place_id": x.place_id,
             "place": x.place.name,
             "day_numbers": [number[i] for i in x.day_ids if i in number],
-            "day_ids": x.day_ids,
+            "day_ids": [i for i in x.day_ids if listed is None or i in listed],
             "notes": x.notes,
         }
         for x in await lodgings_service.list_lodgings(db, trip_id)
@@ -186,12 +191,34 @@ async def _origin(ctx: ToolContext) -> tuple[str | None, str | None]:
     return (row[0], row[1]) if row else (None, None)
 
 
-async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
+# get_trip stays well inside the chat's tool-result cap: days are paged by size.
+GET_TRIP_BUDGET_CHARS = 22_000
+
+
+class TripArgs(Args):
+    from_day: int = Field(
+        default=1,
+        ge=1,
+        description="Number of the first day to list (1 = Day 1). Use the value of "
+        "more_days_from to read the next page of a long trip.",
+    )
+
+
+async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
     origin_name, origin_zone = await _origin(ctx)
-    return Output(
-        {
+    stays = await stays_overview(ctx.db, trip.id, days)
+    rest = [d for d in days if d.position + 1 >= args.from_day]
+
+    async def build(count: int) -> dict[str, Any]:
+        page = rest[:count]
+        numbers = {d.position + 1 for d in page}
+
+        def on_page(item: dict[str, Any]) -> bool:  # without days: always listed
+            return not item["day_numbers"] or any(n in numbers for n in item["day_numbers"])
+
+        data: dict[str, Any] = {
             "title": trip.title,
             "start_date": trip.start_date,
             "end_date": trip.end_date,
@@ -205,8 +232,11 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
             "your_role": ctx.role,
             "origin": origin_name,
             "origin_timezone": origin_zone,
-            "stays": await stays_overview(ctx.db, trip.id, days),
-            "lodgings": await lodgings_overview(ctx.db, trip.id, days),
+            "stays": [x for x in stays if on_page(x)],
+            "lodgings": [
+                x for x in await lodgings_overview(ctx.db, trip.id, days, page) if on_page(x)
+            ],
+            "days_total": len(days),
             "days": [
                 {
                     "id": d.id,
@@ -219,10 +249,25 @@ async def get_trip(ctx: ToolContext, _args: NoArgs) -> Output:
                     "stop_count": len(d.stops),
                     "stops": [s.place.name for s in d.stops],
                 }
-                for d in days
+                for d in page
             ],
         }
-    )
+        if len(page) < len(rest):
+            data["more_days_from"] = rest[len(page)].position + 1
+            data["note"] = (
+                f"Days {page[0].position + 1}-{page[-1].position + 1} of {len(days)} are listed; "
+                "call get_trip with from_day = more_days_from for the rest."
+                if page
+                else "The stays and lodgings alone fill this result; use get_day."
+            )
+        return data
+
+    count = len(rest)
+    data = await build(count)
+    while count > 1 and (size := len(compact(data))) > GET_TRIP_BUDGET_CHARS:
+        count = max(1, min(count - 1, int(count * GET_TRIP_BUDGET_CHARS / size * 0.95)))
+        data = await build(count)
+    return Output(data)
 
 
 async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
@@ -401,8 +446,11 @@ async def run_feasibility(ctx: ToolContext, _args: NoArgs) -> Output:
 READ_TOOLS = [
     Tool(
         "get_trip",
-        "Summary of the current trip: settings, role and the list of days with their stops.",
-        NoArgs,
+        "Summary of the current trip: settings, role and the list of days with their ids and "
+        "stops, with the stays and lodgings of those days. A long trip is "
+        "paged: if more_days_from is set, call again with "
+        "from_day = more_days_from to reach the later days.",
+        TripArgs,
         get_trip,
         "viewer",
     ),

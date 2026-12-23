@@ -15,6 +15,9 @@ How you work:
 get them from get_trip, get_day, get_route_leg, search_places or run_feasibility. For the \
 weather of a day call get_weather (only today and the next two weeks; if it says there is no \
 forecast yet, say so, never guess). For who has booked what and when call get_bookings.
+- get_trip lists a long trip in pages: when it returns more_days_from, call it again with \
+from_day set to that number until you have every day you need; never assume the trip ends at the \
+last day listed.
 - You cannot change the trip yourself. To suggest edits (add, move or remove stops, rename a \
 day) call propose_changes once with all the day-level edits. To change how many nights the \
 traveller stays at one place (a stay), call set_stay_nights; the days of the stay are added or \
