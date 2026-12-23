@@ -141,6 +141,25 @@ describe('TravelCards', () => {
     expect(screen.getByText('agoda.com')).toBeInTheDocument()
   })
 
+  it.each([
+    ['a look-alike subdomain', 'https://booking.secure-pay.example/h', 'booking.secure-pay.example'],
+    ['user info before the real host', 'https://booking.com@evil.example/h', 'evil.example'],
+    ['user info on a known host', 'https://someone@www.booking.com/h', 'booking.com'],
+    ['a port', 'https://www.booking.com:8443/h', 'booking.com:8443'],
+    ['a trailing dot', 'https://booking.com./h', 'booking.com.'],
+    ['a punycode look-alike', 'https://b\u043e\u043eking.com/h', 'xn--bking-jyea.com'],
+  ])('shows the domain for %s', async (_case, url, shown) => {
+    await show([search({ results: [result({ provider: 'Booking.com', url })] })])
+    expect(screen.getByText(shown)).toBeInTheDocument()
+  })
+
+  it('shows a long hostile host name whole and lets it wrap', async () => {
+    const host = `booking.com.${'a'.repeat(63)}.${'b'.repeat(63)}.secure-pay.example`
+    await show([search({ results: [result({ provider: 'Booking.com', url: `https://${host}/h` })] })])
+    // travel__note wraps anywhere, so the end of the name is never cut off or pushed out of the card.
+    expect(screen.getByText(host)).toHaveClass('travel__note')
+  })
+
   it('renders a result with kind, title, times, estimated price, site and domain', async () => {
     await show([search({ results: [result()] })])
     const card = screen.getByRole('listitem')

@@ -27,11 +27,15 @@ function toQuery(q: TravelSearch['query']): TravelQuery {
   }
 }
 
-/** The parsed https url (href and domain), or null for anything else (such a result gets no link). */
-function httpsLink(url: string): { href: string; domain: string } | null {
+/**
+ * The parsed https url (href and domain), or null for anything else (such a result gets no link). The domain
+ * keeps a non-default port; `userInfo` marks urls like `https://name@host`, whose domain is always shown.
+ */
+function httpsLink(url: string): { href: string; domain: string; userInfo: boolean } | null {
   try {
     const u = new URL(url)
-    return u.protocol === 'https:' ? { href: u.href, domain: u.hostname.replace(/^www\./, '') } : null
+    if (u.protocol !== 'https:') return null
+    return { href: u.href, domain: u.host.replace(/^www\./, ''), userInfo: u.username !== '' || u.password !== '' }
   } catch {
     return null
   }
@@ -42,7 +46,7 @@ function ResultCard({ r }: { r: TravelResult }) {
   const { formatDateRange, formatTime, formatCurrency, formatNumber } = useFormatters()
   const Icon = KIND_ICON[r.kind]
   const link = httpsLink(r.url)
-  const domain = link && !domainMatchesProvider(r.provider, link.domain) ? link.domain : null
+  const domain = link && (link.userInfo || !domainMatchesProvider(r.provider, link.domain)) ? link.domain : null
   // Times are local wall-clock at the place; reading them as UTC shows them unshifted.
   const at = (local: string) => `${formatDateRange(local.slice(0, 10), null)}, ${formatTime(`${local}:00Z`, 'UTC')}`
   const price = r.price === null ? null : r.currency ? formatCurrency(r.price, r.currency, { maximumFractionDigits: 0 }) : formatNumber(Math.round(r.price))
@@ -70,7 +74,8 @@ function ResultCard({ r }: { r: TravelResult }) {
         {r.note && <span className="travel__note">{r.note}</span>}
         <span className="travel__meta">
           {r.provider && <span>{r.provider}</span>}
-          {domain && <span>{domain}</span>}
+          {/* travel__note looks like the meta text and wraps anywhere: a long host keeps its end visible. */}
+          {domain && <span className="travel__note">{domain}</span>}
         </span>
       </span>
     </>
