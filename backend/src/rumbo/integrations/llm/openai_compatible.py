@@ -58,6 +58,7 @@ from rumbo.integrations.llm.types import (
     LlmRequestError,
     LlmResponse,
     LlmStream,
+    LlmTruncatedError,
     LlmUnsupportedInputError,
     Message,
     StopReason,
@@ -216,7 +217,8 @@ class OpenAICompatibleClient(LlmClient):
             if text:
                 content.append(TextPart(text="".join(text)))
             content.extend(
-                _tool_use(c.id, "".join(c.name), "".join(c.args)) for _, c in sorted(calls.items())
+                _tool_use(c.id, "".join(c.name), "".join(c.args), finish, _usage(usage))
+                for _, c in sorted(calls.items())
             )
             response = LlmResponse(
                 content=content,
@@ -406,15 +408,20 @@ def _messages(message: Message) -> list[dict[str, Any]]:
     return out
 
 
-def _tool_use(call_id: str, name: str, arguments: str) -> ToolUsePart:
+def _tool_use(
+    call_id: str, name: str, arguments: str, finish: str | None, usage: Usage
+) -> ToolUsePart:
     try:
         args = json.loads(arguments or "{}")
         return ToolUsePart(id=call_id, name=name, input=args)
     except ValueError, ValidationError:
         pass
-    # Never include the arguments: they are model output and may echo user data. Raised outside
-    # the except block so the validation error (which holds them) is not ``__context__``.
-    raise LlmOutputError("The model returned invalid tool arguments.")
+    # The provider answered and billed the call, so the error carries its usage. Never include the
+    # arguments: they are model output and may echo user data. Raised outside the except block so
+    # the validation error (which holds them) is not ``__context__``.
+    if finish == "length":  # cut off inside the arguments
+        raise LlmTruncatedError("The output hit max_tokens before it was complete.", usage=usage)
+    raise LlmOutputError("The model returned invalid tool arguments.", usage=usage)
 
 
 def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> StopReason:
@@ -459,7 +466,15 @@ def _to_response(completion: Any, fallback_model: str) -> LlmResponse:
             budget.add(call.id or "", is_object=True)
             budget.add(call.function.name or "")
             budget.add(call.function.arguments or "")
-            content.append(_tool_use(call.id, call.function.name, call.function.arguments))
+            content.append(
+                _tool_use(
+                    call.id,
+                    call.function.name,
+                    call.function.arguments,
+                    choice.finish_reason,
+                    _usage(completion.usage),
+                )
+            )
     return LlmResponse(
         content=content,
         stop_reason=_stop_reason(
