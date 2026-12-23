@@ -52,6 +52,11 @@
   "notSaved": "Un cambio de {{label}} no se guardó: {{reason}}.",
   "bookingExpenseExists": "Esta reserva ya tiene un gasto, así que el tuyo no se guardó. Si tu importe o el reparto eran distintos, edita el gasto que se mantuvo.",
   "bookingExpenseExistsNamed": "«{{name}}» ya tiene un gasto, así que el tuyo no se guardó. Si tu importe o el reparto eran distintos, edita el gasto que se mantuvo.",
+  "undoRefused": {
+    "undo_has_content": "No se ha deshecho: se ha añadido algo, como fotos o notas, a lo que se iba a borrar. No se ha eliminado nada.",
+    "undo_outdated": "No se ha deshecho: el viaje ha cambiado desde entonces. No se ha eliminado nada."
+  },
+  "undoEditLost": "No se ha podido conservar tu cambio ({{label}}): lo hiciste en algo que Deshacer había recuperado, y la acción de deshacer se rechazó.",
   "openBooking": "Abrir reserva",
   "discardChange": "Descartar cambio",
   "discard": "Descartar",

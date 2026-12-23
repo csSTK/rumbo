@@ -117,7 +117,9 @@ export function ProposalCard({
       ? t(undoNote === 'cant' ? 'proposal.undoCant' : 'proposal.undoFailed')
       : undo.state === 'undone'
         ? t(undo.pending ? (online ? 'proposal.undoneSyncing' : 'proposal.undoneOffline') : 'proposal.undone')
-        : ''
+        : undo.state === 'refused'
+          ? t('proposal.undoRefused')
+          : ''
   const gate = useContext(PreviewGate)
   const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible && gate)
   // The preview belongs to the card in view: one that scrolled out of the list gives the map back.

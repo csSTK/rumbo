@@ -52,6 +52,11 @@
   "notSaved": "Une modification ({{label}}) n’a pas été enregistrée : {{reason}}.",
   "bookingExpenseExists": "Cette réservation a déjà une dépense, la tienne n’a donc pas été enregistrée. Si ton montant ou ta répartition étaient différents, modifie la dépense conservée.",
   "bookingExpenseExistsNamed": "« {{name}} » a déjà une dépense, la tienne n’a donc pas été enregistrée. Si ton montant ou ta répartition étaient différents, modifie la dépense conservée.",
+  "undoRefused": {
+    "undo_has_content": "Annulation impossible : des éléments, comme des photos ou des notes, ont été ajoutés à ce qui serait supprimé. Rien n’a été supprimé.",
+    "undo_outdated": "Annulation impossible : le voyage a changé depuis. Rien n’a été supprimé."
+  },
+  "undoEditLost": "Ta modification ({{label}}) n’a pas pu être conservée : tu l’avais faite sur un élément que l’annulation avait rétabli, et cette annulation a été refusée.",
   "openBooking": "Ouvrir la réservation",
   "discardChange": "Abandonner la modification",
   "discard": "Abandonner",

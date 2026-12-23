@@ -11,10 +11,19 @@ import {
 } from './db'
 import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
-import { forgottenKey, holdAfterDependents, isSameEntry, newEntryUid, nextSeq, onOutboxWrite } from './outbox'
+import {
+  forgottenKey,
+  holdAfterDependents,
+  isSameEntry,
+  MAX_CHANGES,
+  newEntryUid,
+  nextSeq,
+  onOutboxWrite,
+  UNDO_REFUSALS,
+  undoRefusedKey,
+} from './outbox'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
-const MAX_CHANGES = 500
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
 const MAX_PLACE_CREATES = 50
 const MAX_ENTRY_FAILURES = 3
@@ -204,20 +213,45 @@ function isEntryFailure(error: unknown): error is ApiError {
 
 const isPlaceCreate = (e: OutboxEntry) => e.table === 'places' && e.base_version === null && !e.deleted
 
-/** Splits the sorted entries into pushes of at most MAX_CHANGES, with at most MAX_PLACE_CREATES new places each. Order is kept, so places still go before the rows that use them. */
+/**
+ * The entries that must go out together: those of one undo (the server applies or refuses it as a whole),
+ * placed where the last of them sorts; every other entry is alone.
+ */
+function pushUnits(pending: OutboxEntry[]): OutboxEntry[][] {
+  const last = new Map(pending.flatMap((e, i) => (e.undo ? [[e.undo.group, i] as const] : [])))
+  const undos = new Map<string, OutboxEntry[]>()
+  const units: OutboxEntry[][] = []
+  for (const [i, entry] of pending.entries()) {
+    if (!entry.undo) {
+      units.push([entry])
+      continue
+    }
+    const unit = undos.get(entry.undo.group) ?? []
+    unit.push(entry)
+    undos.set(entry.undo.group, unit)
+    if (last.get(entry.undo.group) === i) units.push(unit)
+  }
+  return units
+}
+
+/**
+ * Splits the sorted entries into pushes of at most MAX_CHANGES, with at most MAX_PLACE_CREATES new places each, never
+ * through an undo (an undo over MAX_CHANGES is not offered). Order is otherwise kept, so places still go before the
+ * rows that use them.
+ */
 function chunkPending(pending: OutboxEntry[]): OutboxEntry[][] {
   const chunks: OutboxEntry[][] = []
   let current: OutboxEntry[] = []
   let places = 0
-  for (const entry of pending) {
-    const create = isPlaceCreate(entry)
-    if (current.length >= MAX_CHANGES || (create && places >= MAX_PLACE_CREATES)) {
+  for (const unit of pushUnits(pending)) {
+    const creates = unit.filter(isPlaceCreate).length
+    if (current.length > 0 && (current.length + unit.length > MAX_CHANGES || places + creates > MAX_PLACE_CREATES)) {
       chunks.push(current)
       current = []
       places = 0
     }
-    current.push(entry)
-    if (create) places += 1
+    current.push(...unit)
+    places += creates
   }
   if (current.length > 0) chunks.push(current)
   return chunks
@@ -273,6 +307,60 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   // ---- push -------------------------------------------------------------------------------
 
+  /**
+   * The server refused an undo: every entry of it gives back what the undo wrote and the rows return to how they
+   * were. What the user changed afterwards stays queued on the base it had; an edit of a row the undo recreated has
+   * no row to go to and is reported in `errors`. Call inside a transaction. Returns true when edits stay queued.
+   */
+  async function revertUndo(group: string, errors: SyncError[]): Promise<boolean> {
+    let kept = false
+    const restored: SyncedRow[] = [] // stops the undo had moved or deleted
+    for (const entry of (await db.outbox.toArray()).filter((e) => e.undo?.group === group)) {
+      const { undo, conflict: _conflict, failures: _failures, ...rest } = entry
+      const { wrote, deleted } = undo!
+      const mine = Object.fromEntries(
+        Object.entries(entry.data).filter(([k, v]) => k !== 'undo_with' && !(k in wrote && JSON.stringify(wrote[k]) === JSON.stringify(v))),
+      )
+      const userDeleted = entry.deleted && !deleted
+      const edited = userDeleted || Object.keys(mine).length > 0
+      const rows = db.table<SyncedRow, string>(entry.table)
+      const before = entry.before
+      if (entry.base_version === null || !edited) {
+        await db.outbox.delete(entry.key)
+        await holdAfterDependents(db, entry.key)
+        if (before) await rows.put(before)
+        else if (entry.base_version === null) await rows.delete(entry.id)
+        if (entry.base_version === null && edited) errors.push({ table: entry.table, id: entry.id, code: 'undo_edit_lost' })
+      } else {
+        kept = true
+        const local = await rows.get(entry.id)
+        await db.outbox.put({ ...rest, data: mine, deleted: userDeleted, rev: entry.rev + 1 })
+        const gone = userDeleted ? { deleted_at: local?.deleted_at ?? new Date().toISOString() } : {}
+        if (before) await rows.put({ ...before, ...mine, ...gone })
+      }
+      const moved = userDeleted || 'day_id' in mine || 'position' in mine
+      if (entry.table === 'stops' && before && !before.deleted_at && !moved) restored.push(before)
+    }
+    await reseatStops(restored)
+    return kept
+  }
+
+  /**
+   * A refused undo closed or shifted stop positions optimistically, and the pull never touches rows whose
+   * version did not change: put the restored stops back at their old positions, the others around them.
+   */
+  async function reseatStops(restored: SyncedRow[]): Promise<void> {
+    for (const dayId of new Set(restored.map((s) => s.day_id as string))) {
+      const back = restored.filter((s) => s.day_id === dayId).sort((a, b) => (a.position as number) - (b.position as number))
+      const ids = new Set(back.map((s) => s.id))
+      const order = (await db.stops.where('day_id').equals(dayId).toArray())
+        .filter((s) => !s.deleted_at && !ids.has(s.id))
+        .sort((a, b) => (a.position as number) - (b.position as number))
+      for (const stop of back) order.splice(stop.position as number, 0, stop)
+      for (const [i, stop] of order.entries()) if (stop.position !== i) await db.stops.update(stop.id, { position: i })
+    }
+  }
+
   /** Applies per-row results. Returns true when follow-up entries were queued. */
   async function applyResults(
     entries: OutboxEntry[],
@@ -282,6 +370,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const errors: SyncError[] = []
     let followUps = false
     await db.transaction('rw', [...db.tables], async () => {
+      const refusedUndos = new Set<string>()
       for (const [i, entry] of entries.entries()) {
         const result = results[i]
         if (result.table !== entry.table || result.id !== entry.id) continue
@@ -323,6 +412,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
           continue
         }
+        if (result.status === 'rejected' && entry.undo && UNDO_REFUSALS.includes(result.code ?? '')) {
+          if (entry.data.undo_with) await db.setMeta(undoRefusedKey(entry.key), true)
+          errors.push({ table: entry.table, id: entry.id, code: result.code! })
+          refusedUndos.add(entry.undo.group)
+          continue
+        }
         const unchanged = current.rev === entry.rev
         // Rebased by another tab's answer while this push was in flight: a conflict against the old base says nothing.
         if (result.status === 'conflict' && current.base_version !== entry.base_version) {
@@ -336,7 +431,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             // Edited again while the push was in flight: keep the newer edit on the new base. A late answer
             // (another tab was faster) must not move it back to an older one.
             if (current.base_version !== null && current.base_version >= server.version) continue
-            await db.outbox.put({ ...current, conflict: undefined, base_version: server.version, before: server })
+            await db.outbox.put({ ...current, undo: undefined, conflict: undefined, base_version: server.version, before: server })
             const local = await rows.get(entry.id)
             if (local) await rows.put({ ...local, version: server.version })
             continue
@@ -394,7 +489,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.
             await db.outbox.put({ ...current, rebaseOnConflict: false, base_version: result.row.version })
             followUps = true
-          } else await db.outbox.put({ ...current, conflict: { row: result.row ?? null } })
+          } else await db.outbox.put({ ...current, undo: undefined, conflict: { row: result.row ?? null } })
         } else {
           if (unchanged) await db.outbox.delete(entry.key)
           // Gone from the outbox: the entries ordered behind it must not run without it. An entry edited during the push stays queued and keeps them waiting.
@@ -421,6 +516,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           })
         }
       }
+      for (const group of refusedUndos) followUps = (await revertUndo(group, errors)) || followUps
     })
     addSyncErrors(errors)
     return followUps
@@ -434,39 +530,48 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const overnight = deferredOvernightKeys(all)
     const keys = new Set(all.map((e) => e.key))
     const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
+    // An undo with one entry in conflict or on hold waits as a whole.
+    const stuck = new Set(all.flatMap((e) => (e.undo && (e.conflict || e.quarantined || held.has(e.id)) ? [e.undo.group] : [])))
+    const sendable = (e: OutboxEntry) =>
+      !e.conflict && !e.quarantined && !held.has(e.id) && !waiting.has(e.key) && !(e.undo && stuck.has(e.undo.group))
     const pending = all
-      .filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !holdsOnlyOvernight(e, overnight) && !waiting.has(e.key))
+      .filter((e) => sendable(e) && !holdsOnlyOvernight(e, overnight))
       .sort(
         (a, b) =>
           tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
       )
     // A held-back overnight, or an entry waiting for others (`after`), needs another round once something was pushed.
-    let followUps = pending.length < all.filter((e) => !e.conflict && !e.quarantined && !held.has(e.id) && !waiting.has(e.key)).length || (waiting.size > 0 && pending.length > 0)
+    let followUps = pending.length < all.filter(sendable).length || (waiting.size > 0 && pending.length > 0)
     let failure: ApiError | null = null
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
-      const chunk = planned.filter((e) => !held.has(e.id) && !dependsOnHeld(e, held))
+      const chunk = pushUnits(planned)
+        .filter((unit) => !unit.some((e) => held.has(e.id) || dependsOnHeld(e, held)))
+        .flat()
       if (chunk.length === 0) continue
       try {
         const results = await postChanges(chunk, deferred, overnight)
         followUps = (await applyResults(chunk, results, overnight)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
-        // A 4xx on the whole push: find the entry behind it by pushing them one by one.
-        for (const entry of chunk) {
-          // A parent quarantined a moment ago (its day, say): hold this entry with it, no failure counted.
-          if (dependsOnHeld(entry, held)) {
-            held.add(entry.id)
+        // A 4xx on the whole push: find the entry behind it by pushing them one by one (an undo stays together).
+        for (const unit of pushUnits(chunk)) {
+          // A parent quarantined a moment ago (its day, say): hold these with it, no failure counted.
+          const dependents = unit.filter((e) => dependsOnHeld(e, held))
+          if (dependents.length > 0) {
+            for (const e of dependents) held.add(e.id)
             continue
           }
           try {
-            followUps = (await applyResults([entry], await postChanges([entry], deferred, overnight), overnight)) || followUps
+            followUps = (await applyResults(unit, await postChanges(unit, deferred, overnight), overnight)) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
-            await recordFailure(entry)
-            const quarantined = (await db.outbox.get(entry.key))?.quarantined
-            if (!quarantined) failure = single
-            else if (isCreate(entry)) held.add(entry.id)
+            for (const entry of unit) {
+              await recordFailure(entry)
+              const quarantined = (await db.outbox.get(entry.key))?.quarantined
+              if (!quarantined) failure = single
+              else if (isCreate(entry)) held.add(entry.id)
+            }
           }
         }
       }
@@ -768,7 +873,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         // Only this entry's own dependents go with it: other quarantined creates are separate problems.
         const others = all.filter((e) => e.key !== key).map(({ quarantined: _q, ...rest }) => rest)
         const doomedIds = heldIds([{ ...entry, quarantined: true }, ...others])
-        const doomed = all.filter((e) => e.key === key || doomedIds.has(e.id))
+        // An undo goes as a whole: discarding one of its entries must not send the rest.
+        const doomed = all.filter((e) => e.key === key || doomedIds.has(e.id) || (entry.undo && e.undo?.group === entry.undo.group))
         // Resolve trips first: a doomed day may be deleted before its stops are visited.
         for (const e of doomed) {
           const local = await db.table<SyncedRow, string>(e.table).get(e.id)
@@ -786,6 +892,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (e.base_version === null) await rows.delete(e.id)
           await db.outbox.delete(e.key)
         }
+        await reseatStops(doomed.flatMap((e) => (e.undo && e.table === 'stops' && e.before && !e.before.deleted_at ? [e.before] : [])))
         for (const e of doomed) await holdAfterDependents(db, e.key)
         if (unknownTrip) await db.setMeta(CURSOR_KEY, undefined)
         else if (trips.size > 0) {

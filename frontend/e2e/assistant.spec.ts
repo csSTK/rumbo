@@ -417,6 +417,44 @@ test('assistant: Undo offline says it syncs later and pushes the undo changes on
     .toBe(true)
 })
 
+test('assistant: an Undo the server refuses says so and brings the stop back', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  const proposal = { summary: 'Add Porto to day 1', ops: [{ op: 'add_stop', label: 'Add Porto' }] }
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [{ id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Here you go' }], proposal, proposal_status: 'pending', created_at: NOW }],
+  })
+  api.mock('GET', '/api/chat-messages/m1/preview', { body: emptyPreview([0]) })
+  api.mock('POST', '/api/chat-messages/m1/confirm', {
+    respond: () => {
+      server.addStop('s2', 'd1', 1, 'p-porto')
+      const proposal_applied = {
+        op_indexes: [0],
+        undo: [{ table: 'stops', id: 's2', base_version: 1, deleted: true, data: {} }],
+        days: [{ day_id: 'd1', version: 1, lodging_id: null, stops: [{ id: 's1', version: 1 }, { id: 's2', version: 1 }] }],
+      }
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', proposal_applied, created_at: NOW }, applied: 1, proposal_applied }
+    },
+  })
+  await page.route('**/api/sync', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const { changes } = route.request().postDataJSON() as { changes: { table: string; id: string; data: { undo_with?: string[] } }[] }
+    if (!changes.some((c) => c.data.undo_with)) return route.fallback()
+    return route.fulfill({ status: 409, json: { results: changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code: 'undo_has_content' })) } })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await card.getByRole('button', { name: 'Undo' }).click()
+
+  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Sync problems' })).toContainText('Nothing was removed.')
+})
+
 const storedMessage = (id: string, role: 'user' | 'assistant', text: string) => ({
   id, role, content: [{ type: 'text', text }], proposal: null, proposal_status: null, created_at: NOW,
 })

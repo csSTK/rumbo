@@ -89,6 +89,7 @@
     "undoing": "Deshaciendo…",
     "undoCant": "Ya no se puede deshacer.",
     "undoFailed": "No se pudo deshacer.",
+    "undoRefused": "No se ha deshecho. Desde entonces se ha añadido o cambiado algo.",
     "notApplied": "No aplicado"
   },
   "preview": {

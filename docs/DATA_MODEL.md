@@ -8,6 +8,7 @@ PostgreSQL 16 + PostGIS. Geometry is `geography(Point, 4326)` / `geography(LineS
 
 - **Primary keys are UUIDs, generated on the client** (`crypto.randomUUID()`), so trips can be created and edited offline and synced later without ID remapping.
 - Every synced table has `created_at`, `updated_at`, `version` (int, incremented on each write) and `deleted_at` (soft delete, so deletions sync to offline devices).
+- A `days` or `stops` delete pushed by an undo carries `data.undo_with` (the `table:id` keys of the other changes of that undo). The client sends all changes of an undo in one push (an undo over 500 changes is not offered). The server runs the undo's stop moves and these deletes first, in one transaction, and rejects the whole undo with `undo_has_content` (photos, track, journal note, absence, stop, booking link or the pusher's private note was added) or `undo_outdated` (the row changed). Other members' private notes are left untouched and never cause a refusal. A delete without the key behaves as before.
 - Money is `amount_minor` (int, cents) + `currency` (ISO 4217). Never floats.
 - Dates without a time are `date`; times with a place are `timestamptz` plus the place's IANA `timezone`.
 

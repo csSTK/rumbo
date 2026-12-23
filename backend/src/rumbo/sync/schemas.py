@@ -402,6 +402,19 @@ class SyncChange(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class UndoDelete(BaseModel):
+    """`data` of a day or stop delete that undoes something: `undo_with` names the other changes
+    of that undo (`table:id`). The server refuses all of them when the delete would destroy
+    content (`undo_has_content`) or the row changed meanwhile (`undo_outdated`). Older servers
+    ignore a delete's `data`; a delete without it behaves as before."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    undo_with: list[
+        Annotated[str, StringConstraints(pattern=r"^[a-z_]+:[0-9a-f-]{36}$", strict=True)]
+    ] = Field(max_length=MAX_CHANGES)
+
+
 class SyncPush(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -85,6 +85,7 @@
     "undoing": "Undoing…",
     "undoCant": "This can't be undone any more.",
     "undoFailed": "Could not undo this.",
+    "undoRefused": "Not undone. Something was added or changed since.",
     "notApplied": "Not applied"
   },
   "preview": {

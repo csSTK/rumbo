@@ -89,6 +89,7 @@
     "undoing": "Annulation…",
     "undoCant": "Cette action ne peut plus être annulée.",
     "undoFailed": "Impossible d’annuler.",
+    "undoRefused": "Annulation impossible. Quelque chose a été ajouté ou modifié depuis.",
     "notApplied": "Non appliqué"
   },
   "preview": {

@@ -461,6 +461,31 @@ describe('SyncConflictWarning refused rows', () => {
     await db.delete()
   })
 
+  it('tells a refused undo once, whatever number of changes it had', async () => {
+    addSyncErrors([
+      { table: 'trips', id: 't1', code: 'undo_has_content' },
+      { table: 'days', id: 'd1', code: 'undo_has_content' },
+    ])
+    const db = new RumboDb('warn-undo-refused')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Not undone: something such as photos or notes was added to what the undo would delete. Nothing was removed.')
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('region', { name: 'Sync problems' })).not.toBeInTheDocument()
+    clearSyncErrors()
+    await db.delete()
+  })
+
+  it('says which edit was lost with a refused undo', async () => {
+    addSyncErrors([{ table: 'stops', id: 's9', code: 'undo_edit_lost' }])
+    const db = new RumboDb('warn-undo-lost')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your change (stop) could not be kept: it was made to something Undo had brought back, and the undo was refused.')
+    clearSyncErrors()
+    await db.delete()
+  })
+
   it('keeps the code only as a fallback for unknown refusals and unknown tables', async () => {
     addSyncErrors([{ table: 'future_things' as never, id: 'x1', code: 'weird_code' }])
     const db = new RumboDb('warn-unknown-code')

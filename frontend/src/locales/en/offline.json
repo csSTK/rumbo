@@ -51,6 +51,11 @@
   "notSaved": "A change ({{label}}) was not saved: {{reason}}.",
   "bookingExpenseExists": "This booking already has an expense, so yours wasn't saved. If your amount or split differed, edit the expense that was kept.",
   "bookingExpenseExistsNamed": "“{{name}}” already has an expense, so yours wasn't saved. If your amount or split differed, edit the expense that was kept.",
+  "undoRefused": {
+    "undo_has_content": "Not undone: something such as photos or notes was added to what the undo would delete. Nothing was removed.",
+    "undo_outdated": "Not undone: the trip has changed since. Nothing was removed."
+  },
+  "undoEditLost": "Your change ({{label}}) could not be kept: it was made to something Undo had brought back, and the undo was refused.",
   "openBooking": "Open booking",
   "discardChange": "Discard change",
   "discard": "Discard",

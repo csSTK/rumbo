@@ -25,6 +25,18 @@ export const isSameEntry = (a: OutboxEntry, b: OutboxEntry) => a.uid === b.uid &
 /** Meta key saying the user deleted a row whose create (this entry) the server had not confirmed. */
 export const forgottenKey = (entry: OutboxEntry) => `forgotten:${entry.uid ?? `${entry.key}:${entry.seq}`}`
 
+/**
+ * Refusal codes of an undo (see `UndoDelete` in the backend): its day and stop deletes carry `undo_with`,
+ * and the server rejects every change of that undo together.
+ */
+export const UNDO_REFUSALS: readonly string[] = ['undo_has_content', 'undo_outdated']
+
+/** The most changes one push takes. An undo must fit: its entries are never sent split. */
+export const MAX_CHANGES = 500
+
+/** Meta key saying the server refused the undo delete of this outbox key. */
+export const undoRefusedKey = (key: string) => `undoRefused:${key}`
+
 /** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
   !!entry.quarantined && !!entry.after?.length && entry.heldByRefusal !== false && (entry.deleted || deleting)
@@ -64,13 +76,15 @@ function withoutFailures(entry: OutboxEntry): OutboxEntry {
  * Record a local write: applies it to the local row (optimistic) and queues it for the server.
  * Edits to one row coalesce into one entry that keeps the first `base_version`.
  * `data` is the changed columns (all editable columns for a create; places are create-only).
+ * `undo` names the undo this write belongs to: its entries are pushed together, and a refusal takes
+ * back exactly what it wrote.
  */
 export async function enqueueChange(
   db: RumboDb,
   table: SyncTableName,
   id: string,
   data: Record<string, unknown>,
-  options: { deleted?: boolean } = {},
+  options: { deleted?: boolean; undo?: string } = {},
 ): Promise<void> {
   const deleted = options.deleted ?? false
   const key = outboxKey(table, id)
@@ -94,6 +108,12 @@ export async function enqueueChange(
     // is the user's own decision to push again; its `after` keeps only the predecessors still queued.
     const heldDelete = !!existing && isHeldDeletion(existing, deleted)
     const stillWaiting = existing?.after ? (await db.outbox.bulkGet(existing.after)).flatMap((e, i) => (e ? [existing.after![i]] : [])) : []
+    // Another write of the same undo on this row; a user edit leaves the record as it is.
+    const prior = existing?.undo
+    const undo =
+      options.undo && (!existing || prior?.group === options.undo)
+        ? { group: options.undo, wrote: { ...prior?.wrote, ...data }, deleted: !!prior?.deleted || deleted }
+        : prior
     const entry: OutboxEntry = existing
       ? {
           ...(heldDelete ? existing : withoutFailures(existing)),
@@ -102,6 +122,7 @@ export async function enqueueChange(
           data: { ...existing.data, ...data },
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,
+          ...(undo ? { undo } : {}),
         }
       : {
           key,
@@ -114,6 +135,7 @@ export async function enqueueChange(
           data: { ...data },
           rev: 1,
           before: local ?? null,
+          ...(undo ? { undo } : {}),
         }
     await db.outbox.put(entry)
 

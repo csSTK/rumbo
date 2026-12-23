@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -20,7 +20,9 @@ from rumbo.bookings.models import Booking
 from rumbo.integrations.routing import Router
 from rumbo.journal import entries as journal_entries
 from rumbo.journal import media as journal_media
+from rumbo.journal.models import JournalEntry, JournalPhoto, TripTrack
 from rumbo.notes import service as private_notes
+from rumbo.notes.models import PrivateNote
 from rumbo.trips import absences, legs, lodgings_service
 from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
@@ -34,7 +36,7 @@ from rumbo.trips.itinerary_schemas import (
     StopUpdate,
 )
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Day, Place, Stay, Stop
+from rumbo.trips.models import Day, DayAbsence, Place, Stay, Stop
 from rumbo.trips.ordering import PARK, conflict, insert_at, invalid
 from rumbo.trips.stay_order import live_stays, resequence_stays
 
@@ -315,7 +317,9 @@ async def delete_day(
     day_id: uuid.UUID,
     *,
     commit: bool = True,
+    keep_private_notes: bool = False,
 ) -> None:
+    """`keep_private_notes` (undo deletes, see `has_added_content`): notes stay untouched."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -326,7 +330,8 @@ async def delete_day(
         stop.deleted_at = now
     day.deleted_at = now
     day.overnight_stop_id = None
-    await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
+    if not keep_private_notes:
+        await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
     await journal_entries.tombstone_for_days(db, [day.id])
     await journal_media.purge_for_days(db, [day.id])
     await unlink_bookings_from_stops(db, [s.id for s in stops])
@@ -345,6 +350,55 @@ async def delete_day(
         if trip.end_date != end:
             trip.end_date = end
     await finish(db, access, routing, before, commit=commit)
+
+
+async def has_added_content(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    day_ids: list[uuid.UUID],
+    stop_ids: list[uuid.UUID],
+    spared: set[uuid.UUID],
+) -> bool:
+    """Whether deleting these days and stops would destroy something added to them: photos, a
+    track, journal notes, absences, further stops, booking links or the user's own private note.
+    Other members' private notes never count (the answer would reveal them; the delete keeps
+    them). `spared`: rows the same push deletes or moves away anyway. The caller holds FOR UPDATE
+    on the day and stop rows, so nothing that references them can be committed before its delete.
+    """
+    checks = [
+        select(JournalPhoto.id).where(JournalPhoto.day_id.in_(day_ids)),
+        select(TripTrack.id).where(TripTrack.day_id.in_(day_ids)),
+        select(JournalEntry.id).where(
+            JournalEntry.day_id.in_(day_ids),
+            JournalEntry.deleted_at.is_(None),
+            JournalEntry.id.not_in(spared),
+        ),
+        select(DayAbsence.id).where(
+            DayAbsence.day_id.in_(day_ids),
+            DayAbsence.deleted_at.is_(None),
+            DayAbsence.id.not_in(spared),
+        ),
+        select(Stop.id).where(
+            Stop.day_id.in_(day_ids),
+            Stop.deleted_at.is_(None),
+            Stop.id.not_in(spared | set(stop_ids)),
+        ),
+        select(Booking.id).where(
+            Booking.stop_id.in_(stop_ids),
+            Booking.deleted_at.is_(None),
+            Booking.id.not_in(spared),
+        ),
+        select(PrivateNote.id).where(
+            PrivateNote.author_user_id == user_id,
+            or_(PrivateNote.day_id.in_(day_ids), PrivateNote.stop_id.in_(stop_ids)),
+            PrivateNote.deleted_at.is_(None),
+            PrivateNote.id.not_in(spared),
+        ),
+    ]
+    for query in checks:
+        if await db.scalar(query.limit(1)) is not None:
+            return True
+    return False
 
 
 async def _follow_day_stay_change(
@@ -463,6 +517,7 @@ async def delete_stop(
     stop_id: uuid.UUID,
     *,
     commit: bool = True,
+    keep_private_notes: bool = False,
 ) -> None:
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
@@ -472,7 +527,8 @@ async def delete_stop(
     stop.deleted_at = datetime.now(UTC)
     if day.overnight_stop_id == stop.id:
         day.overnight_stop_id = None
-    await private_notes.tombstone_for_targets(db, [], [stop.id])
+    if not keep_private_notes:
+        await private_notes.tombstone_for_targets(db, [], [stop.id])
     await unlink_bookings_from_stops(db, [stop.id])
     await db.flush()
     rest = [s for s in await live_stops(db, day.id) if s.id != stop.id]

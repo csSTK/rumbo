@@ -8,7 +8,7 @@ import type { Booking } from '../../features/bookings/api'
 import { useFormatters } from '../i18n'
 import type { Formatters } from '../i18n/formatters'
 import { syncEngine } from './instance'
-import { isHeldDeletion } from './outbox'
+import { isHeldDeletion, UNDO_REFUSALS } from './outbox'
 import type { SyncEngine } from './sync'
 import { refusalReason, tableLabel } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
@@ -21,9 +21,11 @@ const LOOKUP_TIMEOUT_MS = 2000
 
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
 function refusedText(error: SyncError, t: T, name?: string | null, bookingName?: string | null): string {
+  if (UNDO_REFUSALS.includes(error.code)) return t(`undoRefused.${error.code as 'undo_has_content' | 'undo_outdated'}`)
   if (error.code === 'booking_expense_exists') {
     return bookingName ? t('bookingExpenseExistsNamed', { name: bookingName }) : t('bookingExpenseExists')
   }
+  if (error.code === 'undo_edit_lost') return t('undoEditLost', { label: labelWithName(error.table, name, t) })
   return t('notSaved', { label: labelWithName(error.table, name, t), reason: refusalReason(error.code, t) })
 }
 
@@ -295,7 +297,11 @@ export function SyncConflictWarning({
   }, [views, engine])
 
   const quarantined = held.filter((e) => !dismissed.has(episodeId(e)) && `held:${e.key}` in names)
-  const refused = errors.filter((e) => `error:${e.table}:${e.id}` in names)
+  // The changes of a refused undo are rejected together: one line says it, not one per row.
+  const isRepeat = (e: SyncError, i: number) => UNDO_REFUSALS.includes(e.code) && errors.findIndex((o) => o.code === e.code) !== i
+  const refused = errors.filter((e, i) => !isRepeat(e, i) && `error:${e.table}:${e.id}` in names)
+  const dismiss = (error: SyncError) =>
+    UNDO_REFUSALS.includes(error.code) ? errors.filter((e) => e.code === error.code).forEach(dismissSyncError) : dismissSyncError(error)
   const visible = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
   // Fixed layers of the trip screens start below the panel instead of under it. A layout effect (no dependency list: the
   // height can change with any render), so the property is set and removed in the commit that shows or hides the panel,
@@ -436,7 +442,7 @@ export function SyncConflictWarning({
                 type="button"
                 aria-describedby={textId(`e:${error.table}:${error.id}:${error.code}`)}
                 className="sync-warning__button"
-                onClick={() => dismissSyncError(error)}
+                onClick={() => dismiss(error)}
               >
                 {t('dismiss')}
               </button>

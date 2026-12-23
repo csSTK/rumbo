@@ -85,6 +85,7 @@
     "undoing": "Wird rückgängig gemacht …",
     "undoCant": "Das lässt sich nicht mehr rückgängig machen.",
     "undoFailed": "Das ließ sich nicht rückgängig machen.",
+    "undoRefused": "Nicht rückgängig gemacht. Seitdem wurde etwas hinzugefügt oder geändert.",
     "notApplied": "Nicht angewendet"
   },
   "preview": {

@@ -19,6 +19,8 @@ export interface Membership {
 
 /** One pending local write. `key` is `${table}:${id}`, so edits to one row coalesce. */
 export interface OutboxEntry {
+  /** Set on the entries an undo queued: which undo, and what it wrote. Anything else in the entry is the user's. */
+  undo?: { group: string; wrote: Record<string, unknown>; deleted: boolean }
   key: string
   table: SyncTableName
   id: string

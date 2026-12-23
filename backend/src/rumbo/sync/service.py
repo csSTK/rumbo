@@ -58,10 +58,15 @@ from rumbo.sync.schemas import (
     SyncPullResponse,
     SyncPush,
     SyncPushResponse,
+    UndoDelete,
 )
 from rumbo.sync.tables import PULL_OVERLAP, TABLES, Ctx, SyncRejected, SyncTable
-from rumbo.trips.access import ROLE_RANK, get_trip_access
-from rumbo.trips.models import Trip, TripMember
+from rumbo.trips import itinerary_service as itinerary
+from rumbo.trips import legs
+from rumbo.trips.access import ROLE_RANK, TripAccess, get_trip_access
+from rumbo.trips.itinerary_schemas import StopUpdate
+from rumbo.trips.locks import lock_trip
+from rumbo.trips.models import Day, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 OVERLAP = PULL_OVERLAP
@@ -207,7 +212,14 @@ async def push(
     results: dict[int, ChangeResult] = {}
     counts: Counter[str] = Counter()
     indexed = sorted(enumerate(body.changes), key=lambda p: (order.index(p[1].table), p[0]))
+    await _apply_undos(
+        Ctx(db=db, user=user, routing=routing, counts=counts, place_quota=place_quota),
+        body.changes,
+        results,
+    )
     for index, change in indexed:
+        if index in results:
+            continue
         # A rollback expires loaded objects, so re-read the user for every change.
         current = await db.get(User, user_id)
         if current is None:
@@ -226,6 +238,150 @@ async def push(
             await db.rollback()
             results[index] = await _race_conflict(ctx, change)
     return SyncPushResponse(results=[results[i] for i in range(len(body.changes))])
+
+
+def _key(change: SyncChange) -> str:
+    return f"{change.table}:{change.id}"
+
+
+def _is_undo_delete(change: SyncChange) -> bool:
+    return change.deleted and change.table in ("days", "stops") and "undo_with" in change.data
+
+
+async def _apply_undos(
+    ctx: Ctx, changes: list[SyncChange], results: dict[int, ChangeResult]
+) -> None:
+    """Runs before everything else in the push: the marked day and stop deletes of each undo go
+    in one transaction, and a refusal rejects every change of that undo, so none is half applied
+    (stay nights and the trip's end date sort before the days)."""
+    db = ctx.db
+    user_id = ctx.user.id
+    groups: list[set[str]] = []
+    for index, change in enumerate(changes):
+        if not _is_undo_delete(change):
+            continue
+        try:
+            marker = UndoDelete.model_validate(change.data)
+        except ValidationError as error:
+            results[index] = _rejected(change, error)
+            continue
+        keys = {_key(change), *marker.undo_with}
+        for other in [g for g in groups if g & keys]:
+            keys |= other
+            groups.remove(other)
+        groups.append(keys)
+    for keys in groups:
+        try:
+            current = await db.get(User, user_id)
+            if current is None:
+                raise RuntimeError("user vanished during sync")
+            ctx.user = current
+            await _apply_undo(ctx, changes, results, keys)
+            await db.commit()
+        except (HTTPException, ValidationError) as error:
+            await db.rollback()
+            for index, change in enumerate(changes):
+                if _key(change) in keys and index not in results:
+                    results[index] = _rejected(change, error)
+        db.expire_all()
+
+
+async def _version(db: AsyncSession, change: SyncChange) -> int | None:
+    model = TABLES[change.table].model
+    version: int | None = await db.scalar(select(model.version).where(model.id == change.id))
+    return version
+
+
+async def _move_for_undo(ctx: Ctx, access: TripAccess, change: SyncChange, current: bool) -> None:
+    """Moves a stop to where the undo (`change`) puts it; the change's other fields follow in the
+    normal loop. `current`: its `base_version` still is the stop's version."""
+    # Only a stop of this trip: any other id is neither locked nor judged here.
+    stop = await ctx.db.scalar(
+        select(Stop)
+        .join(Day, Day.id == Stop.day_id)
+        .where(Stop.id == change.id, Day.trip_id == access.trip.id)
+        .with_for_update(of=Stop)
+        .execution_options(populate_existing=True)
+    )
+    place = {k: v for k, v in change.data.items() if k in ("day_id", "position")}
+    body = StopUpdate(**place)
+    if stop is None or stop.deleted_at is not None or stop.day_id == body.day_id:
+        return  # nothing to move; the normal loop judges the change
+    if not current:
+        raise SyncRejected(409, "undo_outdated", "Changed since; the undo was not applied")
+    await itinerary.update_stop(ctx.db, access, ctx.routing, change.id, body, commit=False)
+
+
+async def _apply_undo(
+    ctx: Ctx, changes: list[SyncChange], results: dict[int, ChangeResult], keys: set[str]
+) -> None:
+    db = ctx.db
+    deletes = [
+        (i, c)
+        for i, c in enumerate(changes)
+        if _is_undo_delete(c) and _key(c) in keys
+        if i not in results
+    ]
+    if not deletes:
+        return
+    trip_ids: set[uuid.UUID] = set()
+    for _, change in deletes:
+        table = TABLES[change.table]
+        row = await _find(ctx, table, change.id)
+        if row is None:
+            raise SyncRejected(404, "not_found", f"{table.name} row not found")
+        trip_ids.add(await table.trip_id_of(ctx, row))  # type: ignore[misc]
+    if len(trip_ids) != 1:
+        raise SyncRejected(422, "invalid", "An undo covers one trip")
+    trip_id = trip_ids.pop()
+    await lock_trip(db, trip_id)
+    access = await get_trip_access(db, ctx.user, trip_id, "editor")
+
+    # FOR UPDATE also blocks uploads and notes being added to these rows until the delete commits.
+    rows = {}
+    for index, change in deletes:
+        model = TABLES[change.table].model
+        rows[index] = await db.scalar(
+            select(model)
+            .where(model.id == change.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    live = [(i, c) for i, c in deletes if rows[i].deleted_at is None]
+    if any(rows[i].version != c.base_version for i, c in live):
+        raise SyncRejected(409, "undo_outdated", "Changed since; the undo was not applied")
+    day_ids = [c.id for _, c in live if c.table == "days"]
+    stop_ids = [c.id for _, c in live if c.table == "stops"]
+    # The other changes of the undo were made on the versions before what runs here, which moves,
+    # renumbers and follows the stay's nights: such base versions move along.
+    others = [
+        c
+        for c in changes
+        if _key(c) in keys and c.base_version is not None and not _is_undo_delete(c)
+    ]
+    unchanged = [c for c in others if await _version(db, c) == c.base_version]
+    before = await legs.snapshot(db, trip_id)
+    # The undo's own moves first: a stop it takes off a day must leave before that day goes.
+    for change in others:
+        if change.table == "stops" and not change.deleted and "day_id" in change.data:
+            await _move_for_undo(ctx, access, change, change in unchanged)
+    # Only what this push deletes anyway is spared. A stop or booking the user moves stays
+    # counted: the delete would run first and destroy it, so the undo is refused and the move
+    # applies to the row as it is.
+    spared = {c.id for c in changes if c.deleted and not _is_undo_delete(c)}
+    if await itinerary.has_added_content(db, ctx.user.id, day_ids, stop_ids, spared):
+        raise SyncRejected(409, "undo_has_content", "Content was added; the undo was not applied")
+
+    if live:
+        for _, change in live:
+            delete = itinerary.delete_day if change.table == "days" else itinerary.delete_stop
+            await delete(db, access, ctx.routing, change.id, commit=False, keep_private_notes=True)
+        for change in unchanged:
+            change.base_version = await _version(db, change)
+        await itinerary.finish(db, access, ctx.routing, before)
+    for index, change in deletes:
+        table = TABLES[change.table]
+        results[index] = _result(table, await _load(db, table, change.id), "applied")
 
 
 async def _race_conflict(ctx: Ctx, change: SyncChange) -> ChangeResult:

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enqueueChange, onOutboxWrite } from '../../shared/offline/outbox'
+import { enqueueChange, onOutboxWrite, undoRefusedKey } from '../../shared/offline/outbox'
 import { RumboDb, type SyncedRow } from '../../shared/offline/db'
 import type { ProposalApplied } from './api'
 import { readUndoState, runUndo, undoMetaKey } from './undo'
@@ -240,5 +240,64 @@ describe('runUndo', () => {
     await new Promise((r) => setTimeout(r, 20))
     off()
     expect(counts).toEqual([2])
+  })
+})
+
+describe('undo that deletes appended days', () => {
+  const plan: ProposalApplied['undo'] = [
+    { table: 'stays', id: 'y1', base_version: 2, data: { nights: 1 } },
+    { table: 'days', id: 'd2', base_version: 1, deleted: true, data: {} },
+  ]
+  const grown = (): ProposalApplied => ({ op_indexes: [0], undo: plan, days: [{ day_id: 'd2', version: 1, lodging_id: null, stops: [] }] })
+  beforeEach(async () => {
+    await db.days.put({ id: 'd2', trip_id: 't1', version: 1, lodging_id: null, position: 1, deleted_at: null } as SyncedRow)
+    await db.stays.put({ id: 'y1', trip_id: 't1', version: 2, nights: 2, deleted_at: null } as SyncedRow)
+  })
+
+  it.each([
+    ['journal_entries', { day_id: 'd2' }],
+    ['day_absences', { trip_id: 't1', day_id: 'd2' }],
+    ['private_notes', { trip_id: 't1', day_id: 'd2' }],
+  ] as const)('is hidden once the day carries a row in %s', async (table, row) => {
+    expect(await readUndoState(db, 'm1', grown())).toBe('available')
+    await db.table(table).put({ id: 'x1', version: 1, deleted_at: null, ...row })
+    expect(await readUndoState(db, 'm1', grown())).toBe('hidden')
+    await db.table(table).update('x1', { deleted_at: '2026-01-01T00:00:00Z' })
+    expect(await readUndoState(db, 'm1', grown())).toBe('available')
+  })
+
+  it.each([
+    ['private_notes', { trip_id: 't1', stop_id: 's2' }],
+    ['bookings', { trip_id: 't1', stop_id: 's2' }],
+  ] as const)('is hidden once a stop it deletes has a row in %s', async (table, row) => {
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('available')
+    await db.table(table).put({ id: 'x1', version: 1, deleted_at: null, ...row })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('hidden')
+  })
+
+  it('works offline and marks the day delete with every change of the undo', async () => {
+    expect(await runUndo(db, 'm1', grown())).toBe(true)
+    expect((await db.days.get('d2'))?.deleted_at).toBeTruthy()
+    expect(await db.outbox.get('days:d2')).toMatchObject({ deleted: true, data: { undo_with: ['stays:y1', 'days:d2'] } })
+    expect((await db.outbox.get('stays:y1'))?.data).toEqual({ nights: 1 })
+    expect(await readUndoState(db, 'm1', grown())).toBe('undone')
+  })
+
+  it('records on every entry what the undo wrote', async () => {
+    await runUndo(db, 'm1', grown())
+    expect((await db.outbox.get('stays:y1'))?.undo).toEqual({ group: 'm1', wrote: { nights: 1 }, deleted: false })
+    expect((await db.outbox.get('days:d2'))?.undo).toMatchObject({ group: 'm1', deleted: true })
+  })
+
+  it('is not offered when the undo could not be sent in one push', async () => {
+    const stops = Array.from({ length: 501 }, (_, i) => ({ table: 'stops', id: `new${i}`, base_version: null, data: {} }))
+    expect(await readUndoState(db, 'm1', applied(stops))).toBe('hidden')
+    expect(await readUndoState(db, 'm1', applied(stops.slice(1)))).toBe('available')
+  })
+
+  it('reads as refused once the server turned the delete down', async () => {
+    await runUndo(db, 'm1', grown())
+    await db.setMeta(undoRefusedKey('days:d2'), true)
+    expect(await readUndoState(db, 'm1', grown())).toBe('refused')
   })
 })

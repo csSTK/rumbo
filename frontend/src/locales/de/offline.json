@@ -51,6 +51,11 @@
   "notSaved": "Eine Änderung ({{label}}) wurde nicht gespeichert: {{reason}}.",
   "bookingExpenseExists": "Zu dieser Buchung gibt es schon eine Ausgabe, deine wurde deshalb nicht gespeichert. Wenn dein Betrag oder deine Aufteilung anders war, bearbeite die bestehende Ausgabe.",
   "bookingExpenseExistsNamed": "Zu „{{name}}“ gibt es schon eine Ausgabe, deine wurde deshalb nicht gespeichert. Wenn dein Betrag oder deine Aufteilung anders war, bearbeite die bestehende Ausgabe.",
+  "undoRefused": {
+    "undo_has_content": "Nicht rückgängig gemacht: Zu dem, was dabei gelöscht würde, wurde etwas hinzugefügt, zum Beispiel Fotos oder Notizen. Nichts wurde entfernt.",
+    "undo_outdated": "Nicht rückgängig gemacht: Die Reise hat sich seitdem geändert. Nichts wurde entfernt."
+  },
+  "undoEditLost": "Deine Änderung ({{label}}) konnte nicht behalten werden: Sie betraf etwas, das durch Rückgängig zurückgekommen war, und das Rückgängigmachen wurde abgelehnt.",
   "openBooking": "Buchung öffnen",
   "discardChange": "Änderung verwerfen",
   "discard": "Verwerfen",

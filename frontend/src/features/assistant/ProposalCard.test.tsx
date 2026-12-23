@@ -603,6 +603,15 @@ describe('ProposalCard applied ops and Undo', () => {
     expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 5, deleted: true })
   })
 
+  it('says the undo was refused instead of claiming it was undone', async () => {
+    await seed()
+    await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
+    await db.setMeta('undoRefused:stops:s2', true)
+    await view(applied())
+    expect(await screen.findByText('Not undone. Something was added or changed since.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
+  })
+
   it('says the undo waits for a connection when offline', async () => {
     await seed()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)

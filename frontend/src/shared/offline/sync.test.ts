@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange, isHeldDeletion } from './outbox'
+import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -2850,5 +2850,167 @@ describe('two tabs on one database', () => {
       expect(await run).toBe('ok')
       expect(server.get(KEY)).toBeDefined()
     })
+  })
+})
+
+describe('a refused undo', () => {
+  const stop = (id: string, position: number) => ({ id, day_id: D1, version: 1, position, place_id: 'p', deleted_at: null })
+
+  it('brings back everything the undo removed, in order, and remembers the refusal', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.days.put({ id: D1, trip_id: T1, version: 1, deleted_at: null } as never)
+    await db.days.put({ id: 'd2', trip_id: T1, version: 1, position: 1, deleted_at: null } as never)
+    await db.stays.put({ id: 'y1', trip_id: T1, version: 2, nights: 2, deleted_at: null } as never)
+    await db.stops.bulkPut([stop('a', 0), stop('b', 1), stop('c', 2)] as never)
+    const undo_with = ['stays:y1', 'days:d2', 'stops:b']
+    await enqueueChange(db, 'stays', 'y1', { nights: 1 }, { undo: 'm1' })
+    await enqueueChange(db, 'days', 'd2', { undo_with }, { deleted: true, undo: 'm1' })
+    await enqueueChange(db, 'stops', 'b', { undo_with }, { deleted: true, undo: 'm1' })
+    await db.stops.update('c', { position: 1 }) // the optimistic renumbering of the undo
+    route({
+      post: ({ changes }) =>
+        Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code: 'undo_has_content' })) }, { status: 409 }),
+    })
+    await engine.syncNow()
+    expect((await db.days.get('d2'))?.deleted_at).toBeNull()
+    expect((await db.stays.get('y1'))?.nights).toBe(2)
+    const stops = await db.stops.orderBy('id').toArray()
+    expect(stops.map((s) => [s.id, s.position, s.deleted_at])).toEqual([['a', 0, null], ['b', 1, null], ['c', 2, null]])
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.getMeta(undoRefusedKey('days:d2'))).toBe(true)
+    expect(getSyncErrors().map((e) => e.code)).toEqual(['undo_has_content', 'undo_has_content', 'undo_has_content'])
+  })
+})
+
+describe('the entries of one undo', () => {
+  type Change = { table: string; id: string; base_version: number | null; deleted: boolean; data: Record<string, unknown> }
+  const undo = 'm1'
+  const refuse = (changes: Change[], code = 'undo_has_content') =>
+    Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code })) }, { status: 409 })
+  const accept = (changes: Change[]) =>
+    Response.json({
+      results: changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { ...c.data, id: c.id, version: 9, deleted_at: null } })),
+    })
+
+  /** A trip whose stay the undo shrinks back: end date, nights and the appended day's delete. */
+  async function shrink() {
+    await db.trips.put(tripRow({ end_date: '2027-05-04' }) as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.days.put({ id: 'd2', trip_id: T1, version: 1, position: 1, deleted_at: null } as never)
+    await db.stays.put({ id: 'y1', trip_id: T1, version: 2, nights: 2, deleted_at: null } as never)
+    await enqueueChange(db, 'trips', T1, { end_date: '2027-05-03' }, { undo })
+    await enqueueChange(db, 'stays', 'y1', { nights: 1 }, { undo })
+    await enqueueChange(db, 'days', 'd2', { undo_with: [`trips:${T1}`, 'stays:y1', 'days:d2'] }, { deleted: true, undo })
+  }
+  /** Lodging creates sort between the undo's stay and its day. */
+  const fill = async (count: number) => {
+    for (let i = 0; i < count; i += 1) await enqueueChange(db, 'lodgings', `l${i}`, { trip_id: T1 })
+  }
+  const tablesOf = (changes: Change[]) => changes.filter((c) => c.table !== 'lodgings').map((c) => c.table).sort()
+
+  it('go out in one push even when that is over the chunk size', async () => {
+    await shrink()
+    await fill(499)
+    const posts: Change[][] = []
+    route({ post: ({ changes }) => (posts.push(changes as never), accept(changes as never)) })
+    await engine.syncNow()
+    expect(posts.map(tablesOf).filter((t) => t.length > 0)).toEqual([['days', 'stays', 'trips']])
+    expect(posts.every((p) => p.length <= 500)).toBe(true)
+  })
+
+  it('stay together when a refused push is retried one by one, and are held and discarded together', async () => {
+    await shrink()
+    await fill(1)
+    const posts: Change[][] = []
+    route({
+      post: ({ changes }) => {
+        posts.push(changes as never)
+        return changes.some((c) => c.table !== 'lodgings') ? Response.json({ detail: 'no' }, { status: 422 }) : accept(changes as never)
+      },
+    })
+    for (let i = 0; i < 3; i += 1) await engine.syncNow()
+    for (const p of posts) expect([0, 3]).toContain(tablesOf(p).length)
+    expect((await db.outbox.toArray()).map((e) => e.quarantined)).toEqual([true, true, true])
+
+    // An edit releases one of them: the others are still held, so nothing of the undo goes out.
+    await enqueueChange(db, 'trips', T1, { title: 'Later' })
+    const before = posts.length
+    await engine.syncNow()
+    expect(posts.length).toBe(before)
+
+    await engine.discardChange('days:d2')
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.stays.get('y1'))?.nights).toBe(2)
+    expect((await db.days.get('d2'))?.deleted_at).toBeNull()
+  })
+
+  /** The stay as it was when the kept edits went out. */
+  let resent: Record<string, unknown> | undefined
+  async function refusedThenAccepted(during: () => Promise<void> = async () => undefined) {
+    const posts: Change[][] = []
+    route({
+      post: async ({ changes }) => {
+        posts.push(changes as never)
+        if (posts.length > 1) {
+          resent = await db.stays.get('y1')
+          return accept(changes as never)
+        }
+        await during()
+        return refuse(changes as never)
+      },
+    })
+    await engine.syncNow()
+    return posts
+  }
+  const rename = () => enqueueChange(db, 'trips', T1, { title: 'Renamed' })
+
+  it.each(['before the push', 'while the push is in flight'])('keep a trip rename made %s and drop the end date the undo wrote', async (when) => {
+    await shrink()
+    if (when === 'before the push') await rename()
+    const posts = await refusedThenAccepted(when === 'before the push' ? undefined : rename)
+    expect(posts.slice(1)).toEqual([[{ table: 'trips', id: T1, base_version: 1, deleted: false, data: { title: 'Renamed' } }]])
+    expect((await db.stays.get('y1'))?.nights).toBe(2)
+    expect((await db.days.get('d2'))?.deleted_at).toBeNull()
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors().map((e) => e.code)).not.toContain('undo_edit_lost')
+  })
+
+  it('keep a later edit of the very field the undo wrote', async () => {
+    await shrink()
+    await enqueueChange(db, 'trips', T1, { end_date: '2027-05-09' })
+    const posts = await refusedThenAccepted()
+    expect(posts[1]).toEqual([{ table: 'trips', id: T1, base_version: 1, deleted: false, data: { end_date: '2027-05-09' } }])
+  })
+
+  it('keep a delete the user made of a row the undo only changed', async () => {
+    await shrink()
+    await enqueueChange(db, 'stays', 'y1', {}, { deleted: true })
+    const posts = await refusedThenAccepted()
+    expect(posts[1]).toEqual([{ table: 'stays', id: 'y1', base_version: 2, deleted: true, data: {} }])
+    expect(resent?.deleted_at).toBeTruthy()
+    expect(resent?.nights).toBe(2)
+  })
+
+  it('tell the user when an edit of a row the undo recreated cannot be kept', async () => {
+    await shrink()
+    await enqueueChange(db, 'stops', 'fresh', { day_id: D1, place_id: 'p', position: 0 }, { undo })
+    await enqueueChange(db, 'stops', 'fresh', { notes: 'mine' })
+    const posts = await refusedThenAccepted()
+    expect(posts).toHaveLength(1)
+    expect(await db.stops.get('fresh')).toBeUndefined()
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors().filter((e) => e.code === 'undo_edit_lost')).toEqual([{ table: 'stops', id: 'fresh', code: 'undo_edit_lost' }])
+  })
+
+  it('drop a held-back follow-up of the refused undo with it', async () => {
+    await shrink()
+    await db.days.put({ id: D1, trip_id: T1, version: 1, position: 0, overnight_stop_id: null, deleted_at: null } as never)
+    await enqueueChange(db, 'stops', 'fresh', { day_id: D1, place_id: 'p', position: 0 }, { undo })
+    await enqueueChange(db, 'days', D1, { overnight_stop_id: 'fresh' }, { undo })
+    const posts = await refusedThenAccepted()
+    expect(posts).toHaveLength(1)
+    expect((await db.days.get(D1))?.overnight_stop_id).toBeNull()
+    expect(await db.outbox.count()).toBe(0)
   })
 })
