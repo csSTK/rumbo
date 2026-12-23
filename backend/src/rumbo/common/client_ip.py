@@ -1,6 +1,7 @@
 """Client IP for rate limiting, honouring X-Forwarded-For only from configured proxies."""
 
 import ipaddress
+import re
 from functools import lru_cache
 
 from fastapi import Request
@@ -9,6 +10,15 @@ from rumbo.config import Settings
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+# Forwarded hop forms besides a bare address: `v4:port`, `[v6]`, `[v6]:port`. A single colon
+# after digits and dots cannot be a bare IPv6 address, so that one never loses a group.
+# The part before the first colon excludes `:`, so there is one way to split and no backtracking.
+_HOP_WITH_PORT = re.compile(
+    r"(?P<v4>[0-9.]+):[0-9]{1,5}|\[(?P<v6>[^][\s:]*:[^][\s]*)\](?::[0-9]{1,5})?"
+)
+# The longest real form (IPv6 with embedded IPv4, zone id, brackets, port) is about 70 characters.
+_MAX_HOP_LENGTH = 100
 
 
 def parse_trusted_proxies(value: str) -> tuple[IPNetwork, ...]:
@@ -28,6 +38,16 @@ def _normalize(raw: str) -> IPAddress | None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         return ip.ipv4_mapped
     return ip
+
+
+def _normalize_hop(raw: str) -> IPAddress | None:
+    hop = raw.strip()
+    if len(hop) > _MAX_HOP_LENGTH:
+        return None
+    match = _HOP_WITH_PORT.fullmatch(hop)
+    if match is None:
+        return _normalize(hop)
+    return _normalize(match["v4"] or match["v6"])
 
 
 @lru_cache(maxsize=8)
@@ -55,7 +75,7 @@ def client_ip(request: Request, settings: Settings) -> str:
         return str(peer)
     result = peer
     for raw in reversed(header.split(",")):
-        hop = _normalize(raw)
+        hop = _normalize_hop(raw)
         if hop is None:
             return str(result)  # unparseable: stop at the last address we can vouch for
         result = hop

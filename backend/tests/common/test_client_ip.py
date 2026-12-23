@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -118,3 +119,92 @@ def test_limit_key_keeps_unparsable_and_missing_peers() -> None:
 
 def test_client_ip_still_returns_the_full_ipv6_address() -> None:
     assert client_ip(_req("2001:db8::7"), _settings("")) == "2001:db8::7"  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("hop", "expected"),
+    [
+        ("1.2.3.4:5678", "1.2.3.4"),
+        ("[2001:db8::1]:443", "2001:db8::1"),
+        ("[2001:db8::1]", "2001:db8::1"),
+        ("[::ffff:1.2.3.4]:443", "1.2.3.4"),
+    ],
+)
+def test_forwarded_hop_with_port_or_brackets_gives_the_bare_address(
+    hop: str, expected: str
+) -> None:
+    req = _req("10.0.0.5", f"6.6.6.6, {hop}")
+    assert client_ip(req, _settings("10.0.0.5")) == expected  # type: ignore[arg-type]
+
+
+def test_trusted_proxy_hop_with_port_is_walked_past() -> None:
+    req = _req("10.0.0.5", "203.0.113.7:1000, 10.0.0.9:2000, [fd00::2]:3000")
+    assert client_ip(req, _settings("10.0.0.0/24, fd00::/8")) == "203.0.113.7"  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("hop", ["2001:db8::1:443", "2001:db8::443"])
+def test_bare_ipv6_hop_keeps_its_last_group(hop: str) -> None:
+    assert client_ip(_req("10.0.0.5", hop), _settings("10.0.0.5")) == hop  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "hop",
+    [
+        "garbage",
+        "garbage:80",
+        "[garbage]:80",
+        "1.2.3.4:",
+        "1.2.3.4:http",
+        "1.2.3.4:-1",
+        "1.2.3.4:123456",
+        "1.2.3.4:80:90",
+        "1.2.3.4 :80",
+        "1.2.3:80",
+        "[1.2.3.4]",
+        "[1.2.3.4]:80",
+        "[2001:db8::1",
+        "2001:db8::1]:443",
+        "[2001:db8::1]443",
+        "[2001:db8::1]:",
+        "[2001:db8::1]:x",
+        "[[2001:db8::1]]",
+        "[]:80",
+    ],
+)
+def test_other_forwarded_hop_forms_stop_the_walk(hop: str) -> None:
+    req = _req("10.0.0.5", f"6.6.6.6, {hop}, 10.0.0.9")
+    assert client_ip(req, _settings("10.0.0.0/24")) == "10.0.0.9"  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "hop",
+    [
+        "[" + ":" * 16_000,
+        "1." * 8_000 + ":80",
+        "a" * 16_000,
+        "fe80::1%" + "a" * 200,
+        "[fe80::1%" + "a" * 200 + "]:443",
+    ],
+    ids=["unclosed-bracket", "digits-and-dots", "bare", "long-zone", "long-bracketed-zone"],
+)
+def test_overlong_forwarded_hop_stops_the_walk_quickly(hop: str) -> None:
+    req = _req("10.0.0.5", f"6.6.6.6, {hop}, 10.0.0.9")
+    settings = _settings("10.0.0.0/24")
+    start = time.perf_counter()
+    assert client_ip(req, settings) == "10.0.0.9"  # type: ignore[arg-type]
+    # Generous: a quadratic pattern needs seconds here.
+    assert time.perf_counter() - start < 0.2
+
+
+def test_longest_real_hop_form_is_still_parsed() -> None:
+    address = "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255%enp0s31f6abcdef"
+    req = _req("10.0.0.5", f"6.6.6.6, [{address}]:65535")
+    assert client_ip(req, _settings("10.0.0.5")).startswith("ffff:ffff:")  # type: ignore[arg-type]
+
+
+def test_header_with_very_many_hops_is_walked_in_linear_time() -> None:
+    req = _req("10.0.0.5", "203.0.113.7" + ", 10.0.0.9:80" * 20_000)
+    settings = _settings("10.0.0.0/24")
+    start = time.perf_counter()
+    assert client_ip(req, settings) == "203.0.113.7"  # type: ignore[arg-type]
+    assert time.perf_counter() - start < 2.0
