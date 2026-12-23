@@ -31,6 +31,8 @@ export interface OutboxEntry {
   seq?: number
   /** Bumped on every write, so a push result never removes an entry edited while in flight. */
   rev: number
+  /** Identity of this queue entry, kept while edits coalesce into it: `rev` starts at 1 again for the next entry of the row. Missing on entries queued before it existed. */
+  uid?: string
   /** The local row before the first edit (null = none), restored if the server refuses the change. */
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */

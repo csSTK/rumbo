@@ -16,6 +16,15 @@ export function nextSeq(): number {
   return lastSeq
 }
 
+/** A new `OutboxEntry.uid`. Not `crypto.randomUUID`: that is missing on an insecure origin. */
+export const newEntryUid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+/** Whether `a` is the queue entry `b` was read as (possibly edited since), not a later one for the same row. */
+export const isSameEntry = (a: OutboxEntry, b: OutboxEntry) => a.uid === b.uid && a.seq === b.seq
+
+/** Meta key saying the user deleted a row whose create (this entry) the server had not confirmed. */
+export const forgottenKey = (entry: OutboxEntry) => `forgotten:${entry.uid ?? `${entry.key}:${entry.seq}`}`
+
 /** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
   !!entry.quarantined && !!entry.after?.length && entry.heldByRefusal !== false && (entry.deleted || deleting)
@@ -66,14 +75,15 @@ export async function enqueueChange(
   const deleted = options.deleted ?? false
   const key = outboxKey(table, id)
   const outer = Dexie.currentTransaction
-  await db.transaction('rw', [db.table(table), db.outbox], async () => {
+  await db.transaction('rw', [db.table(table), db.outbox, db.meta], async () => {
     const rows = db.table<SyncedRow, string>(table)
     const local = await rows.get(id)
     const existing = await db.outbox.get(key)
 
     if (existing && existing.base_version === null && deleted) {
-      // Not confirmed by the server yet: forget it. If the create was in flight, the sync
-      // engine finds the entry gone when the result arrives and queues a delete follow-up.
+      // Not confirmed by the server yet: forget it. The create may be in flight (in any tab): the marker makes
+      // the sync engine queue a delete follow-up when its result arrives.
+      await db.setMeta(forgottenKey(existing), true)
       await db.outbox.delete(key)
       await rows.delete(id)
       return
@@ -97,6 +107,7 @@ export async function enqueueChange(
           key,
           table,
           id,
+          uid: newEntryUid(),
           seq: nextSeq(),
           base_version: local ? local.version : null,
           deleted,

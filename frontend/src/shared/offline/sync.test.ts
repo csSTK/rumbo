@@ -2619,3 +2619,236 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     expect((await db.outbox.toArray()).filter((e) => e.conflict).map((e) => e.key)).toEqual(['days:d3'])
   })
 })
+
+describe('two tabs on one database', () => {
+  const E1 = '00000000-0000-4000-8000-0000000000e1'
+  const KEY = `expenses:${E1}`
+  type Change = { table: string; id: string; base_version: number | null; deleted: boolean; data: Record<string, unknown> }
+
+  let db2: RumboDb
+  let tabs: SyncEngine[]
+  /** Every POST as it arrives; `answer(i)` releases the i-th response. */
+  let posts: { changes: Change[]; answer: () => void }[]
+  let server: Map<string, Record<string, unknown> & { version: number }>
+
+  /** A small server: creates are idempotent, updates and deletes check the version. */
+  function apply(c: Change) {
+    const key = `${c.table}:${c.id}`
+    let row = server.get(key)
+    const result = (status: string) => ({ table: c.table, id: c.id, status, row: row ? { ...row } : null })
+    if (!row) {
+      if (c.base_version !== null) return result('rejected')
+      row = { id: c.id, version: 1, deleted_at: null, ...c.data }
+      server.set(key, row)
+      return result('applied')
+    }
+    if (c.base_version === null) return result('applied')
+    const changed = c.deleted ? !row.deleted_at : Object.entries(c.data).some(([k, v]) => row![k] !== v)
+    if (!changed) return result('applied')
+    if (row.version !== c.base_version) return result('conflict')
+    Object.assign(row, c.deleted ? { deleted_at: NOW } : c.data, { version: row.version + 1 })
+    return result('applied')
+  }
+
+  beforeEach(async () => {
+    db2 = new RumboDb(`test-${n}`)
+    await db2.open()
+    tabs = [engine, createSyncEngine(db2)]
+    posts = []
+    server = new Map()
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Promise.resolve(Response.json(pullBody()))
+      const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+      const results = changes.map(apply)
+      return new Promise<Response>((resolve) => {
+        posts.push({ changes, answer: () => resolve(Response.json({ results })) })
+      })
+    })
+  })
+  afterEach(() => db2.close())
+
+  const posted = (count: number) => vi.waitFor(() => expect(posts.length).toBe(count))
+  /** Answers every further push until both runs are over. */
+  async function drain(runs: Promise<unknown>[]) {
+    let done = false
+    const all = Promise.all(runs).then(() => (done = true))
+    await vi.waitFor(() => {
+      posts.forEach((p) => p.answer())
+      expect(done).toBe(true)
+    })
+    await all
+  }
+  const deletes = () => posts.flatMap((p) => p.changes).filter((c) => c.deleted)
+
+  const createExpense = () => enqueueChange(db, 'expenses', E1, { trip_id: T1, note: 'first' })
+
+  it('queues no delete when both tabs push the same create, and the row stays live', async () => {
+    await createExpense()
+    const runs = tabs.map((t) => t.syncNow())
+    await posted(2)
+    posts[0].answer()
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    posts[1].answer()
+    await drain(runs)
+    expect(deletes()).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+    expect(server.get(KEY)!.deleted_at).toBeNull()
+    expect((await db.expenses.get(E1))?.deleted_at).toBeFalsy()
+  })
+
+  it('keeps an edit made between the two answers and sends it to the server', async () => {
+    server.set(KEY, { id: E1, version: 1, deleted_at: null, trip_id: T1, note: 'old' })
+    await db.expenses.put({ ...server.get(KEY)! } as never)
+    await enqueueChange(db, 'expenses', E1, { note: 'first' })
+    const runs = tabs.map((t) => t.syncNow())
+    await posted(2)
+    posts[0].answer()
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    await enqueueChange(db, 'expenses', E1, { note: 'SECOND' })
+    posts[1].answer()
+    await drain(runs)
+    await drain([tabs[0].syncNow()])
+    expect((await db.expenses.get(E1))?.note).toBe('SECOND')
+    expect(server.get(KEY)!.note).toBe('SECOND')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('still deletes on the server when the user deletes while both creates are in flight', async () => {
+    await createExpense()
+    const runs = tabs.map((t) => t.syncNow())
+    await posted(2)
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    posts[0].answer()
+    posts[1].answer()
+    await drain(runs)
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('deletes on the server a create removed from the queue with only a local tombstone left (private notes)', async () => {
+    await createExpense()
+    const run = engine.syncNow()
+    await posted(1)
+    await db.outbox.delete(KEY)
+    await db.expenses.update(E1, { deleted_at: NOW })
+    await drain([run])
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+  })
+
+  it('does not treat a queue entry that is merely gone as a delete', async () => {
+    await createExpense()
+    const run = engine.syncNow()
+    await posted(1)
+    await db.outbox.delete(KEY)
+    await drain([run])
+    expect(deletes()).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('a create deleted and made again while in flight keeps the newer content', async () => {
+    await createExpense()
+    const run = engine.syncNow()
+    await posted(1)
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await enqueueChange(db, 'expenses', E1, { trip_id: T1, note: 'again' })
+    await drain([run])
+    await drain([engine.syncNow()])
+    expect(deletes()).toEqual([])
+    expect(server.get(KEY)).toMatchObject({ note: 'again', deleted_at: null })
+  })
+
+  describe('with Web Locks', () => {
+    /** The exclusive-lock part of the LockManager API: queueing, abort signal and steal. */
+    class FakeLocks {
+      holder: ((reason: unknown) => void) | null = null
+      private queue: (() => void)[] = []
+      request(_name: string, options: { signal?: AbortSignal; steal?: boolean }, callback: () => Promise<unknown>) {
+        return new Promise<unknown>((resolve, reject) => {
+          const grant = () => {
+            this.holder = reject
+            const release = () => {
+              if (this.holder !== reject) return
+              this.holder = null
+              this.queue.shift()?.()
+            }
+            callback().then(
+              (value) => (release(), resolve(value)),
+              (error) => (release(), reject(error)),
+            )
+          }
+          if (options.steal) {
+            this.holder?.(new DOMException('stolen', 'AbortError'))
+            grant()
+          } else if (!this.holder) grant()
+          else {
+            this.queue.push(grant)
+            options.signal?.addEventListener('abort', () => {
+              this.queue = this.queue.filter((g) => g !== grant)
+              reject(new DOMException('aborted', 'AbortError'))
+            })
+          }
+        })
+      }
+    }
+    let locks: FakeLocks
+
+    beforeEach(() => {
+      locks = new FakeLocks()
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+    })
+    afterEach(() => {
+      delete (navigator as { locks?: unknown }).locks
+    })
+
+    const settle = () => new Promise((r) => setTimeout(r, 50))
+
+    it('lets one tab push at a time; the other then syncs and ends up current', async () => {
+      await createExpense()
+      const first = tabs[0].syncNow()
+      const second = tabs[1].syncNow()
+      await posted(1)
+      await settle()
+      expect(posts).toHaveLength(1)
+      posts[0].answer()
+      expect(await first).toBe('ok')
+      expect(await second).toBe('ok')
+      expect(posts).toHaveLength(1)
+      expect(tabs[1].lastCompletedAt()).not.toBeNull()
+      expect((await db2.expenses.get(E1))?.version).toBe(1)
+    })
+
+    it('takes over from a tab that holds the lock for too long (frozen)', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      void locks.request('rumbo-sync:test-' + n, {}, () => new Promise(() => undefined)).catch(() => undefined)
+      await createExpense()
+      const run = tabs[1].syncNow()
+      await vi.advanceTimersByTimeAsync(30_000)
+      vi.useRealTimers()
+      await drain([run])
+      expect(await run).toBe('ok')
+      expect(server.get(KEY)).toBeDefined()
+    })
+
+    it('stop() does not wait for another tab to release the lock', async () => {
+      void locks.request('rumbo-sync:test-' + n, {}, () => new Promise(() => undefined)).catch(() => undefined)
+      await createExpense()
+      const run = tabs[1].syncNow()
+      await settle()
+      await tabs[1].stop()
+      expect(await run).toBe('stopped')
+      expect(posts).toHaveLength(0)
+    })
+
+    it('syncs without the lock when the browser refuses it', async () => {
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request: () => Promise.reject(new DOMException('no', 'SecurityError')) },
+      })
+      await createExpense()
+      const run = engine.syncNow()
+      await drain([run])
+      expect(await run).toBe('ok')
+      expect(server.get(KEY)).toBeDefined()
+    })
+  })
+})

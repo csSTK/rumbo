@@ -150,7 +150,7 @@ export async function readBookingExpense(db: RumboDb, bookingId: string): Promis
 export async function writeCreateExpenseFromBooking(db: RumboDb, tripId: string, input: ExpenseInput): Promise<string | null> {
   if (!input.booking_id) return null
   const bookingId = input.booking_id
-  return db.transaction('rw', [db.expenses, db.outbox], async () => {
+  return db.transaction('rw', [db.expenses, db.outbox, db.meta], async () => {
     if (await readBookingExpense(db, bookingId)) return null
     return writeCreateExpense(db, tripId, input)
   })

@@ -11,7 +11,7 @@ import {
 } from './db'
 import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
-import { holdAfterDependents, nextSeq, onOutboxWrite } from './outbox'
+import { forgottenKey, holdAfterDependents, isSameEntry, newEntryUid, nextSeq, onOutboxWrite } from './outbox'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
 
 const MAX_CHANGES = 500
@@ -25,6 +25,8 @@ const CURSOR_KEY = 'cursor'
 /** Trips whose rows must be fetched whole on the next pull (after a discarded change left them possibly stale). */
 const REFETCH_KEY = 'refetch_trips'
 const MAX_PULL_PAGES = 10_000
+/** How long a run waits for another tab's run before it takes the lock over (that tab is probably frozen). */
+const LOCK_WAIT_MS = 30_000
 
 interface PullResponse {
   cursor: string
@@ -221,6 +223,43 @@ function chunkPending(pending: OutboxEntry[]): OutboxEntry[][] {
   return chunks
 }
 
+/**
+ * One run at a time across the tabs sharing this database (Web Locks; a closed tab releases its lock).
+ * A holder that does not finish in LOCK_WAIT_MS is stolen from, and without usable Web Locks the run goes
+ * ahead unlocked: the lock only saves duplicate pushes, `applyResults` stays safe without it.
+ */
+async function runExclusive(name: string, task: () => Promise<SyncOutcome>, cancel: AbortSignal): Promise<SyncOutcome> {
+  const locks = (navigator as { locks?: LockManager }).locks
+  if (!locks) return task()
+  let started: Promise<SyncOutcome> | undefined
+  const wait = new AbortController()
+  const abort = () => wait.abort()
+  const timer = setTimeout(abort, LOCK_WAIT_MS)
+  cancel.addEventListener('abort', abort)
+  const granted = () => {
+    clearTimeout(timer)
+    cancel.removeEventListener('abort', abort)
+    started = task()
+    return started
+  }
+  try {
+    return await locks.request(name, { signal: wait.signal }, granted)
+  } catch {
+    // The task is already running (its lock was stolen): its result still counts, never run it twice.
+    if (started) return started
+    if (cancel.aborted) return 'stopped'
+    if (!wait.signal.aborted) return task() // the browser refuses the lock
+    try {
+      return await locks.request(name, { steal: true }, granted)
+    } catch {
+      return started ?? task()
+    }
+  } finally {
+    clearTimeout(timer)
+    cancel.removeEventListener('abort', abort)
+  }
+}
+
 export function createSyncEngine(db: RumboDb): SyncEngine {
   let running: Promise<SyncOutcome> | null = null
   let again = false
@@ -229,6 +268,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | null = null
   let detach: (() => void) | null = null
+  /** Aborted by stop(), so a run still waiting for another tab's lock ends at once. */
+  let lockWait = new AbortController()
 
   // ---- push -------------------------------------------------------------------------------
 
@@ -245,12 +286,21 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const result = results[i]
         if (result.table !== entry.table || result.id !== entry.id) continue
         const current = await db.outbox.get(entry.key)
+        const rows = db.table<SyncedRow, string>(entry.table)
         if (!current) {
-          // Deleted locally while a create was in flight: the server has the row now, delete it.
+          // Gone usually means another tab got the answer first: nothing to do. Only a create the user deleted
+          // while it was in flight (the marker, or a local tombstone) still has to be deleted on the server.
           const created = result.status === 'applied' && entry.base_version === null && result.row
-          if (created && !result.row!.deleted_at && entry.deleted === false) {
+          if (
+            created &&
+            !result.row!.deleted_at &&
+            entry.deleted === false &&
+            ((await db.getMeta(forgottenKey(entry))) || (await rows.get(entry.id))?.deleted_at)
+          ) {
+            await db.meta.delete(forgottenKey(entry))
             await db.outbox.put({
               key: entry.key,
+              uid: newEntryUid(),
               seq: nextSeq(),
               table: entry.table,
               id: entry.id,
@@ -264,14 +314,29 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
           continue
         }
+        if (!isSameEntry(current, entry)) {
+          // A later entry for the row, which this push did not send: leave it alone. Only a create made again
+          // after the sent one was deleted or acknowledged has to move onto the row the server now has.
+          if (result.status === 'applied' && result.row && current.base_version === null) {
+            await db.outbox.put({ ...current, base_version: result.row.version, before: result.row })
+            followUps = true
+          }
+          continue
+        }
         const unchanged = current.rev === entry.rev
-        const rows = db.table<SyncedRow, string>(entry.table)
+        // Rebased by another tab's answer while this push was in flight: a conflict against the old base says nothing.
+        if (result.status === 'conflict' && current.base_version !== entry.base_version) {
+          followUps = true
+          continue
+        }
 
         if (result.status === 'applied' && result.row) {
           const server = result.row
           if (!unchanged) {
-            // Edited again while the push was in flight: keep the newer edit on the new base.
-            await db.outbox.put({ ...current, base_version: server.version, before: server })
+            // Edited again while the push was in flight: keep the newer edit on the new base. A late answer
+            // (another tab was faster) must not move it back to an older one.
+            if (current.base_version !== null && current.base_version >= server.version) continue
+            await db.outbox.put({ ...current, conflict: undefined, base_version: server.version, before: server })
             const local = await rows.get(entry.id)
             if (local) await rows.put({ ...local, version: server.version })
             continue
@@ -289,6 +354,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put({ ...server, overnight_stop_id: wanted })
             await db.outbox.put({
               key: entry.key,
+              uid: newEntryUid(),
               seq: nextSeq(),
               table: 'days',
               id: entry.id,
@@ -309,6 +375,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await rows.put({ ...server, booking_id })
             await db.outbox.put({
               key: entry.key,
+              uid: newEntryUid(),
               seq: nextSeq(),
               table: 'lodgings',
               id: entry.id,
@@ -413,7 +480,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function recordFailure(entry: OutboxEntry): Promise<void> {
     await db.transaction('rw', db.outbox, async () => {
       const current = await db.outbox.get(entry.key)
-      if (!current || current.rev !== entry.rev) return // edited meanwhile: start over
+      if (!current || !isSameEntry(current, entry) || current.rev !== entry.rev) return // edited meanwhile: start over
       const failures = (current.failures ?? 0) + 1
       const quarantined = failures >= MAX_ENTRY_FAILURES
       await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true, heldByRefusal: false } : {}) })
@@ -640,7 +707,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       let outcome: SyncOutcome
       do {
         again = false
-        outcome = await runOnce()
+        outcome = await runExclusive(`rumbo-sync:${db.name}`, runOnce, lockWait.signal)
       } while (again && outcome === 'ok')
       return outcome
     })().finally(() => {
@@ -683,6 +750,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (timer !== null) clearTimeout(timer)
       timer = null
       again = false
+      lockWait.abort()
+      lockWait = new AbortController()
       setSyncBlocked(false)
       clearSyncErrors()
       await running?.catch(() => undefined)

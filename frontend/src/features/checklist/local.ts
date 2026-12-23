@@ -213,7 +213,7 @@ export async function writeQuantityItem(db: RumboDb, id: string, quantity: numbe
  * Stepping below 1 clears it; an unset quantity starts from 0 (so +1 gives 1, -1 stays unset).
  */
 export async function writeQuantityStep(db: RumboDb, id: string, delta: number): Promise<void> {
-  await db.transaction('rw', [db.checklist_items, db.outbox], async () => {
+  await db.transaction('rw', [db.checklist_items, db.outbox, db.meta], async () => {
     const row = await db.checklist_items.get(id)
     if (!row) return
     const current = (row as { quantity?: number | null }).quantity ?? null
