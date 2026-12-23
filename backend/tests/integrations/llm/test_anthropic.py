@@ -14,6 +14,9 @@ from rumbo.integrations.llm.types import (
     DocumentPart,
     ImagePart,
     LlmConnectionError,
+    LlmError,
+    LlmProviderError,
+    LlmRateLimitError,
     LlmRequest,
     Message,
     OpaquePart,
@@ -498,3 +501,72 @@ async def test_web_search_pause_turn_is_other_stop_reason() -> None:
     reply = _message([{"type": "text", "text": "partial"}], "pause_turn", None)
     response = await harness.client(lambda _r: reply).complete(_plain(web_search=True))
     assert response.stop_reason == "other"
+
+
+class _DropsMidStream(httpx.AsyncByteStream):
+    """An SSE body that starts, then the connection drops."""
+
+    async def __aiter__(self) -> Any:
+        yield (
+            b'event: message_start\ndata: {"type": "message_start", "message": {"id": "m",'
+            b' "type": "message", "role": "assistant", "model": "x", "content": [],'
+            b' "stop_reason": null, "stop_sequence": null,'
+            b' "usage": {"input_tokens": 1, "output_tokens": 1}}}\n\n'
+        )
+        raise httpx.ReadError("connection reset")
+
+
+def _dropped(_: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200, stream=_DropsMidStream(), headers={"content-type": "text/event-stream"}
+    )
+
+
+def _stream_error(error_type: str) -> httpx.Response:
+    return _sse(
+        [("error", {"type": "error", "error": {"type": error_type, "message": "secret detail"}})]
+    )
+
+
+def _assert_clean(error: BaseException) -> None:
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    assert "secret detail" not in str(error)
+
+
+async def test_stream_dropped_mid_reply_is_a_connection_error() -> None:
+    client = AnthropicHarness().client(_dropped)
+    with pytest.raises(LlmConnectionError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    _assert_clean(info.value)
+
+
+async def test_large_complete_dropped_mid_reply_is_a_connection_error() -> None:
+    client = AnthropicHarness().client(_dropped)
+    with pytest.raises(LlmConnectionError) as info:
+        await client.complete(_plain(max_tokens=32_000))
+    _assert_clean(info.value)
+
+
+@pytest.mark.parametrize(
+    ("error_type", "expected"),
+    [
+        ("overloaded_error", LlmProviderError),
+        ("api_error", LlmProviderError),
+        ("rate_limit_error", LlmRateLimitError),
+    ],
+)
+async def test_in_stream_error_event_maps_by_type(
+    error_type: str, expected: type[LlmError]
+) -> None:
+    client = AnthropicHarness().client(lambda _r: _stream_error(error_type))
+    with pytest.raises(expected) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert type(info.value) is expected
+    _assert_clean(info.value)
+    with pytest.raises(expected) as info2:
+        await client.complete(_plain(max_tokens=32_000))
+    assert type(info2.value) is expected
+    _assert_clean(info2.value)

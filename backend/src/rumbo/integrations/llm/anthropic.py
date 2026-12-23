@@ -124,7 +124,7 @@ class AnthropicClient(LlmClient):
                     message = await stream.get_final_message()
             else:
                 message = await self._sdk.beta.messages.create(**self._params(request))
-        except anthropic.AnthropicError as exc:
+        except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
         else:
             return finalize_response(_to_response(message, request), request)
@@ -144,7 +144,7 @@ class AnthropicClient(LlmClient):
                     if event.type == "text":
                         yield TextDelta(text=event.text)
                 message = await stream.get_final_message()
-        except anthropic.AnthropicError as exc:
+        except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
@@ -283,14 +283,30 @@ def _web_searches(usage: Any) -> int:
     return (getattr(server, "web_search_requests", 0) or 0) if server else 0
 
 
-def _map_error(exc: anthropic.AnthropicError, request: LlmRequest) -> LlmError:
+def _in_stream_error_type(exc: anthropic.APIStatusError) -> str | None:
+    """Type of an SSE ``error`` event inside a 200 stream (the SDK raises it as a status error)."""
+    if exc.status_code >= 400 or not isinstance(exc.body, dict):
+        return None
+    error = exc.body.get("error")
+    kind = error.get("type") if isinstance(error, dict) else None
+    return kind if isinstance(kind, str) else None
+
+
+def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequest) -> LlmError:
     """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
-    if isinstance(exc, anthropic.APITimeoutError):
+    if isinstance(exc, anthropic.APITimeoutError | httpx.TimeoutException):
         return LlmConnectionError("The AI provider timed out.")
+    if isinstance(exc, httpx.HTTPError):  # raised raw while a stream is read
+        return LlmConnectionError("Could not connect to the AI provider.")
     if isinstance(exc, anthropic.APIConnectionError):
         return LlmConnectionError("Could not connect to the AI provider.")
     if isinstance(exc, anthropic.APIStatusError):
         status = exc.status_code
+        stream_error = _in_stream_error_type(exc)
+        if stream_error in ("overloaded_error", "api_error"):
+            return LlmProviderError("The AI provider failed.")
+        if stream_error == "rate_limit_error":
+            return LlmRateLimitError("The AI provider rate limit was reached.")
         if rejects_image_input(request, status, str(exc)):
             return LlmUnsupportedInputError("The AI model cannot read image input.")
         if status == 401:
