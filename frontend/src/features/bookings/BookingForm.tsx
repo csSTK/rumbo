@@ -228,7 +228,7 @@ export function BookingForm({
         <span>{t('form.code')}</span>
         <input value={code} maxLength={100} onChange={(e) => setCode(e.target.value)} />
       </label>
-      <div className="booking-form__row">
+      <div className="booking-form__row booking-form__row--stacked">
         <label className="booking-form__field">
           <span>{t('form.starts')}</span>
           <input type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />
