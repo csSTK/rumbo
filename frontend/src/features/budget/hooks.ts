@@ -3,6 +3,7 @@ import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import type { Expense } from './api'
 import { meQuery } from '../auth/api'
+import type { Trip } from '../trips/api'
 import { useTrip } from '../trips/hooks'
 import { participantsOf } from '../trips/day/DayParticipants'
 import type { Member } from '../trips/members/api'
@@ -26,9 +27,16 @@ export function useSettlements(tripId: string, tripCurrency: string): Settlement
  * to what the server backfills: the daily budget currency, else the home currency, else EUR.
  */
 export function useTripCurrency(tripId: string): string {
-  const trip = useTrip(tripId)
+  return useCurrencyOf(useTrip(tripId).data)
+}
+
+/**
+ * `useTripCurrency` for a caller that reads the trip itself: a second read of the same trip answers in its
+ * own time, and until then the amounts would show in the fallback currency.
+ */
+export function useCurrencyOf(trip: Trip | undefined): string {
   const home = useQuery(meQuery).data?.home_currency
-  return trip.data?.currency || trip.data?.daily_budget_currency || home || 'EUR'
+  return trip?.currency || trip?.daily_budget_currency || home || 'EUR'
 }
 
 /**

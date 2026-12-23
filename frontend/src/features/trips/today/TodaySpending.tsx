@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddExpenseSheet } from "../../budget/AddExpenseSheet";
-import { useBudgetPeople, useExpenses, useTripCurrency } from "../../budget/hooks";
+import { useBudgetPeople, useCurrencyOf, useExpenses } from "../../budget/hooks";
 import { comparableBudgetMinor, dailySpendLabel, spendOnDate } from "../../budget/summary";
 import { useBookings } from "../../bookings/hooks";
 import { useTrip } from "../hooks";
@@ -15,7 +15,7 @@ import type { TodaySectionProps } from "./TodaySections";
 export function TodaySpending({ tripId, date }: TodaySectionProps) {
   const { t } = useTranslation("today");
   const trip = useTrip(tripId);
-  const currency = useTripCurrency(tripId);
+  const currency = useCurrencyOf(trip.data); // not a second read of the trip: see useCurrencyOf
   const expenses = useExpenses(tripId, currency);
   const bookings = useBookings(tripId);
   const peopleOn = useBudgetPeople(tripId);
