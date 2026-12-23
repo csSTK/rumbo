@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -32,6 +33,8 @@ from rumbo.integrations.url_safety import UnsafeUrlError, validate_base_url
 
 PROVIDERS: tuple[Provider, ...] = ("anthropic", "openai_compatible", "gemini")
 USAGE_DAYS = 30
+# The check runs inside the request that saves a key; this also covers the SDKs' one retry.
+CHECK_CONNECTION_TIMEOUT_SECONDS = 60.0
 # Provider endpoints used when the user gives no base URL (stored, as the column is NOT NULL).
 DEFAULT_BASE_URLS = {
     "anthropic": "https://api.anthropic.com",
@@ -157,12 +160,13 @@ async def _check_connection(provider: str, api_key: str, model: str, base_url: s
         provider, api_key=api_key, model=model, base_url=base_url
     )
     try:
-        await client.check_connection()
+        async with asyncio.timeout(CHECK_CONNECTION_TIMEOUT_SECONDS):
+            await client.check_connection()
     except LlmAuthError:
         raise _bad("The provider rejected this API key.", 400) from None
     except LlmRateLimitError:
         raise AiError(429, "AI_RATE_LIMITED", "The provider is rate limiting this key.") from None
-    except LlmConnectionError:
+    except LlmConnectionError, TimeoutError:
         raise AiError(502, "AI_PROVIDER_UNREACHABLE", "Could not reach the provider.") from None
     except LlmError:
         raise AiError(502, "AI_PROVIDER_ERROR", "The provider could not verify this key.") from None
@@ -182,6 +186,8 @@ async def save_config(
         if existing is None:
             raise _bad("api_key: an API key is required")
         api_key = _unseal(existing)
+    # Ends the read transaction, so no pooled connection is held while the provider answers.
+    await db.commit()
     await _check_connection(provider, api_key, model, client_url)
 
     sealed = _seal(user_id, provider, api_key)

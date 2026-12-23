@@ -21,8 +21,10 @@ from typing import Any
 
 import anthropic
 import httpx
+from jiter import from_json
 
 from rumbo.integrations.llm.base import (
+    LLM_MAX_RESPONSE_BYTES,
     LlmClient,
     add_citation,
     finalize_response,
@@ -81,6 +83,94 @@ _DEFAULT_BASE_URL = "https://api.anthropic.com"
 WEB_SEARCH_TOOL = "web_search_20250305"
 # Blocks of the provider-run search; they never leave the adapter (the search is one-shot).
 _SERVER_TOOL_BLOCKS = {"server_tool_use", "web_search_tool_result"}
+# Streamed deltas that are joined at the end: delta type -> the field holding the piece.
+_DELTA_FIELDS = {
+    "text_delta": "text",
+    "thinking_delta": "thinking",
+    "input_json_delta": "partial_json",
+}
+_TOOL_INPUT_BLOCKS = {"tool_use", "server_tool_use", "mcp_tool_use"}
+_USAGE_FIELDS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "server_tool_use",
+)
+_BAD_STREAM = "The AI provider sent an unexpected answer."
+
+
+class _StreamedMessage:
+    """The final message of a stream, built from its raw events in linear time.
+
+    The SDK's ``messages.stream`` helper appends every delta to a growing string and parses the
+    tool input again after each one: quadratic, on the event loop, with a server the user chose.
+    """
+
+    def __init__(self) -> None:
+        self._message: Any = None
+        self._parts: dict[tuple[int, str], list[str]] = {}
+
+    def add(self, event: Any) -> str:
+        """Take one event in; return the text it adds to the answer."""
+        try:
+            return self._add(event)
+        except AttributeError, IndexError, TypeError:
+            pass
+        raise LlmProviderError(_BAD_STREAM)
+
+    def _add(self, event: Any) -> str:
+        if event.type == "message_start":
+            self._message = event.message
+        elif event.type == "content_block_start":
+            block = event.content_block
+            self._message.content.append(block)
+            if block.type == "fallback":  # names the model that served the answer
+                self._message.model = block.to.model
+        elif event.type == "content_block_delta":
+            return self._delta(event.index, event.delta)
+        elif event.type == "message_delta":
+            self._message.stop_reason = event.delta.stop_reason
+            # Usage counts here are totals; an absent one keeps the message_start value.
+            for name in _USAGE_FIELDS:
+                if (value := getattr(event.usage, name, None)) is not None:
+                    setattr(self._message.usage, name, value)
+        return ""
+
+    def _delta(self, index: int, delta: Any) -> str:
+        block = self._message.content[index]
+        if delta.type in _DELTA_FIELDS:
+            name = _DELTA_FIELDS[delta.type]
+            piece = getattr(delta, name)
+            self._parts.setdefault((index, name), []).append(piece)
+            return piece if name == "text" and block.type == "text" else ""
+        if delta.type == "citations_delta" and block.type == "text":
+            if not block.citations:
+                block.citations = []
+            block.citations.append(delta.citation)
+        elif delta.type == "signature_delta" and block.type == "thinking":
+            block.signature = delta.signature
+        return ""
+
+    def finish(self) -> Any:
+        if self._message is not None:
+            try:
+                for (index, name), parts in self._parts.items():
+                    _join(self._message.content[index], name, "".join(parts))
+                self._parts = {}
+                return self._message
+            except AttributeError, TypeError, ValueError:
+                pass
+        raise LlmProviderError(_BAD_STREAM)
+
+
+def _join(block: Any, name: str, joined: str) -> None:
+    if name != "partial_json":
+        if block.type == name:  # "text" or "thinking"
+            setattr(block, name, getattr(block, name) + joined)
+    elif block.type in _TOOL_INPUT_BLOCKS and joined:
+        # partial mode: an answer cut off by max_tokens keeps what parses
+        block.input = from_json(joined.encode(), partial_mode=True)
 
 
 class AnthropicClient(LlmClient):
@@ -96,7 +186,7 @@ class AnthropicClient(LlmClient):
     ) -> None:
         api_key = require_api_key(api_key)
         self.model = model
-        self._http = http_client or create_safe_client()
+        self._http = http_client or create_safe_client(max_response_bytes=LLM_MAX_RESPONSE_BYTES)
         # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
         self._sdk = anthropic.AsyncAnthropic(
             api_key=api_key,
@@ -120,11 +210,13 @@ class AnthropicClient(LlmClient):
         self.check_web_search(request)
         try:
             if request.max_tokens > STREAM_ABOVE_MAX_TOKENS:
-                async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
-                    message = await stream.get_final_message()
+                collected = _StreamedMessage()
+                async for _ in self._read_stream(request, collected):
+                    pass
+                message = collected.finish()
             else:
                 message = await self._sdk.beta.messages.create(**self._params(request))
-        except anthropic.AnthropicError as exc:
+        except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
         else:
             return finalize_response(_to_response(message, request), request)
@@ -138,19 +230,29 @@ class AnthropicClient(LlmClient):
     async def _stream(self, request: LlmRequest) -> AsyncIterator[TextDelta | Completed]:
         self.check_web_search(request)
         error: LlmError | None = None
+        collected = _StreamedMessage()
         try:
-            async with self._sdk.beta.messages.stream(**self._params(request)) as stream:
-                async for event in stream:
-                    if event.type == "text":
-                        yield TextDelta(text=event.text)
-                message = await stream.get_final_message()
-        except anthropic.AnthropicError as exc:
+            async for text in self._read_stream(request, collected):
+                yield TextDelta(text=text)
+        except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
             raise error
-        yield Completed(response=finalize_response(_to_response(message, request), request))
+        yield Completed(
+            response=finalize_response(_to_response(collected.finish(), request), request)
+        )
+
+    async def _read_stream(
+        self, request: LlmRequest, collected: _StreamedMessage
+    ) -> AsyncIterator[str]:
+        """Feed the raw events into ``collected``; yield the text deltas."""
+        events = await self._sdk.beta.messages.create(**self._params(request), stream=True)
+        async with events:
+            async for event in events:
+                if text := collected.add(event):
+                    yield text
 
     async def check_connection(self) -> None:
         request = LlmRequest(
@@ -283,8 +385,15 @@ def _web_searches(usage: Any) -> int:
     return (getattr(server, "web_search_requests", 0) or 0) if server else 0
 
 
-def _map_error(exc: anthropic.AnthropicError, request: LlmRequest) -> LlmError:
-    """Translate SDK errors. Messages are generic: nothing from the request is echoed."""
+def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequest) -> LlmError:
+    """Translate SDK errors. Messages are generic: nothing from the request is echoed.
+
+    ``httpx.HTTPError`` comes raw while a stream is read, outside the SDK's wrapping.
+    """
+    if isinstance(exc, httpx.TimeoutException):
+        return LlmConnectionError("The AI provider timed out.")
+    if isinstance(exc, httpx.HTTPError):
+        return LlmConnectionError("Could not connect to the AI provider.")
     if isinstance(exc, anthropic.APITimeoutError):
         return LlmConnectionError("The AI provider timed out.")
     if isinstance(exc, anthropic.APIConnectionError):

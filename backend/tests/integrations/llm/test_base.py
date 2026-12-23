@@ -62,3 +62,10 @@ def test_finalize_errors_carry_only_the_usage_counts(stop, text, error) -> None:
         finalize_response(_resp(stop, text), request)
     assert exc.value.usage == Usage(input_tokens=4, output_tokens=2, web_searches=2)
     assert "not json" not in str(exc.value)
+
+
+def test_add_citation_stops_at_a_fixed_number() -> None:
+    citations: list[Citation] = []
+    for i in range(500):
+        add_citation(citations, f"https://example.com/{i}", "t")
+    assert len(citations) == 200

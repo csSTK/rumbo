@@ -12,14 +12,19 @@ cloud-metadata targets stay blocked for http and https even with the flag. Two l
   so a DNS answer that changes after saving (rebinding) or between check and connect
   cannot redirect the call. ``create_safe_client`` builds an httpx client on it that
   does not follow redirects; even if redirects are enabled, every hop is re-checked.
+
+The transport also bounds every answer (decoded size and total time), so a hostile server
+cannot fill the process memory or hold a call open. It unpacks gzip/deflate itself, in small
+steps, and hands httpx the plain bytes.
 """
 
 import asyncio
 import ipaddress
 import re
 import socket
-from collections.abc import Awaitable, Callable
-from typing import Any
+import zlib
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,6 +33,34 @@ from rumbo.config import get_settings
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+# Limits on every answer. The URL is the user's, so the server behind it may send anything.
+# Size is counted after decompression. 24 MiB sits above the CalDAV client's own 20 MiB cap,
+# so that more specific error still comes first; callers may pass a tighter one.
+MAX_RESPONSE_BYTES = 24 * 1024 * 1024
+# A streamed (SSE) answer carries an envelope per token (a few hundred bytes), so a long
+# chat answer of some 32k tokens is about 10 MB on the wire.
+MAX_STREAM_BYTES = 16 * 1024 * 1024
+# The client's timeout (30 s) is per read and doubles as the idle bound; these bound the
+# whole call, so a server that drips one byte at a time cannot hold it open.
+TOTAL_TIMEOUT_SECONDS = 300.0
+STREAM_TOTAL_TIMEOUT_SECONDS = 900.0
+# Limits inside a streamed answer, which the SDKs parse on the event loop. A real event is a few
+# lines (``event:``, ``data:``, blank), but one line can be several 100 KB (a web search result
+# block, the final "completed" event). The Anthropic SDK copies the whole event once per line,
+# so few lines keep that cheap, and the size cap bounds what parsing one event's JSON costs.
+MAX_EVENT_BYTES = 2 * 1024 * 1024
+MAX_EVENT_LINES = 100
+# A 32k-token answer is about 100k lines. google-genai keeps some lines across events.
+MAX_STREAM_LINES = 250_000
+_EVENT_ENDS = (b"\n\n", b"\r\r", b"\r\n\r\n")  # what the Anthropic SDK ends an event at
+_SSE_FIELDS = (b"data: ", b"event:", b"id:", b"retry:", b":", b"\r", b"\n")
+# A streamed answer is handed on in parts of at most this size, with a turn for other tasks in
+# between: the SDKs parse a part without waiting, so a buffered answer would hold the loop.
+_STREAM_STEP = 8 * 1024
+# Most bytes one decompression step may produce, so a bomb is stopped at the size cap.
+_UNPACK_STEP = 64 * 1024
+_WBITS = {"gzip": zlib.MAX_WBITS | 16, "deflate": zlib.MAX_WBITS}
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")  # deprecated
@@ -208,8 +241,161 @@ async def validate_base_url(
     return url.strip().rstrip("/")
 
 
+class ResponseLimitError(httpx.TransportError):
+    """The answer is larger, or packed more often, than the transport accepts."""
+
+
+def _is_streaming(request: httpx.Request) -> bool:
+    """Whether the caller asked for a streamed (SSE) answer.
+
+    Read from our own request, never from the answer, so the server cannot pick its limits.
+    The SDKs write compact JSON, and quotes inside a user's text are escaped there.
+    """
+    if request.url.path.endswith(":streamGenerateContent"):  # Gemini
+        return True
+    try:
+        return b'"stream":true' in request.content  # Anthropic, OpenAI-compatible
+    except httpx.RequestNotRead:
+        return False
+
+
+class _Unpacker:
+    """Incremental gzip/deflate decoding with bounded output per step."""
+
+    def __init__(self, encoding: str) -> None:
+        self._raw_fallback = encoding == "deflate"
+        self._zlib = zlib.decompressobj(_WBITS[encoding])
+
+    def feed(self, data: bytes) -> Iterator[bytes]:
+        # Input after the end of the compressed stream is dropped, not collected.
+        while not self._zlib.eof:
+            try:
+                out = self._zlib.decompress(data, _UNPACK_STEP)
+            except zlib.error as exc:
+                if not self._raw_fallback:
+                    raise httpx.DecodingError("The answer is not validly compressed.") from exc
+                self._raw_fallback = False  # some servers send deflate without a zlib header
+                self._zlib = zlib.decompressobj(-zlib.MAX_WBITS)
+                continue
+            self._raw_fallback = False
+            data = self._zlib.unconsumed_tail
+            if out:
+                yield out
+            if not data and len(out) < _UNPACK_STEP:
+                return
+
+
+class _EventGuard:
+    """Bounds the events of a streamed answer and hands on complete lines only.
+
+    Whole lines, so the reader joins once per line however small the network reads are.
+    """
+
+    def __init__(self, gemini: bool) -> None:
+        self._gemini = gemini
+        self._partial = bytearray()  # the line still being received
+        self._tail = b""  # last bytes of the current event
+        self._bytes = self._lines = self._total_lines = self._loose_bytes = 0
+
+    def feed(self, data: bytes) -> bytes:
+        ended = b"\n" in data or b"\r" in data or self._partial.endswith(b"\r")
+        self._partial += data
+        cut = 0
+        if ended:
+            # A final "\r" waits: the next bytes may make it "\r\n".
+            end = len(self._partial) - self._partial.endswith(b"\r")
+            cut = 1 + max(self._partial.rfind(b"\n", 0, end), self._partial.rfind(b"\r", 0, end))
+        complete = bytes(self._partial[:cut])
+        del self._partial[:cut]
+        for line in complete.splitlines(keepends=True):
+            self._count(line)
+        self._check_size(self._bytes + len(self._partial))
+        return complete
+
+    def rest(self) -> bytes:
+        return bytes(self._partial)
+
+    def _count(self, line: bytes) -> None:
+        self._bytes += len(line)
+        self._lines += 1
+        self._total_lines += 1
+        self._check_size(self._bytes)
+        if self._lines > MAX_EVENT_LINES or self._total_lines > MAX_STREAM_LINES:
+            raise ResponseLimitError("The streamed answer has too many lines.")
+        # google-genai collects other lines until their braces balance, across blank lines.
+        if self._gemini and not line.startswith(_SSE_FIELDS):
+            self._loose_bytes += len(line)
+            self._check_size(self._loose_bytes)
+        self._tail = (self._tail + line[-4:])[-4:]
+        if self._tail.endswith(_EVENT_ENDS):
+            self._bytes = self._lines = 0
+            self._tail = b""
+
+    def _check_size(self, size: int) -> None:
+        if size > MAX_EVENT_BYTES:
+            raise ResponseLimitError("An event of the streamed answer is too large.")
+
+
+class _BoundedStream(httpx.AsyncByteStream):
+    """The inner answer, unpacked, cut off at ``max_bytes`` and at ``deadline``."""
+
+    def __init__(
+        self,
+        inner: httpx.Response,
+        encoding: str | None,
+        max_bytes: int,
+        deadline: float,
+        events: _EventGuard | None,
+    ) -> None:
+        self._events = events
+        self._inner = inner
+        self._encoding = encoding
+        self._max_bytes = max_bytes
+        self._deadline = deadline
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        unpacker = _Unpacker(self._encoding) if self._encoding else None
+        chunks = aiter(cast(httpx.AsyncByteStream, self._inner.stream))
+        loop = asyncio.get_running_loop()
+        received = decoded = 0
+        while True:
+            try:
+                # Never spans a yield: a timeout block must not stay open in a generator.
+                async with asyncio.timeout_at(self._deadline):
+                    chunk = await anext(chunks)
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                raise httpx.ReadTimeout("The answer took too long.") from None
+            if loop.time() > self._deadline:  # data that never made us wait
+                raise httpx.ReadTimeout("The answer took too long.")
+            received += len(chunk)
+            if received > self._max_bytes:
+                raise ResponseLimitError("The answer is too large.")
+            for part in unpacker.feed(chunk) if unpacker else (chunk,):
+                decoded += len(part)
+                if decoded > self._max_bytes:
+                    raise ResponseLimitError("The answer is too large.")
+                if not self._events:
+                    yield part
+                    continue
+                for start in range(0, len(part), _STREAM_STEP):
+                    if lines := self._events.feed(part[start : start + _STREAM_STEP]):
+                        yield lines
+                        await asyncio.sleep(0)  # others run, and a cancellation can act
+                        # also counts the time the reader spent on the part
+                        if loop.time() > self._deadline:
+                            raise httpx.ReadTimeout("The answer took too long.")
+        if self._events and (rest := self._events.rest()):
+            yield rest
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class SafeAsyncTransport(httpx.AsyncBaseTransport):
-    """httpx transport that validates and pins the destination IP per request."""
+    """httpx transport that validates and pins the destination IP per request and bounds
+    the size and duration of the answer."""
 
     def __init__(
         self,
@@ -217,12 +403,52 @@ class SafeAsyncTransport(httpx.AsyncBaseTransport):
         allow_private: bool | None = None,
         resolver: Resolver | None = None,
         inner: httpx.AsyncBaseTransport | None = None,
+        max_response_bytes: int | None = None,
+        total_timeout: float | None = None,
     ) -> None:
+        self.max_response_bytes = max_response_bytes or MAX_RESPONSE_BYTES
+        self._total_timeout = total_timeout or TOTAL_TIMEOUT_SECONDS
         self._allow_private = allow_private
         self._resolver = resolver
         self._inner = inner or httpx.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        streaming = _is_streaming(request)
+        total = STREAM_TOTAL_TIMEOUT_SECONDS if streaming else self._total_timeout
+        deadline = asyncio.get_running_loop().time() + total
+        try:
+            async with asyncio.timeout_at(deadline):  # connecting and response headers
+                response = await self._send_pinned(request)
+        except TimeoutError:
+            raise httpx.ReadTimeout("The answer took too long.", request=request) from None
+
+        # An error answer is read whole, not as events.
+        events = None
+        max_bytes = self.max_response_bytes
+        if streaming and response.status_code < 400:
+            max_bytes = MAX_STREAM_BYTES
+            events = _EventGuard(request.url.path.endswith(":streamGenerateContent"))
+
+        headers = response.headers.copy()
+        names = headers.get("content-encoding", "").lower().split(",")
+        packed = [name.strip() for name in names if name.strip() in _WBITS]
+        if len(packed) > 1:
+            await response.aclose()
+            raise ResponseLimitError("The answer is compressed more than once.", request=request)
+        # Removed so httpx does not decode again; other encodings stay as the bytes sent.
+        headers.pop("content-encoding", None)
+        if packed:
+            headers.pop("content-length", None)
+        return httpx.Response(
+            response.status_code,
+            headers=headers,
+            stream=_BoundedStream(
+                response, packed[0] if packed else None, max_bytes, deadline, events
+            ),
+            extensions=response.extensions,
+        )
+
+    async def _send_pinned(self, request: httpx.Request) -> httpx.Response:
         allowed = _allow_private_default(self._allow_private)
         host, port, plain_http = _split_url(str(request.url), allow_private=allowed)
         ip = await resolve_safe_ip(
@@ -251,10 +477,19 @@ def create_safe_client(
     allow_private: bool | None = None,
     resolver: Resolver | None = None,
     inner: httpx.AsyncBaseTransport | None = None,
+    max_response_bytes: int | None = None,
+    total_timeout: float | None = None,
     **kwargs: Any,
 ) -> httpx.AsyncClient:
-    """httpx client for calling user-supplied provider URLs (no redirects, IP pinned)."""
+    """httpx client for calling user-supplied provider URLs (no redirects, IP pinned,
+    bounded answers; the two limits apply to non-streaming calls)."""
     kwargs.setdefault("follow_redirects", False)
     kwargs.setdefault("timeout", 30.0)
-    transport = SafeAsyncTransport(allow_private=allow_private, resolver=resolver, inner=inner)
+    transport = SafeAsyncTransport(
+        allow_private=allow_private,
+        resolver=resolver,
+        inner=inner,
+        max_response_bytes=max_response_bytes,
+        total_timeout=total_timeout,
+    )
     return httpx.AsyncClient(transport=transport, **kwargs)

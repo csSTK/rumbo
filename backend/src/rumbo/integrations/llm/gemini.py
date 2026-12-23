@@ -25,6 +25,7 @@ from google.genai import errors as genai_errors
 from google.genai import types as gt
 
 from rumbo.integrations.llm.base import (
+    LLM_MAX_RESPONSE_BYTES,
     LlmClient,
     add_citation,
     finalize_response,
@@ -89,7 +90,7 @@ class GeminiClient(LlmClient):
     ) -> None:
         api_key = require_api_key(api_key)
         self.model = model
-        self._http = http_client or create_safe_client()
+        self._http = http_client or create_safe_client(max_response_bytes=LLM_MAX_RESPONSE_BYTES)
         # Explicit base URL and vertexai=False: the SDK would otherwise read
         # GOOGLE_GEMINI_BASE_URL / GOOGLE_GENAI_USE_VERTEXAI / GOOGLE_CLOUD_* from the env.
         options = gt.HttpOptions(
@@ -264,7 +265,8 @@ class _Accumulator:
         self.finish: str | None = None
         self.blocked = False
         self.usage: Any = None
-        self.has_calls = False
+        self.calls = 0
+        self.texts: list[str] = []  # the running text part, joined once
         self.citations: list[Citation] = []
         self.queries: set[str] = set()
 
@@ -274,7 +276,7 @@ class _Accumulator:
             self.usage = result.usage_metadata
         if result.prompt_feedback is not None and result.prompt_feedback.block_reason:
             self.blocked = True
-        text = ""
+        deltas: list[str] = []
         for candidate in result.candidates or []:
             if candidate.finish_reason:
                 self.finish = candidate.finish_reason.value
@@ -286,9 +288,9 @@ class _Accumulator:
                 if part.function_call is not None:
                     self._call(part)
                 elif part.text:
-                    text += part.text
+                    deltas.append(part.text)
                     self._text(part.text)
-        return text
+        return "".join(deltas)
 
     def _grounding(self, meta: Any) -> None:
         if meta is None:
@@ -299,15 +301,18 @@ class _Accumulator:
         self.queries.update(q for q in meta.web_search_queries or [] if q)
 
     def _text(self, text: str) -> None:
-        if self.content and isinstance(self.content[-1], TextPart):
-            self.content[-1] = TextPart(text=self.content[-1].text + text)
-        else:
-            self.content.append(TextPart(text=text))
+        self.texts.append(text)
+
+    def _end_text(self) -> None:
+        if self.texts:
+            self.content.append(TextPart(text="".join(self.texts)))
+            self.texts = []
 
     def _call(self, part: Any) -> None:
         call = part.function_call
-        self.has_calls = True
-        call_id = call.id or f"call_{sum(isinstance(p, ToolUsePart) for p in self.content)}"
+        self._end_text()
+        call_id = call.id or f"call_{self.calls}"
+        self.calls += 1
         self.content.append(ToolUsePart(id=call_id, name=call.name, input=dict(call.args or {})))
         if part.thought_signature:
             signature = base64.b64encode(part.thought_signature).decode()
@@ -319,6 +324,7 @@ class _Accumulator:
             )
 
     def response(self) -> LlmResponse:
+        self._end_text()
         return LlmResponse(
             content=self.content,
             stop_reason=self._stop_reason(),
@@ -332,7 +338,7 @@ class _Accumulator:
             return "refusal"
         if self.finish == "MAX_TOKENS":
             return "max_tokens"
-        if self.has_calls:
+        if self.calls:
             return "tool_use"
         if self.finish == "STOP":
             return "end_turn"

@@ -1,6 +1,15 @@
+import asyncio
+import gzip
+import time
+import tracemalloc
+import zlib
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
 import httpx
 import pytest
 
+from rumbo.integrations import url_safety
 from rumbo.integrations.url_safety import (
     SafeAsyncTransport,
     UnsafeUrlError,
@@ -468,3 +477,289 @@ async def test_teredo_wrapping_private_client_is_accepted_with_flag() -> None:
     # Client 10.0.0.5 (not link-local, not metadata): ~0x0a000005 = 0xf5fffffa
     url = "https://[2001::f5ff:fffa]/"
     assert await validate_base_url(url, allow_private=True, resolver=resolver_for({}))
+
+
+# --- answer size and time limits -------------------------------------------------------
+
+
+class _Parts(httpx.AsyncByteStream):
+    def __init__(self, parts: list[bytes], pause: float = 0.0) -> None:
+        self.parts, self.pause, self.sent, self.closed = parts, pause, 0, False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for part in self.parts:
+            await asyncio.sleep(self.pause)
+            self.sent += 1
+            yield part
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def _fetch(body: _Parts, headers: dict[str, str] | None = None, **limits: Any) -> bytes:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=headers, stream=body)
+
+    async with create_safe_client(
+        resolver=PUBLIC, inner=httpx.MockTransport(handler), **limits
+    ) as client:
+        return (await client.get("https://api.example.com/v1")).content
+
+
+async def test_answer_above_the_size_cap_fails_and_is_closed() -> None:
+    body = _Parts([b"x" * 400] * 10)
+    with pytest.raises(httpx.TransportError):
+        await _fetch(body, max_response_bytes=1000)
+    assert body.sent == 3
+    assert body.closed
+
+
+async def test_answer_at_the_size_cap_is_returned() -> None:
+    assert await _fetch(_Parts([b"x" * 1000]), max_response_bytes=1000) == b"x" * 1000
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+async def test_compressed_answer_stops_at_the_cap_without_unpacking_all(encoding: str) -> None:
+    pack = gzip.compress if encoding == "gzip" else zlib.compress
+    bomb = pack(bytes(64 * 1024 * 1024), 9)
+    body = _Parts([bomb])
+    tracemalloc.start()
+    try:
+        with pytest.raises(httpx.TransportError):
+            await _fetch(body, {"content-encoding": encoding}, max_response_bytes=1_000_000)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 1024 * 1024
+
+
+@pytest.mark.parametrize(
+    ("encoding", "pack"),
+    [
+        ("gzip", gzip.compress),
+        ("deflate", zlib.compress),
+        ("deflate", lambda data: zlib.compress(data)[2:-4]),  # raw deflate
+        ("identity, gzip", gzip.compress),
+    ],
+)
+async def test_compressed_answer_within_the_cap_is_unpacked(
+    encoding: str, pack: Callable[[bytes], bytes]
+) -> None:
+    text = b"hello " * 50_000  # longer than one unpacking step
+    packed = pack(text)
+    parts = [packed[i : i + 100] for i in range(0, len(packed), 100)]
+    assert await _fetch(_Parts(parts), {"content-encoding": encoding}) == text
+
+
+@pytest.mark.parametrize("encoding", ["gzip, gzip", "deflate, gzip", "gzip, br, gzip"])
+async def test_stacked_compression_is_rejected_before_reading(encoding: str) -> None:
+    body = _Parts([gzip.compress(gzip.compress(b"x"))])
+    with pytest.raises(httpx.TransportError):
+        await _fetch(body, {"content-encoding": encoding})
+    assert body.sent == 0
+    assert body.closed
+
+
+async def test_broken_compressed_answer_is_a_decoding_error() -> None:
+    with pytest.raises(httpx.DecodingError):
+        await _fetch(_Parts([b"not gzip at all"]), {"content-encoding": "gzip"})
+
+
+async def test_drip_answer_ends_at_the_total_time() -> None:
+    body = _Parts([b"x"] * 1000, pause=0.01)
+    with pytest.raises(httpx.TimeoutException):
+        await _fetch(body, total_timeout=0.1)
+    assert body.closed
+
+
+async def test_slow_response_headers_count_towards_the_total_time() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200)
+
+    async with create_safe_client(
+        resolver=PUBLIC, inner=httpx.MockTransport(handler), total_timeout=0.05
+    ) as client:
+        with pytest.raises(httpx.TimeoutException):
+            await client.get("https://api.example.com/v1")
+
+
+@pytest.mark.parametrize(
+    ("url", "payload"),
+    [
+        ("https://api.example.com/v1", {"stream": True}),
+        ("https://api.example.com/v1beta/models/m:streamGenerateContent?alt=sse", {}),
+    ],
+)
+async def test_streaming_request_gets_the_stream_limits(
+    url: str, payload: dict[str, object]
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_Parts([b"x" * 100] * 3, pause=0.03))
+
+    async with create_safe_client(
+        resolver=PUBLIC,
+        inner=httpx.MockTransport(handler),
+        total_timeout=0.05,
+        max_response_bytes=10,
+    ) as client:
+        response = await client.post(url, json=payload)
+    assert len(response.content) == 300
+
+
+async def test_quoted_stream_flag_in_user_text_is_not_a_streaming_request() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_Parts([b"x" * 100]))
+
+    async with create_safe_client(
+        resolver=PUBLIC, inner=httpx.MockTransport(handler), max_response_bytes=10
+    ) as client:
+        with pytest.raises(httpx.TransportError):
+            await client.post("https://api.example.com/v1", json={"text": '"stream":true'})
+
+
+# --- per-event limits of streamed answers ------------------------------------------------
+
+_STREAM = {"stream": True}
+
+
+async def _stream(
+    parts: list[bytes],
+    url: str = "https://api.example.com/v1",
+    status: int = 200,
+    headers: dict[str, str] | None = None,
+    **limits: Any,
+) -> bytes:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers=headers, stream=_Parts(parts))
+
+    async with create_safe_client(
+        resolver=PUBLIC, inner=httpx.MockTransport(handler), **limits
+    ) as client:
+        return (await client.post(url, json=_STREAM)).content
+
+
+def _split(data: bytes, size: int) -> list[bytes]:
+    return [data[i : i + size] for i in range(0, len(data), size)]
+
+
+@pytest.mark.parametrize("end", [b"\n", b"\r\n", b"\r"])
+@pytest.mark.parametrize("size", [1, 3, 10_000])
+async def test_many_lines_without_a_blank_line_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, end: bytes, size: int
+) -> None:
+    monkeypatch.setattr(url_safety, "MAX_EVENT_LINES", 10)
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream(_split((b"x" + end) * 30, size))
+
+
+@pytest.mark.parametrize("end", [b"\n", b"\r\n", b"\r"])
+@pytest.mark.parametrize("size", [1, 3, 10_000])
+async def test_events_ended_by_a_blank_line_pass_unchanged(
+    monkeypatch: pytest.MonkeyPatch, end: bytes, size: int
+) -> None:
+    monkeypatch.setattr(url_safety, "MAX_EVENT_LINES", 4)
+    monkeypatch.setattr(url_safety, "MAX_EVENT_BYTES", 40)
+    body = (b"event: a" + end + b"data: b" + end + end) * 20 + b"tail"
+    assert await _stream(_split(body, size)) == body
+
+
+async def test_blank_line_of_mixed_endings_does_not_end_an_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the Anthropic SDK keeps collecting after "\n\r\n", so it must not reset the count
+    monkeypatch.setattr(url_safety, "MAX_EVENT_LINES", 10)
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream([b"x\n\r\n" * 30])
+
+
+async def test_line_count_holds_across_unpacking_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(url_safety, "_UNPACK_STEP", 7)
+    monkeypatch.setattr(url_safety, "MAX_EVENT_LINES", 10)
+    packed = gzip.compress(b"x\r\n" * 30)
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream([packed], headers={"content-encoding": "gzip"})
+    fine = b"data: 1\r\n\r\n" * 30
+    packed = gzip.compress(fine)
+    assert await _stream([packed], headers={"content-encoding": "gzip"}) == fine
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"data: " + b"x" * 500 + b"\n\n", b"data: " + b"x" * 500, b"data: xxxxxxxx\n" * 40],
+)
+async def test_one_oversized_event_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, body: bytes
+) -> None:
+    monkeypatch.setattr(url_safety, "MAX_EVENT_BYTES", 200)
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream(_split(body, 50))
+
+
+async def test_stream_has_a_total_line_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(url_safety, "MAX_STREAM_LINES", 20)
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream([b"data: 1\n\n" * 30])
+
+
+async def test_gemini_lines_that_are_no_sse_fields_are_capped_over_the_whole_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # google-genai collects such lines across blank lines until the braces balance
+    monkeypatch.setattr(url_safety, "MAX_EVENT_BYTES", 200)
+    url = "https://api.example.com/v1beta/models/m:streamGenerateContent"
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream([b"{\n\n" + b"[{},{}],\n\n" * 40], url=url)
+    data = b"data: {}\n\n" * 100
+    assert await _stream([data], url=url) == data
+
+
+@pytest.mark.parametrize("status", [400, 500])
+async def test_error_answer_to_a_streaming_request_gets_the_non_streaming_cap(status: int) -> None:
+    with pytest.raises(url_safety.ResponseLimitError):
+        await _stream([b"x" * 100], status=status, max_response_bytes=10)
+
+
+# --- the event loop during a stream that is already in memory -----------------------------
+
+
+def _buffered(body: bytes) -> httpx.AsyncClient:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_Parts([body]))
+
+    return create_safe_client(resolver=PUBLIC, inner=httpx.MockTransport(handler))
+
+
+async def test_other_tasks_run_between_the_parts_of_a_buffered_stream() -> None:
+    body = b"data: 1\n\n" * 20_000
+    ticks = 0
+
+    async def tick() -> None:
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0)
+            ticks += 1
+
+    async with _buffered(body) as client:
+        async with client.stream("POST", "https://api.example.com/v1", json=_STREAM) as response:
+            other = asyncio.create_task(tick())
+            parts = [part async for part in response.aiter_bytes()]
+            other.cancel()
+    assert b"".join(parts) == body
+    assert len(parts) > 10
+    assert max(map(len, parts)) <= 16 * 1024
+    assert ticks >= len(parts) - 1
+
+
+async def test_deadline_counts_the_time_spent_processing_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(url_safety, "STREAM_TOTAL_TIMEOUT_SECONDS", 0.05)
+    seen = 0
+    async with _buffered(b"data: 1\n\n" * 20_000) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            async with client.stream("POST", "https://api.example.com/v1", json=_STREAM) as r:
+                async for _ in r.aiter_bytes():
+                    seen += 1
+                    time.sleep(0.03)  # noqa: ASYNC251 - a reader that is busy, not waiting
+    assert seen <= 3

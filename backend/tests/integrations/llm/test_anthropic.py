@@ -11,9 +11,11 @@ import pytest
 
 from rumbo.integrations.llm.anthropic import DEFAULT_MODEL, WEB_SEARCH_TOOL, AnthropicClient
 from rumbo.integrations.llm.types import (
+    Completed,
     DocumentPart,
     ImagePart,
     LlmConnectionError,
+    LlmProviderError,
     LlmRequest,
     Message,
     OpaquePart,
@@ -498,3 +500,117 @@ async def test_web_search_pause_turn_is_other_stop_reason() -> None:
     reply = _message([{"type": "text", "text": "partial"}], "pause_turn", None)
     response = await harness.client(lambda _r: reply).complete(_plain(web_search=True))
     assert response.stop_reason == "other"
+
+
+# --- the final message of a stream -------------------------------------------------------
+
+
+def _deltas(
+    block: dict[str, object], deltas: list[dict[str, object]], index: int
+) -> list[tuple[str, dict[str, object]]]:
+    start = {"type": "content_block_start", "index": index, "content_block": block}
+    stop = {"type": "content_block_stop", "index": index}
+    return [
+        ("content_block_start", start),
+        *(
+            ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": d})
+            for d in deltas
+        ),
+        ("content_block_stop", stop),
+    ]
+
+
+def _message_start() -> tuple[str, dict[str, object]]:
+    message = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": MODEL,
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 5, "output_tokens": 1},
+    }
+    return ("message_start", {"type": "message_start", "message": message})
+
+
+def _message_end(stop: str) -> list[tuple[str, dict[str, object]]]:
+    delta = {"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 9}}
+    return [("message_delta", delta), ("message_stop", {"type": "message_stop"})]
+
+
+async def _completed(events: list[tuple[str, dict[str, object]]]) -> Completed:
+    client = AnthropicHarness().client(lambda _r: _sse(events))
+    last = [event async for event in client.stream(_plain())][-1]
+    assert isinstance(last, Completed)
+    return last
+
+
+async def test_stream_joins_thinking_text_and_tool_input_deltas() -> None:
+    events = [
+        _message_start(),
+        *_deltas(
+            {"type": "thinking", "thinking": "", "signature": ""},
+            [
+                {"type": "thinking_delta", "thinking": "h"},
+                {"type": "thinking_delta", "thinking": "mm"},
+                {"type": "signature_delta", "signature": "sig"},
+            ],
+            0,
+        ),
+        *_deltas(
+            {"type": "text", "text": ""},
+            [{"type": "text_delta", "text": "Hel"}, {"type": "text_delta", "text": "lo"}],
+            1,
+        ),
+        *_deltas(
+            {"type": "tool_use", "id": "t1", "name": "get_day", "input": {}},
+            [
+                {"type": "input_json_delta", "partial_json": '{"da'},
+                {"type": "input_json_delta", "partial_json": 'y": 2}'},
+            ],
+            2,
+        ),
+        *_message_end("tool_use"),
+    ]
+    response = (await _completed(events)).response
+    assert response.text == "Hello"
+    assert response.tool_calls[0].input == {"day": 2}
+    assert response.stop_reason == "tool_use"
+    assert response.usage.input_tokens == 5
+    assert response.usage.output_tokens == 9
+    assert response.content[0] == OpaquePart(
+        provider="anthropic", data={"type": "thinking", "thinking": "hmm", "signature": "sig"}
+    )
+
+
+async def test_stream_cut_off_inside_tool_input_keeps_the_partial_input() -> None:
+    events = [
+        _message_start(),
+        *_deltas(
+            {"type": "tool_use", "id": "t1", "name": "get_day", "input": {}},
+            [{"type": "input_json_delta", "partial_json": '{"day": 2, "note": "ab'}],
+            0,
+        ),
+        *_message_end("max_tokens"),
+    ]
+    response = (await _completed(events)).response
+    assert response.tool_calls[0].input == {"day": 2}
+    assert response.stop_reason == "max_tokens"
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        [],
+        [*_deltas({"type": "text", "text": ""}, [], 0)],
+        # a delta for a block that never started
+        [_message_start(), _deltas({}, [{"type": "text_delta", "text": "x"}], 3)[1]],
+    ],
+)
+async def test_stream_out_of_order_is_a_provider_error(
+    events: list[tuple[str, dict[str, object]]],
+) -> None:
+    with pytest.raises(LlmProviderError) as caught:
+        await _completed(events)
+    assert caught.value.__context__ is None

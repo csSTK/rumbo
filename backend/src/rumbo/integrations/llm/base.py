@@ -60,6 +60,12 @@ def require_api_key(api_key: str) -> str:
     return key
 
 
+# Cap for a non-streamed model answer (decoded). Real ones are far below 1 MB; a hostile JSON
+# body like ``[{},{},...]`` costs about 27 times its size in memory (4 MiB: about 110 MB).
+LLM_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_CITATIONS = 200
+
+
 class LlmClient(abc.ABC):
     """Provider-neutral client.
 
@@ -126,7 +132,8 @@ def add_citation(citations: list[Citation], url: object, title: object) -> None:
         return
     if "@" in parts.netloc:  # userinfo: https://booking.com@evil.example/ looks like booking.com
         return
-    if any(c.url == url for c in citations):
+    # A real search cites a few dozen pages; the cap also keeps the duplicate check cheap.
+    if len(citations) >= MAX_CITATIONS or any(c.url == url for c in citations):
         return
     label = title.strip() if isinstance(title, str) else ""
     citations.append(Citation(url=url, title=label or url))

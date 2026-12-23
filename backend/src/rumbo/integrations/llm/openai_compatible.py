@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any, cast
 from urllib.parse import urlparse
 
@@ -27,6 +28,7 @@ from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
 
 from rumbo.integrations.llm.base import (
+    LLM_MAX_RESPONSE_BYTES,
     LlmClient,
     add_citation,
     finalize_response,
@@ -77,6 +79,15 @@ _FINISH_REASONS: dict[str, StopReason] = {
 }
 
 
+@dataclass
+class _CallParts:
+    """One streamed tool call; the deltas are joined once (appending to a str is quadratic)."""
+
+    id: str = ""
+    name: list[str] = field(default_factory=list)
+    args: list[str] = field(default_factory=list)
+
+
 class OpenAICompatibleClient(LlmClient):
     provider = PROVIDER
 
@@ -90,7 +101,7 @@ class OpenAICompatibleClient(LlmClient):
     ) -> None:
         api_key = require_api_key(api_key)
         self.model = model
-        self._http = http_client or create_safe_client()
+        self._http = http_client or create_safe_client(max_response_bytes=LLM_MAX_RESPONSE_BYTES)
         # max_retries=1: 429/5xx are not retried in a storm (AI_FLOW.md).
         # openai 3 is typed for httpx2 but still accepts an httpx client at runtime; ours
         # carries the SSRF check and IP pinning, so it stays.
@@ -145,7 +156,7 @@ class OpenAICompatibleClient(LlmClient):
             yield Completed(response=response)
             return
         text: list[str] = []
-        calls: dict[int, dict[str, str]] = {}
+        calls: dict[int, _CallParts] = {}
         finish: str | None = None
         refusal = False
         error: LlmError | None = None
@@ -169,11 +180,11 @@ class OpenAICompatibleClient(LlmClient):
                     if getattr(delta, "refusal", None):
                         refusal = True
                     for tc in delta.tool_calls or []:
-                        slot = calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
-                        slot["id"] = tc.id or slot["id"]
+                        slot = calls.setdefault(tc.index, _CallParts())
+                        slot.id = tc.id or slot.id
                         if tc.function is not None:
-                            slot["name"] += tc.function.name or ""
-                            slot["args"] += tc.function.arguments or ""
+                            slot.name.append(tc.function.name or "")
+                            slot.args.append(tc.function.arguments or "")
                     finish = choice.finish_reason or finish
         except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
@@ -184,7 +195,9 @@ class OpenAICompatibleClient(LlmClient):
         content: list[ContentPart] = []
         if text:
             content.append(TextPart(text="".join(text)))
-        content.extend(_tool_use(c["id"], c["name"], c["args"]) for _, c in sorted(calls.items()))
+        content.extend(
+            _tool_use(c.id, "".join(c.name), "".join(c.args)) for _, c in sorted(calls.items())
+        )
         response = LlmResponse(
             content=content,
             stop_reason=_stop_reason(finish, refusal, has_tool_calls=bool(calls)),
