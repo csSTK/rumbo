@@ -3,11 +3,13 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking, TransportStatus
+from rumbo.bookings.schemas import BookingUpdate
+from rumbo.bookings.service import update_booking
 from rumbo.bookings.transport_status import (
     DELAY_NOTIFY_MINUTES,
     DELAY_STEP_MINUTES,
@@ -23,6 +25,8 @@ from rumbo.integrations.transport import (
 from rumbo.integrations.transport import TransportStatus as Status
 from rumbo.notifications import service as notifications_service
 from rumbo.notifications.models import Notification
+from rumbo.notifications.reminders import create_due_reminders
+from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
 from tests.helpers.transport import FakeSource
 
@@ -656,5 +660,141 @@ async def test_trip_deleted_after_the_candidate_read_writes_nothing(env: Env) ->
     env.db_src.fetch = fetch_then_delete  # type: ignore[method-assign]
     assert await env.poll(DEP - timedelta(hours=1)) == 0
     assert len(env.db_src.queries) == 1
+    assert await env.row(b) is None
+    assert await env.notes() == []
+
+
+# ---- reset when the train, time or places change (rumbo-vsk.23) ----
+
+
+async def _edit(env: Env, booking: Booking, **fields: object) -> None:
+    async with env.maker() as s:
+        trip = await s.get(Trip, env.trip.id)
+        user = await s.get(User, env.members[0].id)
+        assert trip is not None and user is not None
+        await update_booking(
+            s,
+            TripAccess(trip, user, "owner"),
+            booking.id,
+            BookingUpdate(**fields),  # type: ignore[arg-type]
+        )
+
+
+NEXT_DEP = DEP + timedelta(days=1)
+
+
+async def test_moving_an_arrived_booking_resets_the_row_and_the_next_poll_fetches_the_new_train(
+    env: Env,
+) -> None:
+    b = await env.setup()
+    env.db_src.result = delayed(15)
+    await env.poll(DEP - timedelta(hours=1))
+    env.db_src.result = st("arrived")
+    await env.poll(ARR + 1 * MIN)
+    old = await env.row(b)
+    assert old is not None and old.status == "arrived" and old.notified_delay_minutes is None
+    old_version = old.version
+
+    await _edit(env, b, starts_at=NEXT_DEP, ends_at=NEXT_DEP + timedelta(hours=2))
+    gone = await env.row(b)
+    assert gone is not None and gone.deleted_at is not None and gone.version == old_version + 1
+
+    env.db_src.queries.clear()
+    env.db_src.result = st(
+        "on_time",
+        scheduled_departure=NEXT_DEP,
+        expected_departure=NEXT_DEP,
+        scheduled_arrival=NEXT_DEP + timedelta(hours=2),
+        expected_arrival=NEXT_DEP + timedelta(hours=2),
+    )
+    assert await env.poll(NEXT_DEP - timedelta(hours=1)) == 1
+    assert [q.scheduled_departure for q in env.db_src.queries] == [NEXT_DEP]
+    row = await env.row(b)
+    assert row is not None and row.id == old.id and row.deleted_at is None
+    assert (row.status, row.service_date) == ("on_time", NEXT_DEP.date())
+    assert row.version > gone.version
+
+
+async def test_revived_row_announces_the_new_trains_cancellation_again(env: Env) -> None:
+    b = await env.setup()
+    env.db_src.result = st("cancelled")
+    await env.poll(DEP - timedelta(hours=1))
+    assert len(await env.notes("transport_cancelled")) == 2
+    await _edit(env, b, details={"train_number": "ICE 580"})
+    row = await env.row(b)
+    assert row is not None and row.deleted_at is not None
+    await env.poll(DEP - timedelta(minutes=50))
+    row = await env.row(b)
+    assert row is not None and row.deleted_at is None
+    assert (row.carrier_code, row.service_number) == ("ICE", "580")
+    assert env.db_src.queries[-1].train_number == "ICE 580"
+    assert len(await env.notes("transport_cancelled")) == 4
+
+
+@pytest.mark.parametrize("field", ["start_place_id", "end_place_id"])
+async def test_changing_a_place_resets_the_row(env: Env, field: str) -> None:
+    b = await env.setup()
+    await env.poll(DEP - timedelta(hours=1))
+    other = await env.place("Basel SBB", "DE", "Europe/Berlin")
+    async with env.maker() as s:
+        await s.execute(
+            update(Place).where(Place.id == other.id).values(external_ref=f"test:{other.id}")
+        )
+        await s.commit()
+    await _edit(env, b, **{field: other.id})
+    row = await env.row(b)
+    assert row is not None and row.deleted_at is not None
+
+
+async def test_unrelated_edit_keeps_the_row(env: Env) -> None:
+    b = await env.setup()
+    await env.poll(DEP - timedelta(hours=1))
+    before = await env.row(b)
+    assert before is not None
+    await _edit(
+        env,
+        b,
+        provider="DB",
+        price_minor=2500,
+        currency="EUR",
+        starts_at=DEP,
+        details={"train_number": "ICE 578", "seat": "12A"},
+    )
+    after = await env.row(b)
+    assert after is not None and after.deleted_at is None and after.version == before.version
+
+
+async def test_reminders_are_created_for_the_new_train_after_a_cancelled_one(env: Env) -> None:
+    b = await env.setup()
+    env.db_src.result = st("cancelled")
+    await env.poll(DEP - timedelta(hours=1))
+    leave = NEXT_DEP - timedelta(minutes=30)
+    await create_due_reminders(env.maker, leave)
+    assert await env.notes("time_to_leave") == []  # still the cancelled train's row
+
+    await _edit(env, b, starts_at=NEXT_DEP, ends_at=NEXT_DEP + timedelta(hours=2))
+    assert await create_due_reminders(env.maker, leave) > 0
+    assert len(await env.notes("time_to_leave")) == 2  # both members
+
+
+@pytest.mark.parametrize("change", ["train", "time"])
+async def test_booking_edited_during_the_fetch_writes_and_notifies_nothing(
+    env: Env, change: str
+) -> None:
+    b = await env.setup()
+    env.db_src.result = delayed(20)
+    original_fetch = env.db_src.fetch
+
+    async def fetch_then_edit(query):  # type: ignore[no-untyped-def]
+        # The user edits the booking while the provider call is in flight (old train's answer).
+        result = await original_fetch(query)
+        if change == "train":
+            await _edit(env, b, details={"train_number": "ICE 580"})
+        else:
+            await _edit(env, b, starts_at=NEXT_DEP, ends_at=NEXT_DEP + timedelta(hours=2))
+        return result
+
+    env.db_src.fetch = fetch_then_edit  # type: ignore[method-assign]
+    assert await env.poll(DEP - timedelta(hours=1)) == 0
     assert await env.row(b) is None
     assert await env.notes() == []

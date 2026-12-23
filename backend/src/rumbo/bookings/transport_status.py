@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.bookings.models import Booking, TransportStatus
@@ -151,7 +151,9 @@ async def _candidates(session: AsyncSession, now: datetime) -> list[_Candidate]:
         if provider is None:
             continue
         row = await session.scalar(
-            select(TransportStatus).where(TransportStatus.booking_id == booking.id)
+            select(TransportStatus).where(
+                TransportStatus.booking_id == booking.id, TransportStatus.deleted_at.is_(None)
+            )
         )
         out.append(_Candidate(booking, number.strip(), provider, origin, destination, row))
     return out
@@ -217,9 +219,25 @@ def _expected_arrival(r: Fetched) -> datetime | None:
 
 
 async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datetime) -> bool:
-    # Reload inside this transaction: the candidate was read before the provider call.
-    booking = await session.get(Booking, cand.booking.id)
+    # Reload inside this transaction: the candidate was read before the provider call. The row
+    # lock serialises with update_booking; an edit of the train, time or places since the read
+    # makes the fetched status describe another train, so nothing is written.
+    booking = await session.scalar(
+        select(Booking)
+        .where(Booking.id == cand.booking.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if booking is None or booking.deleted_at is not None:
+        return False
+    number = booking.details.get("train_number")
+    if (
+        not isinstance(number, str)
+        or number.strip() != cand.train_number
+        or booking.starts_at != cand.booking.starts_at
+        or booking.start_place_id != cand.booking.start_place_id
+        or booking.end_place_id != cand.booking.end_place_id
+    ):
         return False
     trip = await session.get(Trip, booking.trip_id)
     if trip is None or trip.deleted_at is not None:
@@ -227,25 +245,42 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
     row = await session.scalar(
         select(TransportStatus).where(TransportStatus.booking_id == booking.id)
     )
-    cand = _Candidate(booking, cand.train_number, cand.provider, cand.origin, cand.destination, row)
+    # A reset row (soft-deleted when the train, time or places changed) is brought back as a new
+    # row for the edited train: the booking_id is unique, so it is revived, not replaced.
+    revived = row is not None and row.deleted_at is not None
+    cand = _Candidate(
+        booking,
+        cand.train_number,
+        cand.provider,
+        cand.origin,
+        cand.destination,
+        None if revived else row,
+    )
     prev = None
-    created = row is None
-    if row is None:
+    created = row is None or revived
+    if row is None or revived:
         start = booking.starts_at
         if start is None:
             raise ValueError("booking without start")
         parts = split_train_number(cand.train_number)
-        row = TransportStatus(
-            booking_id=booking.id,
-            trip_id=booking.trip_id,
-            service_date=start.astimezone(_tz(cand.origin)).date(),
-            status=r.status,
-            provider=r.provider,
-            fetched_at=now,
-        )
+        service_date = start.astimezone(_tz(cand.origin)).date()
+        if row is None:
+            row = TransportStatus(
+                booking_id=booking.id,
+                trip_id=booking.trip_id,
+                service_date=service_date,
+                status=r.status,
+                provider=r.provider,
+                fetched_at=now,
+            )
+            session.add(row)
+        else:
+            row.service_date = service_date
+            row.notified_status = None
+            row.notified_delay_minutes = None
+            row.deleted_at = None
         row.carrier_code = parts[0] if parts else None
         row.service_number = parts[1] if parts else None
-        session.add(row)
     else:
         prev = _Prev(row.departure_platform, row.expected_arrival)
     synced = {
@@ -296,6 +331,22 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
                 create_notification(session, user_id, kind, booking.trip_id, payload)
     await session.flush()
     return True
+
+
+async def reset_status(session: AsyncSession, booking_id: uuid.UUID) -> None:
+    """Drop a booking's live status because its train, time or places changed: the row is
+    soft-deleted (version bump), so the deletion reaches clients over sync. The next poll
+    revives it for the new train with fresh notification state."""
+    await session.execute(
+        update(TransportStatus)
+        .where(TransportStatus.booking_id == booking_id, TransportStatus.deleted_at.is_(None))
+        .values(
+            deleted_at=func.now(),
+            updated_at=func.now(),
+            version=TransportStatus.version + 1,
+        )
+        .execution_options(synchronize_session=False)
+    )
 
 
 @dataclass

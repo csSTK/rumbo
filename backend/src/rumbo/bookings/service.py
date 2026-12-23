@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.file_parsers import is_pkpass
 from rumbo.bookings.models import Booking, BookingTraveller
 from rumbo.bookings.schemas import BookingCreate, BookingOut, BookingUpdate, validate_details
+from rumbo.bookings.transport_status import reset_status
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
 from rumbo.common.errors import StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
@@ -287,8 +288,19 @@ async def update_booking(
         if traveller_ids is None
         else await _checked_travellers(db, access.trip.id, traveller_ids)
     )
+    # The live train status describes one train on one date between two places.
+    train_changed = any(
+        f in changes and changes[f] != getattr(booking, f)
+        for f in ("starts_at", "start_place_id", "end_place_id")
+    ) or (
+        "details" in changes
+        and (changes["details"] or {}).get("train_number")
+        != (booking.details or {}).get("train_number")
+    )
     for name, value in changes.items():
         setattr(booking, name, value)
+    if train_changed:
+        await reset_status(db, booking.id)
     if "type" in changes and new_type not in LODGING_BOOKING_TYPES:
         await unlink_booking(db, access.trip.id, booking.id)
     if new_travellers is not None and set(new_travellers) != set(booking.traveller_ids):
