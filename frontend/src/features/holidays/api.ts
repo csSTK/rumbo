@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { useDays, useStays } from "../trips/hooks";
+import { useDayDate } from "../trips/useDayDate";
 
 export interface HolidayName {
   /** Name in the language of the country. */
@@ -106,16 +107,22 @@ function useTripHolidays(tripId: string) {
 }
 
 /** The holiday row of one day (with its country); undefined for a day without holidays, an unknown day or no day. */
-export function pickDayHolidayRow(rows: DayHolidays[] | undefined, dayId: string | null): DayHolidays | undefined {
+export function pickDayHolidayRow(
+  rows: DayHolidays[] | undefined,
+  dayId: string | null,
+  /** The day's current date; a row fetched for another date (the start date moved) is not shown. */
+  currentDate?: string,
+): DayHolidays | undefined {
   if (!dayId) return undefined;
   const row = rows?.find((r) => r.day_id === dayId);
+  if (currentDate !== undefined && row && row.date !== currentDate) return undefined;
   return row && row.holidays.length > 0 ? row : undefined;
 }
 
 /** The day's holidays with its country, or undefined when the day has none. */
 export function useDayHolidayRow(tripId: string, dayId: string | null): DayHolidays | undefined {
   const rows = useTripHolidays(tripId).data?.rows;
-  return pickDayHolidayRow(rows, dayId);
+  return pickDayHolidayRow(rows, dayId, useDayDate(tripId, dayId));
 }
 
 /** Countries (ISO 3166-1 alpha-2) whose local holiday names are already in this UI language. */
