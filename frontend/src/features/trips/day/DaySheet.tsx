@@ -416,9 +416,12 @@ export function DaySheet({
               <>
                 {canEdit && (
                   <AddStopSection
+                    key={`add-${selected.id}`}
                     near={near}
                     bbox={bbox}
-                    onPick={(place) => void edits.add(selected.id, place, stopKindFromPlace(place))}
+                    failedText={t("sheet.saveFailed")}
+                    addedIds={new Set(selected.stops.map((s) => s.place.id))}
+                    onPick={async (place) => (await edits.add(selected.id, place, stopKindFromPlace(place))) !== undefined}
                     onAddToVote={addToVote}
                     onSaveToWishlist={saveToWishlist}
                   />
