@@ -201,7 +201,7 @@ describe("TodayBookings", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
     it("fetches again when the attachment version is newer than the stored file", async () => {
-      const fetchMock = vi.fn(() => Promise.resolve(new Response(new Blob(["x"], { type: "image/png" }))));
+      const fetchMock = vi.fn(() => Promise.resolve(new Response(new Uint8Array([120]), { headers: { "Content-Type": "image/png" } })));
       vi.stubGlobal("fetch", fetchMock);
       await put(row("train", "train", "2027-06-02T08:00:00Z", null, { has_attachment: true, version: 5, attachment_version: 3 }));
       await store(2);
