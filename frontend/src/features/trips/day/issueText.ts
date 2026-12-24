@@ -61,6 +61,14 @@ export function useIssueText(): (issue: IssueLike) => string {
     const key = (k: string) => `issues.${k}`;
     const p = issue.params;
     if (issue.code === "low_emission_zone") return lezText(p, issue.message);
+    if (issue.code === "budget" && p && p.total_minor !== undefined && p.limit_minor !== undefined && p.currency) {
+      const currency = String(p.currency);
+      return t(key("budget"), {
+        day: p.day,
+        total: formatCurrency(fromMinor(Number(p.total_minor), currency), currency),
+        limit: formatCurrency(fromMinor(Number(p.limit_minor), currency), currency),
+      });
+    }
     if (i18n.language === "en") return issue.message; // English is the server's own wording
     if (issue.code === "routing_unavailable") return t(key("routing_unavailable"));
     if (!p || Object.keys(p).length === 0) return issue.message;
@@ -94,14 +102,6 @@ export function useIssueText(): (issue: IssueLike) => string {
         return t(key("no_overnight"), { day: p.day });
       case "ev_range":
         return t(key("ev_range"), { km: formatNumber(Number(p.km)), range: formatNumber(Number(p.range_km)) });
-      case "budget": {
-        const currency = String(p.currency);
-        return t(key("budget"), {
-          day: p.day,
-          total: formatCurrency(fromMinor(Number(p.total_minor), currency), currency),
-          limit: formatCurrency(fromMinor(Number(p.limit_minor), currency), currency),
-        });
-      }
       case "toll":
         return t(key("toll"), {
           countries: String(p.countries).split(",").map(countryName).join(", "),
