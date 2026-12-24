@@ -33,6 +33,8 @@
     "stay_one": "Estancia en {{name}}: {{count}} noche",
     "stay_other": "Estancia en {{name}}: {{count}} noches",
     "notFound": "No encontrado en el mapa",
+    "willBeRemoved": "Se eliminará",
+    "unnamedStop": "Parada sin nombre",
     "blocked": "Los días con paradas no encontradas no se pueden aplicar.",
     "genericError": "Algo ha salido mal. Inténtalo de nuevo.",
     "applyAll": "Aplicar todo",

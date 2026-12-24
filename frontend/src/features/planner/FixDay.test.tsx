@@ -1,8 +1,9 @@
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { stubApi } from '../assistant/testUtil'
 import { FixDay } from './FixDay'
@@ -189,5 +190,42 @@ describe('FixDay place check', () => {
     expect(await screen.findByText('Check this place: name differs')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Sintra Palace/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Apply all' })).toBeEnabled()
+  })
+})
+
+describe('FixDay removed stops', () => {
+  const localStop = (id: string, place_id: string) => ({ id, version: 1, deleted_at: null, day_id: 'd1', place_id, position: 0, kind: 'sight' })
+  const seed = async () => {
+    await db.clearAll()
+    await db.places.bulkPut([
+      { id: 'p1', version: 1, name: 'Sintra' },
+      { id: 'p2', version: 1, name: 'Cabo da Roca' },
+      { id: 'p3', version: 1, name: 'Obidos Castle' },
+    ] as never[])
+    await db.stops.bulkPut([localStop('s1', 'p1'), localStop('s2', 'p2'), localStop('s3', 'p3')] as never[])
+  }
+  const withKept = (...ids: string[]) => {
+    const r = reflowRun()
+    const base = r.proposal!.days[0].stops[0]
+    r.proposal!.days[0].stops = ids.map((id) => ({ ...base, name: `Kept ${id}`, kept_stop_id: id })) as never
+    return r
+  }
+
+  it('lists the stop a reflow drops under Will be removed before Apply', async () => {
+    await seed()
+    setup({ [RUNS]: () => Response.json([withKept('s1', 's2')]) })
+    const heading = await screen.findByText('Will be removed')
+    const list = heading.parentElement!
+    expect(await within(list).findByText('Obidos Castle')).toBeInTheDocument()
+    expect(within(list).queryByText('Sintra')).toBeNull()
+    expect(within(list).queryByText('Cabo da Roca')).toBeNull()
+  })
+
+  it('shows nothing extra when every stop is kept', async () => {
+    await seed()
+    setup({ [RUNS]: () => Response.json([withKept('s1', 's2', 's3')]) })
+    await screen.findByText('Kept s1')
+    await act(async () => {})
+    expect(screen.queryByText('Will be removed')).toBeNull()
   })
 })
