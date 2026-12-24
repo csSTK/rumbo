@@ -150,9 +150,8 @@
     "removeNight": "Remove night",
     "deleteTitle": "Delete stay {{place}}?",
     "deleteNoDays": "This stay has no days.",
-    "deleteMessage": "Keep its {{days}}, or delete them.",
-    "dayCount_one": "{{count}} day",
-    "dayCount_other": "{{count}} days",
+    "deleteMessage_one": "Keep its day, or delete it.",
+    "deleteMessage_other": "Keep its {{count}} days, or delete them.",
     "cancel": "Cancel",
     "keepDays": "Keep days",
     "deleteDays": "Delete days too",
@@ -465,7 +464,8 @@
   },
   "lost": {
     "also": "This also removes {{items}}.",
-    "alsoDays": "Deleting the days also removes {{items}}.",
+    "alsoDays_one": "Deleting the day also removes {{items}}.",
+    "alsoDays_other": "Deleting the days also removes {{items}}.",
     "stops_one": "{{count}} stop",
     "stops_other": "{{count}} stops",
     "journal_one": "{{count}} journal note",
@@ -490,9 +490,9 @@
     "checking_other": "Checking for photos and GPX tracks. Any on these days are removed with them.",
     "unknown_one": "Photos and GPX tracks can’t be checked right now. Any on this day are removed with it.",
     "unknown_other": "Photos and GPX tracks can’t be checked right now. Any on these days are removed with them.",
-    "checkingStay_one": "If you delete the days, any photos and GPX tracks on this day are removed with it. Still checking for them.",
+    "checkingStay_one": "If you delete the day, any photos and GPX tracks on this day are removed with it. Still checking for them.",
     "checkingStay_other": "If you delete the days, any photos and GPX tracks on these days are removed with them. Still checking for them.",
-    "unknownStay_one": "If you delete the days, any photos and GPX tracks on this day are removed with it. They can’t be checked right now.",
+    "unknownStay_one": "If you delete the day, any photos and GPX tracks on this day are removed with it. They can’t be checked right now.",
     "unknownStay_other": "If you delete the days, any photos and GPX tracks on these days are removed with them. They can’t be checked right now."
   }
 }
