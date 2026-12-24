@@ -169,6 +169,29 @@ async def _mark_cell(session: AsyncSession, cell: Cell, now: dt.datetime, *, fai
     )
 
 
+_DROP_GONE = text(
+    """
+    DELETE FROM low_emission_zones
+    WHERE fetched_at <= :seen_before
+      AND ST_Intersects(geom, CAST(ST_MakeEnvelope(:x1, :y1, :x2, :y2, 4326) AS geography))
+    """
+)
+
+
+async def _drop_gone_zones(
+    session: AsyncSession, cell: Cell, previous_fetch: dt.datetime | None
+) -> None:
+    """After a successful refresh, remove the zones of this cell that nobody has returned since
+    the cell's previous successful fetch (abolished or retagged). A zone a neighbouring cell
+    returned later has a newer `fetched_at` and stays; one this fetch returned was just stamped."""
+    if previous_fetch is None:
+        return
+    x1, y1, x2, y2 = _cell_bbox(cell)
+    await session.execute(
+        _DROP_GONE, {"seen_before": previous_fetch, "x1": x1, "y1": y1, "x2": x2, "y2": y2}
+    )
+
+
 async def ensure_zones(
     session_maker: async_sessionmaker[AsyncSession],
     source: EmissionZoneSource,
@@ -191,6 +214,7 @@ async def ensure_zones(
         ).scalars()
         ledger = {r.cell: r for r in rows}
     todo: list[Cell] = []
+    previous: dict[Cell, dt.datetime | None] = {}
     for cell in cells:
         entry = ledger.get(cell_key(cell))
         if entry is None:
@@ -203,6 +227,8 @@ async def ensure_zones(
         elif now - entry.fetched_at >= REFRESH_AFTER:
             todo.append(cell)
     for cell in todo:
+        entry = ledger.get(cell_key(cell))
+        previous[cell] = entry.fetched_at if entry is not None and not entry.failed else None
         try:
             zones = await source.search_emission_zones(_cell_bbox(cell))
         except (PoiError, ValueError) as exc:
@@ -218,6 +244,7 @@ async def ensure_zones(
             async with session_maker() as session, session.begin():
                 for zone in zones:
                     await _store_zone(session, zone, stamp)
+                await _drop_gone_zones(session, cell, previous[cell])
                 await _mark_cell(session, cell, stamp, failed=False)
         except SQLAlchemyError:
             logger.warning("storing emission zones failed for cell %s", cell_key(cell))
