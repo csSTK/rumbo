@@ -1,5 +1,6 @@
 """The calendar pull job: stop time changes come back, everything else is reverted or queued."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
@@ -12,7 +13,7 @@ from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
 from rumbo.calendar_sync.pull import pull_calendars
 from rumbo.integrations.calendar.base import FullResyncRequired, RateLimited
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
-from tests.calendar_sync.test_push import CAL, TITLE, Maker, World
+from tests.calendar_sync.test_push import CAL, TITLE, Maker, World, watch
 
 D1 = date(2026, 6, 10)
 
@@ -299,3 +300,32 @@ async def test_logs_carry_no_secrets_or_event_content(
     text = caplog.text
     for secret in ("access-secret", "refresh-secret", "pw-secret", "inb-calpush-Secret"):
         assert secret not in text
+
+
+async def test_the_listing_and_the_apply_run_with_no_open_transaction_or_link_lock(
+    world: World,
+) -> None:
+    watched = watch(world)
+    _, stop, remote = await asyncio.wait_for(setup(world), 60)
+    watched.move_event(CAL, remote, at(10, 30), at(12, 0))
+    assert await asyncio.wait_for(pull(world), 30) == 1
+    assert watched.violations == []
+    assert watched.checks >= 3
+    assert (await stop_now(world, stop)).planned_arrival == time(10, 30)
+
+
+async def test_a_pull_whose_link_is_disabled_meanwhile_stores_nothing(world: World) -> None:
+    _, stop, remote = await setup(world)
+    world.cal.move_event(CAL, remote, at(10, 30), at(12, 0))
+    inner = world.cal
+    original = inner.list_changes
+
+    async def disabling(calendar_id: str, token: str | None):  # type: ignore[no-untyped-def]
+        changes = await original(calendar_id, token)
+        # Bounded: on code that holds the link row lock this would wait forever.
+        await asyncio.wait_for(world.edit(TripCalendarLink, world.link_id, status="removing"), 5)
+        return changes
+
+    inner.list_changes = disabling  # type: ignore[method-assign]
+    assert await asyncio.wait_for(pull(world), 30) == 0
+    assert (await stop_now(world, stop)).planned_arrival == time(10, 0)

@@ -2,8 +2,12 @@
 
 Per account (one at a time): the links that need work are the active links whose trip changed
 since `last_pushed_at` (or that were never pushed, or not checked for six hours) and the links
-in 'removing'. Each link is locked with `SELECT ... FOR UPDATE SKIP LOCKED` in its own
-transaction, so two workers never push one link at once. The desired events (`mapping.py`) are
+in 'removing'. One link is worked on by one run at a time (`link_lock`: a session-level
+advisory lock on an idle connection, no row lock and no open transaction). Provider calls never
+run inside a database transaction: the state is read in a short transaction, every provider call
+runs with none open, and each result is written in its own short transaction (map row first,
+the link last, the order `links.mark_removing` uses). A link disabled meanwhile keeps the events
+created so far in the map, so the next run deletes them. The desired events (`mapping.py`) are
 diffed against `calendar_event_map` by `rumbo_id` and content hash: missing events are created,
 changed ones updated, and rows whose subject is gone are deleted remotely and locally (a
 Rumbo-side delete is never a pending item). Only events in the map are ever deleted, so the
@@ -22,12 +26,14 @@ Logs carry ids and counts only: never tokens, passwords, titles or any event con
 
 import logging
 import uuid
-from collections.abc import Awaitable
+from collections.abc import AsyncIterator, Awaitable
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypeVar
 
-from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.auth.models import User
@@ -76,6 +82,14 @@ class _StopAccount(_Interrupted):
     """Rate limit, auth failure, unreachable provider or no budget left: stop the account."""
 
 
+class _Plan:
+    """What one active link should look like, read in a short transaction."""
+
+    def __init__(self, desired: dict[str, DesiredEvent], snapshot: datetime) -> None:
+        self.desired = desired
+        self.snapshot = snapshot
+
+
 class _Budget:
     def __init__(self, calls: int) -> None:
         self.left = calls
@@ -84,6 +98,41 @@ class _Budget:
         if self.left <= 0:
             raise _StopAccount
         self.left -= 1
+
+
+@asynccontextmanager
+async def link_lock(
+    sessionmaker: async_sessionmaker[AsyncSession], link_id: uuid.UUID
+) -> AsyncIterator[bool]:
+    """Try to become the only worker of one link (push and pull share it); yields whether it
+    worked.
+
+    A session-level advisory lock on a dedicated autocommit connection: while it is held no
+    transaction is open and no row is locked. A connection that cannot release the lock is
+    dropped, which releases it."""
+    engine = sessionmaker.kw["bind"]
+    assert isinstance(engine, AsyncEngine)  # noqa: S101
+    async with engine.connect() as conn:
+        await conn.execution_options(isolation_level="AUTOCOMMIT")
+        key = (
+            await conn.execute(
+                text("SELECT hashtextextended('calendar_link:' || CAST(:id AS text), 0)"),
+                {"id": str(link_id)},
+            )
+        ).scalar_one()
+        try:
+            got = bool(
+                (await conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key})).scalar()
+            )
+            yield got
+        finally:
+            # Also after a cancelled or failed acquire (the server may have granted the lock):
+            # unlocking what is not held is harmless; a connection that cannot say is dropped.
+            try:
+                await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
+            except BaseException:
+                await conn.invalidate()
+                raise
 
 
 def _trip_changed_at() -> ColumnElement[Any]:
@@ -219,6 +268,7 @@ class _AccountPush:
                     .order_by(TripCalendarLink.id)
                 )
             )
+            await self.session.commit()  # no transaction stays open during provider calls
             if link_ids:
                 await self._push_links(link_ids)
             if self.disconnecting and not self.failed:
@@ -255,21 +305,34 @@ class _AccountPush:
 
     async def _push_link(self, link_id: uuid.UUID) -> None:
         stopped: _Interrupted | None = None
-        async with self.sessionmaker() as ls, ls.begin():
-            link = await ls.scalar(
-                select(TripCalendarLink)
-                .where(TripCalendarLink.id == link_id)
-                .with_for_update(skip_locked=True)
-            )
-            if link is None:  # locked by another worker, or gone
+        async with link_lock(self.sessionmaker, link_id) as got:
+            if not got:  # another worker has it
                 return
             try:
+                async with self.sessionmaker() as rs:
+                    link = await rs.get(TripCalendarLink, link_id)
+                    if link is None:
+                        return
+                    if link.status == "removing":
+                        rows = list(
+                            await rs.scalars(
+                                select(CalendarEventMap)
+                                .where(CalendarEventMap.link_id == link.id)
+                                .order_by(CalendarEventMap.id)
+                            )
+                        )
+                        plan = None
+                    elif not self.disconnecting:
+                        rows, plan = await self._plan(rs, link)
+                    else:
+                        return
+                # The read transaction is closed: provider calls run with none open.
                 if link.status == "removing":
-                    await self._remove_link(ls, link)
-                elif not self.disconnecting:
-                    await self._sync_link(ls, link)
+                    await self._remove_link(link, rows)
+                elif plan is not None:
+                    await self._sync_link(link, rows, plan)
             except _Interrupted as exc:
-                stopped = exc  # commit what was done, then stop
+                stopped = exc
             except NotFound:  # the calendar itself is gone: other links go on
                 log.warning("calendar push: calendar of account %s not found", self.account_id)
                 stopped = _StopLink()
@@ -278,41 +341,53 @@ class _AccountPush:
 
     # -- active link ---------------------------------------------------------------------
 
-    async def _sync_link(self, ls: AsyncSession, link: TripCalendarLink) -> None:
-        db_now = await ls.scalar(select(func.now()))
+    async def _plan(
+        self, rs: AsyncSession, link: TripCalendarLink
+    ) -> tuple[list[CalendarEventMap], _Plan | None]:
+        db_now = await rs.scalar(select(func.now()))
         assert db_now is not None  # noqa: S101
-        snapshot = db_now - SNAPSHOT_MARGIN
-        content = await load_sync_content(ls, link.trip_id, link.user_id)
+        content = await load_sync_content(rs, link.trip_id, link.user_id)
         if content is None:  # trip gone: the cleanup arrives through mark_removing
-            return
+            return [], None
         desired = {d.rumbo_id: d for d in build_events(content)}
-        rows = {
-            r.rumbo_id: r
-            for r in await ls.scalars(
-                select(CalendarEventMap).where(CalendarEventMap.link_id == link.id)
-            )
-        }
+        rows = list(
+            await rs.scalars(select(CalendarEventMap).where(CalendarEventMap.link_id == link.id))
+        )
+        return rows, _Plan(desired, db_now - SNAPSHOT_MARGIN)
+
+    async def _sync_link(
+        self, link: TripCalendarLink, rows_list: list[CalendarEventMap], plan: _Plan
+    ) -> None:
+        desired = plan.desired
+        rows = {r.rumbo_id: r for r in rows_list}
         for rumbo_id, gone in rows.items():
             if rumbo_id not in desired:
                 if gone.state != "pending_removal" and gone.remote_id:  # else already gone
                     await self._call(self.provider.delete_event(link.calendar_id, gone.remote_id))
                     self.writes += 1
-                await ls.delete(gone)
+                await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == gone.id))
         for rumbo_id, want in desired.items():
             current = rows.get(rumbo_id)
             if current is None:
-                await self._create(ls, link, want)
+                await self._create(link, want)
             elif not current.remote_id:  # the pull job found the event gone: recreate it
-                await self._create(ls, link, want, current)
+                await self._create(link, want, current)
             elif current.state == "pending_removal":
                 continue  # removed in the calendar; waits for the user's decision
             elif current.content_hash != want.content_hash:
                 await self._update(link, current, want)
-        link.last_pushed_at = snapshot
+        await self._write(
+            update(TripCalendarLink)
+            .where(TripCalendarLink.id == link.id, TripCalendarLink.status == "active")
+            .values(last_pushed_at=plan.snapshot)
+        )
+
+    async def _write(self, statement: Any) -> None:
+        async with self.sessionmaker() as ws, ws.begin():
+            await ws.execute(statement)
 
     async def _create(
         self,
-        ls: AsyncSession,
         link: TripCalendarLink,
         want: DesiredEvent,
         row: CalendarEventMap | None = None,
@@ -338,16 +413,7 @@ class _AccountPush:
                 self.provider.update_event(cal, existing.remote_id, event, None)
             )
         self.writes += 1
-        if row is None:
-            row = CalendarEventMap(
-                link_id=link.id,
-                subject_kind=want.subject_kind,
-                subject_id=want.subject_id,
-                rumbo_id=want.rumbo_id,
-                remote_id=saved.remote_id or "",
-            )
-            ls.add(row)
-        self._record(row, want, saved)
+        await self._record(link, want, saved, row.id if row is not None else None)
 
     async def _update(
         self, link: TripCalendarLink, row: CalendarEventMap, want: DesiredEvent
@@ -370,35 +436,73 @@ class _AccountPush:
             except PreconditionFailed, NotFound:
                 raise _StopLink from None
         self.writes += 1
-        self._record(row, want, saved)
+        await self._record(link, want, saved, row.id)
 
-    @staticmethod
-    def _record(row: CalendarEventMap, want: DesiredEvent, saved: CalendarEvent) -> None:
+    async def _record(
+        self,
+        link: TripCalendarLink,
+        want: DesiredEvent,
+        saved: CalendarEvent,
+        row_id: uuid.UUID | None,
+    ) -> None:
+        """Store the provider's answer in one short transaction (the map row, the link only
+        read). When the link was disabled meanwhile the row is still stored, so the next run
+        deletes the event, and this run stops."""
         event = want.event
-        row.remote_id = saved.remote_id or row.remote_id
-        row.remote_etag = saved.etag
-        row.content_hash = want.content_hash
-        row.pushed_version = want.version
-        row.pushed_start = _instant(event.start)
-        row.pushed_end = _instant(event.end)
-        row.pushed_tz = event.tz
-        row.state = "synced"
+        link_active = True
+        try:
+            async with self.sessionmaker() as ws, ws.begin():
+                row = await ws.get(CalendarEventMap, row_id) if row_id is not None else None
+                if row is None:
+                    row = CalendarEventMap(
+                        link_id=link.id,
+                        subject_kind=want.subject_kind,
+                        subject_id=want.subject_id,
+                        rumbo_id=want.rumbo_id,
+                        remote_id=saved.remote_id or "",
+                        state="synced",
+                    )
+                    ws.add(row)
+                row.remote_id = saved.remote_id or row.remote_id
+                row.remote_etag = saved.etag
+                row.content_hash = want.content_hash
+                row.pushed_version = want.version
+                row.pushed_start = _instant(event.start)
+                row.pushed_end = _instant(event.end)
+                row.pushed_tz = event.tz
+                if row.state != "delete_remote":
+                    row.state = "synced"
+                await ws.flush()
+                link_active = (
+                    await ws.scalar(
+                        select(TripCalendarLink.status).where(TripCalendarLink.id == link.id)
+                    )
+                    == "active"
+                )
+        except IntegrityError:
+            # The link is gone (the trip was deleted for good): nothing owns the event any more.
+            if saved.remote_id:
+                try:
+                    await self.provider.delete_event(link.calendar_id, saved.remote_id)
+                except CalendarError:
+                    log.warning("calendar push: orphaned event of account %s", self.account_id)
+            raise _StopLink from None
+        if not link_active:
+            raise _StopLink
 
     # -- removing link -------------------------------------------------------------------
 
-    async def _remove_link(self, ls: AsyncSession, link: TripCalendarLink) -> None:
-        rows = await ls.scalars(
-            select(CalendarEventMap)
-            .where(CalendarEventMap.link_id == link.id)
-            .order_by(CalendarEventMap.id)
-        )
-        for row in rows.all():
+    async def _remove_link(self, link: TripCalendarLink, rows: list[CalendarEventMap]) -> None:
+        for row in rows:
             if row.state != "pending_removal" and row.remote_id:
                 await self._call(self.provider.delete_event(link.calendar_id, row.remote_id))
                 self.writes += 1
-            await ls.delete(row)
-        await ls.flush()
-        await ls.delete(link)
+            await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == row.id))
+        await self._write(
+            delete(TripCalendarLink).where(
+                TripCalendarLink.id == link.id, TripCalendarLink.status == "removing"
+            )
+        )
 
     # -- provider calls and account state --------------------------------------------------
 
@@ -444,6 +548,7 @@ class _AccountPush:
             await self._set_account(next_allowed_at=self.now + MAX_BACKOFF)
         else:
             self.account.status = "reconnect_needed"
+            await self.session.commit()
         log.warning("calendar push: account %s needs reconnecting", self.account_id)
 
     async def _set_account(self, **values: Any) -> None:

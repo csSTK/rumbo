@@ -8,16 +8,22 @@ from typing import Any, Literal
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from rumbo.auth.models import User
 from rumbo.calendar_sync import accounts, links, service
 from rumbo.calendar_sync.models import CalendarAccount, CalendarEventMap, TripCalendarLink
-from rumbo.calendar_sync.push import push_calendars
+from rumbo.calendar_sync.push import link_lock, push_calendars
 from rumbo.integrations.calendar.base import (
     AuthRevoked,
     CalendarError,
     CalendarEvent,
+    ChangeSet,
     RateLimited,
 )
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
@@ -48,6 +54,86 @@ class SlowCreate(FakeCalendarProvider):
     async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
         await asyncio.sleep(0.05)
         return await super().create_event(calendar_id, event)
+
+
+class WatchedCalendar(FakeCalendarProvider):
+    """Asserts on every provider call that the job holds no database transaction and no lock on
+    its link row (a `FOR UPDATE NOWAIT` from another session succeeds)."""
+
+    maker: Maker
+    link_id: uuid.UUID
+    checks = 0
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Violations are recorded, never raised inside the job, so a failing run cannot leave
+        # a session or transaction behind; the test asserts `violations == []`.
+        self.violations: list[str] = []
+
+    async def check(self) -> None:
+        try:
+            async with self.maker() as s:
+                await s.execute(text("SET LOCAL lock_timeout = '1s'"))
+                open_txns = await s.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = "
+                        "current_database() AND pid <> pg_backend_pid() "
+                        "AND state LIKE 'idle in transaction%'"
+                    )
+                )
+                if open_txns:
+                    self.violations.append("a transaction is open during a provider call")
+                await s.execute(
+                    select(TripCalendarLink.id)
+                    .where(TripCalendarLink.id == self.link_id)
+                    .with_for_update(nowait=True)
+                )
+        except Exception as exc:
+            self.violations.append(f"link row is locked: {type(exc).__name__}")
+        self.checks += 1
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        await self.check()
+        return await super().create_event(calendar_id, event)
+
+    async def update_event(
+        self, calendar_id: str, remote_id: str, event: CalendarEvent, etag: str | None
+    ) -> CalendarEvent:
+        await self.check()
+        return await super().update_event(calendar_id, remote_id, event, etag)
+
+    async def delete_event(self, calendar_id: str, remote_id: str, etag: str | None = None) -> None:
+        await self.check()
+        await super().delete_event(calendar_id, remote_id, etag)
+
+    async def find_by_rumbo_id(self, calendar_id: str, rumbo_id: str) -> CalendarEvent | None:
+        await self.check()
+        return await super().find_by_rumbo_id(calendar_id, rumbo_id)
+
+    async def list_changes(self, calendar_id: str, sync_token: str | None) -> ChangeSet:
+        await self.check()
+        return await super().list_changes(calendar_id, sync_token)
+
+
+class GatedCreate(FakeCalendarProvider):
+    """The first create waits until the test lets it go."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        self.entered.set()
+        await self.release.wait()
+        return await super().create_event(calendar_id, event)
+
+
+def watch(world: World) -> WatchedCalendar:
+    watched = WatchedCalendar(world.cal.calendars, flavor=world.flavor)
+    watched.maker, watched.link_id = world.maker, world.link_id
+    world.providers.calendar = watched
+    return watched
 
 
 class World:
@@ -452,3 +538,71 @@ async def test_push_logs_contain_no_secrets_or_event_text(
     text_ = caplog.text
     for secret in ("access-secret", "refresh-secret", "pw-secret", PLACE_NAME, "Day 1"):
         assert secret not in text_
+
+
+async def test_provider_calls_run_with_no_open_transaction_and_no_link_lock(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    watched = watch(world)
+    await asyncio.wait_for(world.push(), 30)  # creates
+    await world.edit(Stop, trip[2].id, planned_arrival=time(11, 30))
+    await asyncio.wait_for(world.push(), 30)  # updates
+    await world.edit(Stop, trip[2].id, deleted_at=datetime.now(UTC))
+    await asyncio.wait_for(world.push(), 30)  # deletes
+    async with world.maker() as s:
+        await links.disable(s, world.trip_id, world.user_id)
+    await asyncio.wait_for(world.push(), 30)  # removes the link
+    assert watched.violations == []
+    assert watched.checks >= 7
+    assert await world.link() is None
+
+
+async def test_disabling_a_link_does_not_wait_for_a_running_push_and_its_events_are_removed(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    gated = GatedCreate(world.cal.calendars, flavor=world.flavor)
+    world.providers.calendar = gated
+    running = asyncio.create_task(world.push())
+    try:
+        await asyncio.wait_for(gated.entered.wait(), 10)
+        async with world.maker() as s:
+            await asyncio.wait_for(links.disable(s, world.trip_id, world.user_id), 5)
+    finally:  # never leave the push waiting: fixture teardown would hang on its locks
+        gated.release.set()
+        try:
+            await asyncio.wait_for(running, 10)
+        except TimeoutError:
+            running.cancel()
+    link = await world.link()
+    assert link is not None and link.status == "removing"
+    assert len(gated.events(CAL)) == 1  # created while the link was being disabled
+    assert len(await world.rows()) == 1
+    await asyncio.wait_for(world.push(), 30)
+    assert gated.events(CAL) == []
+    assert await world.link() is None and await world.rows() == []
+
+
+async def test_a_cancelled_acquire_does_not_leave_the_lock_on_a_pooled_connection(
+    maker: Maker, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link_id = uuid.uuid4()
+    engine = create_async_engine(database_url, pool_size=1)  # the connection is reused
+    pooled = async_sessionmaker(engine, expire_on_commit=False)
+    real_execute = AsyncConnection.execute
+
+    async def cancel_after_grant(self: AsyncConnection, statement: Any, *args: Any, **kw: Any):  # type: ignore[no-untyped-def]
+        result = await real_execute(self, statement, *args, **kw)
+        if "pg_try_advisory_lock" in str(statement):
+            raise asyncio.CancelledError  # the server granted the lock, the answer is lost
+        return result
+
+    try:
+        monkeypatch.setattr(AsyncConnection, "execute", cancel_after_grant)
+        with pytest.raises(asyncio.CancelledError):
+            async with link_lock(pooled, link_id):
+                pass
+        monkeypatch.undo()
+        async with asyncio.timeout(10), link_lock(maker, link_id) as got:  # another connection
+            assert got is True
+    finally:
+        await engine.dispose()
