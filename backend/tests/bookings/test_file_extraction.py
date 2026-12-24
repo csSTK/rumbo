@@ -45,7 +45,7 @@ from tests.bookings.extraction_helpers import (
     put_mail,
     run,
 )
-from tests.helpers.bookings import PDF, image_bytes
+from tests.helpers.bookings import PDF, image_bytes, mpo_bytes
 from tests.helpers.llm import DraftClient
 
 pytestmark = pytest.mark.usefixtures("cleanup_trips")
@@ -573,3 +573,30 @@ async def test_lost_file_run_is_picked_up_exactly_when_the_in_flight_window_has_
     assert llm.requests == []
     assert await run(maker, NOW + FILE_INFLIGHT_WINDOW) == 1
     assert (await get_row(maker, rid)).status == "needs_review"
+
+
+async def test_multi_picture_jpeg_is_sent_as_plain_first_frame_jpeg(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(hotel())]
+    original = mpo_bytes((64, 48), (32, 24), gps=True)
+    with Image.open(io.BytesIO(original)) as src:
+        assert src.format == "MPO"
+    assert extraction.sniff_file(original) == "image"
+    rid = await put_file(maker, storage, user, original, "m.jpg")
+    await run(maker, NOW)
+    content = llm.requests[0].messages[0].content
+    assert isinstance(content, list)
+    (part,) = [p for p in content if isinstance(p, ImagePart)]
+    assert part.media_type == "image/jpeg"
+    with Image.open(io.BytesIO(part.data)) as sent:
+        assert sent.format == "JPEG" and sent.size == (64, 48)
+        assert not sent.getexif()
+    assert b"SecretCameraMaker" not in part.data and b"MPF\x00" not in part.data
+    assert (await get_row(maker, rid)).status == "needs_review"
+
+
+def test_multi_picture_jpeg_over_pixel_limit_is_file_unreadable() -> None:
+    big = mpo_bytes((6000, 5000), (10, 10))
+    with pytest.raises(extraction._Fail):
+        extraction.prepare_image(big)

@@ -694,6 +694,9 @@ def prepare_image(data: bytes) -> ImagePart:
     try:
         with Image.open(io.BytesIO(data)) as probe:
             fmt = probe.format or ""
+            if fmt == "MPO":  # multi-picture JPEG: first frame only, re-encoded as a plain JPEG
+                fmt = "JPEG"
+                probe.seek(0)
             if fmt not in _IMAGE_TYPES or probe.width * probe.height > MAX_IMAGE_PIXELS:
                 raise _Fail("file_unreadable")
             probe.load()

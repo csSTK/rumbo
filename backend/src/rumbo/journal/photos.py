@@ -117,6 +117,9 @@ def process_image(data: bytes, declared_type: str) -> Processed:
     try:
         with Image.open(io.BytesIO(data)) as probe:
             fmt = probe.format or ""
+            if fmt == "MPO":  # multi-picture JPEG: first frame only, stored as a plain JPEG
+                fmt = "JPEG"
+                probe.seek(0)
             content_type = _FORMATS.get(fmt)
             if content_type is None or content_type != declared_type:
                 raise _unsupported()
