@@ -65,7 +65,7 @@ function failureMessage(error: unknown): string {
     if (error.status === 409) return i18n.t('bookingImport:failure.handled')
     if (error.status === 403) return i18n.t('bookingImport:failure.forbidden')
     if (error.status === 404) return i18n.t('bookingImport:failure.gone')
-    if (error.status === 422) return apiErrorText(error)
+    return apiErrorText(error)
   }
   return i18n.t('bookingImport:failure.network')
 }
