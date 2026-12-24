@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import 'fake-indexeddb/auto'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   createMemoryHistory,
@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { DayParticipants } from './day/DayParticipants'
 import type { Member } from './members/api'
-import { getSnapshot, setPreview } from '../assistant/mapChannel'
+import { getSnapshot, setPlaceMarkers, setPreview } from '../assistant/mapChannel'
 import { TripShell } from './TripShell'
 import { useTripMapOwner, type TripMapData } from './TripMapContext'
 
@@ -73,7 +73,7 @@ function PlanStub() {
 
 function renderAt(path: string) {
   const root = createRootRoute()
-  const shell = createRoute({ getParentRoute: () => root, path: '/trips/$tripId', component: () => <TripShell tripId="t1" /> })
+  const shell = createRoute({ getParentRoute: () => root, path: '/trips/$tripId', component: function Shell() { return <TripShell tripId={shell.useParams().tripId} /> } })
   const nav = createRoute({
     getParentRoute: () => shell,
     path: '/',
@@ -133,6 +133,32 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('TripShell', () => {
+  it('clears the map channel when another section is opened, but keeps an idea marker on Plan', async () => {
+    stubDesktop(false)
+    const user = userEvent.setup()
+    renderAt('/trips/t1/budget')
+    await screen.findByText('Budget screen')
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    await user.click(screen.getByRole('link', { name: 'go bookings' }))
+    await screen.findByText('Bookings screen')
+    await waitFor(() => expect(getSnapshot().places).toBeNull())
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    await user.click(screen.getByRole('link', { name: 'go plan' }))
+    await screen.findByText('Plan screen')
+    expect(getSnapshot().places).not.toBeNull()
+  })
+
+  it('clears the map channel when the trip changes while the shell stays mounted', async () => {
+    stubDesktop(false)
+    const router = renderAt('/trips/t1')
+    await screen.findByText('Plan screen')
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    setPreview({ added: [], removed: ['s'], movedIds: [], routes: [] })
+    await act(async () => void (await router.navigate({ to: '/trips/$tripId', params: { tripId: 't2' } })))
+    await waitFor(() => expect(getSnapshot().places).toBeNull())
+    expect(getSnapshot().preview).toBeNull()
+  })
+
   it('clears the assistant map channel when the trip layout unmounts', async () => {
     stubDesktop(false)
     renderAt('/trips/t1/bookings')

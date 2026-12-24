@@ -1,4 +1,5 @@
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
+import { setPlaceMarkers } from "../assistant/mapChannel";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
 import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
@@ -98,14 +99,20 @@ export function TripPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Open the requested day once the local store has it (the half-height sheet shows it).
   const openedDay = useRef<string | null>(null);
+  // The day an idea marker arrived with (Today's 'Show on map' link): another day or a closed sheet leaves its view.
+  const arrivalDay = useRef<string | null>(null);
   useEffect(() => {
     // Without the param the next link may ask for the same day again.
     if (!openDayId) openedDay.current = null;
     if (!openDayId || openedDay.current === openDayId || !dayList?.some((d) => d.id === openDayId)) return;
     openedDay.current = openDayId;
+    arrivalDay.current = openDayId;
     setSelectedId(openDayId);
     setSheetSnap("half");
   }, [openDayId, dayList]);
+  useEffect(() => {
+    if (selectedId !== arrivalDay.current) setPlaceMarkers(null);
+  }, [selectedId]);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   // Flights, trains, buses and ferries between known places: the selected day's, or all in the overview.
   const transport = useTransportLines(tripId, data, selected);
