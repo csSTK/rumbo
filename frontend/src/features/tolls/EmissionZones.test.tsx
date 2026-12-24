@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
-import type { Day, Leg, LezZone } from '../trips/api'
+import type { Day, Leg, LezZone, OriginLeg } from '../trips/api'
 import { stickersQuery, type StickerInfo, type TollInfo } from './api'
 import { lezRows } from './EmissionZones'
 import { TollCard } from './TollCard'
@@ -119,5 +119,15 @@ describe('Low-emission zones section', () => {
     const fr = within(section).getByRole('listitem', { name: 'Frankreich' })
     expect(within(fr).getByText('Paris · Tag 1')).toBeInTheDocument()
     expect(within(fr).getByText('Stand 07.12.2026')).toBeInTheDocument()
+  })
+})
+
+describe('lezRows origin legs', () => {
+  it('lists a zone only an origin leg crosses on the day of its stop', () => {
+    const z = zone('Umweltzone München', 'DE')
+    const originStart: OriginLeg = { origin_end: 'start', stop_id: 'c', mode: 'drive', distance_m: 1, duration_s: 1, geometry: null, toll_countries: [], low_emission_zones: [z] }
+    const rows = lezRows(DAYS, [], [originStart])
+    expect(rows).toHaveLength(1)
+    expect(rows[0].zones[0]).toMatchObject({ name: 'Umweltzone München', days: [2] })
   })
 })

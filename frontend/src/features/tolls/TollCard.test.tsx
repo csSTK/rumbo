@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
-import type { Day, Leg } from '../trips/api'
+import type { Day, Leg, OriginLeg } from '../trips/api'
 import { tollBadgeText, type TollInfo, useTolls } from './api'
 import { TollCard } from './TollCard'
 
@@ -113,5 +113,16 @@ describe('useTolls', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
     const { result } = renderHook(() => useTolls(), { wrapper })
     await waitFor(() => expect(result.current.data).toEqual(TOLLS))
+  })
+})
+
+describe('TollCard origin legs', () => {
+  const originStart: OriginLeg = { origin_end: 'start', stop_id: 'a', mode: 'drive', distance_m: 1, duration_s: 1, geometry: null, toll_countries: ['AT'] }
+  const originEnd: OriginLeg = { ...originStart, origin_end: 'end', stop_id: 'f', toll_countries: ['FR'] }
+
+  it('lists a country only the origin legs cross, on the first and the last day', () => {
+    render(<TollCard days={DAYS} legs={[leg('a', 'b', [])]} originLegs={[originStart, originEnd]} tolls={TOLLS} />)
+    expect(within(screen.getByRole('listitem', { name: /Austria/ })).getByText('Day 1')).toBeInTheDocument()
+    expect(within(screen.getByRole('listitem', { name: /France/ })).getByText('Day 3')).toBeInTheDocument()
   })
 })
