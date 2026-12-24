@@ -1079,6 +1079,7 @@ describe('route lines, stats and warnings', () => {
     it('is not shown for a backpacking trip, in the trip or the day stats', async () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { travel_style: 'backpacking' })
       renderPage()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
       await screen.findByRole('button', { name: 'Day 1' })
       expect(screen.queryByText(HINT)).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
@@ -1089,14 +1090,16 @@ describe('route lines, stats and warnings', () => {
     it('is shown for a road trip without a vehicle, in the trip and the day stats', async () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {})
       renderPage()
-      expect(await within(await screen.findByRole('group', { name: 'Trip stats' })).findByText(HINT)).toBeInTheDocument()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
+      expect(await within(await screen.findByRole('group', { name: 'Trip stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
       await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-      expect(await within(await screen.findByRole('group', { name: 'Day stats' })).findByText(HINT)).toBeInTheDocument()
+      expect(await within(await screen.findByRole('group', { name: 'Day stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     })
 
     it('is not shown for a road trip with a vehicle', async () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
       renderPage()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
       await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
       await screen.findByRole('group', { name: 'Day stats' })
       expect(screen.queryByText(HINT)).not.toBeInTheDocument()
