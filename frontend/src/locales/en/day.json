@@ -114,7 +114,29 @@
       "budget": "Raise the daily budget or choose cheaper stops.",
       "unresolved_place": "Replace this stop with a place from the search.",
       "weather": "Check the forecast and move outdoor plans to a better day, or plan for the conditions."
-    }
+    },
+    "group_one": "{{count}} warning: {{kind}}",
+    "group_other": "{{count}} warnings: {{kind}}",
+    "kind": {
+      "drive_time_exceeded": "too much driving",
+      "day_overfull": "days too full",
+      "closed": "closed stops",
+      "closes_during_visit": "stops closing during the visit",
+      "closed_all_day": "stops closed all day",
+      "no_overnight": "no place to sleep",
+      "ev_range": "charging needed",
+      "budget": "over budget",
+      "unresolved_place": "places to confirm",
+      "stop_outside_presence": "stops outside your transport times",
+      "unpaved_road": "unpaved roads",
+      "ferry_on_leg": "ferries on the way",
+      "driving_after_dark": "driving after dark",
+      "low_emission_zone": "low-emission zones",
+      "weather": "weather"
+    },
+    "showMore_one": "Show {{count}} more",
+    "showMore_other": "Show {{count}} more",
+    "showLess": "Show fewer"
   },
   "fix": {
     "move": "Move {{stop}} to {{day}}",

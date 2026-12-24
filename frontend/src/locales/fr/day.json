@@ -115,7 +115,31 @@
       "budget": "Augmente le budget quotidien ou choisis des étapes moins chères.",
       "unresolved_place": "Remplace cette étape par un lieu de la recherche.",
       "weather": "Consulte les prévisions et déplace les activités en plein air vers un meilleur jour, ou prévois-les en fonction du temps."
-    }
+    },
+    "group_one": "{{count}} avertissement : {{kind}}",
+    "group_many": "{{count}} avertissements : {{kind}}",
+    "group_other": "{{count}} avertissements : {{kind}}",
+    "kind": {
+      "drive_time_exceeded": "trop de conduite",
+      "day_overfull": "journées trop chargées",
+      "closed": "étapes fermées",
+      "closes_during_visit": "étapes qui ferment pendant la visite",
+      "closed_all_day": "étapes fermées toute la journée",
+      "no_overnight": "pas d’hébergement",
+      "ev_range": "recharge nécessaire",
+      "budget": "budget dépassé",
+      "unresolved_place": "lieux à confirmer",
+      "stop_outside_presence": "étapes hors des horaires de transport",
+      "unpaved_road": "routes non goudronnées",
+      "ferry_on_leg": "ferrys en chemin",
+      "driving_after_dark": "conduite de nuit",
+      "low_emission_zone": "zones à faibles émissions",
+      "weather": "météo"
+    },
+    "showMore_one": "Afficher {{count}} de plus",
+    "showMore_other": "Afficher {{count}} de plus",
+    "showMore_many": "Afficher {{count}} de plus",
+    "showLess": "Afficher moins"
   },
   "fix": {
     "move": "Déplacer {{stop}} vers {{day}}",

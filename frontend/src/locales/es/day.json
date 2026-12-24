@@ -115,7 +115,31 @@
       "budget": "Sube el presupuesto diario o elige paradas más baratas.",
       "unresolved_place": "Sustituye esta parada por un lugar de la búsqueda.",
       "weather": "Consulta la previsión y pasa los planes al aire libre a un día mejor, o prepárate para las condiciones."
-    }
+    },
+    "group_one": "{{count}} aviso: {{kind}}",
+    "group_many": "{{count}} avisos: {{kind}}",
+    "group_other": "{{count}} avisos: {{kind}}",
+    "kind": {
+      "drive_time_exceeded": "demasiada conducción",
+      "day_overfull": "días demasiado llenos",
+      "closed": "paradas cerradas",
+      "closes_during_visit": "paradas que cierran durante la visita",
+      "closed_all_day": "paradas cerradas todo el día",
+      "no_overnight": "sin alojamiento",
+      "ev_range": "hace falta cargar",
+      "budget": "presupuesto superado",
+      "unresolved_place": "lugares por confirmar",
+      "stop_outside_presence": "paradas fuera de tu horario de transporte",
+      "unpaved_road": "caminos sin asfaltar",
+      "ferry_on_leg": "ferris en el camino",
+      "driving_after_dark": "conducción de noche",
+      "low_emission_zone": "zonas de bajas emisiones",
+      "weather": "tiempo"
+    },
+    "showMore_one": "Mostrar {{count}} más",
+    "showMore_other": "Mostrar {{count}} más",
+    "showMore_many": "Mostrar {{count}} más",
+    "showLess": "Mostrar menos"
   },
   "fix": {
     "move": "Mover {{stop}} a {{day}}",

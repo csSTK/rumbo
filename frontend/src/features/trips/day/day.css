@@ -1274,3 +1274,38 @@ button.participants__chip:focus-visible {
 .stop-row[data-editable] .stop-row__hours {
   padding-left: calc(var(--space-3) + var(--size-touch) + var(--space-5) + var(--size-touch) + var(--space-2));
 }
+
+.warnings__group,
+.warnings__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 100%;
+}
+
+.warnings__members {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 100%;
+  padding-inline-start: var(--space-5);
+}
+
+.warnings__more {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  cursor: pointer;
+}
+
+.warnings__more:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
