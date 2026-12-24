@@ -606,3 +606,66 @@ async def test_a_cancelled_acquire_does_not_leave_the_lock_on_a_pooled_connectio
             assert got is True
     finally:
         await engine.dispose()
+
+
+class RefreshingFailingDelete(FakeCalendarProvider):
+    """Every delete refreshes the Google token first, then fails with a plain provider error."""
+
+    on_tokens: Any = None
+
+    async def delete_event(self, calendar_id: str, remote_id: str, etag: str | None = None) -> None:
+        assert self.on_tokens is not None
+        await self.on_tokens(
+            GoogleTokens(
+                access_token=f"access-{uuid.uuid4().hex}",
+                refresh_token="refresh-secret",  # noqa: S106
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+                scope="x",
+            )
+        )
+        raise CalendarError("forbidden")
+
+
+async def test_token_refreshes_do_not_restart_the_disconnect_cleanup_limit(
+    maker: Maker,
+) -> None:
+    world = World(maker, "google")
+    await world.setup()
+    await world.day(1)
+    await asyncio.wait_for(world.push(), 20)
+    async with world.maker() as s:
+        await service.disconnect(s, world.user_id)
+    failing = RefreshingFailingDelete(world.cal.calendars, flavor="google")
+    world.providers.calendar = failing
+    orig_google = world.providers.google
+
+    def google(tokens: GoogleTokens, on_tokens: Any = None) -> Any:
+        failing.on_tokens = on_tokens
+        return orig_google(tokens, on_tokens)
+
+    world.providers.google = google  # type: ignore[method-assign]
+    async with world.maker() as s:
+        before = (await s.get(CalendarAccount, world.account_id)).credentials_encrypted  # type: ignore[union-attr]
+    # Disconnected 23 h ago: a failing run keeps the account and stores the refreshed token.
+    async with world.maker() as s:
+        await s.execute(
+            update(CalendarAccount)
+            .where(CalendarAccount.id == world.account_id)
+            .values(updated_at=world.now - timedelta(hours=23))
+        )
+        await s.commit()
+    await asyncio.wait_for(world.push(), 20)
+    acc = await world.account()
+    assert acc is not None and acc.status == "disconnecting"
+    assert acc.credentials_encrypted != before  # the refreshed token is stored
+    assert acc.updated_at == world.now - timedelta(hours=23)  # the refresh did not touch it
+    stored = accounts._decrypt(acc)["access_token"]
+    assert stored != "access-secret"
+    # The next run still inside the grace period builds the provider from the stored token.
+    world.providers.last_tokens = None
+    await asyncio.wait_for(world.push(world.now + timedelta(minutes=30)), 20)
+    assert world.providers.last_tokens is not None
+    assert world.providers.last_tokens.access_token == stored  # the next run used the stored token
+    # Later the 24 h are over: the account goes although deletes keep failing.
+    await asyncio.wait_for(world.push(world.now + timedelta(hours=2, minutes=1)), 20)
+    assert await world.account() is None and await world.link() is None
