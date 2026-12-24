@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../shared/ui/switch.css'
 import { currentFormatters, useFormatters } from '../../shared/i18n'
@@ -18,10 +18,14 @@ import {
 import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import {
+  cancelTripDownload,
   corridorFingerprint,
   deleteTripTiles,
   downloadTripTiles,
+  getTileDownload,
   readTripTiles,
+  subscribeTileDownloads,
+  tileDownloadFailed,
   tileCacheSupported,
   verifyTripTiles,
 } from '../map/offlineTiles'
@@ -57,8 +61,6 @@ interface Props {
 
 type Phase =
   | { kind: 'idle' }
-  | { kind: 'downloading'; done: number; total: number }
-  | { kind: 'failed' }
   | { kind: 'removing' }
   | { kind: 'removeFailed' }
   | { kind: 'ticketsFailed' }
@@ -81,9 +83,11 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
     }),
     [tripId],
   )
+  // A download runs in the module registry, so it survives this control unmounting; a failure that happened meanwhile shows on the next visit.
+  const live = useSyncExternalStore(subscribeTileDownloads, () => getTileDownload(tripId))
+  const registryFailed = useSyncExternalStore(subscribeTileDownloads, () => tileDownloadFailed(tripId))
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [device, setDevice] = useState<{ usage: number; quota: number } | null>(null)
-  const abort = useRef<AbortController | null>(null)
   const removeRun = useRef(false)
   const keepRun = useRef(false)
   const [keeping, setKeeping] = useState(false)
@@ -95,7 +99,6 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
 
   // A complete map that only the tile template made incomplete reads like an outdated corridor.
   const templateOutdated = info?.complete === false && info.templateChanged === true
-  useEffect(() => () => abort.current?.abort(), [])
   // A map downloaded before tickets were kept: mark the trip so its tickets are stored too.
   const complete = info?.complete === true
   const marked = stored?.marked
@@ -121,24 +124,17 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   if (!tileCacheSupported()) return <TicketsOnly tripId={tripId} online={online} stored={stored} />
 
   const download = async () => {
-    const controller = new AbortController()
-    abort.current = controller
-    setPhase({ kind: 'downloading', done: 0, total: plan.count })
+    setPhase({ kind: 'idle' })
     // The tickets do not depend on the map: they are stored even if the tile download fails.
     const ticketRun = markTripOffline(tripId).catch((): ReconcileResult => ({ failed: 1 }))
     try {
-      await downloadTripTiles(tripId, plan, {
-        signal: controller.signal,
-        onProgress: (done, total) => setPhase({ kind: 'downloading', done, total }),
-      })
+      await downloadTripTiles(tripId, plan)
       const tickets = await ticketRun
       setPhase(ticketPhase(tickets))
-    } catch (error) {
-      const cancelled = error instanceof DOMException && error.name === 'AbortError'
+    } catch {
+      // Cancel and failure both show from the registry (a failure stays visible until the next download).
       await ticketRun
-      setPhase(cancelled ? { kind: 'idle' } : { kind: 'failed' })
-    } finally {
-      abort.current = null
+      setPhase({ kind: 'idle' })
     }
   }
   const remove = async () => {
@@ -158,7 +154,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
   }
 
   // Local toggle, so viewers can use it too. While the map is stored or downloading it keeps the tickets itself.
-  const mapActive = info !== undefined || phase.kind === 'downloading'
+  const mapActive = info !== undefined || live !== undefined
   const toggleKeep = async () => {
     if (keepRun.current) return
     keepRun.current = true
@@ -173,7 +169,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
       setKeeping(false)
     }
   }
-  const downloading = phase.kind === 'downloading'
+  const downloading = live !== undefined
   const removing = phase.kind === 'removing'
   const ready = info?.complete === true
   const tooLarge = plan.overCap
@@ -202,15 +198,15 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           )}
         </p>
       )}
-      {downloading && (
+      {live && (
         <div className="offline-map__progress">
           <progress
             aria-label={t('offline.downloadingLabel')}
-            max={phase.total}
-            value={phase.done}
+            max={live.total}
+            value={live.done}
           />
           <span className="offline-map__figure">
-            {t('offline.progress', { done: formatNumber(phase.done), total: formatNumber(phase.total) })}
+            {t('offline.progress', { done: formatNumber(live.done), total: formatNumber(live.total) })}
           </span>
         </div>
       )}
@@ -235,7 +231,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           {t('offline.removeFailed')}
         </p>
       )}
-      {phase.kind === 'failed' && (
+      {registryFailed && !downloading && (
         <p role="alert" className="offline-map__error">
           {t('offline.failed')}
         </p>
@@ -266,7 +262,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           </button>
         )}
         {downloading && (
-          <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => abort.current?.abort()}>
+          <button type="button" className="offline-map__button offline-map__button--quiet" onClick={() => cancelTripDownload(tripId)}>
             {t('offline.cancel')}
           </button>
         )}

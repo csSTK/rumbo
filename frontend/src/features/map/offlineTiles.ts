@@ -80,6 +80,7 @@ export async function totalTileBytes(): Promise<number> {
 
 /** Drops all tile bookkeeping (the cached responses stay until trips are deleted). */
 export async function clearTileIndex(): Promise<void> {
+  failedTrips.clear()
   await index.trips.clear()
 }
 
@@ -164,8 +165,45 @@ interface ActiveDownload {
   tripId: string
   controller: AbortController
   settled: Promise<unknown>
+  progress: TileDownloadProgress
 }
 const active = new Set<ActiveDownload>()
+
+/** Tiles done so far and the total of a running download. */
+export interface TileDownloadProgress {
+  done: number
+  total: number
+}
+const listeners = new Set<() => void>()
+/** Trips whose last download failed (not aborted); cleared by the next download, a remove or a wipe. */
+const failedTrips = new Set<string>()
+function notify(): void {
+  for (const l of listeners) l()
+}
+
+/** Subscribes to start, progress and end of downloads (the registry outlives any component). */
+export function subscribeTileDownloads(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** The running download of a trip, a stable object until its next progress step. */
+export function getTileDownload(tripId: string): TileDownloadProgress | undefined {
+  for (const d of active) if (d.tripId === tripId) return d.progress
+  return undefined
+}
+
+/** True when the trip's last download failed and nothing has started or removed it since. */
+export function tileDownloadFailed(tripId: string): boolean {
+  return failedTrips.has(tripId)
+}
+
+/** Cancels the trip's running download (the record stays incomplete, so it can be resumed). */
+export function cancelTripDownload(tripId: string): void {
+  for (const d of active) if (d.tripId === tripId) d.controller.abort()
+}
 
 /**
  * Aborts every running download and resolves once they have all stopped, so a wipe that follows
@@ -187,10 +225,28 @@ export function downloadTripTiles(tripId: string, plan: CorridorPlan, options: D
   const outer = options.signal
   if (outer?.aborted) controller.abort()
   else outer?.addEventListener('abort', () => controller.abort(), { once: true })
-  const run = runGuarded(tripId, plan, controller, options)
-  const entry: ActiveDownload = { tripId, controller, settled: run.catch(() => undefined) }
+  failedTrips.delete(tripId)
+  const entry: ActiveDownload = { tripId, controller, settled: Promise.resolve(), progress: { done: 0, total: plan.count } }
+  const run = runGuarded(tripId, plan, controller, {
+    ...options,
+    onProgress: (done, total) => {
+      entry.progress = { done, total }
+      notify()
+      options.onProgress?.(done, total)
+    },
+  })
+  entry.settled = run.then(
+    () => undefined,
+    (error: unknown) => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) failedTrips.add(tripId)
+    },
+  )
   active.add(entry)
-  void entry.settled.then(() => active.delete(entry))
+  void entry.settled.then(() => {
+    active.delete(entry)
+    notify()
+  })
+  notify()
   return run
 }
 
@@ -208,7 +264,12 @@ async function runGuarded(tripId: string, plan: CorridorPlan, controller: AbortC
     throw new DOMException('The download was aborted', 'AbortError')
   }
   const check = await storeGuard(db).catch(refused)
-  const unwatch = watchStore(check, () => controller.abort())
+  const unwatch = watchStore(check, () => {
+    // Another user now: this user's failure must not show for them.
+    failedTrips.clear()
+    notify()
+    controller.abort()
+  })
   const assertFresh = () => check().catch(refused)
   try {
     await runDownload(tripId, plan, { ...options, signal: controller.signal }, generation, assertFresh)
@@ -396,6 +457,8 @@ async function urlsOfOtherTrips(tripId: string): Promise<Set<string>> {
 /** Removes every stored tile and all bookkeeping (sign-out, or another user signing in). */
 export async function clearOfflineTiles(): Promise<void> {
   wipeGeneration++
+  failedTrips.clear()
+  notify()
   await index.trips.clear()
   if (tileCacheSupported()) await caches.delete(TILE_CACHE)
 }
@@ -411,6 +474,8 @@ export async function deleteTripTiles(tripId: string): Promise<void> {
   const running = [...active].filter((d) => d.tripId === tripId)
   for (const d of running) d.controller.abort()
   await Promise.all(running.map((d) => d.settled))
+  failedTrips.delete(tripId)
+  notify()
   const trip = await index.trips.get(tripId)
   await index.trips.delete(tripId)
   const cache = await caches.open(TILE_CACHE)

@@ -187,3 +187,10 @@
   line-height: var(--text-caption-leading);
   text-align: center;
 }
+
+/* The offline map download failed: a dot at the lower corner of the trigger, next to the unread dot. */
+.trip-overflow__badge--failed {
+  top: auto;
+  bottom: var(--space-4);
+  background: var(--color-danger-ink);
+}

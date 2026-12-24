@@ -7,6 +7,9 @@ import {
   corridorFingerprint,
   deleteTripTiles,
   downloadTripTiles,
+  getTileDownload,
+  subscribeTileDownloads,
+  tileDownloadFailed,
   readTripTiles,
   totalTileBytes,
   verifyTripTiles,
@@ -686,5 +689,32 @@ describe('a failing read of the store', () => {
     await expect(run).rejects.toThrow('Connection lost')
     await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
     expect((await readTripTiles('t1'))?.complete).toBe(true)
+  })
+})
+
+describe('download registry', () => {
+  it('reports progress to subscribers and forgets the download when it ends', async () => {
+    const plan = planCorridor([line], [])
+    const seen: (number | undefined)[] = []
+    const off = subscribeTileDownloads(() => seen.push(getTileDownload('t1')?.done))
+    const run = downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    expect(getTileDownload('t1')).toEqual({ done: 0, total: plan.count })
+    await run
+    off()
+    expect(seen).toContain(plan.count)
+    await vi.waitFor(() => expect(getTileDownload('t1')).toBeUndefined())
+    expect(tileDownloadFailed('t1')).toBe(false)
+  })
+
+  it('remembers a failed download until the next one starts, but not a cancelled one', async () => {
+    const plan = planCorridor([line], [])
+    await expect(downloadTripTiles('t1', plan, { fetchFn: fakeFetch((u) => u.endsWith('.pbf')) })).rejects.toThrow()
+    await Promise.resolve()
+    expect(tileDownloadFailed('t1')).toBe(true)
+    const controller = new AbortController()
+    controller.abort()
+    await expect(downloadTripTiles('t1', plan, { fetchFn: fakeFetch(), signal: controller.signal })).rejects.toThrow()
+    await Promise.resolve()
+    expect(tileDownloadFailed('t1')).toBe(false)
   })
 })

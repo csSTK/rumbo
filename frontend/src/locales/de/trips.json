@@ -159,6 +159,8 @@
   },
   "overflow": {
     "trigger": "Mehr",
+    "offlineFailedSuffix": "Offline-Karten-Download fehlgeschlagen",
+    "offlineFailed": "Der Download der Offline-Karte ist fehlgeschlagen. Öffne Mehr, um ihn fortzusetzen.",
     "triggerUnread_one": "Mehr, {{count}} ungelesen",
     "triggerUnread_other": "Mehr, {{count}} ungelesen",
     "label": "Reiseaktionen",

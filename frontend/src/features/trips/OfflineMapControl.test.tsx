@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TILEJSON_URL, clearTileIndex } from '../map/offlineTiles'
+import { TILEJSON_URL, clearTileIndex, getTileDownload, readTripTiles, tileDownloadFailed } from '../map/offlineTiles'
 import { FakeCache } from '../../test/fakeCaches'
 import { db } from '../../shared/offline/db'
 import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
@@ -219,6 +219,92 @@ describe('OfflineMapControl', () => {
     releaseTiles()
     await user.click(screen.getByRole('button', { name: 'Resume download' }))
     expect(await screen.findByText(/Available offline/, {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  })
+
+  it('keeps downloading when the control unmounts, and a remounted control shows the progress', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    first.unmount()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    await act(async () => releaseTiles())
+    expect(await screen.findByText(/Available offline/, {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
+  })
+
+  it('finishes the record when the control unmounts and nothing is mounted again', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    const view = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    view.unmount()
+    releaseTiles()
+    await waitFor(async () => expect((await readTripTiles('t1'))?.complete).toBe(true), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(getTileDownload('t1')).toBeUndefined()
+  })
+
+  it('cancels a download that a remounted control shows', async () => {
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    const user = userEvent.setup()
+    const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    first.unmount()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    expect(await screen.findByRole('button', { name: 'Resume download' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    releaseTiles()
+  })
+
+  it('shows a failure that happened after the control unmounted on the next visit', async () => {
+    let n = 0
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
+        await gate
+        return ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+      }),
+    )
+    const user = userEvent.setup()
+    const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    first.unmount()
+    releaseTiles()
+    await waitFor(() => expect(tileDownloadFailed('t1')).toBe(true), { timeout: LOCAL_WRITE_TIMEOUT })
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByRole('alert', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent(/failed/i)
+    expect(await screen.findByRole('button', { name: 'Resume download' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeEnabled()
+  })
+
+  it('shows a failure that happens while a remounted control watches the download', async () => {
+    let n = 0
+    gate = new Promise<void>((r) => (releaseTiles = r))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
+        await gate
+        return ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+      }),
+    )
+    const user = userEvent.setup()
+    const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    first.unmount()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await screen.findByRole('progressbar', { name: /Downloading/ }, { timeout: LOCAL_WRITE_TIMEOUT })
+    await act(async () => releaseTiles())
+    expect(await screen.findByRole('alert', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent(/failed/i)
   })
 
   it('announces completion politely', async () => {
