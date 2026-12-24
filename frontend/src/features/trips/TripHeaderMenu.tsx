@@ -7,7 +7,7 @@ import { ShareDialog } from '../sharing/ShareDialog'
 import { NewTripFromSourceSheet } from '../templates/NewTripFromSourceSheet'
 import { SaveTemplateSheet } from '../templates/SaveTemplateSheet'
 import { useDays, useLegs, useTrip } from './hooks'
-import { NO_LEGS, markersFor, routesFor } from './mapData'
+import { NO_LEGS, corridorRoutes, markersFor, routesFor } from './mapData'
 import { OfflineMapControl } from './OfflineMapControl'
 import { withPlaceholderLegs } from './day/stats'
 import { TripOverflowMenu } from './TripOverflowMenu'
@@ -60,7 +60,7 @@ export function TripHeaderMenu({
         : NO_LEGS,
     [days, syncedLegs, trip?.vehicle_profile, trip?.travel_style],
   )
-  const routes = useMemo(() => (days ? routesFor(days, null, legs) : []), [days, legs])
+  const routes = useMemo(() => (days ? corridorRoutes(routesFor(days, null, legs)) : []), [days, legs])
   const points = useMemo(() => (days ? markersFor(days, null).map((m) => m.lngLat) : []), [days])
 
   if (!trip) return null
