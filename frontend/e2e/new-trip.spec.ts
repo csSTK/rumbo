@@ -276,3 +276,48 @@ test('Where to?: Import a plan is unavailable offline', async ({ page, api, cont
   await expect(dialog.getByRole('button', { name: 'Import a plan' })).toBeDisabled()
   await expect(dialog.getByText('Importing a plan needs a connection.')).toBeVisible()
 })
+
+for (const height of [900, 1200]) {
+  for (const withTemplates of [false, true]) {
+    test(`desktop ${height}px high: Import a plan and Start from a template stay one touch target high${withTemplates ? '' : ' (no templates)'}`, async ({ page, api }) => {
+      await setup(page, api)
+      const template = {
+        id: 'tpl-1', title: 'Portugal coast', description: null, travel_style: 'road_trip', day_count: 10,
+        stay_names: ['Lisboa'], preview_points: [[-9.1, 38.7]],
+        created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z',
+      }
+      api.mock('GET', '/api/templates', { body: withTemplates ? [template] : [] })
+      await page.setViewportSize({ width: 1440, height })
+      await page.goto('/')
+      await page.getByRole('button', { name: 'Plan a new trip' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Where to?' })
+      const importButton = dialog.getByRole('button', { name: 'Import a plan' })
+      await expect(importButton).toBeVisible()
+      const heights = [(await importButton.boundingBox())!.height]
+      if (withTemplates) {
+        const entry = dialog.getByRole('button', { name: 'Start from a template' })
+        await expect(entry).toBeVisible()
+        heights.push((await entry.boundingBox())!.height)
+      }
+      for (const h of heights) expect(h).toBe(44)
+      // The search field sits directly below the heading area, not pushed down by stretched buttons.
+      const search = (await dialog.getByRole('searchbox', { name: 'Where to?' }).boundingBox())!
+      const title = (await dialog.getByRole('heading', { name: 'Where to?' }).boundingBox())!
+      expect(search.y - (title.y + title.height)).toBeLessThan(44 * 3 + 80)
+    })
+  }
+}
+
+test('Where to?: Cancel and Create trip share the footer row equally', async ({ page, api }) => {
+  await setup(page, api)
+  api.mock('GET', '/api/templates', { body: [] })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Plan a new trip' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Where to?' })
+  const cancel = (await dialog.getByRole('button', { name: 'Cancel' }).boundingBox())!
+  const create = (await dialog.getByRole('button', { name: 'Create trip' }).boundingBox())!
+  expect(Math.abs(cancel.width - create.width)).toBeLessThan(2)
+  const panel = (await dialog.boundingBox())!
+  expect(cancel.width + create.width).toBeGreaterThan(panel.width * 0.6)
+})

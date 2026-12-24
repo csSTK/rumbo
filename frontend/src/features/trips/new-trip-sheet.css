@@ -51,6 +51,11 @@
   animation: none;
 }
 
+/* The panel is a flex column: buttons keep their touch height instead of sharing the spare height (.sheet__button has flex: 1 for rows). */
+.new-trip__panel > .sheet__button {
+  flex: none;
+}
+
 .new-trip__search {
   display: flex;
   flex-direction: column;
