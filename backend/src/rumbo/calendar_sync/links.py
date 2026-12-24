@@ -7,6 +7,7 @@ event map rows to `delete_remote`, and the push job deletes the events and then 
 
 import uuid
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import status
 from sqlalchemy import and_, or_, select, update
@@ -21,7 +22,7 @@ from rumbo.calendar_sync.schemas import CalendarInfoOut, CalendarItemOut, Calend
 from rumbo.common.errors import CodedHTTPException
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess
-from rumbo.trips.models import Day, Stop
+from rumbo.trips.models import Day, Place, Stop, Trip
 
 
 def link_view(link: TripCalendarLink | None) -> CalendarLinkOut:
@@ -164,6 +165,34 @@ async def _item_row(
     return row
 
 
+async def _departure_day(
+    db: AsyncSession, trip_id: uuid.UUID, starts_at: datetime | None, zone: str | None
+) -> uuid.UUID | None:
+    """The trip day of a booking's departure date in its zone; the first day without a match."""
+    first_date = await db.scalar(select(Trip.start_date).where(Trip.id == trip_id))
+    days = (
+        await db.execute(
+            select(Day.id, Day.position)
+            .where(Day.trip_id == trip_id, Day.deleted_at.is_(None))
+            .order_by(Day.position)
+        )
+    ).all()
+    if not days:
+        return None
+    if first_date is None or starts_at is None:
+        return days[0][0]
+    try:
+        tz = ZoneInfo(zone) if zone else None
+    except KeyError, ValueError, OSError:
+        tz = None
+    local = (starts_at.astimezone(tz) if tz else starts_at).date()
+    offset = (local - first_date).days
+    for day_id, position in days:
+        if position == offset:
+            return day_id
+    return days[0][0]
+
+
 async def list_items(
     db: AsyncSession, link: TripCalendarLink, now: datetime
 ) -> list[CalendarItemOut]:
@@ -187,14 +216,25 @@ async def list_items(
     booking_ids = {r.subject_id for r in rows if r.subject_kind == "booking"}
     day_ids = {r.subject_id for r in rows if r.subject_kind == "day"}
     lodging_ids = {r.subject_id for r in rows if r.subject_kind.startswith("lodging")}
-    booking_stop = {
-        bid: sid
-        for bid, sid in await db.execute(
-            select(Booking.id, Booking.stop_id).where(
-                Booking.id.in_(booking_ids), Booking.deleted_at.is_(None)
-            )
+    booking_stop: dict[uuid.UUID, uuid.UUID | None] = {}
+    booking_day: dict[uuid.UUID, uuid.UUID] = {}
+    for b_id, b_stop, b_trip, b_start, b_tz, p_tz in await db.execute(
+        select(
+            Booking.id,
+            Booking.stop_id,
+            Booking.trip_id,
+            Booking.starts_at,
+            Booking.timezone,
+            Place.timezone,
         )
-    }
+        .outerjoin(Place, Place.id == Booking.start_place_id)
+        .where(Booking.id.in_(booking_ids), Booking.deleted_at.is_(None))
+    ):
+        booking_stop[b_id] = b_stop
+        if b_stop is None:
+            day = await _departure_day(db, b_trip, b_start, p_tz or b_tz)
+            if day is not None:
+                booking_day[b_id] = day
     all_stops = stop_ids | {sid for sid in booking_stop.values() if sid is not None}
     stop_day = {
         sid: did
@@ -224,7 +264,9 @@ async def list_items(
             if r.subject_id in booking_stop:
                 booking_id = r.subject_id
                 linked = booking_stop[r.subject_id]
-                day_id = stop_day.get(linked) if linked is not None else None
+                day_id = (
+                    stop_day.get(linked) if linked is not None else booking_day.get(r.subject_id)
+                )
         elif r.subject_kind == "day":
             day_id = r.subject_id if r.subject_id in live_days else None
         else:

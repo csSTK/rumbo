@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from rumbo.bookings.models import Booking
 from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
 from rumbo.integrations.calendar.base import CalendarInfo
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
@@ -169,3 +170,43 @@ async def test_other_members_links_and_foreign_trips_are_404(
     assert (await stranger.get(url(tid))).status_code == 404
     assert (await stranger.post(url(tid, f"/{row.id}/confirm"))).status_code == 404
     assert (await me.post(url(tid, f"/{uuid.uuid4()}/confirm"))).status_code == 404
+
+
+async def test_booking_note_without_a_stop_lands_on_the_departure_day_in_the_place_zone(
+    make_actor, db_session, providers
+) -> None:  # type: ignore[no-untyped-def]
+    owner = await make_actor("owner@example.com")
+    tid = await _trip(owner, start_date="2026-06-10", end_date="2026-06-12")
+    days = [await _day(owner, tid) for _ in range(3)]
+    use_providers(owner, providers)
+    await connect(owner, db_session)
+    assert (await put(owner, tid, "cal-a")).status_code == 200
+    place = await _place(db_session)  # Europe/Lisbon, UTC+1 in June
+    loose = Booking(
+        trip_id=uuid.UUID(tid),
+        type="flight",
+        starts_at=datetime(2026, 6, 10, 23, 30, tzinfo=UTC),  # 00:30 on 11 June in Lisbon
+        start_place_id=uuid.UUID(place),
+    )
+    linked = Booking(
+        trip_id=uuid.UUID(tid),
+        type="train",
+        stop_id=uuid.UUID((await _stop(owner, tid, days[2]["id"], place))["id"]),
+        starts_at=datetime(2026, 6, 10, 8, tzinfo=UTC),
+    )
+    db_session.add_all([loose, linked])
+    await db_session.commit()
+    for b in (loose, linked):
+        await add_row(
+            db_session,
+            tid,
+            subject_id=str(b.id),
+            subject_kind="booking",
+            note_code="readonly_reverted",
+            note_at=datetime.now(UTC),
+        )
+    r = await owner.get(url(tid))
+    assert r.status_code == 200, r.text
+    by_booking = {i["booking_id"]: i for i in r.json()}
+    assert by_booking[str(loose.id)]["day_id"] == days[1]["id"]
+    assert by_booking[str(linked.id)]["day_id"] == days[2]["id"]
