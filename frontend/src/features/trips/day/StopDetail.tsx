@@ -30,6 +30,17 @@ interface Props {
 export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemove, focus, onFocused }: Props) {
   const { t } = useTranslation("day");
   const heading = useRef<HTMLHeadingElement>(null);
+  const root = useRef<HTMLElement>(null);
+  // Opening a stop replaces the timeline in the same scroll container: bring the detail into view and focus its title.
+  useEffect(() => {
+    const el = root.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    }
+    heading.current?.focus({ preventScroll: true });
+    // Once per opened stop (the component is keyed by the stop).
+  }, []);
   useEffect(() => {
     if (!focus || !heading.current) return;
     heading.current.focus({ preventScroll: true });
@@ -59,7 +70,7 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
     .join(" – ");
 
   return (
-    <section className="stop-detail" aria-label={t("detail.label")}>
+    <section ref={root} className="stop-detail" aria-label={t("detail.label")}>
       <button type="button" className="day-sheet__text-button" onClick={onBack}>
         <ChevronLeftIcon />
         <span>{t("detail.back")}</span>

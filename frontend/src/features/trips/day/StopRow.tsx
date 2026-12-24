@@ -259,6 +259,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
       <button
         type="button"
         className="stop-row__main"
+        data-stop-open={stop.id}
         aria-label={t("stop.details", { name: stop.place.name })}
         onClick={onOpen}
       >

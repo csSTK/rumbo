@@ -162,6 +162,18 @@ export function DaySheet({
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  // The stop whose row gets focus again after Back.
+  const [returnToStop, setReturnToStop] = useState<string | null>(null);
+  useEffect(() => {
+    if (!returnToStop || openStopId) return;
+    const row = document.querySelector<HTMLElement>(`[data-stop-open="${CSS.escape(returnToStop)}"]`);
+    row?.focus({ preventScroll: true });
+    if (row && typeof row.scrollIntoView === "function") {
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      row.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    }
+    setReturnToStop(null);
+  }, [returnToStop, openStopId]);
   // A request for a stop that is not there is dropped; focus then goes to the day instead.
   const [stopMissing, setStopMissing] = useState(false);
   useEffect(() => {
@@ -370,7 +382,10 @@ export function DaySheet({
           canEdit={canEdit}
           focus={focusStop}
           onFocused={onFocusHandled}
-          onBack={() => setOpenStopId(null)}
+          onBack={() => {
+            setReturnToStop(openStop.id);
+            setOpenStopId(null);
+          }}
           onSave={(body) => void edits.patch(openStop.id, body)}
           onRemove={() => {
             void edits.remove(openStop.id);
