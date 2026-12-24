@@ -68,7 +68,13 @@
     "lastSynced": "Última sincronización: {{time}}",
     "notSyncedYet": "Aún sin sincronizar. La primera sincronización empieza enseguida.",
     "close": "Cerrar",
-    "loading": "Cargando tu configuración del calendario."
+    "loading": "Cargando tu configuración del calendario.",
+    "error": {
+      "calendar_gone": "El calendario que elegiste ya no está disponible. Desactiva la sincronización y vuelve a activarla con otro calendario.",
+      "provider_error": "Tu calendario sigue rechazando algunos cambios, así que este viaje no está del todo sincronizado. Rumbo lo reintenta solo. Puedes reintentarlo ahora o desactivar la sincronización y elegir otro calendario.",
+      "retry": "Reintentar",
+      "turnOff": "Desactivar la sincronización"
+    }
   },
   "day": {
     "removed": "Eliminado en tu calendario: {{name}}",

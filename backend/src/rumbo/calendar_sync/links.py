@@ -35,6 +35,7 @@ def link_view(link: TripCalendarLink | None) -> CalendarLinkOut:
         status=link.status,
         last_pushed_at=link.last_pushed_at,
         last_pulled_at=link.last_pulled_at,
+        error=link.error_code,
     )
 
 
@@ -63,6 +64,9 @@ def _confirm_existing(link: TripCalendarLink, chosen: CalendarInfoOut) -> None:
             "Turn the sync off before choosing another calendar",
         )
     link.calendar_name = chosen.name
+    # Confirming the same calendar again is "try again now": the next run is not held back.
+    link.next_allowed_at = None
+    link.failure_count = None
 
 
 async def enable(

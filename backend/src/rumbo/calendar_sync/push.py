@@ -15,6 +15,11 @@ user's own events in the same calendar are never touched.
 
 Work that cannot finish (rate limit, provider error, per-account call budget) is left undone:
 the link keeps its old `last_pushed_at`, so the next run picks it up again; nothing is dropped.
+A calendar that is gone (`calendar_gone`) or events the provider keeps rejecting
+(`provider_error`; the other events of the trip are still pushed) are stored on the link with a
+growing back-off (`error_code`, `failure_count`, `next_allowed_at`, shared with the pull job):
+neither job calls the provider for the link before `next_allowed_at`, a link with an error is
+retried after it, and a push that finishes cleanly clears all three.
 Conventions for the pull job: a map row with a `content_hash` that cannot match (e.g. '') is
 overwritten on the next push, a row with an empty `remote_id` (its event was deleted in the
 calendar) is created again and keeps its note, and setting a link's `last_pushed_at` to NULL
@@ -78,6 +83,18 @@ class _StopLink(_Interrupted):
     """This link is deferred; other links of the account may go on."""
 
 
+class _LinkFailed(_StopLink):
+    """The provider failed for this link as a whole (`code` is stored on the link)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class _RejectedEvent(Exception):
+    """The provider refused one event call; the other events of the link go on."""
+
+
 class _StopAccount(_Interrupted):
     """Rate limit, auth failure, unreachable provider or no budget left: stop the account."""
 
@@ -135,6 +152,32 @@ async def link_lock(
                 raise
 
 
+async def record_link_failure(
+    sessionmaker: async_sessionmaker[AsyncSession], link_id: uuid.UUID, code: str, now: datetime
+) -> None:
+    """Store why a link failed and when the jobs may call the provider for it again (one short
+    transaction; the wait doubles with every failure up to `MAX_BACKOFF`)."""
+    async with sessionmaker() as ws, ws.begin():
+        failures = (
+            await ws.scalar(
+                select(TripCalendarLink.failure_count).where(TripCalendarLink.id == link_id)
+            )
+            or 0
+        ) + 1
+        delay = min(DEFAULT_RETRY * 2 ** min(failures - 1, 16), MAX_BACKOFF)
+        await ws.execute(
+            update(TripCalendarLink)
+            .where(TripCalendarLink.id == link_id)
+            .values(
+                error_code=code,
+                failure_count=failures,
+                next_allowed_at=now + delay,
+                updated_at=TripCalendarLink.updated_at,
+            )
+        )
+    log.info("calendar link %s failed (%s, %d failures)", link_id, code, failures)
+
+
 def _trip_changed_at() -> ColumnElement[Any]:
     """Latest change of everything the mapping reads, as a correlated expression on a link."""
     link = TripCalendarLink
@@ -163,14 +206,18 @@ def _trip_changed_at() -> ColumnElement[Any]:
 
 def _needs_push(now: datetime) -> ColumnElement[bool]:
     link = TripCalendarLink
-    return or_(
-        link.status == "removing",
-        and_(
-            link.status == "active",
-            or_(
-                link.last_pushed_at.is_(None),
-                link.last_pushed_at < now - RECHECK_AFTER,
-                _trip_changed_at() > link.last_pushed_at,
+    return and_(
+        or_(link.next_allowed_at.is_(None), link.next_allowed_at <= now),
+        or_(
+            link.status == "removing",
+            and_(
+                link.status == "active",
+                or_(
+                    link.last_pushed_at.is_(None),
+                    link.last_pushed_at < now - RECHECK_AFTER,
+                    link.error_code.is_not(None),  # retried after its back-off, cleared on success
+                    _trip_changed_at() > link.last_pushed_at,
+                ),
             ),
         ),
     )
@@ -335,6 +382,7 @@ class _AccountPush:
                 stopped = exc
             except NotFound:  # the calendar itself is gone: other links go on
                 log.warning("calendar push: calendar of account %s not found", self.account_id)
+                await record_link_failure(self.sessionmaker, link_id, "calendar_gone", self.now)
                 stopped = _StopLink()
         if stopped is not None:
             raise stopped
@@ -360,34 +408,54 @@ class _AccountPush:
     ) -> None:
         desired = plan.desired
         rows = {r.rumbo_id: r for r in rows_list}
+        rejected = 0
         for rumbo_id, gone in rows.items():
             if rumbo_id not in desired:
-                if gone.state != "pending_removal" and gone.remote_id:  # else already gone
-                    await self._call(self.provider.delete_event(link.calendar_id, gone.remote_id))
-                    self.writes += 1
+                try:
+                    if gone.state != "pending_removal" and gone.remote_id:  # else already gone
+                        await self._call(
+                            self.provider.delete_event(link.calendar_id, gone.remote_id)
+                        )
+                        self.writes += 1
+                except _RejectedEvent:
+                    rejected += 1
+                    continue
                 await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == gone.id))
         for rumbo_id, want in desired.items():
             current = rows.get(rumbo_id)
-            if current is None:
-                await self._create(link, want)
-            elif not current.remote_id:  # the pull job found the event gone: recreate it
-                await self._create(link, want, current)
-            elif current.state == "pending_removal":
-                continue  # removed in the calendar; waits for the user's decision
-            elif current.content_hash != want.content_hash:
-                await self._update(link, current, want)
-            elif current.pushed_version != want.version:
-                # Changed in a way the event does not show (notes, order): no provider call, but
-                # the pull job compares the version to see whether Rumbo edited the stop since.
-                await self._write(
-                    update(CalendarEventMap)
-                    .where(CalendarEventMap.id == current.id)
-                    .values(pushed_version=want.version)
-                )
+            try:
+                if current is None:
+                    await self._create(link, want)
+                elif not current.remote_id:  # the pull job found the event gone: recreate it
+                    await self._create(link, want, current)
+                elif current.state == "pending_removal":
+                    continue  # removed in the calendar; waits for the user's decision
+                elif current.content_hash != want.content_hash:
+                    await self._update(link, current, want)
+                elif current.pushed_version != want.version:
+                    # Changed in a way the event does not show (notes, order): no provider call,
+                    # but the pull job compares the version to see whether Rumbo edited the stop
+                    # since.
+                    await self._write(
+                        update(CalendarEventMap)
+                        .where(CalendarEventMap.id == current.id)
+                        .values(pushed_version=want.version)
+                    )
+            except _RejectedEvent:
+                rejected += 1  # skipped (counted); the rest of the trip is still pushed
+        if rejected:
+            log.warning("calendar push: link %s: %d events rejected", link.id, rejected)
+            await record_link_failure(self.sessionmaker, link.id, "provider_error", self.now)
+            return
         await self._write(
             update(TripCalendarLink)
             .where(TripCalendarLink.id == link.id, TripCalendarLink.status == "active")
-            .values(last_pushed_at=plan.snapshot)
+            .values(
+                last_pushed_at=plan.snapshot,
+                error_code=None,
+                failure_count=None,
+                next_allowed_at=None,
+            )
         )
 
     async def _write(self, statement: Any) -> None:
@@ -414,7 +482,7 @@ class _AccountPush:
             except PreconditionFailed:  # CalDAV: the deterministic UID already exists
                 existing = await self._call(self.provider.find_by_rumbo_id(cal, want.rumbo_id))
                 if existing is None:
-                    raise _StopLink from None
+                    raise _RejectedEvent from None
         if existing is not None:
             assert existing.remote_id  # noqa: S101
             saved = await self._call(
@@ -442,7 +510,7 @@ class _AccountPush:
                     self.provider.update_event(cal, row.remote_id, want.event, current.etag)
                 )
             except PreconditionFailed, NotFound:
-                raise _StopLink from None
+                raise _RejectedEvent from None
         self.writes += 1
         await self._record(link, want, saved, row.id)
 
@@ -501,11 +569,20 @@ class _AccountPush:
     # -- removing link -------------------------------------------------------------------
 
     async def _remove_link(self, link: TripCalendarLink, rows: list[CalendarEventMap]) -> None:
+        rejected = 0
         for row in rows:
-            if row.state != "pending_removal" and row.remote_id:
-                await self._call(self.provider.delete_event(link.calendar_id, row.remote_id))
-                self.writes += 1
+            try:
+                if row.state != "pending_removal" and row.remote_id:
+                    await self._call(self.provider.delete_event(link.calendar_id, row.remote_id))
+                    self.writes += 1
+            except _RejectedEvent:
+                rejected += 1  # kept in the map: the next run tries again
+                continue
             await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == row.id))
+        if rejected:
+            log.warning("calendar push: link %s: %d deletions rejected", link.id, rejected)
+            await record_link_failure(self.sessionmaker, link.id, "provider_error", self.now)
+            return
         await self._write(
             delete(TripCalendarLink).where(
                 TripCalendarLink.id == link.id, TripCalendarLink.status == "removing"
@@ -516,7 +593,8 @@ class _AccountPush:
 
     async def _call(self, call: Awaitable[T]) -> T:
         """One provider call against the account's budget. NotFound and PreconditionFailed
-        go to the caller; everything else is handled here."""
+        go to the caller, a refused call raises `_RejectedEvent`; everything else is handled
+        here."""
         try:
             self.budget.spend()
         except _StopAccount:
@@ -537,7 +615,7 @@ class _AccountPush:
             raise _StopAccount from None
         except CalendarError:
             log.warning("calendar push: provider error for account %s", self.account_id)
-            raise _StopLink from None
+            raise _RejectedEvent from None
 
     async def _back_off(self, wait: timedelta | None) -> None:
         failures = self.account.failure_count + 1

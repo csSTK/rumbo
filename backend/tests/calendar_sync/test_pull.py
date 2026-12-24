@@ -11,7 +11,7 @@ from sqlalchemy import delete, text
 from rumbo.bookings.models import Booking
 from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
 from rumbo.calendar_sync.pull import pull_calendars
-from rumbo.integrations.calendar.base import FullResyncRequired, RateLimited
+from rumbo.integrations.calendar.base import CalendarError, FullResyncRequired, RateLimited
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
 from tests.calendar_sync.test_push import CAL, TITLE, Maker, World, watch
 
@@ -373,3 +373,29 @@ async def test_a_pull_whose_link_is_disabled_meanwhile_stores_nothing(world: Wor
     inner.list_changes = disabling  # type: ignore[method-assign]
     assert await asyncio.wait_for(pull(world), 30) == 0
     assert (await stop_now(world, stop)).planned_arrival == time(10, 0)
+
+
+async def test_a_gone_calendar_stores_an_error_and_is_not_listed_before_the_back_off(
+    world: World,
+) -> None:
+    await setup(world)
+    await world.edit(TripCalendarLink, world.link_id, calendar_id="deleted@example.com")
+    await asyncio.wait_for(pull(world), 30)
+    link = await world.link()
+    assert link is not None and link.error_code == "calendar_gone" and link.failure_count == 1
+    before = len(world.cal.calls)
+    await asyncio.wait_for(pull(world, world.now + timedelta(seconds=10)), 30)
+    assert len(world.cal.calls) == before
+    await asyncio.wait_for(pull(world, world.now + timedelta(seconds=61)), 30)
+    link = await world.link()
+    assert len(world.cal.calls) > before
+    assert link is not None and link.failure_count == 2
+
+
+async def test_a_provider_error_while_listing_stores_an_error(world: World) -> None:
+    await setup(world)
+    world.cal.fail_next(CalendarError("boom"), method="list_changes")
+    await asyncio.wait_for(pull(world), 30)
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error"
+    assert link.next_allowed_at is not None and link.next_allowed_at > world.now

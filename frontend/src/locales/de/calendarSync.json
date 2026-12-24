@@ -68,7 +68,13 @@
     "lastSynced": "Zuletzt synchronisiert: {{time}}",
     "notSyncedYet": "Noch nicht synchronisiert. Die erste Synchronisierung läuft gleich.",
     "close": "Schließen",
-    "loading": "Deine Kalendereinstellungen werden geladen."
+    "loading": "Deine Kalendereinstellungen werden geladen.",
+    "error": {
+      "calendar_gone": "Der gewählte Kalender ist nicht mehr verfügbar. Schalte die Synchronisierung aus und danach mit einem anderen Kalender wieder ein.",
+      "provider_error": "Dein Kalender lehnt einige Änderungen immer wieder ab, deshalb ist diese Reise nicht vollständig synchronisiert. Rumbo versucht es automatisch erneut. Du kannst es jetzt noch einmal versuchen oder die Synchronisierung ausschalten und einen anderen Kalender wählen.",
+      "retry": "Erneut versuchen",
+      "turnOff": "Synchronisierung ausschalten"
+    }
   },
   "day": {
     "removed": "In deinem Kalender entfernt: {{name}}",

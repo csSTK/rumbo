@@ -37,7 +37,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -52,9 +52,11 @@ from rumbo.calendar_sync.push import (
     MAX_BACKOFF,
     _Budget,
     _Interrupted,
+    _LinkFailed,
     _StopAccount,
     _StopLink,
     link_lock,
+    record_link_failure,
 )
 from rumbo.integrations.calendar.base import (
     AuthRevoked,
@@ -165,6 +167,10 @@ class _AccountPull:
                     .where(
                         TripCalendarLink.account_id == account.id,
                         TripCalendarLink.status == "active",
+                        or_(
+                            TripCalendarLink.next_allowed_at.is_(None),
+                            TripCalendarLink.next_allowed_at <= self.now,
+                        ),
                     )
                     .order_by(
                         TripCalendarLink.last_pulled_at.asc().nulls_first(), TripCalendarLink.id
@@ -212,6 +218,9 @@ class _AccountPull:
                         self.handled += await _LinkPull(ls, link, self.now).apply(changes)
                 except _LinkDisabled:
                     return  # disabled meanwhile: nothing is stored
+            except _LinkFailed as exc:  # stored with its back-off, in its own short transaction
+                await record_link_failure(self.sessionmaker, link_id, exc.code, self.now)
+                stopped = exc
             except _Interrupted as exc:
                 stopped = exc
         if stopped is not None:
@@ -251,10 +260,10 @@ class _AccountPull:
             raise _StopAccount from None
         except NotFound:
             log.warning("calendar pull: calendar of account %s not found", self.account_id)
-            raise _StopLink from None
+            raise _LinkFailed("calendar_gone") from None
         except CalendarError:
             log.warning("calendar pull: provider error for account %s", self.account_id)
-            raise _StopLink from None
+            raise _LinkFailed("provider_error") from None
 
     async def _back_off(self, wait: timedelta | None) -> None:
         failures = self.account.failure_count + 1

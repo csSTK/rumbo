@@ -459,7 +459,7 @@ async def test_another_provider_error_defers_the_link_and_is_retried(
 ) -> None:
     world.cal.fail_next(CalendarError("boom"), method="create_event")
     await world.push()
-    await world.push()
+    await world.push(world.now + timedelta(seconds=61))  # after the back-off
     assert len(world.cal.events(CAL)) == 3
 
 
@@ -669,3 +669,115 @@ async def test_token_refreshes_do_not_restart_the_disconnect_cleanup_limit(
     # Later the 24 h are over: the account goes although deletes keep failing.
     await asyncio.wait_for(world.push(world.now + timedelta(hours=2, minutes=1)), 20)
     assert await world.account() is None and await world.link() is None
+
+
+# -- stored errors and back-off (rumbo-ij7w.4) -----------------------------------------------
+
+BOUND = 30
+
+
+class Rejecting(FakeCalendarProvider):
+    """The provider refuses creating events whose id starts with `prefix` ('' = all)."""
+
+    prefix = ""
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        if (event.rumbo_id or "").startswith(self.prefix):
+            self.calls.append(("create_event", calendar_id, event.rumbo_id or ""))
+            raise CalendarError("refused")
+        return await super().create_event(calendar_id, event)
+
+
+def reject(world: World, prefix: str = "") -> Rejecting:
+    cal = Rejecting(world.cal.calendars, flavor=world.flavor)
+    cal.prefix = prefix
+    world.providers.calendar = cal
+    return cal
+
+
+async def push_bounded(world: World, at: datetime | None = None) -> int:
+    return await asyncio.wait_for(world.push(at), BOUND)
+
+
+async def test_a_gone_calendar_gets_a_stored_error_and_a_growing_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.edit(TripCalendarLink, world.link_id, calendar_id="deleted@example.com")
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "calendar_gone" and link.failure_count == 1
+    assert link.next_allowed_at is not None
+    first_wait = link.next_allowed_at - world.now
+    before = len(world.cal.calls)
+    await push_bounded(world, world.now + timedelta(seconds=10))  # still backing off
+    assert len(world.cal.calls) == before
+    await push_bounded(world, world.now + first_wait + timedelta(seconds=1))
+    assert len(world.cal.calls) > before
+    link = await world.link()
+    assert link is not None and link.failure_count == 2 and link.next_allowed_at is not None
+    assert link.next_allowed_at - (world.now + first_wait + timedelta(seconds=1)) > first_wait
+
+
+async def test_a_provider_that_refuses_writes_gets_a_stored_error_and_is_not_called_again(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    cal = reject(world)
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error" and link.failure_count == 1
+    assert link.last_pushed_at is None and link.next_allowed_at is not None
+    before = len(cal.calls)
+    await push_bounded(world, world.now + timedelta(seconds=10))
+    assert len(cal.calls) == before
+    again = world.now + timedelta(seconds=61)
+    await push_bounded(world, again)
+    link = await world.link()
+    assert link is not None and link.failure_count == 2 and link.next_allowed_at is not None
+    assert link.next_allowed_at - again > timedelta(seconds=100)
+
+
+async def test_a_later_success_clears_the_error_and_the_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    reject(world)
+    await push_bounded(world)
+    world.providers.calendar = FakeCalendarProvider(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world, world.now + timedelta(seconds=61))
+    link = await world.link()
+    assert link is not None
+    assert (link.error_code, link.failure_count, link.next_allowed_at) == (None, None, None)
+    assert link.last_pushed_at is not None
+    assert len(world.cal.events(CAL)) == 3
+
+
+async def test_one_event_the_provider_keeps_rejecting_does_not_stop_the_others(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    cal = reject(world, "stop:")
+    await push_bounded(world)
+    assert sorted(e.rumbo_id or "" for e in cal.events(CAL))[0].startswith("day:")
+    assert len(cal.events(CAL)) == 2  # both days were created
+    assert len(await world.rows()) == 2
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error" and link.last_pushed_at is None
+    # Once it works again the rejected event is created and the error is gone.
+    world.providers.calendar = FakeCalendarProvider(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world, world.now + timedelta(seconds=61))
+    link = await world.link()
+    assert link is not None and link.error_code is None
+    assert len(await world.rows()) == 3
+
+
+async def test_confirming_the_same_calendar_again_lifts_the_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    reject(world)
+    await push_bounded(world)
+    async with world.maker() as s:
+        link = await s.get(TripCalendarLink, world.link_id)
+        assert link is not None
+        chosen = type("C", (), {"id": link.calendar_id, "name": "Cal"})()
+        links._confirm_existing(link, chosen)  # type: ignore[arg-type]
+        await s.commit()
+    link = await world.link()
+    assert link is not None and link.next_allowed_at is None and link.error_code == "provider_error"
