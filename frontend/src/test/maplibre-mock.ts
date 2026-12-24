@@ -53,11 +53,25 @@ export class MockMap {
 }
 
 export class MockMarker {
+  static instances: MockMarker[] = []
   element: HTMLElement
   lngLat: [number, number] | null = null
+  /** What MapLibre would write as the inline opacity (undefined = default). */
+  opacity: string | undefined
 
-  constructor(options: { element: HTMLElement }) {
+  constructor(options: { element: HTMLElement; opacity?: string }) {
     this.element = options.element
+    this.opacity = options.opacity
+    MockMarker.instances.push(this)
+  }
+
+  getElement() {
+    return this.element
+  }
+
+  setOpacity(opacity?: string) {
+    this.opacity = opacity
+    return this
   }
 
   setLngLat(lngLat: [number, number]) {

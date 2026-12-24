@@ -110,20 +110,15 @@
   background: var(--color-surface-glass);
 }
 
-/* A stop a proposal would add: hollow with a dashed ring, like a drafted stop, and softer than a real one. */
+/* A stop a proposal would add: hollow with a dashed ring, like a drafted stop. */
 .trip-map__marker[data-preview-added] {
   border: thin dashed var(--color-accent);
   background: var(--color-surface-glass);
-  opacity: var(--opacity-ghost);
 }
 
-/* A stop a proposal would remove fades. */
+/* Preview ghosts and faded stops get their opacity from MapLibre's marker option (TripMap.tsx); it eases in here. */
 .trip-map__marker.maplibregl-marker {
   transition: opacity var(--duration-base);
-}
-
-.trip-map__marker[data-preview-removed] {
-  opacity: var(--opacity-faded);
 }
 
 /* A stop a proposal would move keeps its place; a ring in the pop colour marks it. */
