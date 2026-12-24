@@ -2,6 +2,7 @@ import { i18n } from '../../shared/i18n'
 import type { Day, Lodging, PlaceBrief, Stay, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
 import { bookingZones } from '../bookings/zones'
+import { bookingTitle, isTransport } from '../bookings/transport'
 import { isValidZone, vtimezoneLines, zonedStamp } from './vtimezone'
 
 export interface IcsOptions {
@@ -134,7 +135,11 @@ export function buildIcs(trip: Trip, days: Day[], bookings: Booking[], opts: Ics
     const end = parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd : new Date(start.getTime() + HOUR_MS)
     const typeKey = `bookings:type.${b.type}`
     const typeLabel = i18n.exists(typeKey) ? i18n.t(typeKey) : b.type
-    const summary = b.provider ? i18n.t('calendar:booking', { type: typeLabel, provider: b.provider }) : typeLabel
+    // Transport with both places reads like the app: 'IC 521 · Lisboa → Porto'.
+    const routed = isTransport(b) && b.start_place_id && b.end_place_id && opts.places?.get(b.start_place_id) && opts.places.get(b.end_place_id)
+    const summary = routed
+      ? bookingTitle(b, opts.places)
+      : b.provider ? i18n.t('calendar:booking', { type: typeLabel, provider: b.provider }) : typeLabel
     const location =
       (b.start_place_id ? opts.places?.get(b.start_place_id)?.name : undefined) ||
       [b.details.address, b.details.pickup_location].find((v): v is string => typeof v === 'string' && v !== '')
