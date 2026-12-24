@@ -190,3 +190,7 @@
     transition: none;
   }
 }
+
+.vote-tray__title {
+  scroll-margin-top: var(--space-4);
+}

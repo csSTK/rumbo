@@ -111,6 +111,16 @@ describe("DayMoreMenu", () => {
     expect(screen.queryByRole("button", { name: "Start a vote" })).not.toBeInTheDocument();
   });
 
+  it("scrolls the new-vote form into view and focuses its heading after Start a vote", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderMenu({ role: "editor" });
+    await userEvent.click(screen.getByRole("button", { name: "Start a vote" }));
+    const heading = await screen.findByRole("heading", { name: "New vote" });
+    expect(heading).toHaveFocus();
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+  });
+
   it("offers no Optimise order unless the day can be optimised", () => {
     renderMenu({ optimise: false });
     expect(screen.queryByRole("button", { name: "Optimise order" })).not.toBeInTheDocument();
