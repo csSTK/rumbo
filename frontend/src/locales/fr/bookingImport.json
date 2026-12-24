@@ -67,5 +67,19 @@
     "extraction_failed": "Une erreur s’est produite pendant la lecture de ce fichier.",
     "ai_daily_limit": "La limite quotidienne d’IA est atteinte. Réessaie demain.",
     "default": "Ce fichier n’a pas pu être lu."
+  },
+  "note": {
+    "time_assumed_utc": "L’{{field}} n’avait pas de fuseau horaire, donc UTC a été supposé. Vérifie-la.",
+    "time_not_understood": "L’{{field}} n’a pas été comprise et a été laissée vide.",
+    "time_out_of_range": "L’{{field}} est hors limites et a été laissée vide.",
+    "time_zone_unknown": "L’{{field}} a un fuseau horaire inconnu ; aucun n’a été supposé.",
+    "ends_before_start": "La fin précédait le début et a été laissée vide.",
+    "price_not_understood": "Le prix ou la devise n’ont pas été compris et ont été laissés vides.",
+    "details_incomplete": "Les détails étaient incomplets, donc cette réservation est enregistrée comme Autre.",
+    "unknown": "Une note sur cette réservation ne peut pas être affichée par cette version.",
+    "field": {
+      "starts_at": "heure de début",
+      "ends_at": "heure de fin"
+    }
   }
 }

@@ -276,6 +276,41 @@ describe('draft review', () => {
     expect(document.querySelector('img')).toBeNull()
   })
 
+  it('renders a coded note as text, an unknown code as a generic note and a legacy note as is', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            notes: ['Bring passport'],
+            note_codes: [
+              { code: 'time_assumed_utc', params: { field: 'starts_at' } },
+              { code: 'brand_new_code', params: {} },
+            ],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findByText('The start time had no time zone, so UTC was assumed. Check it.')).toBeInTheDocument()
+    expect(screen.getByText('There is a note about this booking that this version cannot show.')).toBeInTheDocument()
+    expect(screen.getByText('Bring passport')).toBeInTheDocument()
+    expect(screen.queryByText(/brand_new_code|time_assumed_utc/)).toBeNull()
+  })
+
+  it('shows a generic note when a coded note lacks a known field', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            note_codes: [{ code: 'time_assumed_utc', params: {} }, { code: 'time_zone_unknown', params: { field: 'x' } }],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findAllByText('There is a note about this booking that this version cannot show.')).toHaveLength(2)
+  })
+
   it('renders repeated notes without duplicate-key warnings', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     await setup([email('e1', { drafts: [draft(0, { notes: ['Bring passport', 'Bring passport'] })] })])

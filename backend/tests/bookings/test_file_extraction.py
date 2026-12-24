@@ -8,7 +8,7 @@ import base64
 import io
 import logging
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -600,3 +600,45 @@ def test_multi_picture_jpeg_over_pixel_limit_is_file_unreadable() -> None:
     big = mpo_bytes((6000, 5000), (10, 10))
     with pytest.raises(extraction._Fail):
         extraction.prepare_image(big)
+
+
+def _ics(start: str, end: str | None = None, *, all_day: bool = False) -> bytes:
+    value = ";VALUE=DATE" if all_day else ""
+    lines = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", f"DTSTART{value}:{start}"]
+    if end:
+        lines.append(f"DTEND{value}:{end}")
+    lines += ["SUMMARY:Stay", "LOCATION:Hotel Siam, Bangkok", "END:VEVENT", "END:VCALENDAR", ""]
+    return "\n".join(lines).encode()
+
+
+async def test_floating_ics_time_is_read_in_the_resolved_places_zone(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok"}
+    rid = await put_file(maker, storage, user, _ics("20260710T140000"), "stay.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert datetime.fromisoformat(draft["starts_at"]) == datetime(2026, 7, 10, 7, tzinfo=UTC)
+    assert draft["note_codes"] == []
+
+
+async def test_all_day_ics_event_becomes_local_midnight_in_the_places_zone(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok"}
+    rid = await put_file(maker, storage, user, _ics("20260710", "20260712", all_day=True), "d.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert datetime.fromisoformat(draft["starts_at"]) == datetime(2026, 7, 9, 17, tzinfo=UTC)
+    assert datetime.fromisoformat(draft["ends_at"]) == datetime(2026, 7, 11, 17, tzinfo=UTC)
+
+
+async def test_floating_ics_time_without_a_zone_is_utc_with_a_code(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.fail = True
+    rid = await put_file(maker, storage, user, _ics("20260710T140000"), "stay.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert draft["starts_at"] == "2026-07-10T14:00:00+00:00"
+    assert draft["note_codes"] == [{"code": "time_assumed_utc", "params": {"field": "starts_at"}}]

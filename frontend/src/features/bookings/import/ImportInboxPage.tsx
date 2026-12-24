@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { ApiError } from '../../../shared/api/apiFetch'
 import { apiErrorText } from '../../../shared/api/errorText'
 import { i18n, useFormatters } from '../../../shared/i18n'
@@ -46,6 +47,26 @@ interface MissingOriginal {
   tripId: string
   bookingId: string
 }
+const NOTE_CODES = [
+  'time_assumed_utc',
+  'time_not_understood',
+  'time_out_of_range',
+  'time_zone_unknown',
+  'ends_before_start',
+  'price_not_understood',
+  'details_incomplete',
+]
+const FIELD_NOTES = ['time_assumed_utc', 'time_not_understood', 'time_out_of_range', 'time_zone_unknown']
+const NOTE_FIELDS = ['starts_at', 'ends_at']
+
+/** The translated text of a server note code; an unknown code or field gives a generic note, never the raw code. */
+function noteText(t: TFunction<'bookingImport'>, note: { code: string; params?: Record<string, string> }): string {
+  if (!NOTE_CODES.includes(note.code)) return t('note.unknown')
+  const field = note.params?.field
+  if (FIELD_NOTES.includes(note.code) && !(field && NOTE_FIELDS.includes(field))) return t('note.unknown')
+  return t(`note.${note.code}`, { field: field ? t(`note.field.${field}`) : '' })
+}
+
 const draftKey = (emailId: string, index: number) => `${emailId}:${index}`
 
 function MissingOriginalNotice({ item }: { item: MissingOriginal }) {
@@ -303,6 +324,11 @@ function DraftReview({
         {places && ` · ${places}`}
         {price && ` · ${price}`}
       </p>
+      {(draft.note_codes ?? []).map((n, i) => (
+        <p key={`code-${i}-${n.code}`} className="bookings__hint">
+          {noteText(t, n)}
+        </p>
+      ))}
       {draft.notes.map((n, i) => (
         <p key={`${i}-${n}`} className="bookings__hint">
           {n}
