@@ -199,6 +199,19 @@ async def get_photo(
     return photo
 
 
+async def lock_live_day(db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID) -> None:
+    """Locks the day row and refuses (404) when it was deleted since the first check. Day deletes
+    update this same row, so a delete in flight finishes first and one that follows waits for the
+    commit of the insert."""
+    locked = await db.scalar(
+        select(Day.id)
+        .where(Day.id == day_id, Day.trip_id == trip_id, Day.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if locked is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Day not found")
+
+
 async def list_photos(
     db: AsyncSession, trip_id: uuid.UUID, day_id: uuid.UUID
 ) -> list[JournalPhoto]:
@@ -270,8 +283,9 @@ async def add_photo(
         content_type=done.content_type,
         size=len(done.photo) + len(done.thumb),
     )
-    db.add(photo)
     try:
+        await lock_live_day(db, access.trip.id, day.id)
+        db.add(photo)
         await db.commit()
     except BaseException:
         await db.rollback()
