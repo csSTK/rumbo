@@ -72,7 +72,7 @@
     "time_assumed_utc": "L’{{field}} n’avait pas de fuseau horaire, donc UTC a été supposé. Vérifie-la.",
     "time_not_understood": "L’{{field}} n’a pas été comprise et a été laissée vide.",
     "time_out_of_range": "L’{{field}} est hors limites et a été laissée vide.",
-    "time_zone_unknown": "L’{{field}} a un fuseau horaire inconnu ; aucun n’a été supposé.",
+    "time_zone_unknown": "L’{{field}} a un fuseau horaire inconnu ; aucun n’a été supposé.",
     "ends_before_start": "La fin précédait le début et a été laissée vide.",
     "price_not_understood": "Le prix ou la devise n’ont pas été compris et ont été laissés vides.",
     "details_incomplete": "Les détails étaient incomplets, donc cette réservation est enregistrée comme Autre.",
