@@ -376,6 +376,14 @@ class _AccountPush:
                 continue  # removed in the calendar; waits for the user's decision
             elif current.content_hash != want.content_hash:
                 await self._update(link, current, want)
+            elif current.pushed_version != want.version:
+                # Changed in a way the event does not show (notes, order): no provider call, but
+                # the pull job compares the version to see whether Rumbo edited the stop since.
+                await self._write(
+                    update(CalendarEventMap)
+                    .where(CalendarEventMap.id == current.id)
+                    .values(pushed_version=want.version)
+                )
         await self._write(
             update(TripCalendarLink)
             .where(TripCalendarLink.id == link.id, TripCalendarLink.status == "active")

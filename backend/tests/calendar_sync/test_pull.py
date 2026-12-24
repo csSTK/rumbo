@@ -93,6 +93,50 @@ async def test_a_stop_edited_in_rumbo_after_the_push_wins_and_the_event_is_overw
     assert (await world.cal.get_event(CAL, remote)).start == at(9, 0)
 
 
+async def _moved_after_unrelated_edit(world: World, **values: object) -> Stop:
+    _, stop, remote = await setup(world)
+    await world.edit(Stop, stop.id, **values)
+    assert await asyncio.wait_for(world.push(), 30) == 0  # nothing the event shows changed
+    world.cal.move_event(CAL, remote, at(10, 30), at(12, 0))
+    assert await asyncio.wait_for(pull(world), 30) == 1
+    return stop
+
+
+async def test_a_calendar_move_applies_after_a_notes_only_edit_in_rumbo(world: World) -> None:
+    stop = await _moved_after_unrelated_edit(world, notes="bring cash")
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 30) and s.duration_minutes == 90
+    r = await row(world, stop.id)
+    assert r.pushed_version == s.version and r.note_code is None
+    before = len(world.cal.calls)
+    assert await asyncio.wait_for(world.push(), 30) == 0  # no revert is pushed
+    assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
+
+
+async def test_a_calendar_move_applies_after_the_day_was_reordered(world: World) -> None:
+    stop = await _moved_after_unrelated_edit(world, position=2)
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 30) and s.duration_minutes == 90
+    assert (await row(world, stop.id)).note_code is None
+    before = len(world.cal.calls)
+    assert await asyncio.wait_for(world.push(), 30) == 0
+    assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
+
+
+async def test_a_time_edited_in_rumbo_after_a_notes_edit_still_wins_over_the_calendar_move(
+    world: World,
+) -> None:
+    _, stop, remote = await setup(world)
+    await world.edit(Stop, stop.id, notes="bring cash")
+    await asyncio.wait_for(world.push(), 30)
+    await world.edit(Stop, stop.id, planned_arrival=time(9, 0))
+    world.cal.move_event(CAL, remote, at(10, 30), at(11, 30))
+    await asyncio.wait_for(pull(world), 30)
+    assert (await stop_now(world, stop)).planned_arrival == time(9, 0)
+    assert await asyncio.wait_for(world.push(), 30) == 1
+    assert (await world.cal.get_event(CAL, remote)).start == at(9, 0)
+
+
 async def test_a_move_to_another_date_is_reverted_with_a_note_stored_once(world: World) -> None:
     _, stop, remote = await setup(world)
     world.cal.move_event(
