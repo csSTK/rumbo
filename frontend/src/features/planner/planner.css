@@ -64,6 +64,13 @@
   letter-spacing: var(--text-title-tracking);
 }
 
+/* The heading only takes focus programmatically (Import a plan opening): no focus glow on it. */
+.planner__title:focus,
+.planner__title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .planner__icon-button {
   display: inline-flex;
   align-items: center;

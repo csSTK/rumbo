@@ -55,6 +55,7 @@ export function ImportSheet({
   const [announce, setAnnounce] = useState('')
   const textRef = useRef<HTMLTextAreaElement>(null)
   const seen = useRef(new Map<string, PlannerRun['status']>())
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
@@ -65,6 +66,13 @@ export function ImportSheet({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  const form = canEdit && online && hasKey
+  // Opening the sheet moves focus to its heading, once: no keyboard pops up over the intro and
+  // Escape still closes it (the text field keeps its own Escape so typed text survives).
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true })
   }, [])
 
   const shown = useMemo(
@@ -125,13 +133,12 @@ export function ImportSheet({
   }
 
   const error = problem ?? (start.isError ? (start.error instanceof ApiError ? apiErrorText(start.error) : t('import.startFailed')) : null)
-  const form = canEdit && online && hasKey
 
   return (
     <GlassSheet label={t('import.title')}>
       <div className="planner">
         <div className="planner__header">
-          <h2 className="planner__title">{t('import.title')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="planner__title">{t('import.title')}</h2>
           <button type="button" className="planner__icon-button" aria-label={t('import.close')} onClick={onClose}>
             <CloseIcon />
           </button>
