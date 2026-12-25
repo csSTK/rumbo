@@ -116,4 +116,53 @@ describe('Warnings', () => {
     )
     expect(screen.getByRole('button', { name: 'Warnung: Tag 2 hat keine Übernachtung.' })).toBeInTheDocument()
   })
+
+  describe('grouping', () => {
+    const many = (): Issue[] => [
+      ...Array.from({ length: 19 }, (_, n): Issue => ({
+        severity: 'warning', day_id: `d${n}`, stop_id: null, code: 'no_overnight',
+        message: `Day ${n + 1} has no place to sleep.`, params: { day: n + 1 },
+      })),
+      ...(['closed', 'budget', 'ev_range', 'weather', 'day_overfull', 'drive_time_exceeded', 'unpaved_road', 'ferry_on_leg'] as const).map(
+        (code, n): Issue => ({ severity: 'warning', day_id: `x${n}`, stop_id: null, code, message: `Other ${code}.` }),
+      ),
+    ]
+    function render27() {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <Warnings issues={many()} />
+        </QueryClientProvider>,
+      )
+    }
+
+    it('shows 19 repeated warnings as one counted line and keeps the list short', () => {
+      render27()
+      expect(screen.getByRole('button', { name: '19 warnings: no place to sleep' })).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('button', { name: /^Warning: Day 1 has no place/ })).toBeNull()
+      expect(document.querySelectorAll('.warnings__chip').length).toBeLessThanOrEqual(4)
+      expect(screen.getByRole('button', { name: 'Show 6 more' })).toBeInTheDocument()
+    })
+
+    it('expands a group to the single warnings with their details and fixes', async () => {
+      render27()
+      await userEvent.click(screen.getByRole('button', { name: '19 warnings: no place to sleep' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Warning: Day 3 has no place to sleep.' }))
+      expect(details()).toHaveTextContent('Day 3 has no place to sleep.')
+      expect(details()).toHaveTextContent('Suggested fix: Add a place to sleep')
+      await userEvent.click(screen.getByRole('button', { name: 'Show 6 more' }))
+      expect(screen.getByRole('button', { name: 'Warning: Other closed.' })).toBeInTheDocument()
+    })
+
+    it('renders a lone warning of a kind as before', () => {
+      setup({}, undefined)
+      expect(screen.getByRole('button', { name: 'Warning: Heavy rain expected in Porto.' })).toBeInTheDocument()
+    })
+
+    it('counts with the plural of the language', () => {
+      void i18n.changeLanguage('de')
+      render27()
+      expect(screen.getByRole('button', { name: '19 Warnungen: keine Übernachtung' })).toBeInTheDocument()
+    })
+  })
 })

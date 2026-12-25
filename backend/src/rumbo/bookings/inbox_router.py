@@ -182,7 +182,7 @@ async def upload_file(
     if row.file_content_type in inbox_service.AI_FILE_TYPES:
         response.status_code = status.HTTP_202_ACCEPTED
         background.add_task(extraction.extract_file, *args)
-        return inbox_service.to_out(row)
+        return await inbox_service.to_out(db, row)
     await extraction.extract_file(*args)  # .pkpass / .ics: parsed in the request, no LLM
     await db.refresh(row)
-    return inbox_service.to_out(row)
+    return await inbox_service.to_out(db, row)

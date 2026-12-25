@@ -8,7 +8,7 @@ import base64
 import io
 import logging
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +45,7 @@ from tests.bookings.extraction_helpers import (
     put_mail,
     run,
 )
-from tests.helpers.bookings import PDF, image_bytes
+from tests.helpers.bookings import PDF, image_bytes, mpo_bytes
 from tests.helpers.llm import DraftClient
 
 pytestmark = pytest.mark.usefixtures("cleanup_trips")
@@ -573,3 +573,72 @@ async def test_lost_file_run_is_picked_up_exactly_when_the_in_flight_window_has_
     assert llm.requests == []
     assert await run(maker, NOW + FILE_INFLIGHT_WINDOW) == 1
     assert (await get_row(maker, rid)).status == "needs_review"
+
+
+async def test_multi_picture_jpeg_is_sent_as_plain_first_frame_jpeg(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(hotel())]
+    original = mpo_bytes((64, 48), (32, 24), gps=True)
+    with Image.open(io.BytesIO(original)) as src:
+        assert src.format == "MPO"
+    assert extraction.sniff_file(original) == "image"
+    rid = await put_file(maker, storage, user, original, "m.jpg")
+    await run(maker, NOW)
+    content = llm.requests[0].messages[0].content
+    assert isinstance(content, list)
+    (part,) = [p for p in content if isinstance(p, ImagePart)]
+    assert part.media_type == "image/jpeg"
+    with Image.open(io.BytesIO(part.data)) as sent:
+        assert sent.format == "JPEG" and sent.size == (64, 48)
+        assert not sent.getexif()
+    assert b"SecretCameraMaker" not in part.data and b"MPF\x00" not in part.data
+    assert (await get_row(maker, rid)).status == "needs_review"
+
+
+def test_multi_picture_jpeg_over_pixel_limit_is_file_unreadable() -> None:
+    big = mpo_bytes((6000, 5000), (10, 10))
+    with pytest.raises(extraction._Fail):
+        extraction.prepare_image(big)
+
+
+def _ics(start: str, end: str | None = None, *, all_day: bool = False) -> bytes:
+    value = ";VALUE=DATE" if all_day else ""
+    lines = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", f"DTSTART{value}:{start}"]
+    if end:
+        lines.append(f"DTEND{value}:{end}")
+    lines += ["SUMMARY:Stay", "LOCATION:Hotel Siam, Bangkok", "END:VEVENT", "END:VCALENDAR", ""]
+    return "\n".join(lines).encode()
+
+
+async def test_floating_ics_time_is_read_in_the_resolved_places_zone(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok"}
+    rid = await put_file(maker, storage, user, _ics("20260710T140000"), "stay.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert datetime.fromisoformat(draft["starts_at"]) == datetime(2026, 7, 10, 7, tzinfo=UTC)
+    assert draft["note_codes"] == []
+
+
+async def test_all_day_ics_event_becomes_local_midnight_in_the_places_zone(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok"}
+    rid = await put_file(maker, storage, user, _ics("20260710", "20260712", all_day=True), "d.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert datetime.fromisoformat(draft["starts_at"]) == datetime(2026, 7, 9, 17, tzinfo=UTC)
+    assert datetime.fromisoformat(draft["ends_at"]) == datetime(2026, 7, 11, 17, tzinfo=UTC)
+
+
+async def test_floating_ics_time_without_a_zone_is_utc_with_a_code(
+    env: Settings, maker: Any, storage: FileStorage, user: User, geo: Any
+) -> None:
+    geo.fail = True
+    rid = await put_file(maker, storage, user, _ics("20260710T140000"), "stay.ics")
+    await run(maker, NOW)
+    [draft] = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert draft["starts_at"] == "2026-07-10T14:00:00+00:00"
+    assert draft["note_codes"] == [{"code": "time_assumed_utc", "params": {"field": "starts_at"}}]

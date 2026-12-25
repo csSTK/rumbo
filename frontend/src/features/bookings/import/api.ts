@@ -21,9 +21,17 @@ export interface Draft {
   currency: string | null
   details: Record<string, unknown>
   trip_id: string | null
+  /** Free text (older drafts); shown as is. */
   notes: string[]
+  /** Server notes as codes with params; absent on older servers. */
+  note_codes?: { code: string; params?: Record<string, string> }[]
   confirmed_booking_id: string | null
   dismissed: boolean
+  /** IANA zone of the file (.ics), else of the resolved start place; null when unknown. Absent on older servers. */
+  timezone?: string | null
+  /** The places the import resolved, with their names and zones. Absent on older servers. */
+  start_place?: { id: string; name: string; timezone: string | null } | null
+  end_place?: { id: string; name: string; timezone: string | null } | null
 }
 
 export interface InboxEmail {

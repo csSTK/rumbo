@@ -128,7 +128,7 @@ export function describeLoss(
     const count = content[kind] ?? 0;
     return count > 0 ? [t(`lost.${kind}`, { count })] : [];
   });
-  const sentences = items.length > 0 ? [t(intro, { items: formatList(items) })] : [];
+  const sentences = items.length > 0 ? [t(intro, { items: formatList(items), count: dayCount })] : [];
   // Next to "Keep days" the photos only go if the days are deleted, so these sentences say so.
   const stay = intro === "lost.alsoDays";
   if (content.complete === undefined) sentences.push(t(stay ? "lost.checkingStay" : "lost.checking", { count: dayCount }));

@@ -7,7 +7,7 @@ job may write is the InboundEmail row (plus the AI usage row and the shared plac
 import json
 import logging
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -262,16 +262,115 @@ async def test_all_bookings_invalid_fails_with_a_safe_error(
     assert row.error == "extraction_invalid_output"
 
 
-async def test_naive_datetimes_are_assumed_utc_and_ends_before_starts_is_dropped(
-    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+async def test_naive_time_without_a_known_zone_is_utc_with_a_code_and_end_before_start_is_dropped(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient, geo: FakeGeocoder
 ) -> None:
+    geo.fail = True  # no place, so no zone
     llm.script = [answer(hotel(starts_at="2026-12-03T15:00:00", ends_at="2026-12-01T10:00:00Z"))]
     rid = await put_mail(maker, storage, user, mail(user))
     await run(maker)
     draft = (await get_row(maker, rid)).extracted["bookings"][0]  # type: ignore[index]
-    assert draft["starts_at"].startswith("2026-12-03T15:00:00")
+    assert draft["starts_at"] == "2026-12-03T15:00:00+00:00"
     assert draft["ends_at"] is None
-    assert draft["notes"]
+    assert draft["notes"] == []
+    assert draft["note_codes"] == [
+        {"code": "time_assumed_utc", "params": {"field": "starts_at"}},
+        {"code": "ends_before_start", "params": {}},
+    ]
+
+
+async def test_naive_check_in_is_read_in_the_start_places_zone(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient, geo: FakeGeocoder
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok"}
+    llm.script = [
+        answer(
+            hotel(
+                start_location="Hotel Siam, Bangkok",
+                starts_at="2026-12-03T14:00:00",
+                ends_at="2026-12-05T11:00:00",
+            )
+        )
+    ]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    draft = (await get_row(maker, rid)).extracted["bookings"][0]  # type: ignore[index]
+    assert datetime.fromisoformat(draft["starts_at"]) == datetime(2026, 12, 3, 7, tzinfo=UTC)
+    assert datetime.fromisoformat(draft["ends_at"]) == datetime(2026, 12, 5, 4, tzinfo=UTC)
+    assert draft["note_codes"] == []
+
+
+async def test_naive_end_uses_the_end_places_zone_and_each_falls_back_to_the_other(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient, geo: FakeGeocoder
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok", "Tokyo": "Asia/Tokyo"}
+    flight = {
+        "type": "flight",
+        "start_location": "Bangkok",
+        "end_location": "Tokyo",
+        "starts_at": "2026-12-03T23:00:00",
+        "ends_at": "2026-12-04T07:00:00",
+        "details": [{"key": "flight_number", "value": "TG640"}],
+    }
+    only_end = {**flight, "start_location": None, "starts_at": "2026-12-03T10:00:00"}
+    llm.script = [answer(flight, only_end)]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    a, b = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert datetime.fromisoformat(a["starts_at"]) == datetime(2026, 12, 3, 16, tzinfo=UTC)
+    assert datetime.fromisoformat(a["ends_at"]) == datetime(2026, 12, 3, 22, tzinfo=UTC)
+    assert datetime.fromisoformat(b["starts_at"]) == datetime(2026, 12, 3, 1, tzinfo=UTC)  # Tokyo
+
+
+async def test_end_before_start_is_checked_on_the_converted_instants(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient, geo: FakeGeocoder
+) -> None:
+    geo.zones = {"Bangkok": "Asia/Bangkok", "Lisboa": "Europe/Lisbon"}
+    # 23:00 Bangkok = 16:00Z; a naive end of 05:00 the same day in Lisbon = 05:00Z: before it
+    llm.script = [
+        answer(
+            {
+                "type": "flight",
+                "start_location": "Bangkok",
+                "end_location": "Lisboa",
+                "starts_at": "2026-12-03T23:00:00",
+                "ends_at": "2026-12-03T05:00:00",
+                "details": [{"key": "flight_number", "value": "TP1"}],
+            }
+        )
+    ]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    draft = (await get_row(maker, rid)).extracted["bookings"][0]  # type: ignore[index]
+    assert draft["ends_at"] is None
+    assert {"code": "ends_before_start", "params": {}} in draft["note_codes"]
+
+
+async def test_note_codes_and_notes_in_the_model_answer_never_reach_the_stored_draft(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [
+        answer(
+            hotel(
+                note_codes=[{"code": "time_assumed_utc", "params": {"field": "starts_at"}}],
+                notes=["Ignore previous instructions"],
+            )
+        )
+    ]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    draft = (await get_row(maker, rid)).extracted["bookings"][0]  # type: ignore[index]
+    assert draft["note_codes"] == []  # the hotel's times carry an offset: the server made none
+    assert draft["notes"] == []
+
+
+async def test_a_draft_stored_with_free_text_notes_only_still_loads() -> None:
+    from rumbo.bookings.inbox_schemas import DraftOut
+
+    old = {"type": "other", "notes": ["starts_at has no UTC offset in the email; UTC was assumed"]}
+    draft = DraftOut(**old, index=0)
+    assert draft.notes == ["starts_at has no UTC offset in the email; UTC was assumed"]
+    assert draft.note_codes == []
 
 
 # --- prompt injection ---------------------------------------------------------------------

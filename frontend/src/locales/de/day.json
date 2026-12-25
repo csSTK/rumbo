@@ -114,7 +114,29 @@
       "budget": "Erhöhe das Tagesbudget oder wähle günstigere Stopps.",
       "unresolved_place": "Ersetze diesen Stopp durch einen Ort aus der Suche.",
       "weather": "Prüfe die Vorhersage und verschiebe Aktivitäten im Freien auf einen besseren Tag, oder plane passend zum Wetter."
-    }
+    },
+    "group_one": "{{count}} Warnung: {{kind}}",
+    "group_other": "{{count}} Warnungen: {{kind}}",
+    "kind": {
+      "drive_time_exceeded": "zu viel Fahrt",
+      "day_overfull": "zu volle Tage",
+      "closed": "geschlossene Stopps",
+      "closes_during_visit": "Stopps, die während des Besuchs schließen",
+      "closed_all_day": "ganztägig geschlossene Stopps",
+      "no_overnight": "keine Übernachtung",
+      "ev_range": "Laden nötig",
+      "budget": "Budget überschritten",
+      "unresolved_place": "Orte zu bestätigen",
+      "stop_outside_presence": "Stopps außerhalb der Reisezeiten",
+      "unpaved_road": "unbefestigte Straßen",
+      "ferry_on_leg": "Fähren unterwegs",
+      "driving_after_dark": "Fahrten nach Einbruch der Dunkelheit",
+      "low_emission_zone": "Umweltzonen",
+      "weather": "Wetter"
+    },
+    "showMore_one": "{{count}} weitere anzeigen",
+    "showMore_other": "{{count}} weitere anzeigen",
+    "showLess": "Weniger anzeigen"
   },
   "fix": {
     "move": "{{stop}} auf {{day}} verschieben",
@@ -150,9 +172,8 @@
     "removeNight": "Nacht entfernen",
     "deleteTitle": "Aufenthalt {{place}} löschen?",
     "deleteNoDays": "Dieser Aufenthalt hat keine Tage.",
-    "deleteMessage": "Behalte die Tage ({{days}}) oder lösche sie.",
-    "dayCount_one": "{{count}} Tag",
-    "dayCount_other": "{{count}} Tage",
+    "deleteMessage_one": "Behalte den Tag oder lösche ihn.",
+    "deleteMessage_other": "Behalte die {{count}} Tage oder lösche sie.",
     "cancel": "Abbrechen",
     "keepDays": "Tage behalten",
     "deleteDays": "Tage auch löschen",
@@ -465,7 +486,8 @@
   },
   "lost": {
     "also": "Mit gelöscht wird: {{items}}.",
-    "alsoDays": "Wenn du die Tage löschst, wird mit gelöscht: {{items}}.",
+    "alsoDays_one": "Wenn du den Tag löschst, wird mit gelöscht: {{items}}.",
+    "alsoDays_other": "Wenn du die Tage löschst, wird mit gelöscht: {{items}}.",
     "stops_one": "{{count}} Stopp",
     "stops_other": "{{count}} Stopps",
     "journal_one": "{{count}} Tagebuchnotiz",
@@ -490,9 +512,9 @@
     "checking_other": "Fotos und GPX-Tracks werden geprüft. Was an diesen Tagen liegt, wird mit gelöscht.",
     "unknown_one": "Fotos und GPX-Tracks können gerade nicht geprüft werden. Was an diesem Tag liegt, wird mit gelöscht.",
     "unknown_other": "Fotos und GPX-Tracks können gerade nicht geprüft werden. Was an diesen Tagen liegt, wird mit gelöscht.",
-    "checkingStay_one": "Wenn du die Tage löschst, werden auch Fotos und GPX-Tracks dieses Tages gelöscht. Das wird noch geprüft.",
+    "checkingStay_one": "Wenn du den Tag löschst, werden auch Fotos und GPX-Tracks dieses Tages gelöscht. Das wird noch geprüft.",
     "checkingStay_other": "Wenn du die Tage löschst, werden auch Fotos und GPX-Tracks dieser Tage gelöscht. Das wird noch geprüft.",
-    "unknownStay_one": "Wenn du die Tage löschst, werden auch Fotos und GPX-Tracks dieses Tages gelöscht. Sie können gerade nicht geprüft werden.",
+    "unknownStay_one": "Wenn du den Tag löschst, werden auch Fotos und GPX-Tracks dieses Tages gelöscht. Sie können gerade nicht geprüft werden.",
     "unknownStay_other": "Wenn du die Tage löschst, werden auch Fotos und GPX-Tracks dieser Tage gelöscht. Sie können gerade nicht geprüft werden."
   }
 }
