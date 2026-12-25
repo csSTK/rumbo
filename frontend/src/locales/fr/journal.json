@@ -69,6 +69,7 @@
     "loading": "Chargement du récit…",
     "notFound": "Ce voyage n’est pas sur cet appareil.",
     "overviewAlt": "Carte du voyage entier",
+    "mapCredit": "© contributeurs d’OpenStreetMap, OpenFreeMap",
     "day": "Jour {{n}}",
     "dayTitled": "Jour {{n}} : {{title}}",
     "stay": "Séjour à {{name}}",

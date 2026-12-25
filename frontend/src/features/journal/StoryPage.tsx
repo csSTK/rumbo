@@ -52,9 +52,19 @@ function useSnapshot(input: SnapshotInput): { image: string | null; pending: boo
   return { image: settled && wanted ? result.image : null, pending: wanted && !settled }
 }
 
+/** Which maps of the story are on the page; the credit line shows while at least one is. */
+const MapShownContext = createContext<(key: string, shown: boolean) => void>(() => undefined)
+
 function MapImage({ input, alt }: { input: SnapshotInput; alt: string }) {
   const { image, pending } = useSnapshot(input)
   useReportPending(pending)
+  const key = useId()
+  const reportShown = useContext(MapShownContext)
+  const shown = image !== null
+  useLayoutEffect(() => {
+    reportShown(key, shown)
+    return () => reportShown(key, false)
+  }, [key, shown, reportShown])
   if (!image) return null
   return <img className="story__map" src={image} alt={alt} />
 }
@@ -187,6 +197,17 @@ export function StoryPage({ tripId }: { tripId: string }) {
     })
   }, [])
 
+  const [mapsShown, setMapsShown] = useState<ReadonlySet<string>>(() => new Set())
+  const reportShown = useCallback((key: string, shown: boolean) => {
+    setMapsShown((prev) => {
+      if (prev.has(key) === shown) return prev
+      const next = new Set(prev)
+      if (shown) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+
   const ordered = useMemo(() => [...(days ?? [])].sort((a, b) => a.position - b.position), [days])
   // Same query keys as the day sections, so the tracks are fetched once (and only for days that have one); the cover waits for them like the day maps.
   const dayIds = useMemo(() => ordered.map((d) => d.id), [ordered])
@@ -222,6 +243,7 @@ export function StoryPage({ tripId }: { tripId: string }) {
   const preparing = pending.size > 0
   return (
     <PendingContext.Provider value={report}>
+      <MapShownContext.Provider value={reportShown}>
       <article className="story">
         <div className="story__toolbar">
           <Link to="/trips/$tripId" params={{ tripId }} className="story__back">
@@ -254,7 +276,9 @@ export function StoryPage({ tripId }: { tripId: string }) {
             legs={legs ?? []}
           />
         ))}
+        {mapsShown.size > 0 && <p className="story__credit">{t('story.mapCredit')}</p>}
       </article>
+      </MapShownContext.Provider>
     </PendingContext.Provider>
   )
 }

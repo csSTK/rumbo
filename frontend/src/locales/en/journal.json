@@ -68,6 +68,7 @@
     "loading": "Loading the story…",
     "notFound": "This trip is not on this device.",
     "overviewAlt": "Map of the whole trip",
+    "mapCredit": "© OpenStreetMap contributors, OpenFreeMap",
     "day": "Day {{n}}",
     "dayTitled": "Day {{n}}: {{title}}",
     "stay": "Stay in {{name}}",
