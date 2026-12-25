@@ -97,19 +97,19 @@
       "done": "Terminé"
     }
   },
-  "confirmDemoteTitle": "Passer {{name}} à {{role}} ?",
+  "confirmDemoteTitle": "Passer {{name}} à {{role}} ?",
   "confirmDemoteText": "Son accès est réduit au nouveau rôle.",
   "confirmDemote": "Changer le rôle",
   "linkAccess": {
-    "removeText": "Un lien d'invitation actif permet toujours à cette personne de rejoindre à nouveau. Révoque-le ou crée un nouveau lien pour l'éviter.",
-    "demoteText": "Un lien d'invitation actif donne un rôle supérieur à quiconque l'ouvre, y compris cette personne si elle part et rejoint à nouveau. Révoque-le ou crée un nouveau lien pour l'éviter.",
+    "removeText": "Un lien d’invitation actif permet toujours à cette personne de rejoindre à nouveau. Révoque-le ou crée un nouveau lien pour l’éviter.",
+    "demoteText": "Un lien d’invitation actif donne un rôle supérieur à quiconque l’ouvre, y compris cette personne si elle part et rejoint à nouveau. Révoque-le ou crée un nouveau lien pour l’éviter.",
     "newLink": "Nouveau lien",
     "newLinkLabel": "Créer un nouveau lien {{role}}",
     "revoke": "Révoquer le lien",
     "revokeLabel": "Révoquer le lien {{role}}",
     "cancel": "Annuler",
-    "checking": "Vérification des liens d'invitation…",
-    "offline": "Connecte-toi pour gérer les liens d'invitation.",
-    "loadFailed": "Impossible de vérifier les liens d'invitation."
+    "checking": "Vérification des liens d’invitation…",
+    "offline": "Connecte-toi pour gérer les liens d’invitation.",
+    "loadFailed": "Impossible de vérifier les liens d’invitation."
   }
 }
