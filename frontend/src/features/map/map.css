@@ -138,7 +138,7 @@
  * Capped, so with a full-height sheet it stays under the sheet instead of floating up the screen.
  */
 .trip-map .maplibregl-ctrl-bottom-right {
-  bottom: min(var(--map-attribution-bottom, 0px), 60dvh);
+  bottom: min(var(--map-attribution-bottom, 0dvh), 60dvh);
   margin: 0 var(--space-3) var(--space-3) 0;
   /* Follows the sheet when it settles on another detent; reduced motion shortens --duration-base globally. */
   transition: bottom var(--duration-base) var(--ease-out);

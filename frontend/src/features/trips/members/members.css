@@ -11,7 +11,7 @@
 
 /* Phone: start at the same top offset as Today; the back link is in the page flow. */
 .members[data-layout='phone'] {
-  padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px));
+  padding-top: calc(var(--space-8) + env(safe-area-inset-top));
 }
 
 .members__back {

@@ -14,11 +14,10 @@
   max-width: var(--content-wide);
 }
 
-/* Narrow screen or large text: the bell takes a second row (notifications.css), so the content starts below it. */
-@media (max-width: 21.5rem) {
-  .trips {
-    padding-top: calc(var(--size-touch) * 2 + var(--space-3) + var(--space-10));
-  }
+/* Narrow screen or large text (data-header from STACKED_HEADER_QUERY): the bell takes a second row
+   (notifications.css), so the content starts below it. */
+.trips[data-header='stacked'] {
+  padding-top: calc(var(--size-touch) * 2 + var(--space-3) + var(--space-10));
 }
 
 .trips__notice {

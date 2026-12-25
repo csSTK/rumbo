@@ -10,7 +10,7 @@
 
 /* Phone: start at the same top offset as Today; the back link is in the page flow. */
 .budget[data-layout='phone'] {
-  padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px));
+  padding-top: calc(var(--space-8) + env(safe-area-inset-top));
 }
 
 /* Phone tab bar below the page: leave its space free. */

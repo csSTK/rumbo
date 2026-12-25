@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DESKTOP_QUERY, useDesktopLayout } from './layout'
+import { DESKTOP_QUERY, STACKED_HEADER_QUERY, useDesktopLayout, useStackedHeader } from './layout'
 
 function stubMatchMedia(matches: boolean) {
   let listener: () => void = () => {}
@@ -51,5 +51,25 @@ describe('useDesktopLayout', () => {
 
   it('uses a 1024px breakpoint', () => {
     expect(DESKTOP_QUERY).toBe('(min-width: 1024px)')
+  })
+})
+
+describe('useStackedHeader', () => {
+  it('follows the stacked-header query in rem, so it tracks the browser text size', () => {
+    let listener: () => void = () => {}
+    const state = { matches: true }
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() {
+        return q === STACKED_HEADER_QUERY && state.matches
+      },
+      addEventListener: (_: string, l: () => void) => (listener = l),
+      removeEventListener: () => {},
+    }))
+    const { result } = renderHook(() => useStackedHeader())
+    expect(result.current).toBe(true)
+    state.matches = false
+    act(() => listener())
+    expect(result.current).toBe(false)
+    expect(STACKED_HEADER_QUERY).toBe('(max-width: 21.5rem)')
   })
 })

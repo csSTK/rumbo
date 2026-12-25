@@ -6,10 +6,12 @@ import { HomePage } from "../home/HomePage";
 import { NewTripSheet } from "./NewTripSheet";
 import { useTrips } from "./hooks";
 import { InvitationsSection } from "./members/InvitationsSection";
+import { useStackedHeader } from "../../shared/styles/layout";
 import "./trips.css";
 
 export function TripListPage() {
   const { data } = useTrips();
+  const stackedHeader = useStackedHeader();
   const me = useQuery(meQuery);
   const navigate = useNavigate();
   const router = useRouter();
@@ -35,7 +37,7 @@ export function TripListPage() {
   }
 
   return (
-    <div className="trips">
+    <div className="trips" data-header={stackedHeader ? "stacked" : undefined}>
       <InvitationsSection />
       <HomePage
         trips={data}
