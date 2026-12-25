@@ -123,13 +123,18 @@ export function etaNextDay(eta: EtaTimes): { arrival: boolean; departure: boolea
  * every stop is behind us.
  */
 export function nextStopIndex(etas: EtaTimes[], nowMinutes: number): number | null {
-  for (const [i, e] of etas.entries()) {
+  const ahead = (e: EtaTimes): boolean | null => {
     const next = etaNextDay(e);
     const departure = minutesOf(e.departure);
     const end = departure ?? minutesOf(e.arrival);
+    if (end === null) return null;
     const past = departure !== null ? next.departure : next.arrival;
-    if (end === null || end + (past ? 24 * 60 : 0) > nowMinutes) return i;
-  }
+    return end + (past ? 24 * 60 : 0) > nowMinutes;
+  };
+  // A stop without times that sits before a stop already left is behind us too.
+  let from = 0;
+  for (const [i, e] of etas.entries()) if (ahead(e) === false) from = i + 1;
+  for (let i = from; i < etas.length; i++) if (ahead(etas[i]) !== false) return i;
   return null;
 }
 

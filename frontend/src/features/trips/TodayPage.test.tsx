@@ -155,7 +155,7 @@ describe('TodayPage', () => {
     expect(rows[0]).toHaveTextContent('Arrives 09:30')
     expect(rows[1]).toHaveTextContent('Cascais')
     // Only best-effort lookups (home currency in the spending section, the notification bell, holidays and the forecast with their device copy) may try the network; their failure is harmless.
-    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather` && !String(url).startsWith('/api/notifications'))).toEqual([])
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me' && url !== `/api/trips/${TRIP_ID}/holidays` && url !== `/api/trips/${TRIP_ID}/weather` && url !== `/api/trips/${TRIP_ID}/days/d1/schedule` && !String(url).startsWith('/api/notifications'))).toEqual([])
   })
 
   it("shows the essentials of today's country from the last stop, offline", async () => {
@@ -340,6 +340,20 @@ describe('TodayPage', () => {
           )
         : Promise.reject(new TypeError('offline')),
     )
+    renderToday()
+    expect(await screen.findByText(/Arrives ~09:45/)).toBeInTheDocument()
+  })
+
+  it('reads the stored schedule offline after a cold start', async () => {
+    await seed()
+    await db.setMeta(`schedule:${TRIP_ID}:d1`, {
+      day_id: 'd1', day_start: '08:00:00', issues: [],
+      stops: [
+        { stop_id: 'b', arrival: '09:45:00', departure: '11:00:00', arrival_fixed: false, departure_fixed: true, duration_minutes: 60, duration_is_default: false, unknown: false, next_day: false },
+      ],
+    })
+    vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderToday()
     expect(await screen.findByText(/Arrives ~09:45/)).toBeInTheDocument()
   })
