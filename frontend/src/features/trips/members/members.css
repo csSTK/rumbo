@@ -9,6 +9,11 @@
     var(--space-10);
 }
 
+/* Phone: start at the same top offset as Today; the back link is in the page flow. */
+.members[data-layout='phone'] {
+  padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px));
+}
+
 .members__back {
   align-self: flex-start;
   display: inline-flex;

@@ -8,6 +8,11 @@
   padding: calc(var(--size-touch) + var(--space-10)) var(--space-7) var(--space-10);
 }
 
+/* Phone: start at the same top offset as Today; the back link is in the page flow. */
+.wishlist[data-layout='phone'] {
+  padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px));
+}
+
 /* Phone tab bar below the page: leave its space free. */
 .wishlist[data-bar='true'] {
   padding-bottom: calc(var(--space-10) + var(--size-bar-clearance));
