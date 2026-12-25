@@ -265,12 +265,19 @@ export function SharedTripPage({
     }
   }
 
-  if (query.isError) {
+  const gone = query.error instanceof ApiError && query.error.status === 404
+  // A failed refetch keeps what is on screen; only a definitive 404 replaces it.
+  if (query.isError && (!query.data || gone)) {
     return (
       <section className="shared">
         <p role="alert" className="sheet__notice shared__notice">
           {loadError(query.error)}
         </p>
+        {!gone && (
+          <button type="button" className="sheet__button shared__retry" onClick={() => void query.refetch()}>
+            {t('loadErrors.retry')}
+          </button>
+        )}
       </section>
     )
   }

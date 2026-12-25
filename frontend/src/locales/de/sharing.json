@@ -2,7 +2,8 @@
   "loadErrors": {
     "gone": "Dieser Link ist nicht mehr verfügbar.",
     "rate": "Zu viele Anfragen. Versuch es in einer Minute nochmal.",
-    "generic": "Diese Reise konnte nicht geladen werden. Prüfe deine Verbindung und versuch es nochmal."
+    "generic": "Diese Reise konnte nicht geladen werden. Prüfe deine Verbindung und versuch es nochmal.",
+    "retry": "Noch einmal versuchen"
   },
   "copy": {
     "title": "In meine Reisen kopieren",

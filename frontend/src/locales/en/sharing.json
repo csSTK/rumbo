@@ -2,7 +2,8 @@
   "loadErrors": {
     "gone": "This link is no longer available.",
     "rate": "Too many requests. Try again in a minute.",
-    "generic": "Could not load this trip. Check your connection and try again."
+    "generic": "Could not load this trip. Check your connection and try again.",
+    "retry": "Try again"
   },
   "copy": {
     "title": "Copy to my trips",
