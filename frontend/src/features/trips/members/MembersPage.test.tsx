@@ -239,6 +239,45 @@ describe("members screen as owner", () => {
     });
   });
 
+  it("asks before making someone an owner and saves after confirming", async () => {
+    const { calls } = await stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(await screen.findByLabelText("Role for Bob"), "owner");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Make Bob an owner?");
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    await confirmDialog(user, "Make owner");
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: { role: "owner" },
+    });
+  });
+
+  it("keeps the old role and sends nothing when making an owner is cancelled", async () => {
+    const { calls } = await stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    const select = await screen.findByLabelText("Role for Bob");
+    await user.selectOptions(select, "owner");
+    await confirmDialog(user, "Cancel");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(select).toHaveValue("editor");
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
+  it("asks before lowering my own role and keeps it when cancelled", async () => {
+    const { calls } = await stubApi("owner");
+    const user = userEvent.setup();
+    renderMembers();
+    const select = await screen.findByLabelText("Role for Ada");
+    await user.selectOptions(select, "viewer");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Change your role to Viewer?");
+    await confirmDialog(user, "Cancel");
+    expect(select).toHaveValue("owner");
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
   it("removes a member", async () => {
     const { calls } = await stubApi("owner");
     const user = userEvent.setup();
@@ -428,6 +467,7 @@ describe("members screen syncs my own membership changes", () => {
       await screen.findByLabelText("Role for Ada"),
       "viewer",
     );
+    await confirmDialog(user, "Change role");
     await waitFor(() => expect(sync).toHaveBeenCalled());
     await waitFor(() =>
       expect(screen.queryByLabelText("Role for Bob")).toBeNull(),

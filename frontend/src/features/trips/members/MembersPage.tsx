@@ -160,6 +160,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const [inviteRole, setInviteRole] = useState<Role>("editor");
   const [invited, setInvited] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Member | null>(null);
+  /** A role change that waits for confirmation; the select keeps showing the saved role meanwhile. */
+  const [confirmingRole, setConfirmingRole] = useState<{ member: Member; role: Role } | null>(
+    null,
+  );
   const ownerCount = (members.data ?? []).filter(
     (m) => m.role === "owner",
   ).length;
@@ -268,11 +272,16 @@ export function MembersPage({ tripId }: { tripId: string }) {
             value={member.role}
             disabled={!online || setRole.isPending}
             onChange={(e) => {
+              const role = e.target.value as Role;
+              if (role === member.role) return;
+              // Making someone an owner, or lowering my own role, is hard to take back.
+              const lowersSelf = self && ROLES.indexOf(role) > ROLES.indexOf(member.role);
+              if (role === "owner" || lowersSelf) {
+                setConfirmingRole({ member, role });
+                return;
+              }
               startAction();
-              setRole.mutate({
-                userId: member.user_id,
-                role: e.target.value as Role,
-              });
+              setRole.mutate({ userId: member.user_id, role });
             }}
           >
             <RoleOptions />
@@ -412,6 +421,28 @@ export function MembersPage({ tripId }: { tripId: string }) {
             setConfirming(null);
             startAction();
             remove.mutate(userId);
+          }}
+        />
+      )}
+      {confirmingRole && (
+        <ConfirmDialog
+          title={
+            confirmingRole.role === "owner"
+              ? t("confirmOwnerTitle", { name: displayName(confirmingRole.member) })
+              : t("confirmDemoteTitle", { role: ROLE_LABEL[confirmingRole.role] })
+          }
+          message={
+            confirmingRole.role === "owner" ? t("confirmOwnerText") : t("confirmDemoteText")
+          }
+          confirmLabel={
+            confirmingRole.role === "owner" ? t("confirmOwnerAction") : t("confirmDemoteAction")
+          }
+          onCancel={() => setConfirmingRole(null)}
+          onConfirm={() => {
+            const { member, role } = confirmingRole;
+            setConfirmingRole(null);
+            startAction();
+            setRole.mutate({ userId: member.user_id, role });
           }}
         />
       )}
