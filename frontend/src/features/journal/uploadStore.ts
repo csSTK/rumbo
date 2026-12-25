@@ -11,12 +11,21 @@ export interface StoredUpload {
   kind: UploadKind
   /** 0..1 while uploading. */
   progress: number
+  /** True while the queue waits out a 429 (Retry-After) before sending this file again. */
+  waiting: boolean
   /** Raw failure (translated by the hook); null while running. */
   failure: { status: number; retryAfter: number | null; code: string | null } | null
 }
 
 const EMPTY: StoredUpload[] = []
 const scopes = new Map<string, StoredUpload[]>()
+// The files of listed uploads, so a failed one can be sent again; and the cancel of a running 429 wait.
+const fileOf = new Map<number, File>()
+const cancels = new Map<number, () => void>()
+/** A 429 on one file is waited out at most this often before it counts as failed. */
+const MAX_RATE_WAITS = 3
+const DEFAULT_WAIT_S = 60
+const MAX_WAIT_S = 120
 const listeners = new Set<() => void>()
 let nextKey = 0
 // Bumped by resetUploadStore: queued uploads of an earlier epoch never start, finished ones leave no trace.
@@ -47,7 +56,32 @@ export function getUploads(tripId: string, dayId: string): StoredUpload[] {
 
 export function dismissUpload(tripId: string, dayId: string, key: number) {
   const scope = scopeOf(tripId, dayId)
+  fileOf.delete(key)
+  cancels.get(key)?.()
   set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => i.key !== key))
+}
+
+/** Sends a failed upload again, from the end of the queue. */
+export function retryUpload(client: QueryClient, tripId: string, dayId: string, key: number) {
+  const scope = scopeOf(tripId, dayId)
+  const item = (scopes.get(scope) ?? EMPTY).find((i) => i.key === key)
+  const file = fileOf.get(key)
+  if (!item || !file || !item.failure) return
+  dismissUpload(tripId, dayId, key)
+  enqueueUploads(client, tripId, dayId, item.kind, [file])
+}
+
+/** Resolves after `seconds`, or at once when the item is dismissed. */
+function waitOut(key: number, seconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      cancels.delete(key)
+      resolve()
+    }
+    const timer = setTimeout(done, seconds * 1000)
+    cancels.set(key, done)
+  })
 }
 
 /** `read`, tried once more when it fails for another reason than a stale store (Dexie reopens a lost connection). */
@@ -90,7 +124,8 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
   for (const file of files) {
     const key = nextKey++
     batch.add(key)
-    set(scope, [...(scopes.get(scope) ?? EMPTY), { key, name: file.name, kind, progress: 0, failure: null }])
+    set(scope, [...(scopes.get(scope) ?? EMPTY), { key, name: file.name, kind, progress: 0, waiting: false, failure: null }])
+    fileOf.set(key, file)
     chain = chain.then(async () => {
       // The signal can arrive late: look again right before sending.
       try {
@@ -104,9 +139,22 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
       if (mine !== epoch) return
       try {
         const onProgress = (progress: number) => mine === epoch && patch(scope, key, { progress })
-        if (kind === 'photo') await uploadPhoto(tripId, dayId, file, onProgress)
-        else await uploadTrack(tripId, dayId, file, onProgress)
+        for (let waits = 0; ; waits++) {
+          try {
+            if (kind === 'photo') await uploadPhoto(tripId, dayId, file, onProgress)
+            else await uploadTrack(tripId, dayId, file, onProgress)
+            break
+          } catch (error) {
+            // A 429 is a pause, not a failure: wait for Retry-After and send the same file again.
+            if (!(error instanceof UploadError) || error.status !== 429 || waits >= MAX_RATE_WAITS) throw error
+            patch(scope, key, { waiting: true, progress: 0 })
+            await waitOut(key, Math.min(error.retryAfter ?? DEFAULT_WAIT_S, MAX_WAIT_S))
+            if (mine !== epoch || !(scopes.get(scope) ?? EMPTY).some((i) => i.key === key)) return
+            patch(scope, key, { waiting: false })
+          }
+        }
         if (mine !== epoch) return
+        fileOf.delete(key)
         set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => i.key !== key))
         if (kind === 'track') await client.invalidateQueries({ queryKey: trackDaysKey(tripId) })
         await client.invalidateQueries({ queryKey: kind === 'photo' ? photosKey(tripId, dayId) : trackKey(tripId, dayId) })
@@ -115,7 +163,7 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
         const failure = error instanceof UploadError
           ? { status: error.status, retryAfter: error.retryAfter, code: error.code }
           : { status: 0, retryAfter: null, code: null }
-        patch(scope, key, { failure })
+        patch(scope, key, { failure, waiting: false })
       }
     })
   }
@@ -129,6 +177,8 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
 export function resetUploadStore() {
   epoch++
   scopes.clear()
+  fileOf.clear()
+  cancels.forEach((cancel) => cancel())
   chain = Promise.resolve()
   listeners.forEach((l) => l())
 }

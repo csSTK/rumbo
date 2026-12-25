@@ -87,6 +87,9 @@ function errorCode(body: string): string | null {
   }
 }
 
+/** An upload that sends no progress for this long is aborted, so one stalled request cannot block the queue. */
+export const UPLOAD_STALL_MS = 60_000
+
 /**
  * POSTs a file as multipart `file` with upload progress (fetch has none, so XHR). Carries the
  * session cookie and the CSRF token like apiFetch. `onProgress` gets 0..1; rejects with UploadError.
@@ -98,12 +101,26 @@ export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: 
     xhr.withCredentials = true
     const csrf = readCsrfToken()
     if (csrf !== null) xhr.setRequestHeader('X-CSRF-Token', csrf)
+    // Inactivity timeout: restarted by every progress event, so a slow but moving upload is never cut off.
+    let stall: ReturnType<typeof setTimeout> | undefined
+    const watch = () => {
+      clearTimeout(stall)
+      stall = setTimeout(() => xhr.abort(), UPLOAD_STALL_MS)
+    }
     xhr.upload.onprogress = (event) => {
+      watch()
       if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
     }
-    xhr.onerror = () => reject(new UploadError(0))
-    xhr.onabort = () => reject(new UploadError(0))
+    xhr.onerror = () => {
+      clearTimeout(stall)
+      reject(new UploadError(0))
+    }
+    xhr.onabort = () => {
+      clearTimeout(stall)
+      reject(new UploadError(0))
+    }
     xhr.onload = () => {
+      clearTimeout(stall)
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as T)
@@ -118,6 +135,7 @@ export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: 
     }
     const body = new FormData()
     body.append('file', file)
+    watch()
     xhr.send(body)
   })
 }

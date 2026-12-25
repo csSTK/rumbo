@@ -22,15 +22,17 @@
     "needsConnection": "Photos and track imports need a connection.",
     "loadFailed": "Could not load the photos.",
     "uploading": "Uploading {{name}}",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "retry": "Retry"
   },
   "upload": {
     "tooLarge": "{{name}} is too large (15 MB at most).",
-    "quotaExceeded": "Your storage is full. Delete documents, tickets or photos first.",
+    "quotaExceeded": "{{name}}: your storage is full. Delete documents, tickets or photos first.",
     "wrongType": "{{name}} is not a JPEG, PNG or WebP image.",
-    "rateLimited": "Too many uploads. Try again in {{count}} seconds.",
-    "rateLimitedNow": "Too many uploads. Try again in a moment.",
-    "failed": "{{name}} could not be uploaded."
+    "rateLimited": "{{name}}: too many uploads. Try again in {{count}} seconds.",
+    "rateLimitedNow": "{{name}}: too many uploads. Try again in a moment.",
+    "failed": "{{name}} could not be uploaded.",
+    "waiting": "{{name}} is waiting: too many uploads, continuing in a moment."
   },
   "track": {
     "title": "Track",

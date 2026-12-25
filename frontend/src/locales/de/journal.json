@@ -22,15 +22,17 @@
     "needsConnection": "Fotos und der Import von Tracks brauchen eine Verbindung.",
     "loadFailed": "Die Fotos konnten nicht geladen werden.",
     "uploading": "{{name}} wird hochgeladen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "retry": "Erneut versuchen"
   },
   "upload": {
     "tooLarge": "{{name}} ist zu groß (höchstens 15 MB).",
-    "quotaExceeded": "Dein Speicherplatz ist voll. Lösche zuerst Dokumente, Tickets oder Fotos.",
+    "quotaExceeded": "{{name}}: Dein Speicherplatz ist voll. Lösche zuerst Dokumente, Tickets oder Fotos.",
     "wrongType": "{{name}} ist kein JPEG-, PNG- oder WebP-Bild.",
-    "rateLimited": "Zu viele Uploads. Versuche es in {{count}} Sekunden erneut.",
-    "rateLimitedNow": "Zu viele Uploads. Versuche es gleich erneut.",
-    "failed": "{{name}} konnte nicht hochgeladen werden."
+    "rateLimited": "{{name}}: Zu viele Uploads. Versuche es in {{count}} Sekunden erneut.",
+    "rateLimitedNow": "{{name}}: Zu viele Uploads. Versuche es gleich erneut.",
+    "failed": "{{name}} konnte nicht hochgeladen werden.",
+    "waiting": "{{name}} wartet: zu viele Uploads, gleich geht es weiter."
   },
   "track": {
     "title": "Track",
