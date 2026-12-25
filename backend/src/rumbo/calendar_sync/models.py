@@ -27,6 +27,7 @@ from rumbo.common.db import Base, IdTimestampMixin
 PROVIDERS = ("google", "caldav")
 ACCOUNT_STATUSES = ("active", "reconnect_needed", "disconnecting")
 LINK_STATUSES = ("active", "removing")
+LINK_ERRORS = ("calendar_gone", "provider_error")
 SUBJECT_KINDS = ("day", "stop", "booking", "lodging_in", "lodging_out")
 EVENT_STATES = ("synced", "pending_removal", "delete_remote")
 NOTE_CODES = ("readonly_reverted", "other_date_reverted", "viewer_reverted")
@@ -87,6 +88,9 @@ class TripCalendarLink(IdTimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("trip_id", "user_id", name="uq_trip_calendar_links_trip_id_user_id"),
         CheckConstraint(_in("status", LINK_STATUSES), name="status"),
+        CheckConstraint(
+            "error_code IS NULL OR " + _in("error_code", LINK_ERRORS), name="error_code"
+        ),
     )
 
     trip_id: Mapped[uuid.UUID] = mapped_column(
@@ -113,6 +117,11 @@ class TripCalendarLink(IdTimestampMixin, Base):
     sync_token: Mapped[str | None] = mapped_column(Text, default=None)
     last_pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_pulled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Why the push or pull job could not work on this link, with its back-off (all NULL = fine):
+    # no provider call before `next_allowed_at`; success clears all three.
+    error_code: Mapped[str | None] = mapped_column(String(24), default=None)
+    failure_count: Mapped[int | None] = mapped_column(Integer, default=None)
+    next_allowed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class CalendarEventMap(IdTimestampMixin, Base):

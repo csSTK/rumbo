@@ -29,6 +29,8 @@ export interface DraftStop extends PlaceCheckFields {
   kind: string
   duration_minutes: number | null
   reason: string
+  /** Reflow only: the live stop this entry keeps; live stops no entry keeps are removed on apply. */
+  kept_stop_id?: string | null
 }
 
 export interface DraftDay {

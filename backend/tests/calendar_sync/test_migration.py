@@ -36,6 +36,7 @@ LINKS = {"trip_calendar_links"}
 
 # conname, contype and (for foreign keys) ON DELETE: a = no action, c = cascade.
 LINK_CONSTRAINTS = (
+    "ck_trip_calendar_links_error_code c -, "
     "ck_trip_calendar_links_status c -, "
     "fk_trip_calendar_links_account_id_calendar_accounts f c, "
     "fk_trip_calendar_links_trip_id_trips f c, "
@@ -142,3 +143,30 @@ def test_calendar_event_map_constraints_and_indexes_have_expected_names(
     )
     assert asyncio.run(_run(url, constraints_sql)) == [EVENT_MAP_CONSTRAINTS]
     assert asyncio.run(_run(url, indexes_sql)) == [EVENT_MAP_INDEXES]
+
+
+def test_trip_calendar_link_error_columns_migration_upgrades_and_downgrades(
+    database_url: str,
+) -> None:
+    config, url = _config(database_url)
+    cols_sql = (
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'trip_calendar_links' "
+        "AND column_name IN ('error_code', 'failure_count', 'next_allowed_at')"
+    )
+    command.upgrade(config, "0083")
+    assert asyncio.run(_run(url, cols_sql)) == ["0"]
+
+    command.upgrade(config, "0084")
+    assert asyncio.run(_run(url, cols_sql)) == ["3"]
+    check_sql = (
+        "SELECT conname FROM pg_constraint WHERE conname = 'ck_trip_calendar_links_error_code'"
+    )
+    assert asyncio.run(_run(url, check_sql)) == ["ck_trip_calendar_links_error_code"]
+
+    command.downgrade(config, "0083")
+    assert asyncio.run(_run(url, cols_sql)) == ["0"]
+    assert asyncio.run(_run(url, check_sql)) == []
+
+    command.upgrade(config, "head")
+    assert asyncio.run(_run(url, cols_sql)) == ["3"]

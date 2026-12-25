@@ -306,7 +306,12 @@ async def _apply_reflow(
                     StopUpdate(
                         **({} if same_place else {"place_id": place_id}),
                         kind=proposed.kind,
-                        duration_minutes=proposed.duration_minutes,
+                        # An omitted duration keeps the user's own; only a value replaces it.
+                        **(
+                            {}
+                            if proposed.duration_minutes is None
+                            else {"duration_minutes": proposed.duration_minutes}
+                        ),
                         position=position,
                     ),
                     commit=False,

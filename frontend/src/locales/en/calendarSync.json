@@ -68,7 +68,13 @@
     "lastSynced": "Last synced {{time}}",
     "notSyncedYet": "Not synced yet. The first sync runs shortly.",
     "close": "Close",
-    "loading": "Loading your calendar settings."
+    "loading": "Loading your calendar settings.",
+    "error": {
+      "calendar_gone": "The calendar you chose is no longer available. Turn sync off, then switch it on again with another calendar.",
+      "provider_error": "Your calendar keeps refusing some changes, so this trip is not fully synced. Rumbo tries again automatically. You can try again now, or turn sync off and pick another calendar.",
+      "retry": "Try again",
+      "turnOff": "Turn sync off"
+    }
   },
   "day": {
     "removed": "Removed in your calendar: {{name}}",

@@ -238,6 +238,20 @@ async def test_exceeding_place_search_limit_is_429_with_retry_after(  # type: ig
     assert len(fakes.photon.calls) == calls  # no provider reached
 
 
+async def test_control_characters_are_stripped_before_the_overpass_search(signed, fakes) -> None:  # type: ignore[no-untyped-def]
+    fakes.photon = None
+    r = await signed.get(URL, params={"q": "hos\x01tel", "near": NEAR})
+    assert r.status_code == 200
+    assert [c[0] for c in fakes.overpass.calls] == ["hos tel"]
+
+
+async def test_query_of_only_control_characters_is_422(signed, fakes) -> None:  # type: ignore[no-untyped-def]
+    fakes.photon = None
+    r = await signed.get(URL, params={"q": "\x01\x02", "near": NEAR})
+    assert r.status_code == 422
+    assert fakes.overpass.calls == [] and fakes.geocoder.calls == []
+
+
 async def test_blank_query_is_422_and_no_provider_is_called(signed, fakes) -> None:  # type: ignore[no-untyped-def]
     r = await signed.get(URL, params={"q": "   ", "near": NEAR})
     assert r.status_code == 422

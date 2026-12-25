@@ -63,6 +63,10 @@ def _parse(rule: str, weekday: int, holiday: bool) -> OpeningHours | None:
         return None
 
 
+def _rewritten(rule: str, weekday: int, holiday: bool) -> str | None:
+    return _ph_to_weekday(rule, _WEEKDAYS[weekday]) if holiday else rule
+
+
 def is_open(rule: str, moment: datetime, holiday: bool = False) -> bool | None:
     """True/False at the place-local naive `moment`; None when the rule is unsupported or its state
     is 'unknown'."""
@@ -73,37 +77,119 @@ def is_open(rule: str, moment: datetime, holiday: bool = False) -> bool | None:
         state, _comment = parsed.state(moment)
     except ParserError, ValueError, OverflowError:
         return None
-    return None if state == State.UNKNOWN else state == State.OPEN
+    if state == State.UNKNOWN:
+        return None
+    if state == State.OPEN:
+        return True
+    # closed by the library: a spill-over from a previous night may still apply (see _folded_spans)
+    rewritten = _rewritten(rule, moment.weekday(), holiday)
+    folded = None if rewritten is None else _folded_spans(rewritten, moment.date())
+    return folded is not None and any(lo <= moment < hi for lo, hi in folded)
 
 
 def _hhmm(moment: datetime, day: date) -> str:
     return "24:00" if moment.date() > day else f"{moment:%H:%M}"
 
 
-def day_hours(rule: str, day: date, holiday: bool = False) -> DayHours:
-    parsed = _parse(rule, day.weekday(), holiday)
-    if parsed is None:
-        return _UNKNOWN_DAY
+def _open_spans(parsed: OpeningHours, day: date) -> list[tuple[datetime, datetime]] | None:
+    """Open spans of `day` (clipped to it); None when any interval of the day is unknown."""
     start = datetime.combine(day, time.min)
     end = start + timedelta(days=1)
-    open_spans: list[tuple[datetime, datetime]] = []
+    spans: list[tuple[datetime, datetime]] = []
     try:
         for lo, hi, state, _comment in parsed.intervals(start, end):
             if state == State.UNKNOWN:
-                return _UNKNOWN_DAY
+                return None
             if state == State.OPEN:
-                open_spans.append(
+                spans.append(
                     (max(lo.replace(tzinfo=None), start), min(hi.replace(tzinfo=None), end))
                 )
     except ParserError, ValueError, OverflowError:
-        return _UNKNOWN_DAY
-    spans = [(lo, hi) for lo, hi in open_spans if hi > lo]
+        return None
+    return [(lo, hi) for lo, hi in spans if hi > lo]
+
+
+def _split_groups(rule: str) -> list[str] | None:
+    """The ';' groups of a rule (outside quoted comments); None for a rule with a '||' fallback."""
+    parts = rule.split('"')
+    if any("||" in parts[i] for i in range(0, len(parts), 2)):
+        return None
+    groups: list[str] = []
+    current = ""
+    for i, part in enumerate(parts):
+        if i % 2 == 1:
+            current += f'"{part}"'
+            continue
+        pieces = part.split(";")
+        current += pieces[0]
+        for piece in pieces[1:]:
+            groups.append(current)
+            current = piece
+    groups.append(current)
+    return groups
+
+
+def _merge(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    merged: list[tuple[datetime, datetime]] = []
+    for lo, hi in sorted(spans):
+        if merged and lo <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def _folded_spans(rule: str, day: date) -> list[tuple[datetime, datetime]] | None:
+    """Open spans of `day` where a later ';' group replaces the whole date only when it names it.
+
+    The library drops the part of a previous night that spills past midnight into `day` as soon as
+    any rule names `day`, even an earlier one ('Su-Th 17:00-24:00; Fr,Sa 17:00-02:00' is closed on
+    Sunday 00:30). OSM semantics: only a later rule naming the date replaces it, so the spill of
+    'Fr,Sa' into Sunday stays. Each group is evaluated alone; a group that names the date replaces
+    what the earlier ones gave, one that does not adds its spill-over."""
+    groups = _split_groups(rule)
+    if groups is None or len(groups) < 2:
+        return None
+    probe = ["Mo-Su 00:00-24:00", "off"]
+    state: list[tuple[datetime, datetime]] = []
+    for index, group in enumerate(groups):
+        try:
+            own = _open_spans(OpeningHours(group), day)
+            if own is None:
+                return None
+            if index == 0:
+                state = own
+                continue
+            full = _open_spans(OpeningHours(f"{probe[0]}; {group}"), day)
+            empty = _open_spans(OpeningHours(f"{probe[1]}; {group}"), day)
+        except ParserError, ValueError, OverflowError:
+            return None
+        if full is None or empty is None:
+            return None
+        names_day = full == empty
+        state = own if names_day else _merge([*state, *own])
+    return state
+
+
+def _hours_from(spans: list[tuple[datetime, datetime]], day: date) -> DayHours:
     if not spans:
         return DayHours("closed")
     intervals = tuple((f"{lo:%H:%M}", _hhmm(hi, day)) for lo, hi in spans)
     if intervals == (("00:00", "24:00"),):
         return DayHours("always", intervals)
     return DayHours("open", intervals)
+
+
+def day_hours(rule: str, day: date, holiday: bool = False) -> DayHours:
+    effective = _rewritten(rule, day.weekday(), holiday)
+    parsed = None if effective is None else _parse(effective, day.weekday(), False)
+    if effective is None or parsed is None:
+        return _UNKNOWN_DAY
+    spans = _open_spans(parsed, day)
+    if spans is None:
+        return _UNKNOWN_DAY
+    folded = _folded_spans(effective, day)
+    return _hours_from(_merge(folded) if folded is not None else spans, day)
 
 
 def week_hours(rule: str, monday: date, holidays: Collection[date] = ()) -> list[DayHours]:

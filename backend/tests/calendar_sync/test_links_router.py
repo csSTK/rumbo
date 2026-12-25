@@ -118,6 +118,7 @@ async def test_a_member_never_sees_another_members_link(make_actor, db_session, 
         "status": None,
         "last_pushed_at": None,
         "last_pulled_at": None,
+        "error": None,
     }
     assert (await other.delete(url(tid))).status_code == 204
     assert (await owner.get(url(tid))).json()["status"] == "active"
@@ -282,3 +283,19 @@ async def test_two_concurrent_first_enables_both_succeed_with_one_row(
             await db.execute(delete(User).where(User.id == uid))
             await db.commit()
         await engine.dispose()
+
+
+async def test_get_returns_the_stored_link_error(make_actor, db_session, providers) -> None:  # type: ignore[no-untyped-def]
+    owner = await make_actor("owner@example.com")
+    tid = await _trip(owner)
+    use_providers(owner, providers)
+    await connect(owner, db_session)
+    assert (await put(owner, tid, "cal-a")).status_code == 200
+    assert (await owner.get(url(tid))).json()["error"] is None
+    (link,) = await _links(db_session)
+    link.error_code = "calendar_gone"
+    link.failure_count = 2
+    await db_session.commit()
+    body = (await asyncio.wait_for(owner.get(url(tid)), 30)).json()
+    assert body["error"] == "calendar_gone" and body["enabled"] is True
+    assert "failure_count" not in body and "next_allowed_at" not in body

@@ -21,6 +21,7 @@ from rumbo.integrations.calendar.ical import zone as _zone
 PRODID = "-//Rumbo//Trip calendar//EN"
 REFRESH = "PT1H"
 _DEFAULT_DURATION = timedelta(hours=1)
+_TRANSPORT_TYPES = frozenset({"flight", "train", "bus", "ferry"})
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,10 @@ class CalBooking:
     start_zone: str | None
     end_zone: str | None
     updated_at: datetime
+    # Transport only: the flight/train/line/route number and the From/To place names.
+    number: str | None = None
+    from_name: str | None = None
+    to_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,9 +165,13 @@ def build_ics(content: CalendarContent) -> str:
             if zone is not None:
                 years[zone.key].extend([moment.year, moment.astimezone(zone).year])
         type_label = booking_type_label(loc, b.type)
-        summary = (
-            text(loc, "booking", type=type_label, provider=b.provider) if b.provider else type_label
-        )
+        if b.type in _TRANSPORT_TYPES and b.from_name and b.to_name:
+            # Like the app's bookingTitle: 'IC 521 · Lisboa → Porto', else 'Lisboa → Porto'.
+            summary = f"{b.number + ' · ' if b.number else ''}{b.from_name} → {b.to_name}"
+        elif b.provider:
+            summary = text(loc, "booking", type=type_label, provider=b.provider)
+        else:
+            summary = type_label
         lines = [
             "BEGIN:VEVENT",
             f"UID:{b.id}@rumbo",
