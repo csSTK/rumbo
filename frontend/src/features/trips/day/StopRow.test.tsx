@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Stop } from '../api'
-import { StopRow } from './StopRow'
+import { renderWithI18n } from '../../../test/renderWithI18n'
+import { etaLabel, StopRow } from './StopRow'
 
 const stop = {
   id: 's1',
@@ -145,5 +146,22 @@ describe('StopRow pointer reorder', () => {
     cancel.mockClear()
     view.unmount()
     expect(cancel).toHaveBeenCalled()
+  })
+})
+
+describe('etaLabel next day', () => {
+  const base = {
+    stop_id: 's', arrival: '23:30:00', departure: '00:30:00', arrival_fixed: false, departure_fixed: false,
+    duration_minutes: 60, duration_is_default: true, unknown: false, next_day: true,
+  }
+  it('marks only the time that is on the next day', async () => {
+    await renderWithI18n(<span />)
+    expect(etaLabel(base)).toBe('Arrives ~23:30 · Leaves ~00:30 (next day)')
+  })
+  it('marks both when both are past midnight', async () => {
+    await renderWithI18n(<span />)
+    expect(etaLabel({ ...base, arrival: '00:30:00', departure: '01:30:00' })).toBe(
+      'Arrives ~00:30 (next day) · Leaves ~01:30 (next day)',
+    )
   })
 })

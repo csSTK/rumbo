@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../../../shared/i18n";
 import type { Stop, StopEta } from "../api";
 import { STOP_KIND_LABEL, type StopKind } from "../api";
+import { etaNextDay } from "../today/pickToday";
 import { StopHours } from "../hours/StopHours";
 import { GripIcon, TrashIcon } from "./icons";
 import { animateSpring } from "./sheetSnap";
@@ -24,10 +25,11 @@ export function etaLabel(eta: StopEta): string | null {
   const clock = (t: string | null, fixed: boolean) => (t ? `${fixed ? "" : "~"}${t.slice(0, 5)}` : null);
   const arrival = clock(eta.arrival, eta.arrival_fixed);
   const departure = clock(eta.departure, eta.departure_fixed);
+  const next = etaNextDay(eta);
   const parts: string[] = [];
-  if (arrival) parts.push(i18n.t(eta.next_day ? "day:stop.arrivesNextDay" : "day:stop.arrives", { time: arrival }));
+  if (arrival) parts.push(i18n.t(next.arrival ? "day:stop.arrivesNextDay" : "day:stop.arrives", { time: arrival }));
   else if (eta.unknown) parts.push(i18n.t("day:stop.arrivalUnknown"));
-  if (departure) parts.push(i18n.t("day:stop.leaves", { time: departure }));
+  if (departure) parts.push(i18n.t(next.departure ? "day:stop.leavesNextDay" : "day:stop.leaves", { time: departure }));
   return parts.length ? parts.join(" · ") : null;
 }
 

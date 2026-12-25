@@ -60,6 +60,7 @@
     "arrivesNextDay": "Ankunft {{time}} (nächster Tag)",
     "arrivalUnknown": "Ankunft unbekannt",
     "leaves": "Abfahrt {{time}}",
+    "leavesNextDay": "Abfahrt {{time}} (nächster Tag)",
     "moved": "{{name}} an Position {{position}} von {{count}} verschoben",
     "reorder": "{{name}} umsortieren",
     "details": "Details zu {{name}}",
