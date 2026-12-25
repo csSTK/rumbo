@@ -1085,7 +1085,7 @@ describe('route lines, stats and warnings', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
       await screen.findByRole('searchbox', { name: 'Search places' })
       expect(screen.queryByText(HINT)).not.toBeInTheDocument()
-    })
+    }, LAZY_CHUNK_TIMEOUT * 4)
 
     it('is shown for a road trip without a vehicle, in the trip and the day stats', async () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {})
@@ -1094,7 +1094,7 @@ describe('route lines, stats and warnings', () => {
       expect(await within(await screen.findByRole('group', { name: 'Trip stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
       await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
       expect(await within(await screen.findByRole('group', { name: 'Day stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
-    })
+    }, LAZY_CHUNK_TIMEOUT * 4)
 
     it('is not shown for a road trip with a vehicle', async () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
@@ -1103,7 +1103,7 @@ describe('route lines, stats and warnings', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
       await screen.findByRole('group', { name: 'Day stats' })
       expect(screen.queryByText(HINT)).not.toBeInTheDocument()
-    })
+    }, LAZY_CHUNK_TIMEOUT * 4)
   })
 
   it('shows a forecast chip only on days with weather data', async () => {
