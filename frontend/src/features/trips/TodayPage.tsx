@@ -118,7 +118,7 @@ function NextLeg({
           <NewTabHint />
         </a>
       )}
-      {walking && from && <TodayTransit tripId={tripId} from={from} to={stop} now={now} zone={from.place.timezone ?? zone} />}
+      {walking && from && <TodayTransit key={`${from.id}:${stop.id}`} tripId={tripId} from={from} to={stop} now={now} zone={from.place.timezone ?? zone} />}
     </section>
   );
 }
