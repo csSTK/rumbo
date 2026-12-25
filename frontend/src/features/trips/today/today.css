@@ -157,8 +157,14 @@
   background: var(--color-surface-tint);
 }
 
-.today__stop[data-done] {
-  opacity: var(--opacity-disabled);
+.today__stop[data-done] .today__stop-index {
+  background: var(--color-success-bg);
+  color: var(--color-success-ink);
+}
+
+.today__stop-check {
+  width: 50%;
+  height: 50%;
 }
 
 .today__stop-index {
