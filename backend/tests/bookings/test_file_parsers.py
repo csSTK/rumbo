@@ -43,6 +43,7 @@ def test_boarding_pass_becomes_a_flight_draft() -> None:
             "currency": None,
             "details": {"flight_number": "LH400", "seat": "23A", "gate": "A13"},
             "notes": [],
+            "note_codes": [],
             "timezone": None,
         }
     ]
@@ -67,6 +68,7 @@ def test_train_pass_becomes_a_train_draft_with_barcode_reference() -> None:
                 "platform": "7",
             },
             "notes": [],
+            "note_codes": [],
             "timezone": None,
         }
     ]
@@ -86,6 +88,7 @@ def test_event_ticket_becomes_an_activity_draft() -> None:
             "currency": None,
             "details": {},
             "notes": [],
+            "note_codes": [],
             "timezone": None,
         }
     ]
@@ -106,6 +109,7 @@ def test_ics_with_two_events_keeps_zone_and_utc() -> None:
             "currency": None,
             "details": {"note": "Seat 12 Coach 4"},
             "notes": [],
+            "note_codes": [],
             "timezone": "Europe/Madrid",
         }
     ]
@@ -123,23 +127,24 @@ def test_ics_with_two_events_keeps_zone_and_utc() -> None:
             "currency": None,
             "details": {},
             "notes": [],
+            "note_codes": [],
             "timezone": None,
         }
     ]
 
 
-def test_ics_floating_and_all_day_are_naive_and_noted() -> None:
+def test_ics_floating_and_all_day_stay_naive() -> None:
     ics = (
         b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261101T120000\nSUMMARY:A\nEND:VEVENT\n"
         b"BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261102\nDTEND;VALUE=DATE:20261103\nSUMMARY:B\n"
         b"END:VEVENT\nEND:VCALENDAR\n"
     )
     floating, all_day = parse_ics(ics)
-    assert floating.starts_at == "2026-11-01T12:00:00+00:00"
-    assert any("UTC was assumed" in n for n in floating.notes)
-    assert not any("email" in n for n in floating.notes + all_day.notes)
-    assert all_day.starts_at == "2026-11-02T00:00:00+00:00"
-    assert all_day.ends_at == "2026-11-03T00:00:00+00:00"
+    # kept naive: the import pipeline reads them in the resolved place's zone
+    assert floating.starts_at == "2026-11-01T12:00:00"
+    assert all_day.starts_at == "2026-11-02T00:00:00"
+    assert all_day.ends_at == "2026-11-03T00:00:00"
+    assert floating.note_codes == [] and all_day.note_codes == []
 
 
 def test_ics_unknown_zone_name_is_not_kept() -> None:
@@ -149,7 +154,21 @@ def test_ics_unknown_zone_name_is_not_kept() -> None:
     )
     [draft] = parse_ics(ics)
     assert draft.timezone is None
-    assert any("unknown time zone" in n for n in draft.notes)
+    assert [(n.code, n.params) for n in draft.note_codes] == [
+        ("time_zone_unknown", {"field": "starts_at"})
+    ]
+
+
+@pytest.mark.parametrize("tzid", ["../../etc/passwd", "Mars/Base", "/etc/passwd", "A" * 300])
+def test_ics_hostile_or_unknown_tzid_gives_the_unknown_zone_code(tzid: str) -> None:
+    ics = (
+        f"BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;TZID={tzid}:20261101T120000\nSUMMARY:A\n"
+        "END:VEVENT\nEND:VCALENDAR\n"
+    ).encode()
+    [draft] = parse_ics(ics)
+    assert draft.timezone is None
+    assert draft.starts_at == "2026-11-01T12:00:00"
+    assert [n.code for n in draft.note_codes] == ["time_zone_unknown"]
 
 
 def test_pass_without_dates_locations_or_signature_still_parses() -> None:
@@ -180,7 +199,7 @@ def test_flight_without_number_is_saved_as_other() -> None:
     [draft] = parse_pkpass(data)
     assert draft.type == "other"
     assert draft.details == {"note": "Pass"}
-    assert any("saved as other" in n for n in draft.notes)
+    assert [n.code for n in draft.note_codes] == ["details_incomplete"]
 
 
 @pytest.mark.parametrize(

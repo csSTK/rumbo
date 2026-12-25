@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@capacitor/app": "^9.0.3",
-    "@capacitor/core": "^9.2.0",
+    "@capacitor/core": "^9.2.1",
     "@capacitor/preferences": "^9.0.3",
     "@capacitor/push-notifications": "^9.0.3",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
@@ -32,7 +32,7 @@
     "@transistorsoft/capacitor-background-fetch": "8.2.1",
     "dexie": "^4.4.7",
     "i18next": "^27.2.16",
-    "lucide-react": "1.94.0",
+    "lucide-react": "1.96.0",
     "maplibre-gl": "^6.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -41,9 +41,9 @@
     "workbox-window": "^7.4.1"
   },
   "devDependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/cli": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
     "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
