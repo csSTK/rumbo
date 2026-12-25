@@ -174,6 +174,25 @@ def image_bytes(
     return out.getvalue()
 
 
+def mpo_bytes(
+    size: tuple[int, int] = (64, 48), second: tuple[int, int] = (32, 24), *, gps: bool = False
+) -> bytes:
+    """A two-frame multi-picture JPEG (Pillow reports format 'MPO') with different frame sizes."""
+    from PIL import Image
+
+    first = Image.new("RGB", size, (200, 30, 30))
+    kwargs: dict[str, Any] = {"save_all": True, "append_images": [Image.new("RGB", second, "blue")]}
+    if gps:
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCameraMaker"
+        exif.get_ifd(0x8825)[2] = (38.0, 42.0, 0.0)
+        exif.get_ifd(0x8825)[1] = "N"
+        kwargs["exif"] = exif
+    out = io.BytesIO()
+    first.save(out, "MPO", **kwargs)
+    return out.getvalue()
+
+
 # --- file import (POST /api/inbox/files) ------------------------------------------------------
 
 FIXTURES = Path(__file__).parent.parent / "bookings" / "fixtures"

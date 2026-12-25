@@ -17,7 +17,7 @@ from sqlalchemy.future import select
 
 from rumbo.integrations.routing.simplify import simplify_line
 from rumbo.journal.models import TripTrack
-from rumbo.journal.photos import get_day
+from rumbo.journal.photos import get_day, lock_live_day
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day
 
@@ -135,6 +135,7 @@ async def save_track(
     points = await asyncio.to_thread(_prepare, data)
     await get_day(db, access.trip.id, day_id)
     try:
+        await lock_live_day(db, access.trip.id, day_id)
         removed = await db.execute(delete(TripTrack).where(TripTrack.day_id == day_id))
         track = TripTrack(day_id=day_id, geometry=points, point_count=len(points), source="gpx")
         db.add(track)

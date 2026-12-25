@@ -67,5 +67,19 @@
     "extraction_failed": "Beim Lesen dieser Datei ist etwas schiefgelaufen.",
     "ai_daily_limit": "Das tägliche KI-Limit ist erreicht. Versuch es morgen wieder.",
     "default": "Diese Datei konnte nicht gelesen werden."
+  },
+  "note": {
+    "time_assumed_utc": "Bei der {{field}} fehlte die Zeitzone, deshalb wurde UTC angenommen. Prüf sie bitte.",
+    "time_not_understood": "Die {{field}} wurde nicht verstanden und bleibt leer.",
+    "time_out_of_range": "Die {{field}} liegt außerhalb des gültigen Bereichs und bleibt leer.",
+    "time_zone_unknown": "Die {{field}} hat eine unbekannte Zeitzone; es wurde keine angenommen.",
+    "ends_before_start": "Das Ende lag vor dem Start und bleibt leer.",
+    "price_not_understood": "Preis oder Währung wurden nicht verstanden und bleiben leer.",
+    "details_incomplete": "Die Angaben waren unvollständig, deshalb wird das als Sonstiges gespeichert.",
+    "unknown": "Zu dieser Buchung gibt es einen Hinweis, den diese Version nicht anzeigen kann.",
+    "field": {
+      "starts_at": "Startzeit",
+      "ends_at": "Endzeit"
+    }
   }
 }

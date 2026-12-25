@@ -51,6 +51,8 @@ class TransportStatus:
     arrival_platform: str | None = None
     # True when the provider reports a platform different from the planned one.
     platform_changed: bool = False
+    # Same, for the departure platform only (the platform alert depends on it).
+    departure_platform_changed: bool = False
     delay_minutes: int | None = None
 
 

@@ -166,6 +166,52 @@ describe('draft review', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
   })
 
+  it('shows the server text for a 413 and a 503, never the network text', async () => {
+    let status = 413
+    await setup([email('e1')], (c) =>
+      c.method === 'POST'
+        ? Response.json(
+            status === 413
+              ? { code: 'storage_quota_exceeded', message: 'Quota full' }
+              : { code: 'storage_unavailable', message: 'Storage is unavailable right now' },
+            { status },
+          )
+        : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Your storage is full'))
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+    status = 503
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Storage is unavailable right now'))
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+  })
+
+  it('shows a generic text, not the body, for a proxy HTML 502', async () => {
+    await setup([email('e1')], (c) =>
+      c.method === 'POST'
+        ? new Response('<html>Bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } })
+        : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent('The request failed.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('<html>')
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+  })
+
+  it('shows the network text when the request itself fails', async () => {
+    await setup([email('e1')], (c) => {
+      if (c.method === 'POST') throw new TypeError('Failed to fetch')
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server')
+  })
+
   it('sends one confirm request when Confirm is double-tapped', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
@@ -228,6 +274,41 @@ describe('draft review', () => {
     expect(screen.getByText('<img src="x" alt="note">')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
     expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('renders a coded note as text, an unknown code as a generic note and a legacy note as is', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            notes: ['Bring passport'],
+            note_codes: [
+              { code: 'time_assumed_utc', params: { field: 'starts_at' } },
+              { code: 'brand_new_code', params: {} },
+            ],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findByText('The start time had no time zone, so UTC was assumed. Check it.')).toBeInTheDocument()
+    expect(screen.getByText('There is a note about this booking that this version cannot show.')).toBeInTheDocument()
+    expect(screen.getByText('Bring passport')).toBeInTheDocument()
+    expect(screen.queryByText(/brand_new_code|time_assumed_utc/)).toBeNull()
+  })
+
+  it('shows a generic note when a coded note lacks a known field', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            note_codes: [{ code: 'time_assumed_utc', params: {} }, { code: 'time_zone_unknown', params: { field: 'x' } }],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findAllByText('There is a note about this booking that this version cannot show.')).toHaveLength(2)
   })
 
   it('renders repeated notes without duplicate-key warnings', async () => {
@@ -444,5 +525,91 @@ describe('original not attached notice', () => {
     expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
     expect(screen.queryByText(notice)).toBeNull()
     expect(screen.queryByRole('link', { name: 'Open booking' })).toBeNull()
+  })
+})
+
+describe('places and zone in the review (rumbo-eep.5)', () => {
+  const PLACE = (id: string, name: string, timezone: string) => ({ id, name, timezone })
+  const SEVILLA = { id: 'p-new', name: 'Sevilla Santa Justa', longitude: -5.9, latitude: 37.4, country_code: 'ES', timezone: 'Europe/Madrid', address: 'Sevilla', kind: 'station' }
+  const confirmBody = (calls: Call[]) => (calls.find((c) => c.url.endsWith('/drafts/0/confirm'))!.body as { booking: Record<string, unknown> }).booking
+  const confirmed = (c: Call) => (c.url.endsWith('/drafts/0/confirm') ? Response.json({ id: 'b1' }, { status: 201 }) : undefined)
+
+  it('shows the resolved place names and sends the draft place ids when nothing was touched', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid'), timezone: 'Europe/Madrid' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByRole('group', { name: 'From' })).toHaveTextContent('Madrid Atocha')
+    expect(screen.getByRole('group', { name: 'To' })).toHaveTextContent('Sevilla Santa Justa')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-sev', timezone: 'Europe/Madrid' })
+  })
+
+  it('sends the picked place instead of the extracted one', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid') })] })],
+      (c) => (c.url.startsWith('/api/places/search') ? Response.json([SEVILLA]) : confirmed(c)),
+    )
+    renderAt('/inbox')
+    await screen.findByRole('group', { name: 'To' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change To' }))
+    await userEvent.type(screen.getByLabelText('To'), 'Sevilla')
+    await userEvent.click(await screen.findByRole('button', { name: /Sevilla Santa Justa/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-new' })
+  })
+
+  it('sends null for a place the user cleared', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid') })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    await screen.findByRole('group', { name: 'From' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change From' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: null, end_place_id: 'p-sev' })
+  })
+
+  it('shows an accommodation check-in in the place zone, not the device zone, and sends that zone', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'accommodation', details: {}, starts_at: '2026-11-10T06:00:00Z', start_location: 'Tokyo', end_location: null, start_place_id: 'p-tok', start_place: PLACE('p-tok', 'Hotel Tokyo', 'Asia/Tokyo'), timezone: 'Asia/Tokyo' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByText('Hotel Tokyo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-11-10T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'Asia/Tokyo', start_place_id: 'p-tok', starts_at: '2026-11-10T06:00:00.000Z' })
+  })
+
+  it('shows a Los Angeles check-in as 15:00 and submits America/Los_Angeles', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'accommodation', details: {}, starts_at: '2026-11-10T23:00:00Z', start_place_id: 'p-la', start_place: PLACE('p-la', 'Hotel LA', 'America/Los_Angeles'), timezone: 'America/Los_Angeles' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    await screen.findByText('Hotel LA')
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-11-10T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'America/Los_Angeles' })
+  })
+
+  it('keeps the file zone for a draft without a place', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'other', details: {}, starts_at: '2026-11-05T08:00:00Z', timezone: 'Asia/Bangkok' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByLabelText('Starts')).toHaveValue('2026-11-05T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'Asia/Bangkok' })
   })
 })

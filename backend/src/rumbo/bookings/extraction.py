@@ -46,6 +46,7 @@ from email.parser import BytesParser
 from html.parser import HTMLParser
 from time import monotonic
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import TypeAdapter, ValidationError
@@ -62,6 +63,7 @@ from rumbo.bookings.extraction_schemas import (
     BookingDraft,
     ExtractedBooking,
     ExtractionResult,
+    NoteCode,
 )
 from rumbo.bookings.inbound import read_stored_blob
 from rumbo.bookings.models import InboundEmail
@@ -91,7 +93,7 @@ from rumbo.integrations.llm.types import (
 )
 from rumbo.notifications.service import create_notification
 from rumbo.pois.service import upsert_places
-from rumbo.trips.models import Trip, TripMember
+from rumbo.trips.models import Place, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 
@@ -370,25 +372,27 @@ class _Reject(Exception):
     """A draft that cannot be made valid."""
 
 
-def _parse_dt(value: str | None, field_name: str, notes: list[str]) -> datetime | None:
+def _note(code: str, **params: str) -> NoteCode:
+    return NoteCode(code=code, params=params)
+
+
+def _parse_dt(value: str | None, field_name: str, notes: list[NoteCode]) -> datetime | None:
+    """An ISO instant; a value without an offset stays naive until the places give its zone."""
     if not value or not value.strip():
         return None
     try:
         parsed = datetime.fromisoformat(value.strip())
     except ValueError:
-        notes.append(f"{field_name} was not understood and was left empty")
+        notes.append(_note("time_not_understood", field=field_name))
         return None
-    if parsed.tzinfo is None:
-        notes.append(f"{field_name} has no UTC offset in the email; UTC was assumed")
-        parsed = parsed.replace(tzinfo=UTC)
     if not 2000 <= parsed.year <= 2100:
-        notes.append(f"{field_name} is out of range and was left empty")
+        notes.append(_note("time_out_of_range", field=field_name))
         return None
     return parsed
 
 
 def _price_minor(
-    price: str | int | float | None, currency: str | None, notes: list[str]
+    price: str | int | float | None, currency: str | None, notes: list[NoteCode]
 ) -> tuple[int | None, str | None]:
     if price is None or currency is None:
         return None, None
@@ -403,7 +407,7 @@ def _price_minor(
         if minor > 2_000_000_000:
             raise ValueError
     except ValidationError, InvalidOperation, ValueError:
-        notes.append("price or currency was not understood and was left empty")
+        notes.append(_note("price_not_understood"))
         return None, None
     return minor, code
 
@@ -450,20 +454,21 @@ def validate_draft(draft: BookingDraft) -> ExtractedBooking:
     booking_type = draft.type.strip().lower()
     if booking_type not in DETAILS_MODELS:
         raise _Reject
-    notes: list[str] = []
+    notes: list[NoteCode] = []
     details = _clean_details(booking_type, draft.details)
     starts = _parse_dt(draft.starts_at, "starts_at", notes)
     ends = _parse_dt(draft.ends_at, "ends_at", notes)
-    if starts is not None and ends is not None and ends < starts:
-        notes.append("ends_at was before starts_at and was left empty")
-        ends = None
+    if starts is not None and ends is not None and starts.tzinfo and ends.tzinfo:
+        if ends < starts:  # naive values are checked after their zone is known
+            notes.append(_note("ends_before_start"))
+            ends = None
     minor, currency = _price_minor(draft.price, draft.currency, notes)
     fields: dict[str, Any] = {
         "type": booking_type,
         "provider": _text_or_none(draft.provider, 200),
         "confirmation_code": _text_or_none(draft.confirmation_code, 100),
-        "starts_at": starts,
-        "ends_at": ends,
+        "starts_at": starts if starts is None or starts.tzinfo else None,  # naive: see below
+        "ends_at": ends if ends is None or ends.tzinfo else None,
         "price_minor": minor,
         "currency": currency,
         "details": details,
@@ -483,7 +488,7 @@ def validate_draft(draft: BookingDraft) -> ExtractedBooking:
         price_minor=minor,
         currency=currency,
         details=details,
-        notes=notes,
+        note_codes=notes,
     )
 
 
@@ -531,6 +536,61 @@ async def _resolve_places(
     for d in drafts:
         d.start_place_id = await resolve(d.start_location)
         d.end_place_id = await resolve(d.end_location)
+
+
+async def _place_zones(
+    db: AsyncSession, drafts: list[ExtractedBooking]
+) -> dict[uuid.UUID, str | None]:
+    ids = {i for d in drafts for i in (d.start_place_id, d.end_place_id) if i is not None}
+    if not ids:
+        return {}
+    rows = await db.execute(select(Place.id, Place.timezone).where(Place.id.in_(ids)))
+    return {pid: tz for pid, tz in rows}
+
+
+def _zone(name: str | None) -> ZoneInfo | None:
+    if not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError, OSError:
+        return None
+
+
+def _localize(
+    value: str | None, first: ZoneInfo | None, second: ZoneInfo | None
+) -> tuple[str | None, bool]:
+    """(ISO instant, whether UTC was assumed). A value with an offset is kept; a naive one is read
+    in `first`, else `second`, else as UTC (zoneinfo's default fold for gaps and folds)."""
+    if not value:
+        return None, False
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is not None:
+        return parsed.isoformat(), False
+    zone = first or second
+    return parsed.replace(tzinfo=zone or UTC).isoformat(), zone is None
+
+
+async def _localize_times(db: AsyncSession, drafts: list[ExtractedBooking]) -> None:
+    """Read times without an offset in the resolved place's zone (start for starts_at, end for
+    ends_at, each falling back to the other), then check that the end is not before the start."""
+    zones = await _place_zones(db, drafts)
+    for d in drafts:
+        start_zone = _zone(zones.get(d.start_place_id)) if d.start_place_id else None
+        end_zone = _zone(zones.get(d.end_place_id)) if d.end_place_id else None
+        d.starts_at, start_assumed = _localize(d.starts_at, start_zone, end_zone)
+        d.ends_at, end_assumed = _localize(d.ends_at, end_zone, start_zone)
+        if start_assumed:
+            d.note_codes.append(_note("time_assumed_utc", field="starts_at"))
+        if end_assumed:
+            d.note_codes.append(_note("time_assumed_utc", field="ends_at"))
+        if (
+            d.starts_at
+            and d.ends_at
+            and datetime.fromisoformat(d.ends_at) < datetime.fromisoformat(d.starts_at)
+        ):
+            d.ends_at = None
+            d.note_codes.append(_note("ends_before_start"))
 
 
 async def _match_trips(
@@ -694,6 +754,9 @@ def prepare_image(data: bytes) -> ImagePart:
     try:
         with Image.open(io.BytesIO(data)) as probe:
             fmt = probe.format or ""
+            if fmt == "MPO":  # multi-picture JPEG: first frame only, re-encoded as a plain JPEG
+                fmt = "JPEG"
+                probe.seek(0)
             if fmt not in _IMAGE_TYPES or probe.width * probe.height > MAX_IMAGE_PIXELS:
                 raise _Fail("file_unreadable")
             probe.load()
@@ -831,6 +894,7 @@ async def _finish(
     dropped: int,
 ) -> tuple[str, dict[str, Any]]:
     await _resolve_places(db, geocoder, drafts, snap.locale[:2])
+    await _localize_times(db, drafts)
     await _match_trips(db, snap.user_id, drafts)
     chosen = snap.preselected_trip_id
     if chosen is not None and await _editable_trip(db, snap.user_id, chosen):
