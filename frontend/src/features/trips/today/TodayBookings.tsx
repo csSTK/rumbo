@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { attachmentVersion } from "../../../shared/offline/attachments";
 import { db } from "../../../shared/offline/db";
 import { useLive } from "../../../shared/offline/useLive";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
@@ -34,7 +35,7 @@ function Entry({ tripId, entry, stored, status, places }: { tripId: string; entr
           {open ? t("bookings.hide") : t("bookings.show")}
         </button>
       )}
-      {open && <TicketView tripId={tripId} bookingId={booking.id} version={booking.version} online={online} />}
+      {open && <TicketView tripId={tripId} bookingId={booking.id} version={attachmentVersion(booking)} online={online} />}
     </li>
   );
 }

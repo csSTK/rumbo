@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
-import { readBooking, readBookings, writeCreateBooking, writeDeleteBooking, writePatchBooking } from './local'
+import { changedBookingColumns, readBooking, readBookings, writeCreateBooking, writeDeleteBooking, writePatchBooking } from './local'
 
 const T1 = '11111111-1111-4111-8111-111111111111'
 let db: RumboDb
@@ -81,5 +81,17 @@ describe('bookings local store', () => {
     await writeDeleteBooking(db, 'b2')
     expect(await db.outbox.get('bookings:b2')).toMatchObject({ deleted: true, base_version: 2 })
     expect(await readBooking(db, 'b2')).toBeNull()
+  })
+})
+
+describe('changedBookingColumns', () => {
+  const opened = { ...input, id: 'b', version: 1, trip_id: T1, details: { seat: '12A', coach: '3' } } as never
+
+  it('does not send details whose keys only differ in order', () => {
+    expect(changedBookingColumns(opened, { ...input, provider: 'Iryo', details: { coach: '3', seat: '12A' } })).toEqual({ provider: 'Iryo' })
+  })
+
+  it('sends details when a value changed', () => {
+    expect(changedBookingColumns(opened, { details: { coach: '4', seat: '12A' } })).toEqual({ details: { coach: '4', seat: '12A' } })
   })
 })
