@@ -166,7 +166,7 @@ export function TodayPage({ tripId }: { tripId: string }) {
     () => !!(day && bookings && places && trip && isTravelDay(day, transportForDay(bookings, places, trip, day))),
     [day, bookings, places, trip],
   );
-  const schedule = useQuery({ ...scheduleQuery(tripId, day?.id ?? ""), enabled: online && day !== null });
+  const schedule = useQuery({ ...scheduleQuery(tripId, day?.id ?? ""), enabled: day !== null });
   const computed = new Map(schedule.data?.stops.map((e) => [e.stop_id, e]));
 
   const legs = useMemo(
