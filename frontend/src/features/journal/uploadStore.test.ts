@@ -5,7 +5,8 @@ vi.mock('./api', async (orig) => ({ ...(await orig<object>()), uploadPhoto }))
 
 import { db, RumboDb } from '../../shared/offline/db'
 import { USER_KEY } from '../../shared/offline/userKey'
-import { enqueueUploads, getUploads, resetUploadStore } from './uploadStore'
+import { UploadError } from './api'
+import { dismissUpload, enqueueUploads, getUploads, resetUploadStore, retryUpload } from './uploadStore'
 
 /** Another tab on the same database. */
 let other: RumboDb
@@ -123,5 +124,44 @@ describe('a failing read of the store', () => {
     enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg', 'c.jpg'))
     await vi.waitFor(() => expect(failed()).toEqual(['b.jpg', 'c.jpg']))
     expect(sent()).toEqual(['a.jpg'])
+  })
+})
+
+describe('a rate-limited upload', () => {
+  it('waits for Retry-After and sends the same file again, so all 35 files arrive', async () => {
+    let calls = 0
+    uploadPhoto.mockImplementation(async () => {
+      if (++calls === 31) throw new UploadError(429, 1)
+    })
+    const all = Array.from({ length: 35 }, (_, i) => `p${i}.jpg`)
+    enqueueUploads(client, 't1', 'd1', 'photo', files(...all))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1').some((u) => u.waiting)).toBe(true))
+    expect(getUploads('t1', 'd1').filter((u) => u.failure)).toEqual([])
+    await vi.waitFor(() => expect(names()).toEqual([]), { timeout: 4000 })
+    expect(uploadPhoto).toHaveBeenCalledTimes(36)
+    expect(new Set(sent())).toEqual(new Set(all))
+    expect(sent()[30]).toBe(sent()[31])
+  })
+
+  it('goes on with the next file when the waiting one is dismissed', async () => {
+    uploadPhoto.mockRejectedValueOnce(new UploadError(429, 60)).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1')[0]?.waiting).toBe(true))
+    dismissUpload('t1', 'd1', getUploads('t1', 'd1')[0].key)
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(sent()).toEqual(['a.jpg', 'b.jpg'])
+  })
+})
+
+describe('retry', () => {
+  it('uploads the same file again after a network error', async () => {
+    uploadPhoto.mockRejectedValueOnce(new UploadError(0)).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg'))
+    await vi.waitFor(() => expect(failed()).toEqual(['a.jpg']))
+    const first = uploadPhoto.mock.calls[0][2] as File
+    retryUpload(client, 't1', 'd1', getUploads('t1', 'd1')[0].key)
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(uploadPhoto).toHaveBeenCalledTimes(2)
+    expect(uploadPhoto.mock.calls[1][2]).toBe(first)
   })
 })

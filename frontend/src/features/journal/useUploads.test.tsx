@@ -18,6 +18,20 @@ function setup() {
   return { client, spy, wrapper }
 }
 
+describe('useUploads retry', () => {
+  it('offers retry for a network error but not for a refused file, and names the file', async () => {
+    api.uploadPhoto.mockRejectedValueOnce(new UploadError(0)).mockRejectedValueOnce(new UploadError(415))
+    const { wrapper } = setup()
+    const view = renderHook(() => useUploads('t1', 'd1'), { wrapper })
+    act(() => view.result.current.addPhotos([file, new File(['x'], 'b.txt')]))
+    await waitFor(() => expect(view.result.current.items.every((i) => i.error)).toBe(true))
+    const [net, refused] = view.result.current.items
+    expect(net.error).toContain('a.jpg')
+    expect(net.canRetry).toBe(true)
+    expect(refused.canRetry).toBe(false)
+  })
+})
+
 describe('useUploads store', () => {
   beforeEach(() => {
     resetUploadStore()

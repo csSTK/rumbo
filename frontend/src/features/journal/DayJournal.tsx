@@ -156,6 +156,11 @@ export function DayJournal({ tripId, dayId, role }: Props) {
                 <p role="alert" className="journal__error">
                   {item.error}
                 </p>
+                {item.canRetry && (
+                  <button type="button" className="journal__button" onClick={() => uploads.retry(item.key)}>
+                    {t('photos.retry')}
+                  </button>
+                )}
                 <button type="button" className="journal__button" onClick={() => uploads.dismiss(item.key)}>
                   {t('photos.dismiss')}
                 </button>
@@ -163,7 +168,16 @@ export function DayJournal({ tripId, dayId, role }: Props) {
             ) : (
               <>
                 <span className="journal__upload-name">{item.name}</span>
+                {/* Always mounted, so screen readers announce the text when it appears. */}
+                <span role="status" className="journal__hint">
+                  {item.waiting ? t('upload.waiting', { name: item.name }) : ''}
+                </span>
                 <progress className="journal__progress" max={100} value={Math.round(item.progress * 100)} aria-label={t('photos.uploading', { name: item.name })} />
+                {item.waiting && (
+                  <button type="button" className="journal__button" onClick={() => uploads.dismiss(item.key)}>
+                    {t('photos.dismiss')}
+                  </button>
+                )}
               </>
             )}
           </li>

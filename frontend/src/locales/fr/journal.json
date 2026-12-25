@@ -22,15 +22,17 @@
     "needsConnection": "Les photos et les imports de traces nécessitent une connexion.",
     "loadFailed": "Impossible de charger les photos.",
     "uploading": "Envoi de {{name}}",
-    "dismiss": "Fermer"
+    "dismiss": "Fermer",
+    "retry": "Réessayer"
   },
   "upload": {
     "tooLarge": "{{name}} est trop volumineux (15 Mo maximum).",
-    "quotaExceeded": "Ton espace de stockage est plein. Supprime d’abord des documents, des billets ou des photos.",
+    "quotaExceeded": "{{name}} : ton espace de stockage est plein. Supprime d’abord des documents, des billets ou des photos.",
     "wrongType": "{{name}} n’est pas une image JPEG, PNG ou WebP.",
-    "rateLimited": "Trop d’envois. Réessaie dans {{count}} secondes.",
-    "rateLimitedNow": "Trop d’envois. Réessaie dans un instant.",
-    "failed": "Impossible d’envoyer {{name}}."
+    "rateLimited": "{{name}} : trop d’envois. Réessaie dans {{count}} secondes.",
+    "rateLimitedNow": "{{name}} : trop d’envois. Réessaie dans un instant.",
+    "failed": "Impossible d’envoyer {{name}}.",
+    "waiting": "{{name}} patiente : trop d’envois, la suite arrive dans un instant."
   },
   "track": {
     "title": "Trace",
