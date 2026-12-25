@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../shared/api/apiFetch'
@@ -25,6 +25,7 @@ export function VoteTray({
   const client = useQueryClient()
   const online = useOnlineStatus()
   const questionId = useId()
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const [question, setQuestion] = useState('')
   const start = useMutation({
     mutationFn: () =>
@@ -37,13 +38,23 @@ export function VoteTray({
     },
   })
 
+  // "Start a vote" opens the form at the end of a long panel: bring its heading into view and move focus there.
+  useEffect(() => {
+    const title = titleRef.current
+    if (!starting || !title) return
+    title.focus({ preventScroll: true })
+    if (typeof title.scrollIntoView === 'function') {
+      title.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }
+  }, [starting])
+
   if (tray.candidates.length === 0 && !starting) return null
   const ready = online && tray.candidates.length >= 2 && question.trim().length > 0 && !start.isPending
   const error = start.error && (start.error instanceof ApiError ? apiErrorText(start.error) : t('tray.failed'))
 
   return (
     <div className="vote-tray">
-      <h3 className="vote-tray__title">{t('tray.title')}</h3>
+      <h3 ref={titleRef} tabIndex={-1} className="vote-tray__title">{t('tray.title')}</h3>
       <ul className="vote-tray__list" aria-label={t('tray.candidates')}>
         {tray.candidates.map((c) => (
           <li key={c.id} className="vote-tray__item">

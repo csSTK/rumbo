@@ -114,7 +114,29 @@
       "budget": "Raise the daily budget or choose cheaper stops.",
       "unresolved_place": "Replace this stop with a place from the search.",
       "weather": "Check the forecast and move outdoor plans to a better day, or plan for the conditions."
-    }
+    },
+    "group_one": "{{count}} warning: {{kind}}",
+    "group_other": "{{count}} warnings: {{kind}}",
+    "kind": {
+      "drive_time_exceeded": "too much driving",
+      "day_overfull": "days too full",
+      "closed": "closed stops",
+      "closes_during_visit": "stops closing during the visit",
+      "closed_all_day": "stops closed all day",
+      "no_overnight": "no place to sleep",
+      "ev_range": "charging needed",
+      "budget": "over budget",
+      "unresolved_place": "places to confirm",
+      "stop_outside_presence": "stops outside your transport times",
+      "unpaved_road": "unpaved roads",
+      "ferry_on_leg": "ferries on the way",
+      "driving_after_dark": "driving after dark",
+      "low_emission_zone": "low-emission zones",
+      "weather": "weather"
+    },
+    "showMore_one": "Show {{count}} more",
+    "showMore_other": "Show {{count}} more",
+    "showLess": "Show fewer"
   },
   "fix": {
     "move": "Move {{stop}} to {{day}}",
@@ -150,9 +172,8 @@
     "removeNight": "Remove night",
     "deleteTitle": "Delete stay {{place}}?",
     "deleteNoDays": "This stay has no days.",
-    "deleteMessage": "Keep its {{days}}, or delete them.",
-    "dayCount_one": "{{count}} day",
-    "dayCount_other": "{{count}} days",
+    "deleteMessage_one": "Keep its day, or delete it.",
+    "deleteMessage_other": "Keep its {{count}} days, or delete them.",
     "cancel": "Cancel",
     "keepDays": "Keep days",
     "deleteDays": "Delete days too",
@@ -465,7 +486,8 @@
   },
   "lost": {
     "also": "This also removes {{items}}.",
-    "alsoDays": "Deleting the days also removes {{items}}.",
+    "alsoDays_one": "Deleting the day also removes {{items}}.",
+    "alsoDays_other": "Deleting the days also removes {{items}}.",
     "stops_one": "{{count}} stop",
     "stops_other": "{{count}} stops",
     "journal_one": "{{count}} journal note",
@@ -490,9 +512,9 @@
     "checking_other": "Checking for photos and GPX tracks. Any on these days are removed with them.",
     "unknown_one": "Photos and GPX tracks can’t be checked right now. Any on this day are removed with it.",
     "unknown_other": "Photos and GPX tracks can’t be checked right now. Any on these days are removed with them.",
-    "checkingStay_one": "If you delete the days, any photos and GPX tracks on this day are removed with it. Still checking for them.",
+    "checkingStay_one": "If you delete the day, any photos and GPX tracks on this day are removed with it. Still checking for them.",
     "checkingStay_other": "If you delete the days, any photos and GPX tracks on these days are removed with them. Still checking for them.",
-    "unknownStay_one": "If you delete the days, any photos and GPX tracks on this day are removed with it. They can’t be checked right now.",
+    "unknownStay_one": "If you delete the day, any photos and GPX tracks on this day are removed with it. They can’t be checked right now.",
     "unknownStay_other": "If you delete the days, any photos and GPX tracks on these days are removed with them. They can’t be checked right now."
   }
 }

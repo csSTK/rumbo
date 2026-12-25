@@ -1213,6 +1213,17 @@ describe('trip origin', () => {
     expect(legs.map((l) => [l.origin_end, l.stop_id])).toEqual([['start', 's1'], ['end', 's3']])
     expect(await readLegs(db, T)).toEqual([])
   })
+
+  it('keeps toll countries and the low-emission zone snapshot of origin legs', async () => {
+    const zones = [{ osm_ref: 'relation/1', name: 'Umweltzone München', country_code: 'DE', website: null }]
+    await db.route_legs.bulkPut([
+      { id: 'ol1', version: 1, deleted_at: null, trip_id: T, from_stop_id: null, to_stop_id: 's1', origin_end: 'start', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null, toll_countries: ['AT'], low_emission_zones: zones },
+      { id: 'ol2', version: 1, deleted_at: null, trip_id: T, from_stop_id: 's3', to_stop_id: null, origin_end: 'end', mode: 'drive', distance_m: 5, duration_s: 6, geometry: null },
+    ] as never[])
+    const legs = await readOriginLegs(db, T)
+    expect(legs[0]).toMatchObject({ toll_countries: ['AT'], low_emission_zones: zones })
+    expect(legs[1]).toMatchObject({ toll_countries: [], low_emission_zones: null })
+  })
 })
 
 describe('readLegs low-emission zones', () => {

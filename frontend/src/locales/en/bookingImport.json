@@ -67,5 +67,19 @@
     "extraction_failed": "Something went wrong while reading this file.",
     "ai_daily_limit": "The daily AI limit is reached. Try again tomorrow.",
     "default": "This file could not be read."
+  },
+  "note": {
+    "time_assumed_utc": "The {{field}} had no time zone, so UTC was assumed. Check it.",
+    "time_not_understood": "The {{field}} was not understood and was left empty.",
+    "time_out_of_range": "The {{field}} is out of range and was left empty.",
+    "time_zone_unknown": "The {{field}} has an unknown time zone; none was assumed.",
+    "ends_before_start": "The end was before the start and was left empty.",
+    "price_not_understood": "The price or currency was not understood and was left empty.",
+    "details_incomplete": "The details were incomplete, so this is saved as Other.",
+    "unknown": "There is a note about this booking that this version cannot show.",
+    "field": {
+      "starts_at": "start time",
+      "ends_at": "end time"
+    }
   }
 }

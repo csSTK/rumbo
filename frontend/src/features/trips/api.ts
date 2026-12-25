@@ -305,6 +305,10 @@ export interface OriginLeg {
   unpaved_m?: number | null;
   /** The leg crosses a ferry; null when unknown. */
   has_ferry?: boolean | null;
+  /** Countries the route crosses (tolls, vignettes). */
+  toll_countries?: string[];
+  /** Low-emission zones the route crosses (snapshot); null = unknown, [] = none. */
+  low_emission_zones?: LezZone[] | null;
 }
 
 export type IssueCode =

@@ -8,6 +8,7 @@ from rumbo.common.crypto import get_cipher
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.journal.models import JournalPhoto
+from tests.helpers.bookings import mpo_bytes
 from tests.journal.conftest import gps_exif, make_image, member, setup, stored_files, upload
 
 
@@ -189,3 +190,36 @@ async def test_stored_original_and_thumb_carry_no_metadata(  # type: ignore[no-u
         assert not img.getexif().get_ifd(0x8825), name
         assert "exif" not in img.info, name
         assert b"SecretCam" not in raw, name
+
+
+async def test_multi_picture_jpeg_is_stored_as_plain_first_frame_jpeg(  # type: ignore[no-untyped-def]
+    make_actor, storage: FileStorage, db_session
+) -> None:
+    a, t, d = await setup(make_actor, storage)
+    source = mpo_bytes((800, 600), (400, 300), gps=True)
+    with Image.open(io.BytesIO(source)) as probe:
+        assert probe.format == "MPO" and probe.n_frames == 2
+    r = await upload(a, t, d, source)
+    assert r.status_code == 201, r.text
+    assert r.json()["content_type"] == "image/jpeg"
+    assert (r.json()["width"], r.json()["height"]) == (800, 600)
+    row = (await db_session.scalars(select(JournalPhoto))).one()
+    assert row.content_type == "image/jpeg"
+    got = await a.get(f"/api/trips/{t}/photos/{r.json()['id']}/file")
+    with Image.open(io.BytesIO(got.content)) as img:
+        assert img.format == "JPEG"
+        assert img.size == (800, 600)
+        assert not img.getexif()
+        assert "mpoindex" not in img.info and "mp" not in img.info
+    assert b"MPF\x00" not in got.content and b"SecretCameraMaker" not in got.content
+
+
+async def test_multi_picture_jpeg_over_pixel_limit_is_refused_like_a_jpeg(  # type: ignore[no-untyped-def]
+    make_actor, storage: FileStorage
+) -> None:
+    a, t, d = await setup(make_actor, storage)
+    big = mpo_bytes((6000, 5000), (10, 10))  # 30 MP, compresses to little
+    with Image.open(io.BytesIO(big)) as probe:
+        assert probe.format == "MPO"
+    assert (await upload(a, t, d, big)).status_code == 413
+    assert stored_files(storage) == []

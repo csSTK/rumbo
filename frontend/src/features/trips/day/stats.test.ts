@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Day, Leg } from '../api'
+import type { Day, Leg, OriginLeg } from '../api'
 import { formatBudget, formatDistance, formatDuration, legsForDay, summarize, withPlaceholderLegs } from './stats'
 
 const stop = (id: string) => ({ id }) as Day['stops'][number]
@@ -89,5 +89,38 @@ describe('withPlaceholderLegs city transfers', () => {
   it('leaves a far pair uncomputed on a road trip', () => {
     const days = [cityDay('d1', 's1', [at('a', -9.14, 38.72), at('b', -8.61, 41.15)])]
     expect(withPlaceholderLegs(days, [], true, false)[0].status).toBe('uncomputed')
+  })
+})
+
+const originLeg = (end: 'start' | 'end', stop_id: string, extra: Partial<OriginLeg> = {}): OriginLeg => ({
+  origin_end: end,
+  stop_id,
+  mode: 'drive',
+  distance_m: 300000,
+  duration_s: 3600,
+  geometry: null,
+  toll_countries: ['AT'],
+  ...extra,
+})
+
+describe('legsForDay with origin legs', () => {
+  const days = [day('d1', ['a', 'b']), day('d2', ['c'])]
+  const origin = [originLeg('start', 'a'), originLeg('end', 'c', { toll_countries: ['CH'] })]
+
+  it('adds the start leg to the first day and the end leg to the last day', () => {
+    expect(summarize(legsForDay(days, days[0], [leg('a', 'b')], origin)).tollCountries).toEqual(['AT'])
+    expect(summarize(legsForDay(days, days[1], [leg('b', 'c')], origin)).tollCountries).toEqual(['CH'])
+  })
+
+  it('counts origin legs in the day and trip drive time and distance', () => {
+    const legs = [leg('a', 'b'), leg('b', 'c')]
+    expect(summarize(legsForDay(days, days[0], legs, origin))).toMatchObject({ seconds: 600 + 3600, meters: 10000 + 300000 })
+    expect(summarize(legsForDay(days, null, legs, origin))).toMatchObject({ seconds: 600 * 2 + 3600 * 2, meters: 20000 + 600000 })
+  })
+
+  it('skips origin legs without a route and works without origin legs', () => {
+    const unrouted = [originLeg('start', 'a', { duration_s: null, distance_m: null })]
+    expect(legsForDay(days, days[0], [leg('a', 'b')], unrouted)).toHaveLength(1)
+    expect(legsForDay(days, days[0], [leg('a', 'b')])).toHaveLength(1)
   })
 })
