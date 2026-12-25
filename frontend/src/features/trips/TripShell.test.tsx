@@ -18,6 +18,7 @@ import type { Member } from './members/api'
 import { getSnapshot, setPlaceMarkers, setPreview } from '../assistant/mapChannel'
 import { TripShell } from './TripShell'
 import { useTripMapOwner, type TripMapData } from './TripMapContext'
+import { useDayWeather } from '../weather/api'
 
 const mapMounts = vi.hoisted(() => ({ count: 0, last: null as null | { markers: { id: string }[]; inset: { left: number } } }))
 vi.mock('../map/LazyTripMap', async () => {
@@ -110,9 +111,10 @@ function renderAt(path: string) {
     path: 'day',
     component: () => <DayParticipants tripId="t1" dayId="d1" role="owner" />,
   })
+  const weatherRoute = createRoute({ getParentRoute: () => shell, path: 'weather', component: function WeatherProbe() { return <h1>{useDayWeather('t1', 'd1')?.temp_max ?? 'no forecast'}</h1> } })
   const story = createRoute({ getParentRoute: () => shell, path: 'story', component: () => <h1>Story screen</h1> })
   const router = createRouter({
-    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story, dayRoute])]),
+    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story, dayRoute, weatherRoute])]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -285,5 +287,24 @@ describe('TripShell', () => {
     await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1' } as never)
     renderAt('/trips/t1/day')
     expect(await screen.findByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('refetches the forecast after a pulled stay change while only a non-Plan screen is mounted', async () => {
+    stubDesktop(false)
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'T', start_date: '2026-12-01' } as never)
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 0, stay_id: null } as never)
+    let forecasts = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/trips/t1/weather') {
+        forecasts += 1
+        return new Response(JSON.stringify([{ day_id: 'd1', date: '2026-12-01', temp_max: 20 + forecasts }]), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderAt('/trips/t1/weather')
+    await screen.findByText('21')
+    await db.days.update('d1', { stay_id: 's2', version: 2 })
+    await screen.findByText('22')
   })
 })

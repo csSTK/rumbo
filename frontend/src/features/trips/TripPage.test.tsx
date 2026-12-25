@@ -1091,9 +1091,10 @@ describe('route lines, stats and warnings', () => {
       await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {})
       renderPage()
       await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
-      expect(await within(await screen.findByRole('group', { name: 'Trip stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+      // The stats group is replaced while the local store loads: query it afresh on every try.
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'Trip stats' })).getByText(HINT)).toBeInTheDocument(), { timeout: LAZY_CHUNK_TIMEOUT })
       await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-      expect(await within(await screen.findByRole('group', { name: 'Day stats' })).findByText(HINT, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'Day stats' })).getByText(HINT)).toBeInTheDocument(), { timeout: LAZY_CHUNK_TIMEOUT })
     }, LAZY_CHUNK_TIMEOUT * 4)
 
     it('is not shown for a road trip with a vehicle', async () => {

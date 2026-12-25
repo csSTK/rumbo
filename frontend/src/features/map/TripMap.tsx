@@ -111,13 +111,13 @@ export interface MapInset {
 
 const NO_INSET: MapInset = { bottom: 0, left: 0 }
 
-/** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 /** A design opacity token as the string MapLibre's marker option takes; undefined when unreadable (default opacity). */
 function readOpacity(token: string): string | undefined {
   const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
   return value || undefined
 }
 
+/** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 function fitMarkers(markers: MapMarker[]): MapMarker[] {
   const placed = markers.filter((m) => !m.poi && !m.wish)
   const stops = placed.filter((m) => !m.stay && !m.lodging && !m.home)

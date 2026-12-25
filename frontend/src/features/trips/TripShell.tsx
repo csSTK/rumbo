@@ -4,6 +4,7 @@ import { resetMapChannel, setPlaceMarkers } from '../assistant/mapChannel'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import LazyTripMap from '../map/LazyTripMap'
 import { StoredMembersSync } from './members/storedMembers'
+import { WeatherHolidayInvalidation } from './useWeatherHolidayInvalidation'
 import { TripPanelHeader } from './TripPanelHeader'
 import { TripRail } from './TripRail'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
@@ -36,6 +37,7 @@ export function TripShell({ tripId }: { tripId: string }) {
   return (
     <>
       <StoredMembersSync tripId={tripId} />
+      <WeatherHolidayInvalidation tripId={tripId} />
       {desktop ? <DesktopShell tripId={tripId} /> : <Outlet />}
     </>
   )
