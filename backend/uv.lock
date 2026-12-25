@@ -110,11 +110,11 @@ wheels = [
 
 [[package]]
 name = "aiosmtplib"
-version = "5.1.4"
+version = "5.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/30/88/cbee4a9954de4c071c92a3ed441a1d8e71d0be748db159eeb66fc1901d53/aiosmtplib-5.1.4.tar.gz", hash = "sha256:b24dcfefe00d565451bf63736062ff5c123f89553dbba3bcbed1b6af489cec7e", size = 82263, upload-time = "2026-12-24T19:35:03.243Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/6f/a488cf6de3f83b3bfa9581e66b3d7a53b4ef9e6931bb43be5348fd963ddb/aiosmtplib-5.1.5.tar.gz", hash = "sha256:56e9c6d225d5e7c90f0e0627893c9088e32c5fdcdbbd97b9bfd2c9a6b10de123", size = 86525, upload-time = "2026-12-24T20:22:12.141Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b2/11/effff32605730219da94128d22c08df7fb8936c61c66266332a3285d1a51/aiosmtplib-5.1.4-py3-none-any.whl", hash = "sha256:bc1b04bab50239177c2e89c1177a9a5461c1990ee4a8ccfcdac8e6cb81c47242", size = 31749, upload-time = "2026-12-24T19:35:01.739Z" },
+    { url = "https://files.pythonhosted.org/packages/64/81/f2cd74da0c931fba448f15c5a499ca69267c8b4eaf0ebfb5f0cf4c10450c/aiosmtplib-5.1.5-py3-none-any.whl", hash = "sha256:56af72a7388baa466908aa605862d8b3463a693f972e95307b03122bc5e3226d", size = 33102, upload-time = "2026-12-24T20:22:10.479Z" },
 ]
 
 [[package]]

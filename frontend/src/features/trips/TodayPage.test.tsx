@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -251,6 +252,35 @@ describe('TodayPage', () => {
     renderToday()
     expect(await screen.findByText(/all done for today/i)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Next leg' })).not.toBeInTheDocument()
+  })
+
+  it('marks done stops with a Done label instead of fading the row', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T20:00:00Z'))
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) expect(within(item).getByText('Done')).toBeInTheDocument()
+  })
+
+  it('shows no Done label on the next stop', async () => {
+    await seed()
+    vi.setSystemTime(new Date('2027-06-02T10:30:00Z'))
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const items = within(list).getAllByRole('listitem')
+    const next = items.filter((i) => i.hasAttribute('data-next'))
+    expect(next.length).toBe(1)
+    expect(within(next[0]).queryByText('Done')).not.toBeInTheDocument()
+  })
+
+  it('does not fade done rows with opacity', () => {
+    const css = readFileSync('src/features/trips/today/today.css', 'utf8')
+    const start = css.indexOf('.today__stop[data-done]')
+    expect(start).toBeGreaterThan(-1)
+    const block = css.slice(start, css.indexOf('}', start))
+    expect(block).not.toMatch(/opacity/)
   })
 
   it('uses the stop time zone: just before local midnight is still the previous day', async () => {

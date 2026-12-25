@@ -266,7 +266,18 @@ export function TodayPage({ tripId }: { tripId: string }) {
         <ol className="today__stops" aria-label={t("stops")}>
           {stops.map((s, i) => (
             <li key={s.id} className="today__stop" data-next={i === next ? "" : undefined} data-done={next === null || i < next ? "" : undefined}>
-              <span className="today__stop-index">{i + 1}</span>
+              <span className="today__stop-index">
+                {next === null || i < next ? (
+                  <>
+                    <svg className="today__stop-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span className="visually-hidden">{t("stopDone")}</span>
+                  </>
+                ) : (
+                  i + 1
+                )}
+              </span>
               <div className="today__stop-body">
                 <span className="today__stop-name">{s.place.name}</span>
                 <span className="today__stop-meta">{STOP_KIND_LABEL[s.kind as StopKind] ?? s.kind}</span>

@@ -352,6 +352,11 @@ export default function TripMap({
       })
   }, [removed, markers, t])
 
+  // The sheet and the tab bar cover the bottom of the map: the credit rides above them (see map.css).
+  useEffect(() => {
+    container.current?.style.setProperty('--map-attribution-bottom', `${inset.bottom}px`)
+  }, [inset.bottom])
+
   // A stop a proposal would move is highlighted until the preview is cleared.
   const movedIds = channel.preview?.movedIds
   useEffect(() => {

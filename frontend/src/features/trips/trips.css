@@ -14,6 +14,12 @@
   max-width: var(--content-wide);
 }
 
+/* Narrow screen or large text (data-header from STACKED_HEADER_QUERY): the bell takes a second row
+   (notifications.css), so the content starts below it. */
+.trips[data-header='stacked'] {
+  padding-top: calc(var(--size-touch) * 2 + var(--space-3) + var(--space-10));
+}
+
 .trips__notice {
   margin: 0;
   padding: var(--space-5) var(--space-6);
@@ -292,6 +298,16 @@
 
 .trip-page[data-layout='phone'] .trip-page__header > * {
   padding-right: 0;
+}
+
+/* At large text the back chevron, title and menu no longer fit one row: the bar wraps and the title keeps a line
+   of its own instead of shrinking to nothing. */
+.trip-page[data-layout='phone'] .trip-page__titlebar {
+  flex-wrap: wrap;
+}
+
+.trip-page[data-layout='phone'] .trip-page__titlebar > .trip-page__title--compact {
+  flex: 1 1 var(--size-touch);
 }
 
 .trip-page__up {

@@ -216,6 +216,9 @@
   align-items: center;
   min-height: var(--size-touch);
   padding: 0 var(--space-7);
+  max-width: calc(50% - var(--space-7) - var(--space-2));
+  text-align: center;
+  overflow-wrap: anywhere;
   border-radius: var(--radius-pill);
   background: var(--color-surface-glass-soft);
   -webkit-backdrop-filter: var(--blur-glass-soft);

@@ -8,6 +8,11 @@
   padding: calc(var(--size-touch) + var(--space-10)) var(--space-7) var(--space-10);
 }
 
+/* Phone: start at the same top offset as Today; the back link is in the page flow. */
+.budget[data-layout='phone'] {
+  padding-top: calc(var(--space-8) + env(safe-area-inset-top));
+}
+
 /* Phone tab bar below the page: leave its space free. */
 .budget[data-bar='true'] {
   padding-bottom: calc(var(--space-10) + var(--size-bar-clearance));
@@ -78,7 +83,7 @@
 .budget__card,
 .budget__row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2) var(--space-5);
   padding: var(--space-7);
@@ -109,6 +114,7 @@
 }
 
 .budget__name {
+  overflow-wrap: anywhere;
   grid-column: 1;
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
@@ -125,6 +131,7 @@
 .budget__meta,
 .budget__hint,
 .budget__empty {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
@@ -143,6 +150,7 @@
 .budget__actions {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-5);
 }
 

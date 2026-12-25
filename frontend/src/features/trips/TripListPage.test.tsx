@@ -8,6 +8,7 @@ import { localIsoDate } from "../home/nextUp";
 import { db } from "../../shared/offline/db";
 import { syncEngine } from "../../shared/offline/instance";
 import { LAZY_CHUNK_TIMEOUT } from "../../test/waits";
+import { STACKED_HEADER_QUERY } from "../../shared/styles/layout";
 
 vi.mock("maplibre-gl", async () => (await import("../../test/maplibre-mock")).maplibreMock);
 
@@ -114,6 +115,25 @@ describe("trip list", () => {
     expect(
       screen.getByRole("button", { name: "Sign out" }),
     ).toBeInTheDocument();
+  });
+
+  it("stacks the home header where the stacked-header query matches", async () => {
+    await stubApi([baseTrip]);
+    vi.stubGlobal("matchMedia", (q: string) => ({
+      matches: q === STACKED_HEADER_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    renderAt();
+    await screen.findByRole("link", { name: "Settings" });
+    expect(document.querySelector(".trips")).toHaveAttribute("data-header", "stacked");
+  });
+
+  it("keeps the home header on one row otherwise", async () => {
+    await stubApi([baseTrip]);
+    renderAt();
+    await screen.findByRole("link", { name: "Settings" });
+    expect(document.querySelector(".trips")).not.toHaveAttribute("data-header");
   });
 
   it("shows trips from this device while offline and hides deleted ones", async () => {

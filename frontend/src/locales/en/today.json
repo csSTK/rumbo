@@ -23,6 +23,7 @@
   "travelDay": "Travel day",
   "nextLeg": "Next leg",
   "next": "Next",
+  "stopDone": "Done",
   "timeMissingWalking": "Walking time not available yet",
   "timeMissingDriving": "Drive time not available yet",
   "retry": "Retry",
