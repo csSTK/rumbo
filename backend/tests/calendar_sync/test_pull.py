@@ -1,5 +1,6 @@
 """The calendar pull job: stop time changes come back, everything else is reverted or queued."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
@@ -10,9 +11,9 @@ from sqlalchemy import delete, text
 from rumbo.bookings.models import Booking
 from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
 from rumbo.calendar_sync.pull import pull_calendars
-from rumbo.integrations.calendar.base import FullResyncRequired, RateLimited
+from rumbo.integrations.calendar.base import CalendarError, FullResyncRequired, RateLimited
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
-from tests.calendar_sync.test_push import CAL, TITLE, Maker, World
+from tests.calendar_sync.test_push import CAL, TITLE, Maker, World, watch
 
 D1 = date(2026, 6, 10)
 
@@ -89,6 +90,50 @@ async def test_a_stop_edited_in_rumbo_after_the_push_wins_and_the_event_is_overw
     assert (await stop_now(world, stop)).planned_arrival == time(9, 0)
     assert (await row(world, stop.id)).note_code is None
     assert await world.push() == 1
+    assert (await world.cal.get_event(CAL, remote)).start == at(9, 0)
+
+
+async def _moved_after_unrelated_edit(world: World, **values: object) -> Stop:
+    _, stop, remote = await setup(world)
+    await world.edit(Stop, stop.id, **values)
+    assert await asyncio.wait_for(world.push(), 30) == 0  # nothing the event shows changed
+    world.cal.move_event(CAL, remote, at(10, 30), at(12, 0))
+    assert await asyncio.wait_for(pull(world), 30) == 1
+    return stop
+
+
+async def test_a_calendar_move_applies_after_a_notes_only_edit_in_rumbo(world: World) -> None:
+    stop = await _moved_after_unrelated_edit(world, notes="bring cash")
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 30) and s.duration_minutes == 90
+    r = await row(world, stop.id)
+    assert r.pushed_version == s.version and r.note_code is None
+    before = len(world.cal.calls)
+    assert await asyncio.wait_for(world.push(), 30) == 0  # no revert is pushed
+    assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
+
+
+async def test_a_calendar_move_applies_after_the_day_was_reordered(world: World) -> None:
+    stop = await _moved_after_unrelated_edit(world, position=2)
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 30) and s.duration_minutes == 90
+    assert (await row(world, stop.id)).note_code is None
+    before = len(world.cal.calls)
+    assert await asyncio.wait_for(world.push(), 30) == 0
+    assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
+
+
+async def test_a_time_edited_in_rumbo_after_a_notes_edit_still_wins_over_the_calendar_move(
+    world: World,
+) -> None:
+    _, stop, remote = await setup(world)
+    await world.edit(Stop, stop.id, notes="bring cash")
+    await asyncio.wait_for(world.push(), 30)
+    await world.edit(Stop, stop.id, planned_arrival=time(9, 0))
+    world.cal.move_event(CAL, remote, at(10, 30), at(11, 30))
+    await asyncio.wait_for(pull(world), 30)
+    assert (await stop_now(world, stop)).planned_arrival == time(9, 0)
+    assert await asyncio.wait_for(world.push(), 30) == 1
     assert (await world.cal.get_event(CAL, remote)).start == at(9, 0)
 
 
@@ -299,3 +344,58 @@ async def test_logs_carry_no_secrets_or_event_content(
     text = caplog.text
     for secret in ("access-secret", "refresh-secret", "pw-secret", "inb-calpush-Secret"):
         assert secret not in text
+
+
+async def test_the_listing_and_the_apply_run_with_no_open_transaction_or_link_lock(
+    world: World,
+) -> None:
+    watched = watch(world)
+    _, stop, remote = await asyncio.wait_for(setup(world), 60)
+    watched.move_event(CAL, remote, at(10, 30), at(12, 0))
+    assert await asyncio.wait_for(pull(world), 30) == 1
+    assert watched.violations == []
+    assert watched.checks >= 3
+    assert (await stop_now(world, stop)).planned_arrival == time(10, 30)
+
+
+async def test_a_pull_whose_link_is_disabled_meanwhile_stores_nothing(world: World) -> None:
+    _, stop, remote = await setup(world)
+    world.cal.move_event(CAL, remote, at(10, 30), at(12, 0))
+    inner = world.cal
+    original = inner.list_changes
+
+    async def disabling(calendar_id: str, token: str | None):  # type: ignore[no-untyped-def]
+        changes = await original(calendar_id, token)
+        # Bounded: on code that holds the link row lock this would wait forever.
+        await asyncio.wait_for(world.edit(TripCalendarLink, world.link_id, status="removing"), 5)
+        return changes
+
+    inner.list_changes = disabling  # type: ignore[method-assign]
+    assert await asyncio.wait_for(pull(world), 30) == 0
+    assert (await stop_now(world, stop)).planned_arrival == time(10, 0)
+
+
+async def test_a_gone_calendar_stores_an_error_and_is_not_listed_before_the_back_off(
+    world: World,
+) -> None:
+    await setup(world)
+    await world.edit(TripCalendarLink, world.link_id, calendar_id="deleted@example.com")
+    await asyncio.wait_for(pull(world), 30)
+    link = await world.link()
+    assert link is not None and link.error_code == "calendar_gone" and link.failure_count == 1
+    before = len(world.cal.calls)
+    await asyncio.wait_for(pull(world, world.now + timedelta(seconds=10)), 30)
+    assert len(world.cal.calls) == before
+    await asyncio.wait_for(pull(world, world.now + timedelta(seconds=61)), 30)
+    link = await world.link()
+    assert len(world.cal.calls) > before
+    assert link is not None and link.failure_count == 2
+
+
+async def test_a_provider_error_while_listing_stores_an_error(world: World) -> None:
+    await setup(world)
+    world.cal.fail_next(CalendarError("boom"), method="list_changes")
+    await asyncio.wait_for(pull(world), 30)
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error"
+    assert link.next_allowed_at is not None and link.next_allowed_at > world.now

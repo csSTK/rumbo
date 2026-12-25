@@ -158,6 +158,33 @@ export function TripCalendarSheet({ tripId, viewer, onClose }: { tripId: string;
                 {t('trip.removing')}
               </p>
             )}
+            {on && data?.error && (
+              <div className="trip-calendar__error">
+                <p role="alert" className="sheet__notice">
+                  {t(`trip.error.${data.error}`)}
+                </p>
+                <div className="sheet__actions">
+                  {data.error === 'provider_error' && (
+                    <button
+                      type="button"
+                      className="sheet__button sheet__button--quiet"
+                      disabled={!online || busy}
+                      onClick={() => data.calendar_id && enable.mutate(data.calendar_id)}
+                    >
+                      {t('trip.error.retry')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="sheet__button sheet__button--quiet"
+                    disabled={!online || busy}
+                    onClick={() => toggle(false)}
+                  >
+                    {t('trip.error.turnOff')}
+                  </button>
+                </div>
+              </div>
+            )}
             {on && (
               <p role="status" className="sheet__text">
                 {lastSync ? t('trip.lastSynced', { time: formatDateTime(lastSync) }) : t('trip.notSyncedYet')}

@@ -584,3 +584,23 @@ def test_australia_sydney_vtimezone_has_southern_hemisphere_dst_transitions() ->
         "TZNAME:AEDT",
         "END:DAYLIGHT",
     ]
+
+
+def test_transport_summary_has_number_and_route() -> None:
+    b = _booking(
+        type="flight", number="LH714", from_name="Berlin", to_name="Tokyo", location="Berlin"
+    )
+    assert "SUMMARY:LH714 · Berlin → Tokyo" in _unfold(build_ics(_content([b])))
+
+
+def test_transport_summary_without_number_is_the_route_without_places_old_title() -> None:
+    route = _booking(type="train", from_name="Lisboa", to_name="Porto", provider="CP")
+    bare = _booking(type="train", provider="CP", from_name="Lisboa")
+    lines = _unfold(build_ics(_content([route, bare])))
+    assert "SUMMARY:Lisboa → Porto" in lines
+    assert "SUMMARY:Train: CP" in lines
+
+
+def test_non_transport_booking_ignores_route_fields() -> None:
+    b = _booking(type="activity", provider="Tour", from_name="A", to_name="B", number="X1")
+    assert "SUMMARY:Activity: Tour" in _unfold(build_ics(_content([b])))

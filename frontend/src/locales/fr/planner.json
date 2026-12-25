@@ -33,6 +33,8 @@
     "stay_one": "Séjour à {{name}} : {{count}} nuit",
     "stay_other": "Séjour à {{name}} : {{count}} nuits",
     "notFound": "Introuvable sur la carte",
+    "willBeRemoved": "Sera supprimé",
+    "unnamedStop": "Étape sans nom",
     "blocked": "Les jours avec des étapes introuvables ne peuvent pas être appliqués.",
     "genericError": "Une erreur s’est produite. Réessaie.",
     "applyAll": "Tout appliquer",

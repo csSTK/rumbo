@@ -60,7 +60,11 @@ export interface CalendarLink {
   status: 'active' | 'removing' | null
   last_pushed_at: string | null
   last_pulled_at: string | null
+  /** Why the sync cannot run (the jobs retry after a growing wait); null when it is fine. */
+  error?: CalendarLinkError | null
 }
+
+export type CalendarLinkError = 'calendar_gone' | 'provider_error'
 
 export const calendarLinkKey = (tripId: string) => ['calendar-link', tripId] as const
 

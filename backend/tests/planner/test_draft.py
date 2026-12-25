@@ -16,7 +16,7 @@ from rumbo.integrations.llm.types import (
     LlmRefusalError,
     LlmTruncatedError,
 )
-from rumbo.integrations.routing import RoutedLeg, RoutingQuotaError, Unroutable
+from rumbo.integrations.routing import RoutedLeg, RoutingError, RoutingQuotaError, Unroutable
 from rumbo.planner import draft as draft_mod
 from rumbo.planner.draft import run_draft
 from rumbo.planner.models import PlannerRun
@@ -1071,3 +1071,53 @@ async def test_draft_holiday_country_normalises_the_resolved_stay_country(db_ses
         [],  # type: ignore[arg-type]
     )
     assert flags == {2: "Fiesta"}
+
+
+class _FailingPairsRouter(FakeRouter):
+    """Raises a plain provider error (timeout, 5xx) for the listed call numbers (1-based)."""
+
+    def __init__(self, fail_calls: set[int] | None = None) -> None:
+        super().__init__()
+        self.fail_calls = fail_calls
+
+    async def route(self, origin, destination, profile, *, dimensions=None):  # type: ignore[no-untyped-def]
+        n = len(self.calls) + 1
+        if self.fail_calls is None or n in self.fail_calls:
+            self.calls.append((origin, destination, profile))
+            raise RoutingError("Routing provider unavailable")
+        return await super().route(origin, destination, profile, dimensions=dimensions)
+
+
+async def test_provider_errors_mark_routing_unavailable_and_stop_trying_pairs(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.script = [reply(draft_json(days=6))]
+    router = _FailingPairsRouter()
+    run = await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert run.status == "proposed"
+    assert len(router.calls) == draft_mod.MAX_ROUTE_FAILURES
+    assert any(i.code == "routing_unavailable" for i in _proposal(run).issues)
+
+
+async def test_one_failing_pair_still_routes_the_rest_and_notes_it(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.script = [reply(draft_json(days=6))]
+    router = _FailingPairsRouter({2})
+    run = await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert run.status == "proposed" and len(router.calls) > 3
+    assert any(i.code == "routing_unavailable" for i in _proposal(run).issues)
+
+
+async def test_unroutable_pairs_alone_do_not_mark_routing_unavailable(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm)
+    llm.script = [reply(draft_json(days=6))]
+    router = FakeRouter()
+    router.result = Unroutable()
+    run = await _run(db_session, job, FakeGeocoder(), router, rid)
+    assert run.status == "proposed" and len(router.calls) > 3
+    assert not any(i.code == "routing_unavailable" for i in _proposal(run).issues)

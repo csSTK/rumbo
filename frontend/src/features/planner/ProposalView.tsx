@@ -4,6 +4,8 @@ import { ApiError } from '../../shared/api/apiFetch'
 import { apiErrorText } from '../../shared/api/errorText'
 import { useFormatters } from '../../shared/i18n'
 import { syncEngine } from '../../shared/offline/instance'
+import { db } from '../../shared/offline/db'
+import { useLive } from '../../shared/offline/useLive'
 import { useIssueText } from '../trips/day/issueText'
 import { feasibilityQuery, scheduleKeys, STOP_KIND_LABEL, type StopKind } from '../trips/api'
 import { PlaceCheck } from './PlaceCheck'
@@ -25,6 +27,26 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
   )
 }
 
+/**
+ * Reflow only: the day's live stops that no proposed stop keeps (applying deletes them), by the
+ * names this device has stored. Empty while the day is not loaded or when everything is kept.
+ */
+function useRemovedStops(run: PlannerRun): string[] {
+  const dayId = run.kind === 'reflow' ? run.proposal?.day_id : undefined
+  const kept = new Set((run.proposal?.days[0]?.stops ?? []).map((s) => s.kept_stop_id).filter(Boolean))
+  const keptKey = [...kept].join(',')
+  return (
+    useLive(async () => {
+      if (!dayId) return []
+      const stops = (await db.stops.where('day_id').equals(dayId).toArray())
+        .filter((s) => !s.deleted_at && !kept.has(s.id))
+        .sort((a, b) => (a.position as number) - (b.position as number))
+      const places = await db.places.bulkGet(stops.map((s) => s.place_id as string))
+      return stops.map((_, i) => (places[i]?.name as string | undefined) ?? '')
+    }, [dayId, keptKey]) ?? []
+  )
+}
+
 /** One proposal: day list with its issues, and apply (all or per day) or discard. */
 export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: PlannerRun; canEdit: boolean }) {
   const { t } = useTranslation('planner')
@@ -41,6 +63,7 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
       ? t('proposal.lodgings.nights', { count: 1, first: formatNumber(first + 1) })
       : t('proposal.lodgings.nights', { count: last - first + 1, first: formatNumber(first + 1), last: formatNumber(last + 1) })
   const client = useQueryClient()
+  const removed = useRemovedStops(run)
   const proposal = run.proposal!
   const days = proposal.days.map((day, index) => ({
     day,
@@ -162,6 +185,18 @@ export function ProposalView({ tripId, run, canEdit }: { tripId: string; run: Pl
               </li>
             ))}
           </ol>
+          {removed.length > 0 && !applied && (
+            <div className="planner__removed">
+              <h4 className="planner__removed-title">{t('proposal.willBeRemoved')}</h4>
+              <ul className="planner__stops">
+                {removed.map((name, i) => (
+                  <li key={i} className="planner__stop">
+                    <span className="planner__stop-name">{name || t('proposal.unnamedStop')}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {blocked && !applied && canEdit && (
             <p className="planner__state">{t('proposal.blocked')}</p>
           )}

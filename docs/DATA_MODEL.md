@@ -736,6 +736,7 @@ Two-way calendar sync (migrations 0077, 0078 and 0079; models in `calendar_sync/
 | used_at | timestamptz | set when the callback consumed the state |
 
 `trip_calendar_links`: the external calendar one member pushes one trip to (migration 0078; models in `calendar_sync/models.py`). Not synced, online only, never exported or sent to AI; it holds no event content.
+Since migration 0084 it also stores why the jobs cannot sync it: `error_code` (`calendar_gone` or `provider_error`, CHECK), `failure_count` and `next_allowed_at` (no provider call before it; a clean push clears all three); only `error_code` leaves the server.
 
 | Field | Type | Notes |
 | --- | --- | --- |

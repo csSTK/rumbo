@@ -84,6 +84,7 @@ logger = logging.getLogger(__name__)
 MAX_TOKENS = 32_000
 MAX_GEOCODE_CALLS = 80
 MAX_ROUTE_CALLS = 120
+MAX_ROUTE_FAILURES = 3  # consecutive routing errors before no more pairs are tried
 MAX_LODGING_SEARCHES = 20  # lodging name searches per draft (the repair round shares them)
 MAX_REPAIR_ROUNDS = 1
 REPAIR_CODES = frozenset({"stop_outside_presence"}) | OPENING_HOURS_CODES  # trigger the repair
@@ -533,6 +534,8 @@ class Budget:
             tuple[LonLat, LonLat], tuple[int, int, tuple[str, ...], int | None, bool | None] | None
         ] = {}
         self.routing_down = False
+        self.route_failures = 0  # consecutive provider errors; any answer resets it
+        self.failed_pairs: set[tuple[LonLat, LonLat]] = set()  # provider error, not "no road"
         self.lodging_calls = 0
         self.lodging_down = False
         self.lodgings: dict[tuple[str, LonLat], LodgingFound | None] = {}
@@ -997,7 +1000,7 @@ async def _legs(
             budget.legs[key] = await _route(job, budget, ra.location, rb.location, profile)
         leg = budget.legs[key]
         if leg is None:
-            unavailable = unavailable or budget.routing_down
+            unavailable = unavailable or budget.routing_down or key in budget.failed_pairs
             continue
         distance_m, duration_s, countries, unpaved_m, has_ferry = leg
         # Walking legs never carry road hazards.
@@ -1046,10 +1049,14 @@ async def _route(
             dimensions=job.trip.dimensions,
         )
     except RoutingError as exc:
-        # Quota and missing key apply to every later call too; other errors only to this pair.
-        if exc.http_status in (429, 503):
+        # Quota and missing key apply to every later call too; other errors may be one pair, but
+        # a few in a row mean the provider is down: stop trying (each hang costs the timeout).
+        budget.failed_pairs.add((origin, destination))
+        budget.route_failures += 1
+        if exc.http_status in (429, 503) or budget.route_failures >= MAX_ROUTE_FAILURES:
             budget.routing_down = True
         return None
+    budget.route_failures = 0
     if isinstance(result, Unroutable):  # a result, not an error: no drive time
         return None
     return (

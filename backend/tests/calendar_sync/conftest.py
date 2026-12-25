@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -56,11 +57,19 @@ class FakeProviders:
             [CalendarInfo(id="me@example.com", name="Me", primary=True)], flavor=flavor
         )
         self.caldav_calls: list[tuple[str, str]] = []
+        self.on_tokens: Callable[[GoogleTokens], Awaitable[None]] | None = None
+        self.last_tokens: GoogleTokens | None = None
 
     def google_oauth(self) -> FakeGoogleOAuth:
         return self.oauth
 
-    def google(self, tokens: GoogleTokens, on_tokens: object = None) -> CalendarProvider:
+    def google(
+        self,
+        tokens: GoogleTokens,
+        on_tokens: Callable[[GoogleTokens], Awaitable[None]] | None = None,
+    ) -> CalendarProvider:
+        self.on_tokens = on_tokens
+        self.last_tokens = tokens
         return self.calendar
 
     def caldav(self, url: str, username: str, password: SecretStr) -> CalendarProvider:

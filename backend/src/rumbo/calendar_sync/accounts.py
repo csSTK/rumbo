@@ -12,6 +12,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import async_object_session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from rumbo.calendar_sync.models import CalendarAccount
 from rumbo.common.crypto import SecretDecryptionError, get_cipher
@@ -101,7 +104,7 @@ def _decrypt(account: CalendarAccount) -> dict[str, Any]:
 
 def provider_for(account: CalendarAccount, providers: CalendarProviders) -> CalendarProvider:
     """The adapter for a stored account. Refreshed Google tokens are written back to the account
-    row (flushed; the caller commits). Unreadable credentials raise AuthRevoked."""
+    row (committed at once, `updated_at` untouched). Unreadable credentials raise AuthRevoked."""
     data = _decrypt(account)
     try:
         if account.provider == "google":
@@ -113,7 +116,21 @@ def provider_for(account: CalendarAccount, providers: CalendarProviders) -> Cale
             )
 
             async def persist(new: GoogleTokens) -> None:
-                account.credentials_encrypted = encrypt_google_tokens(new)
+                # Keep `updated_at`: it dates a disconnect, and a refresh every hour must not
+                # restart the 24-hour cleanup limit. Committed at once, so no transaction stays
+                # open during the provider call that follows the refresh.
+                encrypted = encrypt_google_tokens(new)
+                session = async_object_session(account)
+                if session is None:
+                    account.credentials_encrypted = encrypted
+                    return
+                await session.execute(
+                    update(CalendarAccount)
+                    .where(CalendarAccount.id == account.id)
+                    .values(credentials_encrypted=encrypted, updated_at=CalendarAccount.updated_at)
+                )
+                set_committed_value(account, "credentials_encrypted", encrypted)
+                await session.commit()
 
             return providers.google(tokens, persist)
         if account.caldav_url is None:

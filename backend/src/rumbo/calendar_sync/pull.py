@@ -1,11 +1,12 @@
 """Pulls changes made in members' external calendars back into Rumbo (the `calendar_pull` job).
 
-Per account (one at a time) and per active link (row lock with SKIP LOCKED, its own
-transaction, so a pull never interleaves with a push of the same link): the provider's change
-feed since the stored token (`link.sync_token`; an expired token falls back to a full listing)
-is matched to the map rows by `rumbo_id`. A change is only acted on when the event's etag differs
-from the one stored by the push (the echo guard) and its start or end differs from what was
-pushed.
+Per account (one at a time) and per active link (`link_lock`, shared with the push job, so a
+pull never interleaves with a push of the same link): the provider's change feed since the
+stored token (`link.sync_token`; an expired token falls back to a full listing) is listed with
+no database transaction open, then matched to the map rows by `rumbo_id` in one short
+transaction that writes the link last, and only while it is still active. A change is only
+acted on when the event's etag differs from the one stored by the push (the echo guard) and its
+start or end differs from what was pushed.
 
 - Stop event of an owner or editor, moved within the same local date, stop unchanged in Rumbo
   since the push (`version == pushed_version`): `planned_arrival` and `duration_minutes` are
@@ -36,7 +37,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -51,8 +52,11 @@ from rumbo.calendar_sync.push import (
     MAX_BACKOFF,
     _Budget,
     _Interrupted,
+    _LinkFailed,
     _StopAccount,
     _StopLink,
+    link_lock,
+    record_link_failure,
 )
 from rumbo.integrations.calendar.base import (
     AuthRevoked,
@@ -125,6 +129,10 @@ async def pull_calendars(
     return handled
 
 
+class _LinkDisabled(Exception):
+    """The link left 'active' while its changes were listed; the apply transaction rolls back."""
+
+
 class _AccountPull:
     def __init__(
         self,
@@ -159,12 +167,17 @@ class _AccountPull:
                     .where(
                         TripCalendarLink.account_id == account.id,
                         TripCalendarLink.status == "active",
+                        or_(
+                            TripCalendarLink.next_allowed_at.is_(None),
+                            TripCalendarLink.next_allowed_at <= self.now,
+                        ),
                     )
                     .order_by(
                         TripCalendarLink.last_pulled_at.asc().nulls_first(), TripCalendarLink.id
                     )
                 )
             )
+            await self.session.commit()  # no transaction stays open during provider calls
             await self._pull_links(link_ids)
             if not self.failed and (account.failure_count or account.next_allowed_at):
                 await self._set_account(failure_count=0, next_allowed_at=None)
@@ -191,17 +204,23 @@ class _AccountPull:
 
     async def _pull_link(self, link_id: uuid.UUID) -> None:
         stopped: _Interrupted | None = None
-        async with self.sessionmaker() as ls, ls.begin():
-            link = await ls.scalar(
-                select(TripCalendarLink)
-                .where(TripCalendarLink.id == link_id, TripCalendarLink.status == "active")
-                .with_for_update(skip_locked=True)
-            )
-            if link is None:  # locked by another worker, or no longer active
+        async with link_lock(self.sessionmaker, link_id) as got:
+            if not got:  # another worker has it
                 return
             try:
-                changes = await self._list(link)
-                self.handled += await _LinkPull(ls, link, self.now).apply(changes)
+                async with self.sessionmaker() as rs:
+                    link = await rs.get(TripCalendarLink, link_id)
+                if link is None or link.status != "active":
+                    return
+                changes = await self._list(link)  # no transaction open
+                try:
+                    async with self.sessionmaker() as ls, ls.begin():
+                        self.handled += await _LinkPull(ls, link, self.now).apply(changes)
+                except _LinkDisabled:
+                    return  # disabled meanwhile: nothing is stored
+            except _LinkFailed as exc:  # stored with its back-off, in its own short transaction
+                await record_link_failure(self.sessionmaker, link_id, exc.code, self.now)
+                stopped = exc
             except _Interrupted as exc:
                 stopped = exc
         if stopped is not None:
@@ -241,10 +260,10 @@ class _AccountPull:
             raise _StopAccount from None
         except NotFound:
             log.warning("calendar pull: calendar of account %s not found", self.account_id)
-            raise _StopLink from None
+            raise _LinkFailed("calendar_gone") from None
         except CalendarError:
             log.warning("calendar pull: provider error for account %s", self.account_id)
-            raise _StopLink from None
+            raise _LinkFailed("provider_error") from None
 
     async def _back_off(self, wait: timedelta | None) -> None:
         failures = self.account.failure_count + 1
@@ -273,7 +292,7 @@ class _AccountPull:
 
 
 class _LinkPull:
-    """Applies one change set to one locked link, inside the caller's transaction."""
+    """Applies one change set to one link, inside the caller's transaction."""
 
     def __init__(self, ls: AsyncSession, link: TripCalendarLink, now: datetime) -> None:
         self.ls = ls
@@ -333,10 +352,18 @@ class _LinkPull:
                 if row.remote_id and row.remote_id in deleted and row.state == "synced":
                     self._deleted(row, row.rumbo_id in desired)
 
-        link.sync_token = changes.next_token
-        link.last_pulled_at = self.now
+        values: dict[str, Any] = {"sync_token": changes.next_token, "last_pulled_at": self.now}
         if self.needs_push:
-            link.last_pushed_at = None
+            values["last_pushed_at"] = None
+        # The link is written last and only while it is active (rows first, like mark_removing);
+        # a disabled link rolls the whole change back.
+        stored = await ls.execute(
+            update(TripCalendarLink)
+            .where(TripCalendarLink.id == link.id, TripCalendarLink.status == "active")
+            .values(**values)
+        )
+        if stored.rowcount == 0:  # type: ignore[attr-defined]
+            raise _LinkDisabled
         log.info("calendar pull link %s: %d changes", link.id, self.acted)
         return self.acted
 

@@ -117,3 +117,9 @@
 .calendar-notes__text--error {
   color: var(--color-danger-ink);
 }
+
+.trip-calendar__error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

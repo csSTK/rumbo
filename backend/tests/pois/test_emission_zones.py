@@ -298,3 +298,51 @@ async def test_degenerate_and_invalid_lines_do_not_raise(maker) -> None:  # type
     nan = float("nan")
     assert await lez.check_leg(maker, source, [(nan, 1.0), (1e9, 1.0)]) == []
     assert await lez.check_leg(maker, source, []) == []
+
+
+async def _age(maker: async_sessionmaker[AsyncSession], days: int) -> None:
+    old = dt.datetime.now(dt.UTC) - dt.timedelta(days=days)
+    async with maker() as s, s.begin():
+        await s.execute(update(LezAreaFetch).values(fetched_at=old))
+        await s.execute(update(LowEmissionZone).values(fetched_at=old))
+
+
+async def _zone_count(maker: async_sessionmaker[AsyncSession]) -> int:
+    async with maker() as s:
+        return len((await s.execute(select(LowEmissionZone))).scalars().all())
+
+
+async def test_refresh_removes_a_zone_the_cell_no_longer_returns(maker) -> None:  # type: ignore[no-untyped-def]
+    line = [(2.2, 41.2), (2.8, 41.8)]
+    await lez.check_leg(maker, FakeZoneSource([_zone("relation/1", [SQUARE])]), line)
+    await _age(maker, 40)
+    assert await lez.check_leg(maker, FakeZoneSource([]), line) == []
+    assert await _zone_count(maker) == 0
+
+
+async def test_zone_returned_by_a_neighbouring_cell_is_kept(maker) -> None:  # type: ignore[no-untyped-def]
+    wide: Pts = [(2.5, 41.2), (3.5, 41.2), (3.5, 41.8), (2.5, 41.8), (2.5, 41.2)]
+    zone = _zone("relation/1", [wide])
+    left, right = [(2.6, 41.5), (2.7, 41.5)], [(3.3, 41.5), (3.4, 41.5)]
+    await lez.check_leg(maker, FakeZoneSource([zone]), left)
+    await lez.check_leg(maker, FakeZoneSource([zone]), right)
+    await _age(maker, 40)
+    recent = dt.datetime.now(dt.UTC) - dt.timedelta(days=5)
+    async with maker() as s, s.begin():  # the right cell refreshed lately and returned the zone
+        await s.execute(
+            update(LezAreaFetch).where(LezAreaFetch.cell == "3:41").values(fetched_at=recent)
+        )
+        await s.execute(update(LowEmissionZone).values(fetched_at=recent))
+    # cell 2:41 refreshes and does not return the zone
+    assert await lez.check_leg(maker, FakeZoneSource([]), left) is not None
+    assert await _zone_count(maker) == 1
+
+
+async def test_failed_refresh_removes_nothing(maker) -> None:  # type: ignore[no-untyped-def]
+    line = [(2.2, 41.2), (2.8, 41.8)]
+    await lez.check_leg(maker, FakeZoneSource([_zone("relation/1", [SQUARE])]), line)
+    await _age(maker, 40)
+    broken = FakeZoneSource()
+    broken.error = PoiTimeoutError("t")
+    assert await lez.check_leg(maker, broken, line) is None
+    assert await _zone_count(maker) == 1

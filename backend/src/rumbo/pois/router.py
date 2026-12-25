@@ -39,6 +39,7 @@ from rumbo.pois.accommodation import (
     AccommodationCache,
     AccommodationRateLimitedError,
     AccommodationUnavailableError,
+    clean_query,
     search_accommodation,
 )
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
@@ -188,7 +189,7 @@ async def search_accommodation_places(
         point = parse_near(near)
     except ValueError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "near: invalid value") from None
-    if not q.strip():
+    if not clean_query(q):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "q: must not be blank")
     state = request.app.state
     if not hasattr(state, "accommodation_cache"):

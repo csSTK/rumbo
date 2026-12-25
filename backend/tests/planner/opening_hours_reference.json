@@ -1371,6 +1371,82 @@
         "kind": "unknown",
         "intervals": []
       }
+    },
+    {
+      "name": "spill of a later rule into a date an earlier rule names is open",
+      "rule": "Su-Th 17:00-24:00; Fr,Sa 17:00-02:00",
+      "type": "is_open",
+      "moment": "2026-12-27T00:30",
+      "holiday": false,
+      "backend": true,
+      "frontend": true
+    },
+    {
+      "name": "spill of a later rule into a date an earlier rule names is in the day hours",
+      "rule": "Su-Th 17:00-24:00; Fr,Sa 17:00-02:00",
+      "type": "day_hours",
+      "date": "2026-12-27",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "17:00",
+            "24:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "00:00",
+            "02:00"
+          ],
+          [
+            "17:00",
+            "24:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "spill is dropped when a later rule names the date",
+      "rule": "Fr-Su 11:00-02:00; Mo-Th 11:00-23:00",
+      "type": "day_hours",
+      "date": "2026-12-28",
+      "holiday": false,
+      "backend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "11:00",
+            "23:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "open",
+        "intervals": [
+          [
+            "11:00",
+            "23:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "no spill after midnight on a date a later rule names",
+      "rule": "Fr-Su 11:00-02:00; Mo-Th 11:00-23:00",
+      "type": "is_open",
+      "moment": "2026-12-28T00:30",
+      "holiday": false,
+      "backend": false,
+      "frontend": false
     }
   ]
 }

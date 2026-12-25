@@ -68,7 +68,13 @@
     "lastSynced": "Dernière synchronisation : {{time}}",
     "notSyncedYet": "Pas encore synchronisé. La première synchronisation démarre bientôt.",
     "close": "Fermer",
-    "loading": "Chargement de tes réglages d’agenda."
+    "loading": "Chargement de tes réglages d’agenda.",
+    "error": {
+      "calendar_gone": "L’agenda choisi n’est plus disponible. Désactive la synchronisation, puis réactive-la avec un autre agenda.",
+      "provider_error": "Ton agenda refuse sans cesse certaines modifications, donc ce voyage n’est pas entièrement synchronisé. Rumbo réessaie automatiquement. Tu peux réessayer maintenant, ou désactiver la synchronisation et choisir un autre agenda.",
+      "retry": "Réessayer",
+      "turnOff": "Désactiver la synchronisation"
+    }
   },
   "day": {
     "removed": "Supprimé dans ton agenda : {{name}}",
