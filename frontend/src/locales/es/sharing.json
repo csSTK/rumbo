@@ -2,7 +2,8 @@
   "loadErrors": {
     "gone": "Este enlace ya no está disponible.",
     "rate": "Demasiadas solicitudes. Inténtalo de nuevo en un minuto.",
-    "generic": "No se pudo cargar este viaje. Comprueba tu conexión e inténtalo de nuevo."
+    "generic": "No se pudo cargar este viaje. Comprueba tu conexión e inténtalo de nuevo.",
+    "retry": "Inténtalo de nuevo"
   },
   "copy": {
     "title": "Copiar a mis viajes",

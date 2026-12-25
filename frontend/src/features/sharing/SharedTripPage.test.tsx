@@ -93,6 +93,7 @@ function renderPage(props: { onCopied?: (id: string) => void; onNeedSignIn?: () 
       <SharedTripPage token="tok" onCopied={props.onCopied ?? vi.fn()} onNeedSignIn={props.onNeedSignIn ?? vi.fn()} />
     </QueryClientProvider>,
   )
+  return client
 }
 
 describe('SharedTripPage', () => {
@@ -273,6 +274,44 @@ describe('SharedTripPage', () => {
     stubApi({ status })
     renderPage()
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('keeps the trip and an open copy dialog with its typed date when a refetch fails on the network', async () => {
+    const stub: Stub = { signedIn: true }
+    stubApi(stub)
+    const user = userEvent.setup()
+    const client = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Copy to my trips' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Start date'), '2027-08-01')
+    stub.status = 503
+    await client.refetchQueries({ queryKey: ['shared', 'tok'] })
+    await waitFor(() => expect(client.getQueryState(['shared', 'tok'])?.status).toBe('error'))
+    expect(screen.getByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByLabelText('Start date')).toHaveValue('2027-08-01')
+    expect(screen.queryByText(/Could not load this trip/)).not.toBeInTheDocument()
+  })
+
+  it('replaces the trip with the gone text when a refetch answers 404', async () => {
+    const stub: Stub = {}
+    stubApi(stub)
+    const client = renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    stub.status = 404
+    await client.refetchQueries({ queryKey: ['shared', 'tok'] })
+    expect(await screen.findByRole('alert')).toHaveTextContent('This link is no longer available.')
+    expect(screen.queryByRole('heading', { name: 'Portugal' })).not.toBeInTheDocument()
+  })
+
+  it('offers Retry on a failed first load and loads the page with it', async () => {
+    const stub: Stub = { status: 503 }
+    stubApi(stub)
+    const user = userEvent.setup()
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this trip')
+    stub.status = undefined
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
   })
 
   it('asks a signed-in visitor for a start date and copies the trip', async () => {

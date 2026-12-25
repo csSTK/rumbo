@@ -226,6 +226,11 @@
   color: var(--color-ink-muted);
 }
 
+.shared__retry {
+  display: block;
+  margin: calc(-1 * var(--space-6)) auto var(--space-10);
+}
+
 .shared__notice {
   max-width: var(--content-form);
   margin: var(--space-10) auto;
