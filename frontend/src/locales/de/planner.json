@@ -33,6 +33,8 @@
     "stay_one": "Unterkunft in {{name}}: {{count}} Nacht",
     "stay_other": "Unterkunft in {{name}}: {{count}} Nächte",
     "notFound": "Auf der Karte nicht gefunden",
+    "willBeRemoved": "Wird entfernt",
+    "unnamedStop": "Stopp ohne Namen",
     "blocked": "Tage mit nicht gefundenen Stopps können nicht übernommen werden.",
     "genericError": "Etwas ist schiefgelaufen. Versuch es nochmal.",
     "applyAll": "Alle übernehmen",

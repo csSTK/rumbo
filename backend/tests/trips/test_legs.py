@@ -219,6 +219,52 @@ async def test_leg_routed_for_a_place_that_changed_meanwhile_is_not_stored(
     assert [leg["status"] for leg in r.json()] == ["uncomputed"]
 
 
+async def _recompute_with_trip_change(make_actor, db_session, change, **trip_extra):  # type: ignore[no-untyped-def]
+    a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, **trip_extra)
+    router.error = RoutingError("x")
+    await _stop(a, t, d["id"], place)
+    router.error = None
+    original_route = router.route
+
+    async def route_then_change_trip(origin, destination, profile, **kw):  # type: ignore[no-untyped-def]
+        result = await original_route(origin, destination, profile, **kw)
+        trip = await db_session.get(Trip, uuid.UUID(t))
+        for name, value in change.items():
+            setattr(trip, name, value)
+        await db_session.commit()
+        return result
+
+    router.route = route_then_change_trip  # type: ignore[method-assign]
+    r = await a.post(f"/api/trips/{t}/legs/recompute")
+    assert r.status_code == 200, r.text
+    live = (await db_session.scalars(select(RouteLeg).where(RouteLeg.deleted_at.is_(None)))).all()
+    return r.json(), live
+
+
+async def test_leg_routed_with_an_old_vehicle_profile_is_not_stored(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    body, live = await _recompute_with_trip_change(
+        make_actor, db_session, {"vehicle_profile": "camper"}, vehicle_profile="car"
+    )
+    assert live == []
+    assert [leg["status"] for leg in body] == ["uncomputed"]
+
+
+async def test_leg_routed_with_an_old_camper_height_is_not_stored(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    body, live = await _recompute_with_trip_change(
+        make_actor,
+        db_session,
+        {"vehicle_height_m": 3.4},
+        vehicle_profile="camper",
+        vehicle_height_m=3.0,
+    )
+    assert live == []
+    assert [leg["status"] for leg in body] == ["uncomputed"]
+
+
 async def test_stored_leg_lists_only_countries_with_tolls(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, t, d, place, stops, router = await _setup(make_actor, db_session, n=1, vehicle_profile="car")
     cases = [

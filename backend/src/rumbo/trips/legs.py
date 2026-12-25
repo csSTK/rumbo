@@ -521,6 +521,29 @@ async def compute(
         # ORM objects (they are serialized after compute).
         async with db.begin_nested():
             await lock_trip(db, trip.id)
+            # The trip may have changed vehicle, style or size while routing ran (and its
+            # invalidation found nothing to drop): store nothing routed for stale settings.
+            fresh_trip = (
+                await db.execute(
+                    select(
+                        Trip.travel_style,
+                        Trip.vehicle_profile,
+                        Trip.vehicle_height_m,
+                        Trip.vehicle_width_m,
+                        Trip.vehicle_length_m,
+                        Trip.vehicle_weight_t,
+                    ).where(Trip.id == trip.id)
+                )
+            ).one_or_none()
+            if (
+                fresh_trip is None
+                or routing_profile(fresh_trip.travel_style, fresh_trip.vehicle_profile) != profile
+                or vehicle_dimensions(
+                    fresh_trip.travel_style, fresh_trip.vehicle_profile, fresh_trip
+                )
+                != dimensions
+            ):
+                results = []  # nothing is stored; the pairs stay uncomputed
             current = {p.key: p for p in await routable_pairs(db, trip.id)}
             current.update({p.key: p for p in await origin_pairs(db, trip)})
             existing = await _live_legs(db, trip.id)

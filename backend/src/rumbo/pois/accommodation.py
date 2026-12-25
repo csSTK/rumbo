@@ -133,6 +133,11 @@ def _merge(lodging: list[Entry], addresses: list[Entry]) -> list[Entry]:
     return merged[:MAX_RESULTS]
 
 
+def clean_query(query: str) -> str:
+    """The search text without control characters (the Overpass name pattern rejects them)."""
+    return "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in query).strip()
+
+
 async def search_accommodation(
     session: AsyncSession,
     *,
@@ -149,7 +154,9 @@ async def search_accommodation(
     the shared place cache. One failing source degrades to the other; all failing raises
     `AccommodationUnavailableError` (`AccommodationRateLimitedError` when a provider rate limit
     was among the failures). The caller commits."""
-    text = query.strip()
+    text = clean_query(query)
+    if not text:
+        return []
     key = (text.casefold(), round(near[0], 2), round(near[1], 2), bbox, lang)
     entries = cache.get(key)
     if entries is None:
