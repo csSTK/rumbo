@@ -105,7 +105,20 @@ async function openOrFocus(target: string, scope: PushScope): Promise<void> {
   const windows = await scope.clients.matchAll({ type: 'window', includeUncontrolled: true })
   const existing = windows.find((w) => new URL(w.url).origin === scope.location.origin)
   if (existing) {
-    if (existing.navigate) await existing.navigate(target)
+    if (existing.navigate) {
+      try {
+        await existing.navigate(target)
+      } catch {
+        // navigate() rejects for a page this worker does not control (no clients.claim()):
+        // open the target in a window instead; if that fails too, at least focus the page.
+        try {
+          await scope.clients.openWindow(target)
+          return
+        } catch {
+          /* fall through to focus */
+        }
+      }
+    }
     await existing.focus()
     return
   }
