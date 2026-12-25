@@ -205,6 +205,11 @@
   gap: var(--space-5);
 }
 
+/* Starts and Ends hold a date and a time: one per row so a phone shows both in full */
+.booking-form__row--stacked {
+  grid-template-columns: 1fr;
+}
+
 .booking-form__field {
   display: flex;
   flex-direction: column;

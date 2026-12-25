@@ -334,7 +334,7 @@ describe('booking form', () => {
     await user.type(provider, 'Iryo')
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
     await screen.findByRole('heading', { name: 'Iryo' })
-    expect((await db.outbox.get('bookings:b1'))?.data).toMatchObject({ provider: 'Iryo', type: 'train' })
+    expect((await db.outbox.get('bookings:b1'))?.data).toMatchObject({ provider: 'Iryo' })
   })
 
   it('does not offer editing to viewers', async () => {

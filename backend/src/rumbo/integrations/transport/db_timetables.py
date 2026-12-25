@@ -157,6 +157,7 @@ class DbTimetablesSource:
             expected_arrival=arr_event.expected if arr_event is not None else None,
             departure_platform=dep_event.platform,
             arrival_platform=arr_event.platform if arr_event is not None else None,
+            departure_platform_changed=dep_event.platform_changed,
             platform_changed=dep_event.platform_changed
             or (arr_event is not None and arr_event.platform_changed),
             delay_minutes=delay,

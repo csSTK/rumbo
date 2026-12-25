@@ -34,6 +34,7 @@ from rumbo.bookings.inbox_schemas import (
     ConfirmDraftIn,
     ConfirmedBookingOut,
     DraftOut,
+    DraftPlaceOut,
     InboundEmailOut,
 )
 from rumbo.bookings.models import Booking, InboundEmail
@@ -44,6 +45,7 @@ from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.config import Settings
 from rumbo.documents import quota
 from rumbo.trips.access import get_trip_access
+from rumbo.trips.models import Place
 
 logger = logging.getLogger(__name__)
 
@@ -75,12 +77,37 @@ def _drafts(row: InboundEmail) -> list[dict[str, Any]]:
     return drafts if isinstance(drafts, list) else []
 
 
-def to_out(row: InboundEmail) -> InboundEmailOut:
-    drafts = [
-        DraftOut.model_validate({**d, "index": i})
-        for i, d in enumerate(_drafts(row))
-        if isinstance(d, dict)
-    ]
+def _place_id(value: object) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+async def to_out(db: AsyncSession, row: InboundEmail) -> InboundEmailOut:
+    raw = [(i, d) for i, d in enumerate(_drafts(row)) if isinstance(d, dict)]
+    ids = {
+        pid
+        for _, d in raw
+        for pid in (_place_id(d.get("start_place_id")), _place_id(d.get("end_place_id")))
+        if pid is not None
+    }
+    places: dict[uuid.UUID, DraftPlaceOut] = {}
+    if ids:
+        found = await db.execute(
+            select(Place.id, Place.name, Place.timezone).where(Place.id.in_(ids))
+        )
+        places = {r.id: DraftPlaceOut(id=r.id, name=r.name, timezone=r.timezone) for r in found}
+    drafts = []
+    for i, d in raw:
+        start = places.get(pid) if (pid := _place_id(d.get("start_place_id"))) else None
+        end = places.get(pid) if (pid := _place_id(d.get("end_place_id"))) else None
+        zone = d.get("timezone") or (start.timezone if start else None)
+        drafts.append(
+            DraftOut.model_validate(
+                {**d, "index": i, "timezone": zone, "start_place": start, "end_place": end}
+            )
+        )
     return InboundEmailOut(
         id=row.id,
         received_at=row.received_at,
@@ -116,11 +143,11 @@ async def list_emails(
         )
         .order_by(InboundEmail.received_at.desc(), InboundEmail.id)
     )
-    return [to_out(r) for r in rows]
+    return [await to_out(db, r) for r in rows]
 
 
 async def get_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> InboundEmailOut:
-    return to_out(await _get(db, user, email_id, lock=False))
+    return await to_out(db, await _get(db, user, email_id, lock=False))
 
 
 def _open_draft(row: InboundEmail, index: int) -> dict[str, Any]:
@@ -259,7 +286,7 @@ async def dismiss_draft(
     stale_key = _store(row, drafts)
     await db.commit()
     await _delete_import_blob(inbound, stale_key)
-    return to_out(row)
+    return await to_out(db, row)
 
 
 async def ignore_email(
@@ -272,7 +299,7 @@ async def ignore_email(
     stale_key = _release_file(row)
     await db.commit()
     await _delete_import_blob(inbound, stale_key)
-    return to_out(row)
+    return await to_out(db, row)
 
 
 async def retry_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> InboundEmailOut:
@@ -288,7 +315,7 @@ async def retry_email(db: AsyncSession, user: User, email_id: uuid.UUID) -> Inbo
     row.extraction_attempts = 0
     row.next_attempt_at = None
     await db.commit()
-    return to_out(row)
+    return await to_out(db, row)
 
 
 # --- file upload ----------------------------------------------------------------------------
