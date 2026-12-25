@@ -66,10 +66,53 @@ export async function writeCreateBooking(db: RumboDb, tripId: string, input: Boo
   return id
 }
 
-export async function writePatchBooking(db: RumboDb, id: string, patch: Partial<BookingInput>): Promise<void> {
+/** Deep equality that ignores object key order (stored JSON and the form rebuild keys differently). */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  return ka.every((k) => k in b && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+const sameInstant = (a: string | null | undefined, b: string | null | undefined) =>
+  (a ?? null) === (b ?? null) || (!!a && !!b && Date.parse(a) === Date.parse(b))
+
+/** The columns of `input` that differ from the row the form opened with (travellers compared as a set). */
+export function changedBookingColumns(opened: Booking, input: Partial<BookingInput>): Partial<BookingInput> {
+  const out: Record<string, unknown> = {}
+  const o = opened as unknown as Record<string, unknown>
+  for (const [key, value] of Object.entries(input) as [keyof BookingInput, unknown][]) {
+    if (value === undefined) continue
+    if (key === 'starts_at' || key === 'ends_at') {
+      if (!sameInstant(opened[key], value as string | null)) out[key] = value
+    } else if (key === 'traveller_ids') {
+      const before = [...(opened.traveller_ids ?? [])].sort()
+      const after = [...(value as string[])].sort()
+      if (JSON.stringify(before) !== JSON.stringify(after)) out[key] = value
+    } else if (key === 'timezone') {
+      // an unknown stored zone is only filled in together with a changed time (below)
+      if (opened.timezone && opened.timezone !== value) out[key] = value
+    } else if (!deepEqual(o[key] ?? null, value ?? null)) {
+      out[key] = value
+    }
+  }
+  if (!opened.timezone && ('starts_at' in out || 'ends_at' in out) && input.timezone) out.timezone = input.timezone
+  return out as Partial<BookingInput>
+}
+
+/**
+ * Queues an edit. With `opened` (the row the edit form started from) only the columns the user changed go out, so a
+ * column another member changed since stays theirs; nothing changed queues nothing.
+ */
+export async function writePatchBooking(db: RumboDb, id: string, patch: Partial<BookingInput>, opened?: Booking): Promise<void> {
   const row = await db.bookings.get(id)
   if (!row || !live(row)) return
-  await enqueueChange(db, 'bookings', id, patch)
+  const data = opened ? changedBookingColumns(opened, patch) : patch
+  if (Object.keys(data).length === 0) return
+  await enqueueChange(db, 'bookings', id, data)
 }
 
 export async function writeDeleteBooking(db: RumboDb, id: string): Promise<void> {

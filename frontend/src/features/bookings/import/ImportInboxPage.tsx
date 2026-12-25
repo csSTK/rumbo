@@ -358,13 +358,20 @@ function DraftReview({
           price_minor: draft.price_minor,
           currency: draft.currency,
           details: draft.details,
+          timezone: draft.timezone ?? null,
+          start_place_id: draft.start_place_id,
+          end_place_id: draft.end_place_id,
         }}
+        draftPlaces={{ start: draft.start_place ?? null, end: draft.end_place ?? null }}
         submitLabel={t('confirm')}
         submitDisabled={!online || confirm.isPending}
         onSubmit={(input) => {
           if (!tripId) return setError(t('chooseTripFirst'))
           setError(null)
-          confirm.mutate({ tripId, input: { ...input, start_place_id: draft.start_place_id, end_place_id: draft.end_place_id } })
+          // the form only sends a place the user picked or cleared; an untouched one keeps what the import resolved
+          const startPlace = input.start_place_id !== undefined ? input.start_place_id : draft.start_place_id
+          const endPlace = input.end_place_id !== undefined ? input.end_place_id : draft.end_place_id
+          confirm.mutate({ tripId, input: { ...input, start_place_id: startPlace, end_place_id: endPlace } })
         }}
         actions={
           <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || dismiss.isPending} onClick={() => dismiss.mutate()}>

@@ -87,6 +87,7 @@ async def test_on_time_with_departure_hint() -> None:
     assert result.expected_departure == DEP_HINT
     assert result.departure_platform == "7"
     assert result.platform_changed is False
+    assert result.departure_platform_changed is False
     assert result.delay_minutes == 0
     # No arrival hint: the arrival side is left None, never guessed.
     assert result.scheduled_arrival is None and result.expected_arrival is None
@@ -139,6 +140,7 @@ async def test_platform_change() -> None:
     assert isinstance(result, TransportStatus)
     assert result.departure_platform == "9"
     assert result.platform_changed is True
+    assert result.departure_platform_changed is True
 
 
 async def test_diverted_train_when_the_path_changed() -> None:
@@ -173,6 +175,8 @@ async def test_arrival_from_destination_board_with_arrival_hint() -> None:
     assert result.scheduled_arrival == ARR_HINT
     assert result.expected_arrival == datetime(2026, 11, 13, 18, 2, tzinfo=BERLIN)
     assert result.arrival_platform == "14"
+    assert result.platform_changed is True  # the arrival platform differs from plan
+    assert result.departure_platform_changed is False
     assert result.delay_minutes == 17  # the arrival delay wins when known
 
 

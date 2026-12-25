@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDays, readLodgings } from '../trips/local'
 import { createAppRouter } from '../../app/router'
 import { db, RumboDb } from '../../shared/offline/db'
@@ -225,6 +225,42 @@ describe('add as expense', () => {
   }, LAZY_CHUNK_TIMEOUT * 2)
 })
 
+describe('ticket version', () => {
+  const store = (version: number) => async () => {
+    await db.attachments.put({ booking_id: 'b-tk', trip_id: TRIP, version, type: 'image/png', size: 3 } as never)
+    await db.attachment_files.put({ booking_id: 'b-tk', data: new Uint8Array([1, 2, 3]).buffer } as never)
+  }
+  const ticketCalls = () => (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => String(u).endsWith('/attachment'))
+  beforeEach(() => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:ticket'), revokeObjectURL: vi.fn() }))
+  })
+  it('shows the stored ticket without a request when its version matches attachment_version (version 5, attachment_version 2)', async () => {
+    await renderDetail(booking('b-tk', { has_attachment: true, version: 5, attachment_version: 2 }), { extra: store(2) })
+    expect(await screen.findByRole('img', { name: 'Ticket' }, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(ticketCalls()).toHaveLength(0)
+  }, LAZY_CHUNK_TIMEOUT * 2)
+  it('fetches the ticket again when attachment_version is newer than the stored file', async () => {
+    await renderDetail(booking('b-tk', { has_attachment: true, version: 5, attachment_version: 3 }), { extra: store(2) })
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1), { timeout: LAZY_CHUNK_TIMEOUT })
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
+describe('the ticket file input', () => {
+  it('offers every type the server stores and uploads a .pkpass', async () => {
+    const row = booking('b-pass', { has_attachment: false })
+    await renderDetail(row, { role: 'owner' })
+    const uploaded = vi.fn(async () => Response.json({ ...row, version: 2, has_attachment: true }))
+    const fallback = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url.endsWith('/attachment') ? uploaded() : fallback(url, init))))
+    const user = userEvent.setup()
+    const input = await screen.findByLabelText('Ticket file', {}, { timeout: LAZY_CHUNK_TIMEOUT })
+    const accept = input.getAttribute('accept') ?? ''
+    for (const type of ['.pkpass', '.ics', '.webp', 'application/pdf', 'image/png', 'image/jpeg']) expect(accept).toContain(type)
+    await user.upload(input, new File(['x'], 'boarding.pkpass', { type: '' }))
+    await waitFor(() => expect(uploaded).toHaveBeenCalled(), { timeout: LOCAL_WRITE_TIMEOUT })
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
 describe('a booking answer that arrives after a wipe in another tab', () => {
   it('is not stored and shows no error', async () => {
     const row = booking('b-late', { has_attachment: false })
@@ -254,5 +290,32 @@ describe('a booking answer that arrives after a wipe in another tab', () => {
     expect((await db.bookings.get('b-late'))?.version).toBe(1)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     other.close()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
+describe('editing a booking', () => {
+  const openEdit = async () => userEvent.click(await screen.findByRole('button', { name: 'Edit' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+
+  it('queues only the changed columns and keeps a code pulled while the form was open', async () => {
+    await renderDetail(booking('b-ed', { confirmation_code: null }), { role: 'owner' })
+    await openEdit()
+    await db.bookings.update('b-ed', { confirmation_code: 'BEN42', version: 2 })
+    const price = await screen.findByLabelText('Price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '50')
+    await save()
+    await waitFor(async () => expect(await db.outbox.toArray()).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT })
+    const entry = (await db.outbox.toArray())[0]
+    expect(entry.data).toEqual({ price_minor: 5000 })
+    expect((await db.bookings.get('b-ed'))?.confirmation_code).toBe('BEN42')
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
+  it('queues nothing when saved without changes', async () => {
+    await renderDetail(booking('b-same'), { role: 'owner' })
+    await openEdit()
+    await save()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save booking' })).not.toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(await db.outbox.toArray()).toHaveLength(0)
   }, LAZY_CHUNK_TIMEOUT * 2)
 })

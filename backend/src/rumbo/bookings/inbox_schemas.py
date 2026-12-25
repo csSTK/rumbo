@@ -12,11 +12,23 @@ from rumbo.bookings.schemas import BookingCreate, BookingOut
 InboxStatus = Literal["pending", "parsed", "needs_review", "failed", "ignored"]
 
 
+class DraftPlaceOut(BaseModel):
+    """A place the import resolved: its name for the review form and its IANA zone."""
+
+    id: uuid.UUID
+    name: str
+    timezone: str | None = None
+
+
 class DraftOut(ExtractedBooking):
     """A proposed booking plus its review state. `index` addresses it in the confirm/dismiss
     calls."""
 
     index: int
+    # IANA zone of the file (.ics), else the resolved start place's zone, else None.
+    timezone: str | None = None
+    start_place: DraftPlaceOut | None = None
+    end_place: DraftPlaceOut | None = None
     confirmed_booking_id: uuid.UUID | None = None
     dismissed: bool = False
 

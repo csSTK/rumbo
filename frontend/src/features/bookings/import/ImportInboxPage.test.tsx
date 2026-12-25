@@ -527,3 +527,89 @@ describe('original not attached notice', () => {
     expect(screen.queryByRole('link', { name: 'Open booking' })).toBeNull()
   })
 })
+
+describe('places and zone in the review (rumbo-eep.5)', () => {
+  const PLACE = (id: string, name: string, timezone: string) => ({ id, name, timezone })
+  const SEVILLA = { id: 'p-new', name: 'Sevilla Santa Justa', longitude: -5.9, latitude: 37.4, country_code: 'ES', timezone: 'Europe/Madrid', address: 'Sevilla', kind: 'station' }
+  const confirmBody = (calls: Call[]) => (calls.find((c) => c.url.endsWith('/drafts/0/confirm'))!.body as { booking: Record<string, unknown> }).booking
+  const confirmed = (c: Call) => (c.url.endsWith('/drafts/0/confirm') ? Response.json({ id: 'b1' }, { status: 201 }) : undefined)
+
+  it('shows the resolved place names and sends the draft place ids when nothing was touched', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid'), timezone: 'Europe/Madrid' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByRole('group', { name: 'From' })).toHaveTextContent('Madrid Atocha')
+    expect(screen.getByRole('group', { name: 'To' })).toHaveTextContent('Sevilla Santa Justa')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-sev', timezone: 'Europe/Madrid' })
+  })
+
+  it('sends the picked place instead of the extracted one', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid') })] })],
+      (c) => (c.url.startsWith('/api/places/search') ? Response.json([SEVILLA]) : confirmed(c)),
+    )
+    renderAt('/inbox')
+    await screen.findByRole('group', { name: 'To' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change To' }))
+    await userEvent.type(screen.getByLabelText('To'), 'Sevilla')
+    await userEvent.click(await screen.findByRole('button', { name: /Sevilla Santa Justa/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-new' })
+  })
+
+  it('sends null for a place the user cleared', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { start_place_id: 'p-mad', end_place_id: 'p-sev', start_place: PLACE('p-mad', 'Madrid Atocha', 'Europe/Madrid'), end_place: PLACE('p-sev', 'Sevilla Santa Justa', 'Europe/Madrid') })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    await screen.findByRole('group', { name: 'From' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change From' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ start_place_id: null, end_place_id: 'p-sev' })
+  })
+
+  it('shows an accommodation check-in in the place zone, not the device zone, and sends that zone', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'accommodation', details: {}, starts_at: '2026-11-10T06:00:00Z', start_location: 'Tokyo', end_location: null, start_place_id: 'p-tok', start_place: PLACE('p-tok', 'Hotel Tokyo', 'Asia/Tokyo'), timezone: 'Asia/Tokyo' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByText('Hotel Tokyo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-11-10T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'Asia/Tokyo', start_place_id: 'p-tok', starts_at: '2026-11-10T06:00:00.000Z' })
+  })
+
+  it('shows a Los Angeles check-in as 15:00 and submits America/Los_Angeles', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'accommodation', details: {}, starts_at: '2026-11-10T23:00:00Z', start_place_id: 'p-la', start_place: PLACE('p-la', 'Hotel LA', 'America/Los_Angeles'), timezone: 'America/Los_Angeles' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    await screen.findByText('Hotel LA')
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-11-10T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'America/Los_Angeles' })
+  })
+
+  it('keeps the file zone for a draft without a place', async () => {
+    const { calls } = await setup(
+      [email('e1', { drafts: [draft(0, { type: 'other', details: {}, starts_at: '2026-11-05T08:00:00Z', timezone: 'Asia/Bangkok' })] })],
+      confirmed,
+    )
+    renderAt('/inbox')
+    expect(await screen.findByLabelText('Starts')).toHaveValue('2026-11-05T15:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
+    expect(confirmBody(calls)).toMatchObject({ timezone: 'Asia/Bangkok' })
+  })
+})

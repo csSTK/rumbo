@@ -486,3 +486,14 @@ describe('BookingForm From and To for transport', () => {
     expect(screen.queryByLabelText('From')).toBeNull()
   })
 })
+
+describe('BookingForm Starts and Ends layout', () => {
+  it('stacks Starts and Ends one per row so date and time stay readable', () => {
+    renderForm(vi.fn())
+    const starts = screen.getByLabelText('Starts')
+    const ends = screen.getByLabelText('Ends')
+    const row = starts.closest('.booking-form__row')
+    expect(row).toBe(ends.closest('.booking-form__row'))
+    expect(row).toHaveClass('booking-form__row--stacked')
+  })
+})
