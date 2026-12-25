@@ -288,6 +288,19 @@ async def _apply(session: AsyncSession, cand: _Candidate, r: Fetched, now: datet
             }
             if minutes is not None:
                 payload["minutes"] = minutes
+            # Stale once the train has left (connection at risk: once it has arrived).
+            over = (
+                (
+                    (r.expected_arrival or r.scheduled_arrival)
+                    if kind == "connection_at_risk"
+                    else None
+                )
+                or r.expected_departure
+                or r.scheduled_departure
+                or booking.starts_at
+            )
+            if over is not None:
+                payload["expires_at"] = over.isoformat()
             for user_id in members:
                 create_notification(session, user_id, kind, booking.trip_id, payload)
     await session.flush()

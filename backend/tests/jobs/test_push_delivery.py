@@ -253,8 +253,10 @@ async def test_deep_link_must_be_a_same_origin_path(maker: Maker, bad: str) -> N
 
 
 class CrashingSender(FakePushSender):
-    async def send(self, subscription: SenderSub, payload: dict[str, Any]) -> PushResult:
-        await super().send(subscription, payload)
+    async def send(
+        self, subscription: SenderSub, payload: dict[str, Any], ttl: int | None = None
+    ) -> PushResult:
+        await super().send(subscription, payload, ttl)
         raise Crash
 
 
@@ -278,10 +280,12 @@ class BlockingSender(FakePushSender):
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def send(self, subscription: SenderSub, payload: dict[str, Any]) -> PushResult:
+    async def send(
+        self, subscription: SenderSub, payload: dict[str, Any], ttl: int | None = None
+    ) -> PushResult:
         self.started.set()
         await self.release.wait()
-        return await super().send(subscription, payload)
+        return await super().send(subscription, payload, ttl)
 
 
 async def test_no_row_lock_is_held_while_sending(maker: Maker) -> None:
@@ -380,3 +384,58 @@ async def test_muted_notification_row_stays_in_the_list(maker: Maker) -> None:
     await deliver_pushes(maker, NOW, FakePushSender())
     n = await _get(maker, nid)
     assert n.read_at is None and n.kind == "document_expiring"
+
+
+async def test_expired_time_critical_push_is_not_sent_or_retried(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    past = (NOW - timedelta(minutes=1)).isoformat()
+    nid = await _note(maker, user, notif_kind="time_to_leave", expires_at=past)
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 1
+    assert sender.sent == []
+    n = await _get(maker, nid)
+    assert n.pushed_at is not None and n.push_attempts == 0
+    assert await deliver_pushes(maker, NOW + timedelta(minutes=5), sender) == 0
+
+
+async def test_push_before_its_expiry_carries_the_time_left_as_ttl(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    await _note(
+        maker,
+        user,
+        notif_kind="time_to_leave",
+        expires_at=(NOW + timedelta(minutes=45)).isoformat(),
+    )
+    await _note(
+        maker,
+        user,
+        notif_kind="time_to_leave",
+        expires_at=(NOW + timedelta(days=3)).isoformat(),
+    )
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 2
+    assert sorted(t for t in sender.ttls if t is not None) == [2700, 86400]
+
+
+async def test_kinds_without_an_expiry_keep_the_default_lifetime(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    nid = await _note(maker, user, age=timedelta(hours=23))
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 1
+    assert sender.ttls == [None]
+    assert (await _get(maker, nid)).pushed_at is not None
+    old = await _note(maker, user, age=timedelta(hours=25))
+    assert await deliver_pushes(maker, NOW, sender) == 0
+    assert (await _get(maker, old)).pushed_at is None
+
+
+async def test_unreadable_expiry_is_ignored(maker: Maker) -> None:
+    user = await _user(maker)
+    await _sub(maker, user, "a")
+    await _note(maker, user, expires_at="soon")
+    sender = FakePushSender()
+    assert await deliver_pushes(maker, NOW, sender) == 1
+    assert sender.ttls == [None]

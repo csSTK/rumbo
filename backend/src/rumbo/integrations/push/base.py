@@ -28,8 +28,11 @@ class PushSender(ABC):
         """The public VAPID key (base64url) the browser subscribes with."""
 
     @abstractmethod
-    async def send(self, subscription: PushSubscription, payload: dict[str, Any]) -> PushResult:
-        """Encrypt and deliver ``payload`` (JSON-serialised); never raises."""
+    async def send(
+        self, subscription: PushSubscription, payload: dict[str, Any], ttl: int | None = None
+    ) -> PushResult:
+        """Encrypt and deliver ``payload`` (JSON-serialised); never raises. ``ttl`` is how many
+        seconds the service may keep an undelivered message (None = the sender's default)."""
 
     @abstractmethod
     async def aclose(self) -> None: ...
@@ -39,9 +42,12 @@ class NativePushSender(ABC):
     """Delivers one notification to a native app install (FCM for Android, APNs for iOS)."""
 
     @abstractmethod
-    async def send(self, token: str, title: str, body: str, url: str, tag: str) -> PushResult:
+    async def send(
+        self, token: str, title: str, body: str, url: str, tag: str, ttl: int | None = None
+    ) -> PushResult:
         """Deliver to a device token; never raises. ``url`` is an app path, ``tag`` collapses
-        repeats of the same notification."""
+        repeats of the same notification, ``ttl`` is how many seconds the service may keep an
+        undelivered message (None = the platform default)."""
 
     @abstractmethod
     async def aclose(self) -> None: ...

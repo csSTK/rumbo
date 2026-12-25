@@ -20,6 +20,10 @@ Devices: only those whose session is still valid (same rule as `current_session`
 Candidates: `pushed_at IS NULL`, created within 24 h, `push_attempts < MAX_ATTEMPTS`,
 `next_push_at` null or due. A user without subscriptions, or who muted the kind's group
 (`PushMute`): the claim stands, nothing is sent and it is never retried (the in-app row stays).
+A payload with
+`expires_at` (reminders, train-status alerts) is not sent once that instant has passed (not
+retried either); the sent push carries the time left as Web Push TTL, FCM `android.ttl` and
+`apns-expiration` (at most 24 h); without it Web Push uses 24 h and FCM/APNs their defaults.
 No-op when neither VAPID keys nor a native sender are configured. The job opens its own
 sessions; the runner's session only holds the
 per-job advisory lock for the whole run (one worker at a time). Push text is rendered in the
@@ -63,7 +67,21 @@ MAX_AGE = timedelta(hours=24)
 BACKOFF = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1))
 MAX_ATTEMPTS = len(BACKOFF) + 1
 BATCH = 50
+MAX_TTL = int(MAX_AGE.total_seconds())
 _GROUP_OF_KIND = {k: g for g, kinds in PUSH_KIND_GROUPS.items() for k in kinds}
+
+
+def _expiry(payload: Mapping[str, Any], now: datetime) -> datetime | None:
+    """The optional `expires_at` (ISO instant) a producer put in the payload; None if absent or
+    unreadable (then the kind keeps the default lifetime)."""
+    raw = payload.get("expires_at")
+    if not isinstance(raw, str):
+        return None
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=now.tzinfo)
 
 
 @dataclass(frozen=True)
@@ -158,9 +176,17 @@ async def _send_all(
     sender: PushSender | None,
     native_senders: Mapping[str, NativePushSender],
     claim: _Claim,
+    now: datetime,
 ) -> list[PushResult | None]:
     """One result per device; None = skipped (no sender for it), neither success nor failure."""
     payload = render_push(claim.kind, claim.payload, claim.locale, tag=f"n-{claim.id}")
+    expires_at = _expiry(claim.payload, now)
+    # Seconds the push services may keep it (never negative); None keeps their defaults.
+    ttl = (
+        None
+        if expires_at is None
+        else max(0, min(MAX_TTL, int((expires_at - now).total_seconds())))
+    )
 
     async def one(device: _Device) -> PushResult | None:
         try:
@@ -169,7 +195,12 @@ async def _send_all(
                 if native is None:
                     return None
                 return await native.send(
-                    device.token, payload["title"], payload["body"], payload["url"], payload["tag"]
+                    device.token,
+                    payload["title"],
+                    payload["body"],
+                    payload["url"],
+                    payload["tag"],
+                    ttl=ttl,
                 )
             if sender is None:
                 return None
@@ -178,7 +209,7 @@ async def _send_all(
                 logger.warning("push subscription of an unknown service dropped")
                 return PushResult.GONE
             return await sender.send(
-                SenderSubscription(device.endpoint, device.p256dh, device.auth), payload
+                SenderSubscription(device.endpoint, device.p256dh, device.auth), payload, ttl=ttl
             )
         except Exception:
             logger.exception("push sender raised unexpectedly")
@@ -242,7 +273,10 @@ async def deliver_pushes(
         handled += 1
         if not claim.devices:
             continue
-        results = await _send_all(sender, native_senders, claim)
+        expires_at = _expiry(claim.payload, now)
+        if expires_at is not None and expires_at <= now:
+            continue  # time-critical and too late: handled (claim stands), never sent
+        results = await _send_all(sender, native_senders, claim, now)
         await _record(maker, claim, results, now)
     return handled
 

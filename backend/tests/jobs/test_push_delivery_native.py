@@ -31,10 +31,14 @@ class FakeNativeSender(NativePushSender):
         self.results = results or {}
         self.raises = raises
         self.sent: list[tuple[str, str, str, str, str]] = []
+        self.ttls: list[int | None] = []
         self.closed = False
 
-    async def send(self, token: str, title: str, body: str, url: str, tag: str) -> PushResult:
+    async def send(
+        self, token: str, title: str, body: str, url: str, tag: str, ttl: int | None = None
+    ) -> PushResult:
         self.sent.append((token, title, body, url, tag))
+        self.ttls.append(ttl)
         if self.raises:
             raise RuntimeError("boom")
         return self.results.get(token, PushResult.OK)
@@ -408,3 +412,22 @@ async def test_only_devices_with_a_valid_session_are_sent_to(maker: Maker) -> No
     assert [s.endpoint for s, _ in web.sent] == [live_endpoint]
     assert [t[0] for t in native.sent] == [live_token]
     assert (await _get(maker, nid)).pushed_at == NOW
+
+
+async def test_native_senders_get_the_ttl_and_skip_the_expired(maker: Maker) -> None:
+    user = await _user(maker)
+    await _native(maker, user, "android")
+    async with maker() as s:
+        for delta in (timedelta(minutes=30), timedelta(minutes=-1)):
+            s.add(
+                Notification(
+                    user_id=user.id,
+                    kind="time_to_leave",
+                    payload={"url": "/x", "expires_at": (NOW + delta).isoformat()},
+                    created_at=NOW,
+                )
+            )
+        await s.commit()
+    android = FakeNativeSender()
+    await deliver_pushes(maker, NOW, None, {"android": android})
+    assert android.ttls == [1800]

@@ -72,7 +72,9 @@ class WebPushSender(PushSender):
     def public_key(self) -> str:
         return self._public_key
 
-    async def send(self, subscription: PushSubscription, payload: dict[str, Any]) -> PushResult:
+    async def send(
+        self, subscription: PushSubscription, payload: dict[str, Any], ttl: int | None = None
+    ) -> PushResult:
         host = urlsplit(subscription.endpoint).hostname or "?"
         deadline = asyncio.get_running_loop().time() + _TOTAL_TIMEOUT
         try:
@@ -108,7 +110,7 @@ class WebPushSender(PushSender):
                 **self._vapid.sign(claims),
                 "Content-Encoding": "aes128gcm",
                 "Content-Type": "application/octet-stream",
-                "TTL": str(_TTL_SECONDS),
+                "TTL": str(_TTL_SECONDS if ttl is None else max(0, min(ttl, _TTL_SECONDS))),
             }
         except Exception as exc:  # noqa: BLE001 - pywebpush/py_vapid/http_ece raise many types
             logger.warning(

@@ -78,11 +78,14 @@ class ApnsSender(NativePushSender):
         self._jwt_issued = now
         return self._jwt
 
-    async def send(self, token: str, title: str, body: str, url: str, tag: str) -> PushResult:
+    async def send(
+        self, token: str, title: str, body: str, url: str, tag: str, ttl: int | None = None
+    ) -> PushResult:
         if not _DEVICE_TOKEN.fullmatch(token):
             logger.warning("apns device token malformed, not sent")
             return PushResult.FAILED
         payload = {"aps": {"alert": {"title": title, "body": body}}, "url": url}
+        expiration = {} if ttl is None else {b"apns-expiration": str(_expiration(ttl)).encode()}
         try:
             response = await self._client.post(
                 f"{self._host}/3/device/{token}",
@@ -93,6 +96,7 @@ class ApnsSender(NativePushSender):
                     b"apns-push-type": b"alert",
                     b"apns-collapse-id": _collapse_id(tag),
                     b"content-type": b"application/json",
+                    **expiration,
                 },
             )
         except Exception as exc:  # noqa: BLE001 - send never raises
@@ -126,3 +130,8 @@ def _reason(response: httpx.Response) -> str | None:
 def _collapse_id(tag: str) -> bytes:
     """Cut to APNs' 64-byte limit on UTF-8 bytes without splitting a character."""
     return tag.encode()[:_COLLAPSE_ID_MAX_BYTES].decode(errors="ignore").encode()
+
+
+def _expiration(ttl: int) -> int:
+    """apns-expiration is an absolute UNIX time; 0 means no storing at all."""
+    return int(time.time()) + ttl if ttl > 0 else 0

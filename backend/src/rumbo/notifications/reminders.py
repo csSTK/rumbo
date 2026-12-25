@@ -183,6 +183,8 @@ async def _booking_reminders(
             "time": display_time(starts_at, booking.timezone, place_tz),
             "place": place_name or "",
             "url": f"/trips/{booking.trip_id}/today",
+            # Pointless once the booking has started: a late push is skipped, not sent.
+            "expires_at": starts_at.isoformat(),
         }
         created = 0
         for kind, due_at in due:
@@ -229,7 +231,12 @@ async def _lodging_reminders(
             trip_id=trip_id,
             due_at=due_at,
             recipients=await _members(session, trip_id),
-            payload={"trip": trip_title, "place": place_name, "url": f"/trips/{trip_id}/today"},
+            payload={
+                "trip": trip_title,
+                "place": place_name,
+                "url": f"/trips/{trip_id}/today",
+                "expires_at": until.isoformat(),
+            },
         )
         await session.commit()
         return created

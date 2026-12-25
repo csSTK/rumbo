@@ -428,6 +428,8 @@ async def test_delay_notifies_all_members_once(env: Env) -> None:
         "minutes": 15,
         "trip": "Rail trip",
         "url": f"/trips/{env.trip.id}/bookings/{b.id}",
+        # stale once the (delayed) train has left
+        "expires_at": (DEP + 15 * MIN).isoformat(),
     }
     await env.poll(DEP - timedelta(minutes=50))
     assert len(await env.notes("transport_delay")) == 2  # same delay: no repeat
@@ -458,7 +460,8 @@ async def test_cancelled_notifies_once(env: Env) -> None:
     await env.poll(DEP - timedelta(minutes=50))
     notes = await env.notes("transport_cancelled")
     assert len(notes) == 2
-    assert set(notes[0].payload) == {"label", "trip", "url"}
+    assert set(notes[0].payload) == {"label", "trip", "url", "expires_at"}
+    assert notes[0].payload["expires_at"] == DEP.isoformat()
     assert await env.notes("transport_delay") == []
 
 
@@ -492,6 +495,7 @@ async def test_missed_connection_with_two_bookings(env: Env) -> None:
     risk = await env.notes("connection_at_risk")
     assert len(risk) == 2
     assert risk[0].payload["label"] == "RE 9"
+    assert risk[0].payload["expires_at"] == (ARR + 15 * MIN).isoformat()
     assert risk[0].payload["url"] == f"/trips/{env.trip.id}/bookings/{nxt.id}"
     await env.poll(t + 10 * MIN)
     assert len(await env.notes("connection_at_risk")) == 2  # once per change
