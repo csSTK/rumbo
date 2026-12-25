@@ -22,7 +22,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from rumbo.bookings.extraction import _clean_line, _Reject, validate_draft
-from rumbo.bookings.extraction_schemas import BookingDraft, DetailItem, ExtractedBooking
+from rumbo.bookings.extraction_schemas import BookingDraft, DetailItem, ExtractedBooking, NoteCode
 
 MAX_PKPASS_BYTES = 10 * 1024 * 1024  # whole archive
 MAX_ZIP_ENTRIES = 100
@@ -65,7 +65,10 @@ def _text(value: object, limit: int) -> str | None:
 
 
 def _finish(
-    draft: BookingDraft, notes: list[str], zone: str | None, fallback: BookingDraft | None = None
+    draft: BookingDraft,
+    notes: list[NoteCode],
+    zone: str | None,
+    fallback: BookingDraft | None = None,
 ) -> FileBooking | None:
     try:
         try:
@@ -74,11 +77,11 @@ def _finish(
             if fallback is None:
                 return None
             checked = validate_draft(fallback)
-            notes.append("details were incomplete; saved as other")
+            notes.append(NoteCode(code="details_incomplete"))
     except _Reject:
         return None
     data = checked.model_dump()
-    data["notes"] = [*notes, *(n.replace("in the email", "in the file") for n in checked.notes)]
+    data["note_codes"] = [*(n.model_dump() for n in notes), *data["note_codes"]]
     return FileBooking(**data, timezone=zone)
 
 
@@ -268,7 +271,7 @@ def parse_pkpass(data: bytes) -> list[FileBooking]:
     style_name = next((s for s in _STYLES if isinstance(pass_json.get(s), dict)), None)
     style: dict[str, Any] = pass_json[style_name] if style_name else {}
     fields = _fields(style)
-    notes: list[str] = []
+    notes: list[NoteCode] = []
 
     if style_name == "boardingPass":
         booking_type = _TRANSIT.get(str(style.get("transitType")), "other")
@@ -386,12 +389,12 @@ _ICS_DATE = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$
 
 
 def _ics_time(
-    value: str, params: dict[str, str], label: str, notes: list[str]
+    value: str, params: dict[str, str], label: str, notes: list[NoteCode]
 ) -> tuple[str | None, str | None]:
     """(ISO string, IANA zone) of a DTSTART/DTEND value; floating and all-day stay naive."""
     match = _ICS_DATE.match(value.strip())
     if match is None:
-        notes.append(f"{label} was not understood and was left empty")
+        notes.append(NoteCode(code="time_not_understood", params={"field": label}))
         return None, None
     year, month, day, hour, minute, second, utc = match.groups()
     try:
@@ -399,7 +402,7 @@ def _ics_time(
             return date(int(year), int(month), int(day)).isoformat() + "T00:00:00", None
         naive = datetime(int(year), int(month), int(day), int(hour), int(minute), int(second or 0))
     except ValueError:
-        notes.append(f"{label} was not understood and was left empty")
+        notes.append(NoteCode(code="time_not_understood", params={"field": label}))
         return None, None
     if utc:
         return naive.replace(tzinfo=ZoneInfo("UTC")).isoformat(), None
@@ -408,7 +411,7 @@ def _ics_time(
         try:
             zone = ZoneInfo(tzid)
         except ZoneInfoNotFoundError, ValueError, OSError:
-            notes.append(f"{label} has an unknown time zone; no zone was assumed")
+            notes.append(NoteCode(code="time_zone_unknown", params={"field": label}))
             return naive.isoformat(), None
         return naive.replace(tzinfo=zone).isoformat(), tzid
     return naive.isoformat(), None
@@ -454,7 +457,7 @@ def parse_ics(data: bytes) -> list[FileBooking]:
 
     drafts: list[FileBooking] = []
     for event in events:
-        notes: list[str] = []
+        notes: list[NoteCode] = []
         starts = ends = zone = None
         if "DTSTART" in event:
             starts, zone = _ics_time(event["DTSTART"][1], event["DTSTART"][0], "starts_at", notes)

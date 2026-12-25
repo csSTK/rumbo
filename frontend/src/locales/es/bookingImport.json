@@ -67,5 +67,19 @@
     "extraction_failed": "Algo salió mal al leer este archivo.",
     "ai_daily_limit": "Se alcanzó el límite diario de IA. Inténtalo de nuevo mañana.",
     "default": "No se pudo leer este archivo."
+  },
+  "note": {
+    "time_assumed_utc": "La {{field}} no tenía zona horaria, así que se asumió UTC. Revísala.",
+    "time_not_understood": "La {{field}} no se entendió y se dejó vacía.",
+    "time_out_of_range": "La {{field}} está fuera de rango y se dejó vacía.",
+    "time_zone_unknown": "La {{field}} tiene una zona horaria desconocida; no se asumió ninguna.",
+    "ends_before_start": "El final era anterior al inicio y se dejó vacío.",
+    "price_not_understood": "No se entendió el precio o la moneda y se dejaron vacíos.",
+    "details_incomplete": "Los detalles estaban incompletos, así que se guarda como Otro.",
+    "unknown": "Hay una nota sobre esta reserva que esta versión no puede mostrar.",
+    "field": {
+      "starts_at": "hora de inicio",
+      "ends_at": "hora de fin"
+    }
   }
 }

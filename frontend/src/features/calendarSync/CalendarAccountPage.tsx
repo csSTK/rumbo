@@ -221,13 +221,8 @@ function ConnectedCard({
   const start = useGoogleStart()
   const disconnect = useMutation({
     mutationFn: disconnectCalendar,
-    onSuccess: () =>
-      client.setQueryData<CalendarAccount>(calendarAccountQuery.queryKey, (old) => ({
-        providers_available: old?.providers_available ?? [],
-        provider: null,
-        hint: null,
-        status: null,
-      })),
+    // The server decides: with synced trips the account stays 'disconnecting' until the worker removes it.
+    onSuccess: () => client.invalidateQueries({ queryKey: calendarAccountQuery.queryKey }),
   })
   useDialogFocus(dialogRef, { onClose: () => setConfirming(false), initialFocus: cancelRef, active: confirming })
 

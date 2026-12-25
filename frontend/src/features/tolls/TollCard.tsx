@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useNewTabLabel } from "../../shared/ui/NewTabHint";
 import { safeUrl } from "../hints/api";
-import { type Day, type Leg } from "../trips/api";
+import { type Day, type Leg, type OriginLeg } from "../trips/api";
 import { legsForDay } from "../trips/day/stats";
 import { EmissionZones, lezRows } from "./EmissionZones";
 import { countryName, TOLL_TYPE_LABEL, type TollInfo } from "./api";
@@ -10,6 +10,8 @@ import "./tolls.css";
 interface Props {
   days: Day[];
   legs: Leg[];
+  /** Origin legs (start and end), counted for the day of their stop. */
+  originLegs?: OriginLeg[];
   tolls: TollInfo[] | undefined;
 }
 
@@ -17,10 +19,10 @@ interface Props {
  * Trip view card: every country the route passes that charges tolls or needs a vignette, with the days it applies to,
  * and the low-emission zones on the route (own section, shown even without toll countries).
  */
-export function TollCard({ days, legs, tolls }: Props) {
+export function TollCard({ days, legs, originLegs, tolls }: Props) {
   const { t: tr } = useTranslation("tolls");
-  const lez = lezRows(days, legs);
-  const toll = tolls ? <TollSection days={days} legs={legs} tolls={tolls} title={tr("title")} /> : null;
+  const lez = lezRows(days, legs, originLegs);
+  const toll = tolls ? <TollSection days={days} legs={legs} originLegs={originLegs} tolls={tolls} title={tr("title")} /> : null;
   if (!toll && lez.length === 0) return null;
   return (
     <>
@@ -30,13 +32,13 @@ export function TollCard({ days, legs, tolls }: Props) {
   );
 }
 
-function TollSection({ days, legs, tolls, title }: Props & { tolls: TollInfo[]; title: string }) {
+function TollSection({ days, legs, originLegs, tolls, title }: Props & { tolls: TollInfo[]; title: string }) {
   const { t: tr } = useTranslation("tolls");
   const newTabLabel = useNewTabLabel();
   const info = new Map(tolls.map((t) => [t.country_code, t]));
   const daysByCountry = new Map<string, number[]>();
   days.forEach((d, i) => {
-    const countries = new Set(legsForDay(days, d, legs).flatMap((l) => l.toll_countries));
+    const countries = new Set(legsForDay(days, d, legs, originLegs).flatMap((l) => l.toll_countries));
     for (const c of countries) daysByCountry.set(c, [...(daysByCountry.get(c) ?? []), i + 1]);
   });
   const rows = [...daysByCountry.entries()]

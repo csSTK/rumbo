@@ -1,10 +1,14 @@
 import { currentFormatters, i18n } from "../../../shared/i18n";
 import { fromMinor } from "../../../shared/money";
-import type { Day, Leg } from "../api";
+import type { Day, Leg, OriginLeg } from "../api";
 import { isTransfer } from "./transferRule";
 
-/** The legs shown for a day (every leg arriving at one of its stops), or for the whole trip when `day` is null. */
-export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
+/**
+ * The legs shown for a day (every leg arriving at one of its stops), or for the whole trip when `day` is null.
+ * With `originLegs`, the routed origin legs at the day's stops are added (start leg: first day, end leg: last day),
+ * so totals, tolls and zones match the server's drive time.
+ */
+export function legsForDay(days: Day[], day: Day | null, legs: Leg[], originLegs: OriginLeg[] = []): Leg[] {
   const all = days.flatMap((d) => d.stops.map((s) => ({ dayId: d.id, id: s.id })));
   const byPair = new Map(legs.map((l) => [`${l.from_stop_id}>${l.to_stop_id}`, l]));
   const result: Leg[] = [];
@@ -24,6 +28,23 @@ export function legsForDay(days: Day[], day: Day | null, legs: Leg[]): Leg[] {
         toll_countries: [],
       },
     );
+  }
+  const dayIds = new Set(day ? day.stops.map((s) => s.id) : all.map((s) => s.id));
+  for (const o of originLegs) {
+    if (!dayIds.has(o.stop_id) || o.duration_s === null || o.distance_m === null) continue;
+    result.push({
+      from_stop_id: o.origin_end === "start" ? "" : o.stop_id,
+      to_stop_id: o.origin_end === "start" ? o.stop_id : "",
+      status: "computed",
+      mode: o.mode,
+      distance_m: o.distance_m,
+      duration_s: o.duration_s,
+      geometry: o.geometry,
+      toll_countries: o.toll_countries ?? [],
+      unpaved_m: o.unpaved_m,
+      has_ferry: o.has_ferry,
+      low_emission_zones: o.low_emission_zones,
+    });
   }
   return result;
 }

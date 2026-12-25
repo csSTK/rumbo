@@ -8,16 +8,22 @@ from typing import Any, Literal
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from rumbo.auth.models import User
 from rumbo.calendar_sync import accounts, links, service
 from rumbo.calendar_sync.models import CalendarAccount, CalendarEventMap, TripCalendarLink
-from rumbo.calendar_sync.push import push_calendars
+from rumbo.calendar_sync.push import link_lock, push_calendars
 from rumbo.integrations.calendar.base import (
     AuthRevoked,
     CalendarError,
     CalendarEvent,
+    ChangeSet,
     RateLimited,
 )
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
@@ -48,6 +54,86 @@ class SlowCreate(FakeCalendarProvider):
     async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
         await asyncio.sleep(0.05)
         return await super().create_event(calendar_id, event)
+
+
+class WatchedCalendar(FakeCalendarProvider):
+    """Asserts on every provider call that the job holds no database transaction and no lock on
+    its link row (a `FOR UPDATE NOWAIT` from another session succeeds)."""
+
+    maker: Maker
+    link_id: uuid.UUID
+    checks = 0
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Violations are recorded, never raised inside the job, so a failing run cannot leave
+        # a session or transaction behind; the test asserts `violations == []`.
+        self.violations: list[str] = []
+
+    async def check(self) -> None:
+        try:
+            async with self.maker() as s:
+                await s.execute(text("SET LOCAL lock_timeout = '1s'"))
+                open_txns = await s.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = "
+                        "current_database() AND pid <> pg_backend_pid() "
+                        "AND state LIKE 'idle in transaction%'"
+                    )
+                )
+                if open_txns:
+                    self.violations.append("a transaction is open during a provider call")
+                await s.execute(
+                    select(TripCalendarLink.id)
+                    .where(TripCalendarLink.id == self.link_id)
+                    .with_for_update(nowait=True)
+                )
+        except Exception as exc:
+            self.violations.append(f"link row is locked: {type(exc).__name__}")
+        self.checks += 1
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        await self.check()
+        return await super().create_event(calendar_id, event)
+
+    async def update_event(
+        self, calendar_id: str, remote_id: str, event: CalendarEvent, etag: str | None
+    ) -> CalendarEvent:
+        await self.check()
+        return await super().update_event(calendar_id, remote_id, event, etag)
+
+    async def delete_event(self, calendar_id: str, remote_id: str, etag: str | None = None) -> None:
+        await self.check()
+        await super().delete_event(calendar_id, remote_id, etag)
+
+    async def find_by_rumbo_id(self, calendar_id: str, rumbo_id: str) -> CalendarEvent | None:
+        await self.check()
+        return await super().find_by_rumbo_id(calendar_id, rumbo_id)
+
+    async def list_changes(self, calendar_id: str, sync_token: str | None) -> ChangeSet:
+        await self.check()
+        return await super().list_changes(calendar_id, sync_token)
+
+
+class GatedCreate(FakeCalendarProvider):
+    """The first create waits until the test lets it go."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        self.entered.set()
+        await self.release.wait()
+        return await super().create_event(calendar_id, event)
+
+
+def watch(world: World) -> WatchedCalendar:
+    watched = WatchedCalendar(world.cal.calendars, flavor=world.flavor)
+    watched.maker, watched.link_id = world.maker, world.link_id
+    world.providers.calendar = watched
+    return watched
 
 
 class World:
@@ -373,7 +459,7 @@ async def test_another_provider_error_defers_the_link_and_is_retried(
 ) -> None:
     world.cal.fail_next(CalendarError("boom"), method="create_event")
     await world.push()
-    await world.push()
+    await world.push(world.now + timedelta(seconds=61))  # after the back-off
     assert len(world.cal.events(CAL)) == 3
 
 
@@ -452,3 +538,246 @@ async def test_push_logs_contain_no_secrets_or_event_text(
     text_ = caplog.text
     for secret in ("access-secret", "refresh-secret", "pw-secret", PLACE_NAME, "Day 1"):
         assert secret not in text_
+
+
+async def test_provider_calls_run_with_no_open_transaction_and_no_link_lock(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    watched = watch(world)
+    await asyncio.wait_for(world.push(), 30)  # creates
+    await world.edit(Stop, trip[2].id, planned_arrival=time(11, 30))
+    await asyncio.wait_for(world.push(), 30)  # updates
+    await world.edit(Stop, trip[2].id, deleted_at=datetime.now(UTC))
+    await asyncio.wait_for(world.push(), 30)  # deletes
+    async with world.maker() as s:
+        await links.disable(s, world.trip_id, world.user_id)
+    await asyncio.wait_for(world.push(), 30)  # removes the link
+    assert watched.violations == []
+    assert watched.checks >= 7
+    assert await world.link() is None
+
+
+async def test_disabling_a_link_does_not_wait_for_a_running_push_and_its_events_are_removed(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    gated = GatedCreate(world.cal.calendars, flavor=world.flavor)
+    world.providers.calendar = gated
+    running = asyncio.create_task(world.push())
+    try:
+        await asyncio.wait_for(gated.entered.wait(), 10)
+        async with world.maker() as s:
+            await asyncio.wait_for(links.disable(s, world.trip_id, world.user_id), 5)
+    finally:  # never leave the push waiting: fixture teardown would hang on its locks
+        gated.release.set()
+        try:
+            await asyncio.wait_for(running, 10)
+        except TimeoutError:
+            running.cancel()
+    link = await world.link()
+    assert link is not None and link.status == "removing"
+    assert len(gated.events(CAL)) == 1  # created while the link was being disabled
+    assert len(await world.rows()) == 1
+    await asyncio.wait_for(world.push(), 30)
+    assert gated.events(CAL) == []
+    assert await world.link() is None and await world.rows() == []
+
+
+async def test_a_cancelled_acquire_does_not_leave_the_lock_on_a_pooled_connection(
+    maker: Maker, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link_id = uuid.uuid4()
+    engine = create_async_engine(database_url, pool_size=1)  # the connection is reused
+    pooled = async_sessionmaker(engine, expire_on_commit=False)
+    real_execute = AsyncConnection.execute
+
+    async def cancel_after_grant(self: AsyncConnection, statement: Any, *args: Any, **kw: Any):  # type: ignore[no-untyped-def]
+        result = await real_execute(self, statement, *args, **kw)
+        if "pg_try_advisory_lock" in str(statement):
+            raise asyncio.CancelledError  # the server granted the lock, the answer is lost
+        return result
+
+    try:
+        monkeypatch.setattr(AsyncConnection, "execute", cancel_after_grant)
+        with pytest.raises(asyncio.CancelledError):
+            async with link_lock(pooled, link_id):
+                pass
+        monkeypatch.undo()
+        async with asyncio.timeout(10), link_lock(maker, link_id) as got:  # another connection
+            assert got is True
+    finally:
+        await engine.dispose()
+
+
+class RefreshingFailingDelete(FakeCalendarProvider):
+    """Every delete refreshes the Google token first, then fails with a plain provider error."""
+
+    on_tokens: Any = None
+
+    async def delete_event(self, calendar_id: str, remote_id: str, etag: str | None = None) -> None:
+        assert self.on_tokens is not None
+        await self.on_tokens(
+            GoogleTokens(
+                access_token=f"access-{uuid.uuid4().hex}",
+                refresh_token="refresh-secret",  # noqa: S106
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+                scope="x",
+            )
+        )
+        raise CalendarError("forbidden")
+
+
+async def test_token_refreshes_do_not_restart_the_disconnect_cleanup_limit(
+    maker: Maker,
+) -> None:
+    world = World(maker, "google")
+    await world.setup()
+    await world.day(1)
+    await asyncio.wait_for(world.push(), 20)
+    async with world.maker() as s:
+        await service.disconnect(s, world.user_id)
+    failing = RefreshingFailingDelete(world.cal.calendars, flavor="google")
+    world.providers.calendar = failing
+    orig_google = world.providers.google
+
+    def google(tokens: GoogleTokens, on_tokens: Any = None) -> Any:
+        failing.on_tokens = on_tokens
+        return orig_google(tokens, on_tokens)
+
+    world.providers.google = google  # type: ignore[method-assign]
+    async with world.maker() as s:
+        before = (await s.get(CalendarAccount, world.account_id)).credentials_encrypted  # type: ignore[union-attr]
+    # Disconnected 23 h ago: a failing run keeps the account and stores the refreshed token.
+    async with world.maker() as s:
+        await s.execute(
+            update(CalendarAccount)
+            .where(CalendarAccount.id == world.account_id)
+            .values(updated_at=world.now - timedelta(hours=23))
+        )
+        await s.commit()
+    await asyncio.wait_for(world.push(), 20)
+    acc = await world.account()
+    assert acc is not None and acc.status == "disconnecting"
+    assert acc.credentials_encrypted != before  # the refreshed token is stored
+    assert acc.updated_at == world.now - timedelta(hours=23)  # the refresh did not touch it
+    stored = accounts._decrypt(acc)["access_token"]
+    assert stored != "access-secret"
+    # The next run still inside the grace period builds the provider from the stored token.
+    world.providers.last_tokens = None
+    await asyncio.wait_for(world.push(world.now + timedelta(minutes=30)), 20)
+    assert world.providers.last_tokens is not None
+    assert world.providers.last_tokens.access_token == stored  # the next run used the stored token
+    # Later the 24 h are over: the account goes although deletes keep failing.
+    await asyncio.wait_for(world.push(world.now + timedelta(hours=2, minutes=1)), 20)
+    assert await world.account() is None and await world.link() is None
+
+
+# -- stored errors and back-off (rumbo-ij7w.4) -----------------------------------------------
+
+BOUND = 30
+
+
+class Rejecting(FakeCalendarProvider):
+    """The provider refuses creating events whose id starts with `prefix` ('' = all)."""
+
+    prefix = ""
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        if (event.rumbo_id or "").startswith(self.prefix):
+            self.calls.append(("create_event", calendar_id, event.rumbo_id or ""))
+            raise CalendarError("refused")
+        return await super().create_event(calendar_id, event)
+
+
+def reject(world: World, prefix: str = "") -> Rejecting:
+    cal = Rejecting(world.cal.calendars, flavor=world.flavor)
+    cal.prefix = prefix
+    world.providers.calendar = cal
+    return cal
+
+
+async def push_bounded(world: World, at: datetime | None = None) -> int:
+    return await asyncio.wait_for(world.push(at), BOUND)
+
+
+async def test_a_gone_calendar_gets_a_stored_error_and_a_growing_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.edit(TripCalendarLink, world.link_id, calendar_id="deleted@example.com")
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "calendar_gone" and link.failure_count == 1
+    assert link.next_allowed_at is not None
+    first_wait = link.next_allowed_at - world.now
+    before = len(world.cal.calls)
+    await push_bounded(world, world.now + timedelta(seconds=10))  # still backing off
+    assert len(world.cal.calls) == before
+    await push_bounded(world, world.now + first_wait + timedelta(seconds=1))
+    assert len(world.cal.calls) > before
+    link = await world.link()
+    assert link is not None and link.failure_count == 2 and link.next_allowed_at is not None
+    assert link.next_allowed_at - (world.now + first_wait + timedelta(seconds=1)) > first_wait
+
+
+async def test_a_provider_that_refuses_writes_gets_a_stored_error_and_is_not_called_again(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    cal = reject(world)
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error" and link.failure_count == 1
+    assert link.last_pushed_at is None and link.next_allowed_at is not None
+    before = len(cal.calls)
+    await push_bounded(world, world.now + timedelta(seconds=10))
+    assert len(cal.calls) == before
+    again = world.now + timedelta(seconds=61)
+    await push_bounded(world, again)
+    link = await world.link()
+    assert link is not None and link.failure_count == 2 and link.next_allowed_at is not None
+    assert link.next_allowed_at - again > timedelta(seconds=100)
+
+
+async def test_a_later_success_clears_the_error_and_the_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    reject(world)
+    await push_bounded(world)
+    world.providers.calendar = FakeCalendarProvider(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world, world.now + timedelta(seconds=61))
+    link = await world.link()
+    assert link is not None
+    assert (link.error_code, link.failure_count, link.next_allowed_at) == (None, None, None)
+    assert link.last_pushed_at is not None
+    assert len(world.cal.events(CAL)) == 3
+
+
+async def test_one_event_the_provider_keeps_rejecting_does_not_stop_the_others(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    cal = reject(world, "stop:")
+    await push_bounded(world)
+    assert sorted(e.rumbo_id or "" for e in cal.events(CAL))[0].startswith("day:")
+    assert len(cal.events(CAL)) == 2  # both days were created
+    assert len(await world.rows()) == 2
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error" and link.last_pushed_at is None
+    # Once it works again the rejected event is created and the error is gone.
+    world.providers.calendar = FakeCalendarProvider(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world, world.now + timedelta(seconds=61))
+    link = await world.link()
+    assert link is not None and link.error_code is None
+    assert len(await world.rows()) == 3
+
+
+async def test_confirming_the_same_calendar_again_lifts_the_back_off(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    reject(world)
+    await push_bounded(world)
+    async with world.maker() as s:
+        link = await s.get(TripCalendarLink, world.link_id)
+        assert link is not None
+        chosen = type("C", (), {"id": link.calendar_id, "name": "Cal"})()
+        links._confirm_existing(link, chosen)  # type: ignore[arg-type]
+        await s.commit()
+    link = await world.link()
+    assert link is not None and link.next_allowed_at is None and link.error_code == "provider_error"

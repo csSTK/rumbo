@@ -8,6 +8,7 @@ import { StopDetail } from './StopDetail'
 
 afterEach(async () => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   await db.clearAll()
 })
 
@@ -37,5 +38,36 @@ describe('StopDetail opening hours', () => {
   it('shows Hours unknown for a place without a rule', async () => {
     await view(null)
     expect(await screen.findByText('Hours unknown')).toBeInTheDocument()
+  })
+})
+
+describe('StopDetail focus', () => {
+  // jsdom has no scrollIntoView; define it per test and remove it again.
+  function stubScroll() {
+    const fn = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: fn, configurable: true, writable: true })
+    return fn
+  }
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  function stubMotion(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: reduce && q.includes('reduce'), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }))
+  }
+
+  it('scrolls the detail into view smoothly and focuses the title when it opens', async () => {
+    const scroll = stubScroll()
+    stubMotion(false)
+    await view('Mo-Su 10:00-18:00')
+    expect(screen.getByRole('heading', { name: 'Museum' })).toHaveFocus()
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
+  })
+
+  it('scrolls without animation under reduced motion', async () => {
+    const scroll = stubScroll()
+    stubMotion(true)
+    await view('Mo-Su 10:00-18:00')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' })
   })
 })

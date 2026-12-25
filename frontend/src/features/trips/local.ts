@@ -364,6 +364,8 @@ export async function readOriginLegs(db: RumboDb, tripId: string): Promise<Origi
           geometry: (l.geometry as [number, number][] | null | undefined) ?? null,
           unpaved_m: (l.unpaved_m as number | null | undefined) ?? null,
           has_ferry: (l.has_ferry as boolean | null | undefined) ?? null,
+          toll_countries: (l.toll_countries as string[] | undefined) ?? [],
+          low_emission_zones: (l.low_emission_zones as LezZone[] | null | undefined) ?? null,
         },
       ];
     });

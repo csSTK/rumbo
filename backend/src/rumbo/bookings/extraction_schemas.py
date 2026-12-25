@@ -50,6 +50,16 @@ class ExtractionResult(_Lenient):
     confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
 
 
+class NoteCode(BaseModel):
+    """A note the server made about a draft, as a code the review page translates."""
+
+    code: Annotated[str, Field(max_length=60)]
+    params: Annotated[
+        dict[Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=100)]],
+        Field(max_length=5),
+    ] = Field(default_factory=dict)
+
+
 class ExtractedBooking(BaseModel):
     """A validated draft the user reviews. Shape mirrors `BookingCreate` plus place texts."""
 
@@ -66,4 +76,5 @@ class ExtractedBooking(BaseModel):
     currency: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
     trip_id: uuid.UUID | None = None
-    notes: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # free text (old drafts); shown as is
+    note_codes: list[NoteCode] = Field(default_factory=list)

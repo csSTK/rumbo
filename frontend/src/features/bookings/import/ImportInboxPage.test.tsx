@@ -166,6 +166,52 @@ describe('draft review', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
   })
 
+  it('shows the server text for a 413 and a 503, never the network text', async () => {
+    let status = 413
+    await setup([email('e1')], (c) =>
+      c.method === 'POST'
+        ? Response.json(
+            status === 413
+              ? { code: 'storage_quota_exceeded', message: 'Quota full' }
+              : { code: 'storage_unavailable', message: 'Storage is unavailable right now' },
+            { status },
+          )
+        : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Your storage is full'))
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+    status = 503
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Storage is unavailable right now'))
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+  })
+
+  it('shows a generic text, not the body, for a proxy HTML 502', async () => {
+    await setup([email('e1')], (c) =>
+      c.method === 'POST'
+        ? new Response('<html>Bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } })
+        : undefined,
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent('The request failed.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('<html>')
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
+  })
+
+  it('shows the network text when the request itself fails', async () => {
+    await setup([email('e1')], (c) => {
+      if (c.method === 'POST') throw new TypeError('Failed to fetch')
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server')
+  })
+
   it('sends one confirm request when Confirm is double-tapped', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
@@ -228,6 +274,41 @@ describe('draft review', () => {
     expect(screen.getByText('<img src="x" alt="note">')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
     expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('renders a coded note as text, an unknown code as a generic note and a legacy note as is', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            notes: ['Bring passport'],
+            note_codes: [
+              { code: 'time_assumed_utc', params: { field: 'starts_at' } },
+              { code: 'brand_new_code', params: {} },
+            ],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findByText('The start time had no time zone, so UTC was assumed. Check it.')).toBeInTheDocument()
+    expect(screen.getByText('There is a note about this booking that this version cannot show.')).toBeInTheDocument()
+    expect(screen.getByText('Bring passport')).toBeInTheDocument()
+    expect(screen.queryByText(/brand_new_code|time_assumed_utc/)).toBeNull()
+  })
+
+  it('shows a generic note when a coded note lacks a known field', async () => {
+    await setup([
+      email('e1', {
+        drafts: [
+          draft(0, {
+            note_codes: [{ code: 'time_assumed_utc', params: {} }, { code: 'time_zone_unknown', params: { field: 'x' } }],
+          }),
+        ],
+      }),
+    ])
+    renderAt('/inbox')
+    expect(await screen.findAllByText('There is a note about this booking that this version cannot show.')).toHaveLength(2)
   })
 
   it('renders repeated notes without duplicate-key warnings', async () => {

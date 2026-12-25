@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useNewTabLabel } from "../../shared/ui/NewTabHint";
 import { useFormatters } from "../../shared/i18n";
 import { safeUrl } from "../hints/api";
-import { type Day, type Leg } from "../trips/api";
+import { type Day, type Leg, type OriginLeg } from "../trips/api";
 import { legsForDay } from "../trips/day/stats";
 import { countryName, useEmissionStickers, type StickerInfo } from "./api";
 
@@ -12,10 +12,10 @@ export interface LezRow {
 }
 
 /** Low-emission zones the synced legs cross, per country and zone with the (1-based) trip days; null and empty snapshots add nothing. */
-export function lezRows(days: Day[], legs: Leg[]): LezRow[] {
+export function lezRows(days: Day[], legs: Leg[], originLegs: OriginLeg[] = []): LezRow[] {
   const byCountry = new Map<string, Map<string, LezRow["zones"][number]>>();
   days.forEach((d, i) => {
-    for (const leg of legsForDay(days, d, legs)) {
+    for (const leg of legsForDay(days, d, legs, originLegs)) {
       for (const z of leg.low_emission_zones ?? []) {
         const zones = byCountry.get(z.country_code) ?? new Map();
         const name = z.name ?? "";

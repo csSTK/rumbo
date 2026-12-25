@@ -560,6 +560,23 @@ describe("trip origin in the itinerary", () => {
     expect(bar).not.toHaveTextContent("F1");
   });
 
+  it("opens the lodging picker on the first open night when it lies outside every stay", async () => {
+    await setup("owner");
+    await header("Lisbon");
+    await db.days.update("d1", { stay_id: null } as never);
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Stay Lisbon" })).queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument());
+    const open = await screen.findByRole("button", { name: /without a bed/ }, { timeout: LOCAL_WRITE_TIMEOUT });
+    await userEvent.click(open);
+    expect(await screen.findByRole("heading", { name: "Place to sleep" })).toBeInTheDocument();
+  });
+
+  it("opens the lodging picker for the stay when the first open night lies inside it", async () => {
+    await setup("owner");
+    await header("Lisbon");
+    await userEvent.click(await screen.findByRole("button", { name: /without a bed/ }));
+    expect(await screen.findByRole("heading", { name: "Place to sleep" })).toBeInTheDocument();
+  });
+
   it("shows no bar before the first stay with days when there is no origin, as readiness counts no gap there", async () => {
     await setup("owner");
     await db.stays.put(stayRow("Z", "p-faro", -1, 0) as never);

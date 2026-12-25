@@ -48,7 +48,7 @@ export function DeleteStayDialog({
         <p id="stay-delete-message" className="sheet__text" aria-live="polite" aria-atomic="true">
           {stay.days.length === 0
             ? t("stay.deleteNoDays")
-            : t("stay.deleteMessage", { days: t("stay.dayCount", { count: stay.days.length }) })}
+            : t("stay.deleteMessage", { count: stay.days.length })}
           {stay.days.length > 0 && content && !isEmptyDay(content) &&
             ` ${describeLoss(t, formatters.formatList, content, stay.days.length, "lost.alsoDays")}`}
         </p>

@@ -50,6 +50,8 @@ class CalendarLinkOut(BaseModel):
     """The caller's own link of one trip; everything but `enabled` is null without one.
 
     `status` is `removing` while the push job still deletes the events of a disabled link.
+    `error` says why the jobs cannot sync the link (the calendar is gone, or the provider keeps
+    failing); they retry after a growing wait and a success clears it.
     """
 
     enabled: bool
@@ -58,6 +60,7 @@ class CalendarLinkOut(BaseModel):
     status: Literal["active", "removing"] | None = None
     last_pushed_at: datetime | None = None
     last_pulled_at: datetime | None = None
+    error: Literal["calendar_gone", "provider_error"] | None = None
 
 
 class CalendarItemOut(BaseModel):
