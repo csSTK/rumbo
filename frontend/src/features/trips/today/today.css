@@ -25,6 +25,7 @@
   letter-spacing: var(--text-display-tracking);
   line-height: var(--text-display-leading);
   color: var(--color-ink);
+  overflow-wrap: anywhere;
 }
 
 .today__day {

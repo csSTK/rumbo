@@ -320,7 +320,8 @@
 .checklist__name {
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
-  overflow-wrap: break-word;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .checklist__check[data-checked='true'] .checklist__name,
@@ -345,6 +346,16 @@
   text-align: start;
   cursor: pointer;
   transition: transform var(--duration-press) var(--ease-out);
+}
+
+/* A long title wraps inside the button; the count keeps its width. */
+.checklist__source .checklist__name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.checklist__source .checklist__meta {
+  flex: none;
 }
 
 .checklist__source:active:not(:disabled) {

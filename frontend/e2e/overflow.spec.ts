@@ -48,3 +48,13 @@ test('flags a wide child in a scroller that only sets overflow-y: auto, like .gl
   )
   await expect(expectNoSheetClipping(page)).rejects.toThrow()
 })
+
+test('flags a long unbroken title that pushes a count out of its button, passes once the title wraps', async ({ page }) => {
+  const word = 'Weihnachtsmarktrundreise'.repeat(2)
+  const button = (titleStyle: string) =>
+    `<button style="display:flex;justify-content:space-between;width:100%;font:inherit"><span style="${titleStyle}">${word}</span><span style="flex:none">12 items</span></button>`
+  await render(page, button(''))
+  await expect(expectNoSheetClipping(page)).rejects.toThrow()
+  await render(page, button('flex:1 1 auto;min-width:0;overflow-wrap:anywhere'))
+  await expectNoSheetClipping(page)
+})
