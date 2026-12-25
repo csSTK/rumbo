@@ -11,6 +11,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { InviteLinksSection } from "./InviteLinksSection";
+import { LinkAccessDialog, linksThatLetIn } from "./LinkAccessDialog";
 import {
   changeRole,
   inviteMember,
@@ -19,6 +20,7 @@ import {
   myMembershipQuery,
   setCountInVisited,
   tripInvitesQuery,
+  inviteLinksQuery,
   removeMember,
   revokeInvite,
   ROLE_LABEL,
@@ -135,6 +137,8 @@ function VisitedSwitch({ tripId }: { tripId: string }) {
   );
 }
 
+const ROLE_RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
+
 function RoleOptions() {
   useTranslation("members");
   return ROLES.map((r) => (
@@ -164,6 +168,8 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const [confirmingRole, setConfirmingRole] = useState<{ member: Member; role: Role } | null>(
     null,
   );
+  const [demoting, setDemoting] = useState<{ member: Member; role: Role } | null>(null);
+  const linkList = useQuery({ ...inviteLinksQuery(tripId), enabled: isOwner && online });
   const ownerCount = (members.data ?? []).filter(
     (m) => m.role === "owner",
   ).length;
@@ -281,6 +287,14 @@ export function MembersPage({ tripId }: { tripId: string }) {
                 return;
               }
               startAction();
+              // A live invite link granting more than the new role lets them back in: ask first.
+              if (
+                ROLE_RANK[role] < ROLE_RANK[member.role] &&
+                linksThatLetIn(linkList.data, role).length > 0
+              ) {
+                setDemoting({ member, role });
+                return;
+              }
               setRole.mutate({ userId: member.user_id, role });
             }}
           >
@@ -398,23 +412,11 @@ export function MembersPage({ tripId }: { tripId: string }) {
         </>
       )}
       {trip.data && <VisitedSwitch tripId={tripId} />}
-      {confirming && (
+      {confirming && confirming.user_id === me.data?.id && (
         <ConfirmDialog
-          title={
-            confirming.user_id === me.data?.id
-              ? t("confirmLeaveTitle")
-              : t("confirmRemoveTitle", {
-                  name: displayName(confirming),
-                })
-          }
-          message={
-            confirming.user_id === me.data?.id
-              ? t("confirmLeaveText")
-              : t("confirmRemoveText")
-          }
-          confirmLabel={
-            confirming.user_id === me.data?.id ? t("leave") : t("remove")
-          }
+          title={t("confirmLeaveTitle")}
+          message={t("confirmLeaveText")}
+          confirmLabel={t("leave")}
           onCancel={() => setConfirming(null)}
           onConfirm={() => {
             const userId = confirming.user_id;
@@ -441,6 +443,37 @@ export function MembersPage({ tripId }: { tripId: string }) {
           onConfirm={() => {
             const { member, role } = confirmingRole;
             setConfirmingRole(null);
+            startAction();
+            setRole.mutate({ userId: member.user_id, role });
+          }}
+        />
+      )}
+      {confirming && confirming.user_id !== me.data?.id && (
+        <LinkAccessDialog
+          tripId={tripId}
+          title={t("confirmRemoveTitle", { name: displayName(confirming) })}
+          message={t("confirmRemoveText")}
+          confirmLabel={t("remove")}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const userId = confirming.user_id;
+            setConfirming(null);
+            startAction();
+            remove.mutate(userId);
+          }}
+        />
+      )}
+      {demoting && (
+        <LinkAccessDialog
+          tripId={tripId}
+          newRole={demoting.role}
+          title={t("confirmLowerRoleTitle", { name: displayName(demoting.member), role: ROLE_LABEL[demoting.role] })}
+          message={t("confirmLowerRoleText")}
+          confirmLabel={t("confirmLowerRole")}
+          onCancel={() => setDemoting(null)}
+          onConfirm={() => {
+            const { member, role } = demoting;
+            setDemoting(null);
             startAction();
             setRole.mutate({ userId: member.user_id, role });
           }}
