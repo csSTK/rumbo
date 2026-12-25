@@ -94,3 +94,23 @@ describe('holiday refetch on local changes', () => {
     expect(apiFetch).toHaveBeenLastCalledWith('/trips/t1/holidays')
   })
 })
+
+describe('pickDayHolidayRow date check', () => {
+  it('hides a row fetched for another date than the day current date', () => {
+    expect(pickDayHolidayRow(ROWS, 'd1', '2026-12-26')).toBeUndefined()
+    expect(pickDayHolidayRow(ROWS, 'd1', '2026-12-25')).toEqual(ROWS[0])
+  })
+
+  it('hides a stale row in the hook, also from the device copy', async () => {
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'T', start_date: '2026-12-26' })
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 0, stay_id: null })
+    apiFetch.mockRejectedValue(new TypeError('Failed to fetch'))
+    await db.setMeta('holidays:t1', { rows: ROWS, fetchedAt: '2026-12-01T00:00:00Z' })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, children)
+    const { result } = renderHook(() => useDayHolidayRow('t1', 'd1'), { wrapper })
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(result.current).toBeUndefined()
+  })
+})

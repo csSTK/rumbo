@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import 'fake-indexeddb/auto'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   createMemoryHistory,
@@ -15,9 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { DayParticipants } from './day/DayParticipants'
 import type { Member } from './members/api'
-import { getSnapshot, setPreview } from '../assistant/mapChannel'
+import { getSnapshot, setPlaceMarkers, setPreview } from '../assistant/mapChannel'
 import { TripShell } from './TripShell'
 import { useTripMapOwner, type TripMapData } from './TripMapContext'
+import { useDayWeather } from '../weather/api'
 
 const mapMounts = vi.hoisted(() => ({ count: 0, last: null as null | { markers: { id: string }[]; inset: { left: number } } }))
 vi.mock('../map/LazyTripMap', async () => {
@@ -73,7 +74,7 @@ function PlanStub() {
 
 function renderAt(path: string) {
   const root = createRootRoute()
-  const shell = createRoute({ getParentRoute: () => root, path: '/trips/$tripId', component: () => <TripShell tripId="t1" /> })
+  const shell = createRoute({ getParentRoute: () => root, path: '/trips/$tripId', component: function Shell() { return <TripShell tripId={shell.useParams().tripId} /> } })
   const nav = createRoute({
     getParentRoute: () => shell,
     path: '/',
@@ -110,9 +111,10 @@ function renderAt(path: string) {
     path: 'day',
     component: () => <DayParticipants tripId="t1" dayId="d1" role="owner" />,
   })
+  const weatherRoute = createRoute({ getParentRoute: () => shell, path: 'weather', component: function WeatherProbe() { return <h1>{useDayWeather('t1', 'd1')?.temp_max ?? 'no forecast'}</h1> } })
   const story = createRoute({ getParentRoute: () => shell, path: 'story', component: () => <h1>Story screen</h1> })
   const router = createRouter({
-    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story, dayRoute])]),
+    routeTree: root.addChildren([shell.addChildren([nav, budget, bookings, story, dayRoute, weatherRoute])]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -133,6 +135,32 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('TripShell', () => {
+  it('clears the map channel when another section is opened, but keeps an idea marker on Plan', async () => {
+    stubDesktop(false)
+    const user = userEvent.setup()
+    renderAt('/trips/t1/budget')
+    await screen.findByText('Budget screen')
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    await user.click(screen.getByRole('link', { name: 'go bookings' }))
+    await screen.findByText('Bookings screen')
+    await waitFor(() => expect(getSnapshot().places).toBeNull())
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    await user.click(screen.getByRole('link', { name: 'go plan' }))
+    await screen.findByText('Plan screen')
+    expect(getSnapshot().places).not.toBeNull()
+  })
+
+  it('clears the map channel when the trip changes while the shell stays mounted', async () => {
+    stubDesktop(false)
+    const router = renderAt('/trips/t1')
+    await screen.findByText('Plan screen')
+    setPlaceMarkers([{ id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }])
+    setPreview({ added: [], removed: ['s'], movedIds: [], routes: [] })
+    await act(async () => void (await router.navigate({ to: '/trips/$tripId', params: { tripId: 't2' } })))
+    await waitFor(() => expect(getSnapshot().places).toBeNull())
+    expect(getSnapshot().preview).toBeNull()
+  })
+
   it('clears the assistant map channel when the trip layout unmounts', async () => {
     stubDesktop(false)
     renderAt('/trips/t1/bookings')
@@ -259,5 +287,24 @@ describe('TripShell', () => {
     await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1' } as never)
     renderAt('/trips/t1/day')
     expect(await screen.findByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('refetches the forecast after a pulled stay change while only a non-Plan screen is mounted', async () => {
+    stubDesktop(false)
+    await db.trips.put({ id: 't1', version: 1, deleted_at: null, title: 'T', start_date: '2026-12-01' } as never)
+    await db.days.put({ id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 0, stay_id: null } as never)
+    let forecasts = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/trips/t1/weather') {
+        forecasts += 1
+        return new Response(JSON.stringify([{ day_id: 'd1', date: '2026-12-01', temp_max: 20 + forecasts }]), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderAt('/trips/t1/weather')
+    await screen.findByText('21')
+    await db.days.update('d1', { stay_id: 's2', version: 2 })
+    await screen.findByText('22')
   })
 })

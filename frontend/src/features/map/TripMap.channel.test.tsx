@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MockMap } from '../../test/maplibre-mock'
+import { MockMap, MockMarker } from '../../test/maplibre-mock'
 import { flyTo, getSnapshot, resetMapChannel, setPlaceMarkers, setPreview, type MapPreview } from '../assistant/mapChannel'
 import TripMap, { type MapMarker } from './TripMap'
 
@@ -52,6 +52,23 @@ describe('TripMap assistant channel', () => {
     expect(screen.getByRole('img', { name: 'Lisbon' })).not.toHaveAttribute('data-preview-removed')
     expect(screen.getByRole('img', { name: 'Porto' })).not.toHaveAttribute('data-preview-moved')
     expect(screen.queryByRole('img', { name: /would/ })).not.toBeInTheDocument()
+  })
+
+  it('gives preview ghosts and faded stops their opacity through the marker, and resets it', () => {
+    document.documentElement.style.setProperty('--opacity-ghost', '0.8')
+    document.documentElement.style.setProperty('--opacity-faded', '0.3')
+    MockMarker.instances.length = 0
+    render(<TripMap markers={[lisbon, porto]} />)
+    const of = (label: RegExp | string) => MockMarker.instances.find((m) => new RegExp(label).test(m.element.getAttribute('aria-label') ?? ''))
+    expect(of('^Lisbon$')?.opacity).toBeUndefined()
+    act(() => setPreview(preview))
+    expect(of('Faro')?.opacity).toBe('0.8')
+    expect(of('would be removed')?.opacity).toBe('0.3')
+    expect(of('^Porto')?.opacity).toBeUndefined()
+    act(() => setPreview(null))
+    expect(MockMarker.instances.find((m) => m.element.getAttribute('data-marker-id') === 'a')?.opacity).toBeUndefined()
+    document.documentElement.style.removeProperty('--opacity-ghost')
+    document.documentElement.style.removeProperty('--opacity-faded')
   })
 
   it('labels removed and moved stops whether the markers or the preview change first', () => {

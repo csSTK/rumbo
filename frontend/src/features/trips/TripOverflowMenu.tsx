@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TripCalendarSheet } from '../calendarSync/TripCalendarSheet'
 import { CalendarFeedSheet } from '../export/CalendarFeedSheet'
 import { ExportMenu } from '../export/ExportMenu'
+import { subscribeTileDownloads, tileDownloadFailed } from '../map/offlineTiles'
 import { useTrip } from './hooks'
 import './trip-overflow-menu.css'
 
@@ -70,6 +71,7 @@ export function TripOverflowMenu({
   const { t: te } = useTranslation('essentials')
   const { t: tn } = useTranslation('notifications')
   const viewer = useTrip(tripId).data?.role === 'viewer'
+  const downloadFailed = useSyncExternalStore(subscribeTileDownloads, () => tileDownloadFailed(tripId))
   const [syncOpen, setSyncOpen] = useState(false)
   const [open, setOpen] = useState(false)
   const [feedOpen, setFeedOpen] = useState(false)
@@ -150,13 +152,16 @@ export function TripOverflowMenu({
     </>
   )
 
+  const baseLabel = unread > 0 ? t('overflow.triggerUnread', { count: unread }) : t('overflow.trigger')
+  const triggerLabel = downloadFailed ? `${baseLabel}, ${t('overflow.offlineFailedSuffix')}` : baseLabel
+
   return (
     <div className="trip-overflow" ref={rootRef} onKeyDown={onKeyDown}>
       <button
         ref={triggerRef}
         type="button"
         className="trip-overflow__trigger"
-        aria-label={unread > 0 ? t('overflow.triggerUnread', { count: unread }) : t('overflow.trigger')}
+        aria-label={triggerLabel}
         title={t('overflow.trigger')}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -165,7 +170,13 @@ export function TripOverflowMenu({
       >
         <Ellipsis size={20} strokeWidth={2} aria-hidden="true" />
         {unread > 0 && <span className="trip-overflow__badge" aria-hidden="true" />}
+        {downloadFailed && <span className="trip-overflow__badge trip-overflow__badge--failed" aria-hidden="true" />}
       </button>
+      {downloadFailed && (
+        <p role="alert" className="visually-hidden">
+          {t('overflow.offlineFailed')}
+        </p>
+      )}
       {/* The offline map control keeps its download running while the menu is closed. */}
       <div className="trip-overflow__panel" id={panelId} hidden={!open}>
         <div role="menu" aria-label={t('overflow.label')} className="trip-overflow__list" ref={listRef}>

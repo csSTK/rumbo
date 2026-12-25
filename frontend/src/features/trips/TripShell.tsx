@@ -1,9 +1,10 @@
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { resetMapChannel } from '../assistant/mapChannel'
+import { resetMapChannel, setPlaceMarkers } from '../assistant/mapChannel'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import LazyTripMap from '../map/LazyTripMap'
 import { StoredMembersSync } from './members/storedMembers'
+import { WeatherHolidayInvalidation } from './useWeatherHolidayInvalidation'
 import { TripPanelHeader } from './TripPanelHeader'
 import { TripRail } from './TripRail'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
@@ -21,10 +22,22 @@ import './trip-shell.css'
 export function TripShell({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
   // Leaving the trip: no assistant place markers or proposal preview may outlive it.
-  useEffect(() => resetMapChannel, [])
+  // The shell stays mounted across trips, so the cleanup also runs when tripId changes.
+  useEffect(() => resetMapChannel, [tripId])
+  // Place markers (an indoor idea from Today, assistant places) belong to the view they were opened in: leaving
+  // for another section clears them. Arriving on Plan keeps them (an idea opens the trip map at its day); TripPage clears them when that day is left.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const onPlan = pathname.replace(/\/+$/, '') === `/trips/${tripId}`
+  const lastPath = useRef(pathname)
+  useEffect(() => {
+    if (lastPath.current === pathname) return
+    lastPath.current = pathname
+    if (!onPlan) setPlaceMarkers(null)
+  }, [pathname, onPlan])
   return (
     <>
       <StoredMembersSync tripId={tripId} />
+      <WeatherHolidayInvalidation tripId={tripId} />
       {desktop ? <DesktopShell tripId={tripId} /> : <Outlet />}
     </>
   )

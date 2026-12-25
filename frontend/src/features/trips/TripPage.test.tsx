@@ -1073,6 +1073,40 @@ describe('route lines, stats and warnings', () => {
     expect(screen.queryByText('Drive time unknown')).not.toBeInTheDocument()
   })
 
+  describe('vehicle hint', () => {
+    const HINT = /Add a vehicle for drive times/
+
+    it('is not shown for a backpacking trip, in the trip or the day stats', async () => {
+      await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { travel_style: 'backpacking' })
+      renderPage()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
+      await screen.findByRole('button', { name: 'Day 1' })
+      expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
+      await screen.findByRole('searchbox', { name: 'Search places' })
+      expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+    }, LAZY_CHUNK_TIMEOUT * 4)
+
+    it('is shown for a road trip without a vehicle, in the trip and the day stats', async () => {
+      await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, {})
+      renderPage()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
+      // The stats group is replaced while the local store loads: query it afresh on every try.
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'Trip stats' })).getByText(HINT)).toBeInTheDocument(), { timeout: LAZY_CHUNK_TIMEOUT })
+      await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'Day stats' })).getByText(HINT)).toBeInTheDocument(), { timeout: LAZY_CHUNK_TIMEOUT })
+    }, LAZY_CHUNK_TIMEOUT * 4)
+
+    it('is not shown for a road trip with a vehicle', async () => {
+      await setup([twoStopDay()], 'owner', { legs: [], issues: [] }, { vehicle_profile: 'car' })
+      renderPage()
+      await screen.findByRole('heading', { name: 'Portugal' }, { timeout: LAZY_CHUNK_TIMEOUT })
+      await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+      await screen.findByRole('group', { name: 'Day stats' })
+      expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+    }, LAZY_CHUNK_TIMEOUT * 4)
+  })
+
   it('shows a forecast chip only on days with weather data', async () => {
     const weather = [
       { day_id: 'd1', date: '2026-11-10', weather_code: 0, temp_max: 21.4, temp_min: 12.1, precipitation_mm: 0,

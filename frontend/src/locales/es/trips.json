@@ -164,6 +164,8 @@
   },
   "overflow": {
     "trigger": "Más",
+    "offlineFailedSuffix": "descarga del mapa sin conexión fallida",
+    "offlineFailed": "La descarga del mapa sin conexión ha fallado. Abre Más para reanudarla.",
     "triggerUnread_one": "Más, {{count}} notificación sin leer",
     "triggerUnread_many": "Más, {{count}} notificaciones sin leer",
     "triggerUnread_other": "Más, {{count}} notificaciones sin leer",

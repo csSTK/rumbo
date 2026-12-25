@@ -43,3 +43,8 @@ export function routesFor(days: Day[], day: Day | null, legs: Leg[]): RouteLine[
     return [{ id, coordinates: [from, to], computed: false }];
   });
 }
+
+/** The lines an offline map download samples: routed geometry only, never a straight placeholder (it could cross an ocean). */
+export function corridorRoutes(routes: RouteLine[]): RouteLine[] {
+  return routes.filter((r) => r.computed);
+}

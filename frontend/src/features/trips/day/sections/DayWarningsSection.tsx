@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Day, Issue, Leg } from "../../api";
 import { useTolls } from "../../../tolls/api";
 import { TollCard } from "../../../tolls/TollCard";
-import { useOriginLegs } from "../../hooks";
+import { useOriginLegs, useTrip } from "../../hooks";
 import { useDayWeather } from "../../../weather/api";
 import { useDayHolidayRow } from "../../../holidays/api";
 import { useOnlineStatus } from "../../../../shared/offline/useOnlineStatus";
@@ -50,6 +50,7 @@ export function DayWarningsSection({
   const weather = useDayWeather(tripId, selected?.id ?? null);
   const holidays = useDayHolidayRow(tripId, selected?.id ?? null);
   const online = useOnlineStatus();
+  const trip = useTrip(tripId).data;
   const originLegs = useOriginLegs(tripId);
   const summary = summarize(legsForDay(days, selected, legs, originLegs ?? []));
   const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
@@ -68,6 +69,7 @@ export function DayWarningsSection({
         weather={weather}
         holidays={holidays}
         walking={walking}
+        suggestVehicle={trip?.travel_style === "road_trip" && trip.vehicle_profile == null}
       />
       {!selected && !walking && <TollCard days={days} legs={legs} originLegs={originLegs} tolls={tolls} />}
       {!online && (

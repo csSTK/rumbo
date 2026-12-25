@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { TripOverflowMenu } from './TripOverflowMenu'
 import { seedItinerary } from './testSeed'
+import { TILEJSON_URL, clearTileIndex, downloadTripTiles, tileDownloadFailed } from '../map/offlineTiles'
+import { planCorridor } from '../map/tiles'
+import { FakeCache } from '../../test/fakeCaches'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...rest }: { children: React.ReactNode; to: string }) => (
@@ -59,7 +62,7 @@ async function renderMenu(
     </TripOverflowMenu>,
     { language: props.language ?? 'en' },
   )
-  return screen.getByRole('button', { name: props.language === 'de' ? 'Mehr' : 'More' })
+  return screen.getByRole('button', { name: props.language === 'de' ? /^Mehr/ : /^More/ })
 }
 
 describe('TripOverflowMenu essentials entry', () => {
@@ -316,4 +319,38 @@ describe('TripOverflowMenu calendar sync', () => {
       vi.unstubAllGlobals()
     })
   }
+})
+
+describe('TripOverflowMenu failed offline map download', () => {
+  async function failDownload() {
+    vi.stubGlobal('caches', { open: async () => new FakeCache(), delete: async () => true })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === TILEJSON_URL
+          ? new Response(JSON.stringify({ tiles: ['https://tiles.example/{z}/{x}/{y}.pbf'] }))
+          : new Response('x', { status: 500 }),
+      ),
+    )
+    const plan = planCorridor([[[-9.14, 38.72], [-9.0, 38.8]]], [])
+    await expect(downloadTripTiles(TRIP_ID, plan)).rejects.toThrow()
+    await waitFor(() => expect(tileDownloadFailed(TRIP_ID)).toBe(true))
+  }
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    await clearTileIndex()
+  })
+
+  it.each([false, true])('cues and announces the failure outside the closed menu (sections %s)', async (sections) => {
+    await failDownload()
+    await renderMenu({ sections })
+    expect(await screen.findByRole('alert')).toHaveTextContent('The offline map download failed. Open More to resume it.')
+    expect(screen.getByRole('button', { name: 'More, offline map download failed' })).toBeInTheDocument()
+  })
+
+  it('shows no cue without a failure', async () => {
+    await renderMenu()
+    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

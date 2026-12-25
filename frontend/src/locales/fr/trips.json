@@ -164,6 +164,8 @@
   },
   "overflow": {
     "trigger": "Plus",
+    "offlineFailedSuffix": "téléchargement de la carte hors ligne échoué",
+    "offlineFailed": "Le téléchargement de la carte hors ligne a échoué. Ouvre Plus pour le reprendre.",
     "triggerUnread_one": "Plus, {{count}} notification non lue",
     "triggerUnread_many": "Plus, {{count}} notifications non lues",
     "triggerUnread_other": "Plus, {{count}} notifications non lues",

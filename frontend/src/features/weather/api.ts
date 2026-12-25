@@ -1,7 +1,10 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
 import { i18n } from "../../shared/i18n";
 import { db } from "../../shared/offline/db";
+import { useDays, useStays } from "../trips/hooks";
+import { useDayDate } from "../trips/useDayDate";
 
 export interface DayWeather {
   day_id: string;
@@ -44,8 +47,10 @@ export function weatherKind(code: number | null): { kind: WeatherKind; label: st
 /** The forecast entry of one day, if there is one. */
 export function useDayWeather(tripId: string, dayId: string | null): DayWeatherView | undefined {
   const result = useQuery(weatherQuery(tripId)).data;
+  const currentDate = useDayDate(tripId, dayId);
   const entry = dayId ? result?.rows.find((w) => w.day_id === dayId) : undefined;
-  if (!entry) return undefined;
+  // A row fetched for another date (the start date moved) is not shown, online or from the device copy.
+  if (!entry || (currentDate !== undefined && entry.date !== currentDate)) return undefined;
   return { ...entry, asOf: result?.fromDevice ? result.fetchedAt : null };
 }
 
@@ -115,3 +120,29 @@ export const weatherQuery = (tripId: string) =>
     staleTime: 30 * 60 * 1000,
     networkMode: "always",
   });
+
+/**
+ * Refetches the trip's forecast when what decides a day's place changes in the local store: a day's
+ * stay, its stops' places or a stay's place. The first loaded state is the baseline, not a change.
+ */
+export function useWeatherInvalidation(tripId: string): void {
+  const queryClient = useQueryClient();
+  const days = useDays(tripId);
+  const stays = useStays(tripId);
+  const signature =
+    days && stays
+      ? JSON.stringify([
+          days.map((d) => [d.id, d.stay_id, d.stops.map((s) => s.place_id)]),
+          stays.map((s) => [s.id, s.place_id]),
+        ])
+      : undefined;
+  const last = useRef<{ tripId: string; signature: string } | undefined>(undefined);
+  useEffect(() => {
+    if (signature === undefined) return;
+    const previous = last.current;
+    last.current = { tripId, signature };
+    if (previous && previous.tripId === tripId && previous.signature !== signature) {
+      void queryClient.invalidateQueries({ queryKey: weatherQuery(tripId).queryKey });
+    }
+  }, [queryClient, tripId, signature]);
+}

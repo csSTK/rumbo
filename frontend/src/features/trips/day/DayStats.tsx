@@ -18,6 +18,8 @@ interface Props {
   canEdit: boolean;
   /** City trip: legs are walked, so wording says walk and no toll hint is shown. */
   walking?: boolean;
+  /** Road trip without a vehicle: the only case where the vehicle hint makes sense. */
+  suggestVehicle?: boolean;
   retrying: boolean;
   /** The cached toll table; unset until known. */
   tolls?: TollInfo[];
@@ -31,13 +33,13 @@ interface Props {
 }
 
 /** Stat chips: drive (or walk) time, distance, budget, toll hint. Unknown legs are said plainly, editors can retry. */
-export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, routingUnavailable, tolls, weather, holidays, walking = false }: Props) {
+export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, onRetry, routingUnavailable, tolls, weather, holidays, walking = false, suggestVehicle = false }: Props) {
   const { t } = useTranslation("day");
   const online = useOnlineStatus();
   const showDrive = summary.applicable && summary.count > 0;
   const tollText = walking ? "" : tollBadgeText(summary.tollCountries, tolls);
   const known = summary.count - summary.unknown > 0;
-  if (!showDrive && !budget && !holidays && !(weather && hasWeatherData(weather)) && summary.applicable) return null;
+  if (!showDrive && !budget && !holidays && !(weather && hasWeatherData(weather)) && (summary.applicable || !suggestVehicle)) return null;
   return (
     <div className="day-stats" role="group" aria-label={t(scope === "Day" ? "stats.day" : "stats.trip")}>
       {showDrive && known && (
@@ -52,7 +54,7 @@ export function DayStats({ scope, summary, budget, dayCount, canEdit, retrying, 
           </span>
         </>
       )}
-      {!summary.applicable && (
+      {!summary.applicable && suggestVehicle && (
         <span className="day-stats__chip day-stats__chip--muted">{t("stats.addVehicle")}</span>
       )}
       {showDrive && summary.unknown > 0 && (

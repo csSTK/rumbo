@@ -111,6 +111,12 @@ export interface MapInset {
 
 const NO_INSET: MapInset = { bottom: 0, left: 0 }
 
+/** A design opacity token as the string MapLibre's marker option takes; undefined when unreadable (default opacity). */
+function readOpacity(token: string): string | undefined {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
+  return value || undefined
+}
+
 /** The markers the map fits to: stops (stay places only while there are none, so a selected day still zooms to its stops). */
 function fitMarkers(markers: MapMarker[]): MapMarker[] {
   const placed = markers.filter((m) => !m.poi && !m.wish)
@@ -163,6 +169,7 @@ export default function TripMap({
   const transportRef = useRef(transport)
   transportRef.current = transport
   const drawRoutes = useRef<() => void>(() => {})
+  const stopMarkers = useRef(new globalThis.Map<string, Marker>())
   const drawPreview = useRef<() => void>(() => {})
   const { t } = useTranslation('assistant')
   const channel = useMapChannel()
@@ -262,7 +269,8 @@ export default function TripMap({
       element.setAttribute('role', 'img')
       element.setAttribute('aria-label', name)
       element.setAttribute(attr, '')
-      return new Marker({ element }).setLngLat(lngLat).addTo(map)
+      const opacity = attr === 'data-preview-added' ? readOpacity('--opacity-ghost') : undefined
+      return new Marker({ element, opacity }).setLngLat(lngLat).addTo(map)
     }
     const placed = [
       ...(channel.preview?.added ?? []).map((a) =>
@@ -310,28 +318,37 @@ export default function TripMap({
       if (m.home) element.setAttribute('data-home', '')
       if (m.wish) element.setAttribute('data-wish', '')
       if (m.active) element.setAttribute('data-active', '')
-      return new Marker({ element }).setLngLat(m.lngLat).addTo(map)
+      const marker = new Marker({ element }).setLngLat(m.lngLat).addTo(map)
+      stopMarkers.current.set(m.id, marker)
+      return marker
     })
-    return () => placed.forEach((m) => m.remove())
+    return () => {
+      placed.forEach((m) => m.remove())
+      stopMarkers.current.clear()
+    }
   }, [markers])
 
   // A stop a proposal would remove fades out until the preview is cleared.
   const removed = channel.preview?.removed
   useEffect(() => {
-    const el = container.current
-    if (!el || !removed || removed.length === 0) return
-    const faded = Array.from(el.querySelectorAll<HTMLElement>('[data-marker-id]')).filter((m) =>
-      removed.includes(m.getAttribute('data-marker-id') ?? ''),
-    )
-    const plain = faded.map((m) => m.getAttribute('aria-label') ?? '')
-    faded.forEach((m, i) => {
-      m.setAttribute('data-preview-removed', '')
-      m.setAttribute('aria-label', t('preview.removed', { name: plain[i] }))
+    if (!removed || removed.length === 0) return
+    const hit = removed.flatMap((id) => {
+      const marker = stopMarkers.current.get(id)
+      return marker ? [marker] : []
+    })
+    const fade = readOpacity('--opacity-faded')
+    const plain = hit.map((m) => m.getElement().getAttribute('aria-label') ?? '')
+    hit.forEach((m, i) => {
+      m.getElement().setAttribute('data-preview-removed', '')
+      m.getElement().setAttribute('aria-label', t('preview.removed', { name: plain[i] }))
+      // MapLibre owns the marker's inline opacity, so the fade goes through its own option.
+      m.setOpacity(fade)
     })
     return () =>
-      faded.forEach((m, i) => {
-        m.removeAttribute('data-preview-removed')
-        m.setAttribute('aria-label', plain[i])
+      hit.forEach((m, i) => {
+        m.getElement().removeAttribute('data-preview-removed')
+        m.getElement().setAttribute('aria-label', plain[i])
+        m.setOpacity()
       })
   }, [removed, markers, t])
 

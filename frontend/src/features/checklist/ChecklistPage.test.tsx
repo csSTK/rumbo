@@ -145,7 +145,7 @@ describe('checklist page', () => {
     await i18n.changeLanguage('de')
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Kleidung' })).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Neuer Eintrag'), 'Zahnbürste')
+    await userEvent.type(await screen.findByLabelText('Neuer Eintrag'), 'Zahnbürste')
     await userEvent.click(screen.getByRole('radio', { name: 'Kulturbeutel' }))
     await userEvent.click(screen.getByRole('button', { name: 'Eintrag hinzufügen' }))
     await waitFor(async () => {
@@ -219,7 +219,10 @@ describe('checklist page', () => {
   it('checks an item and shows who checked it', async () => {
     await setup('editor', [item('Tent', 0)])
     renderPage()
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'Tent' }))
+    const tent = await screen.findByRole('checkbox', { name: 'Tent' })
+    // Enabled once the trip (and with it the editor role) has loaded.
+    await waitFor(() => expect(tent).toBeEnabled())
+    await userEvent.click(tent)
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeChecked())
     expect(await screen.findByText('Checked by You')).toBeInTheDocument()
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.checked_at).toBeTruthy())
@@ -493,7 +496,7 @@ describe('checklist page', () => {
       await setup('editor', [item('Tent', 0, { assignee_user_id: 'u2' })])
       renderPage()
       await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
-      expect(screen.getByRole('switch', { name: 'Private' })).toBeChecked()
+      expect(await screen.findByRole('switch', { name: 'Private' })).toBeChecked()
       expect(screen.getByRole('switch', { name: 'Private' })).toHaveAccessibleDescription('Only you can see this')
       expect(screen.getByText('Only you can see this')).toBeInTheDocument()
       await userEvent.type(screen.getByLabelText('New item'), 'Sunscreen')
@@ -507,7 +510,7 @@ describe('checklist page', () => {
       await setup('editor')
       renderPage()
       await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
-      await userEvent.click(screen.getByRole('switch', { name: 'Private' }))
+      await userEvent.click(await screen.findByRole('switch', { name: 'Private' }))
       await userEvent.type(screen.getByLabelText('New item'), 'Camera')
       await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
       await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Camera', assignee_user_id: 'u1' }))
@@ -525,7 +528,7 @@ describe('checklist page', () => {
       await waitFor(async () => expect((await lastQueued())?.data).toMatchObject({ title: 'Diary', private: true }))
       await waitFor(() => expect(screen.getByRole('switch', { name: 'Private' })).not.toBeChecked())
       await userEvent.click(screen.getByRole('button', { name: 'Mine' }))
-      await userEvent.click(screen.getByRole('switch', { name: 'Private' }))
+      await userEvent.click(await screen.findByRole('switch', { name: 'Private' }))
       expect(screen.getByRole('switch', { name: 'Private' })).not.toBeChecked()
       await userEvent.type(screen.getByLabelText('New item'), 'Towel')
       await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
@@ -576,8 +579,8 @@ describe('checklist page', () => {
       await setup('editor', [item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }), item('Tent', 1)])
       renderPage()
       await screen.findByRole('checkbox', { name: 'Book' })
+      expect(await screen.findByLabelText('Assigned to, Tent')).toBeInTheDocument()
       expect(screen.queryByLabelText('Assigned to, Book')).not.toBeInTheDocument()
-      expect(screen.getByLabelText('Assigned to, Tent')).toBeInTheDocument()
     })
 
     it('shares a private item and makes a shared one private', async () => {

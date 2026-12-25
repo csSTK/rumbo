@@ -38,3 +38,26 @@ describe("DayStats routing failure", () => {
   });
 
 });
+
+describe("DayStats vehicle hint", () => {
+  beforeEach(() => void i18n.changeLanguage("en"));
+  const notApplicable: Summary = { seconds: 0, meters: 0, unknown: 0, applicable: false, count: 0, tollCountries: [] };
+  const hint = "Add a vehicle for drive times";
+
+  function renderHint(scope: "Day" | "Trip", suggestVehicle?: boolean) {
+    return render(
+      <DayStats scope={scope} summary={notApplicable} budget={null} dayCount={null} canEdit retrying={false}
+        onRetry={() => undefined} suggestVehicle={suggestVehicle} />,
+    );
+  }
+
+  it.each(["Day", "Trip"] as const)("shows no vehicle chip for a trip without the vehicle field (%s scope)", (scope) => {
+    renderHint(scope, false);
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it.each(["Day", "Trip"] as const)("shows the vehicle chip for a road trip without a vehicle (%s scope)", (scope) => {
+    renderHint(scope, true);
+    expect(screen.getByText(hint)).toBeInTheDocument();
+  });
+});

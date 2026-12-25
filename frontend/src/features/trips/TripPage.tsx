@@ -1,4 +1,5 @@
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
+import { setPlaceMarkers } from "../assistant/mapChannel";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
 import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
@@ -98,14 +99,20 @@ export function TripPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Open the requested day once the local store has it (the half-height sheet shows it).
   const openedDay = useRef<string | null>(null);
+  // The day an idea marker arrived with (Today's 'Show on map' link): another day or a closed sheet leaves its view.
+  const arrivalDay = useRef<string | null>(null);
   useEffect(() => {
     // Without the param the next link may ask for the same day again.
     if (!openDayId) openedDay.current = null;
     if (!openDayId || openedDay.current === openDayId || !dayList?.some((d) => d.id === openDayId)) return;
     openedDay.current = openDayId;
+    arrivalDay.current = openDayId;
     setSelectedId(openDayId);
     setSheetSnap("half");
   }, [openDayId, dayList]);
+  useEffect(() => {
+    if (selectedId !== arrivalDay.current) setPlaceMarkers(null);
+  }, [selectedId]);
   const selected = dayList?.find((d) => d.id === selectedId) ?? null;
   // Flights, trains, buses and ferries between known places: the selected day's, or all in the overview.
   const transport = useTransportLines(tripId, data, selected);
@@ -148,9 +155,12 @@ export function TripPage({
     onSetupSeen?.();
   }, [setup, onSetupSeen]);
   const [importOpen, setImportOpen] = useState(importPlan);
+  const fromMenu = useRef(false);
   // The chat covers the screen: the import sheet closes instead of reappearing behind it.
   useEffect(() => {
-    if (chatOpen) setImportOpen(false);
+    if (!chatOpen) return;
+    setImportOpen(false);
+    fromMenu.current = false; // focus must not jump to More behind the chat
   }, [chatOpen]);
   const seenImport = useRef(false);
   useEffect(() => {
@@ -160,6 +170,18 @@ export function TripPage({
     onSetupSeen?.();
   }, [importPlan, onSetupSeen]);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // A sheet opened from the More menu returns focus to its button on close: the menu item that
+  // opened it is gone by then, so the dialog's own opener is lost (focus would fall to BODY).
+  const viaMenu = (open: () => void) => () => {
+    fromMenu.current = true;
+    open();
+  };
+  const menuSheetOpen = editOpen || quickOpen || importOpen || deleteOpen;
+  useEffect(() => {
+    if (menuSheetOpen || !fromMenu.current) return;
+    fromMenu.current = false;
+    document.querySelector<HTMLElement>(".trip-page .trip-overflow__trigger")?.focus();
+  }, [menuSheetOpen]);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
@@ -299,10 +321,10 @@ export function TripPage({
                   selectedDayId={selectedId}
                   sections
                   notifications
-                  onEdit={() => setEditOpen(true)}
-                  onQuickSetup={() => setQuickOpen(true)}
-                  onImportPlan={() => setImportOpen(true)}
-                  onDelete={() => setDeleteOpen(true)}
+                  onEdit={viaMenu(() => setEditOpen(true))}
+                  onQuickSetup={viaMenu(() => setQuickOpen(true))}
+                  onImportPlan={viaMenu(() => setImportOpen(true))}
+                  onDelete={viaMenu(() => setDeleteOpen(true))}
                 />
               </>
             )}
@@ -332,8 +354,8 @@ export function TripPage({
               <TripHeaderMenu
                 tripId={tripId}
                 selectedDayId={selectedId}
-                onQuickSetup={() => setQuickOpen(true)}
-                onImportPlan={() => setImportOpen(true)}
+                onQuickSetup={viaMenu(() => setQuickOpen(true))}
+                onImportPlan={viaMenu(() => setImportOpen(true))}
               />
             </div>
             <div className="trip-page__details">

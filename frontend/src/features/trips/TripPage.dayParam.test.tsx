@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getSnapshot, setPlaceMarkers } from '../assistant/mapChannel'
 import { TripPage } from './TripPage'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
@@ -86,5 +88,27 @@ describe('the day param opens a day', () => {
     await vi.waitFor(() => expect(stopNames()).toEqual(['Porto Ribeira']))
     rerender('d1')
     await vi.waitFor(() => expect(stopNames()).toEqual(['Belem']))
+  })
+})
+
+describe('an indoor idea marker belongs to the day it arrived with', () => {
+  const marker = { id: 'p1', name: 'Oceanario', lat: 1, lon: 2 }
+
+  it('stays on arrival and is cleared when another day is opened', async () => {
+    setPlaceMarkers([marker])
+    renderPage('d1')
+    await vi.waitFor(() => expect(stopNames()).toEqual(['Belem']), { timeout: 5000 })
+    expect(getSnapshot().places).not.toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 2' }, { timeout: 5000 }))
+    await vi.waitFor(() => expect(getSnapshot().places).toBeNull())
+  })
+
+  it('is cleared when the day sheet is closed', async () => {
+    setPlaceMarkers([marker])
+    renderPage('d1')
+    await vi.waitFor(() => expect(stopNames()).toEqual(['Belem']), { timeout: 5000 })
+    expect(getSnapshot().places).not.toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: 5000 }))
+    await vi.waitFor(() => expect(getSnapshot().places).toBeNull())
   })
 })

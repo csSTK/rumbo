@@ -7,7 +7,7 @@ import { DayWarningsSection } from "./DayWarningsSection";
 
 const origin: { legs: OriginLeg[] | undefined } = { legs: [] };
 
-vi.mock("../../hooks", () => ({ useOriginLegs: () => origin.legs }));
+vi.mock("../../hooks", () => ({ useOriginLegs: () => origin.legs, useTrip: () => ({ data: undefined }) }));
 vi.mock("../../../tolls/api", async (orig) => ({
   ...(await orig<typeof import("../../../tolls/api")>()),
   useTolls: () => ({ data: [{ country_code: "AT", toll_type: "vignette", info_url: "https://example.test/at" }] }),

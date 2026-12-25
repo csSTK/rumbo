@@ -159,6 +159,8 @@
   },
   "overflow": {
     "trigger": "More",
+    "offlineFailedSuffix": "offline map download failed",
+    "offlineFailed": "The offline map download failed. Open More to resume it.",
     "triggerUnread_one": "More, {{count}} unread",
     "triggerUnread_other": "More, {{count}} unread",
     "label": "Trip actions",
