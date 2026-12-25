@@ -96,5 +96,20 @@
       "onlyOnce": "Este enlace se muestra solo una vez. Para obtenerlo de nuevo, renueva el enlace.",
       "done": "Listo"
     }
+  },
+  "confirmDemoteTitle": "¿Cambiar a {{name}} a {{role}}?",
+  "confirmDemoteText": "Su acceso se reduce al nuevo rol.",
+  "confirmDemote": "Cambiar rol",
+  "linkAccess": {
+    "removeText": "Un enlace de invitación activo sigue permitiendo que esta persona vuelva a unirse. Revócalo o crea un enlace nuevo para evitarlo.",
+    "demoteText": "Un enlace de invitación activo da un rol superior a quien lo abra, también a esta persona si se va y se vuelve a unir. Revócalo o crea un enlace nuevo para evitarlo.",
+    "newLink": "Enlace nuevo",
+    "newLinkLabel": "Crear un enlace nuevo de {{role}}",
+    "revoke": "Revocar enlace",
+    "revokeLabel": "Revocar el enlace de {{role}}",
+    "cancel": "Cancelar",
+    "checking": "Comprobando enlaces de invitación…",
+    "offline": "Conéctate para gestionar los enlaces de invitación.",
+    "loadFailed": "No se pudieron comprobar los enlaces de invitación."
   }
 }

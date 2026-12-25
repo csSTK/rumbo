@@ -606,3 +606,180 @@ describe("Where I've been switch", () => {
     expect(screen.getByText("Needs a connection to change.")).toBeInTheDocument();
   });
 });
+
+describe("invite link warning in remove and demote", () => {
+  const link = (role: "editor" | "viewer", extra: Record<string, unknown> = {}) => ({
+    id: `l-${role}`,
+    role,
+    expires_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+    max_uses: 20,
+    use_count: 1,
+    created_at: "2026-11-09T10:00:00Z",
+    members: [],
+    ...extra,
+  });
+  const withLinks = (links: unknown[]) => ({
+    [`GET /api/trips/${TRIP_ID}/invite-links`]: () => Response.json(links),
+  });
+
+  it("names an active link in the remove dialog and revokes it from there", async () => {
+    const { calls } = await stubApi("owner", withLinks([link("editor")]));
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Editor link" });
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/still lets this person join again/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Get a new Editor link" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Revoke the Editor link" }));
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/api/trips/${TRIP_ID}/invite-links/l-editor`,
+      body: undefined,
+    });
+  });
+
+  it("leaves the remove dialog unchanged without an active link", async () => {
+    await stubApi("owner", withLinks([link("editor", { max_uses: 1, use_count: 1 })]));
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(/still lets this person join again/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Revoke/ })).not.toBeInTheDocument();
+  });
+
+  it("asks before demoting when an active link grants a higher role, and applies on confirm", async () => {
+    const { calls } = await stubApi("owner", withLinks([link("editor")]));
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Editor link" });
+    await user.selectOptions(await screen.findByLabelText("Role for Bob"), "viewer");
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/higher role/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Change role" }));
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: { role: "viewer" },
+    });
+  });
+
+  it("demotes without a dialog when no active link grants a higher role", async () => {
+    const { calls } = await stubApi("owner", withLinks([link("viewer")]));
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Viewer link" });
+    await user.selectOptions(await screen.findByLabelText("Role for Bob"), "viewer");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: { role: "viewer" },
+    });
+  });
+});
+
+describe("invite link dialog focus and status", () => {
+  const live = {
+    id: "l-editor",
+    role: "editor",
+    expires_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+    max_uses: 20,
+    use_count: 1,
+    created_at: "2026-11-09T10:00:00Z",
+    members: [],
+  };
+
+  it("keeps focus inside the dialog after Revoke removes the row", async () => {
+    await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/invite-links`]: () => Response.json([live]),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Editor link" });
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Revoke the Editor link" }));
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("says when the invite links are being checked", async () => {
+    await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/invite-links`]: () => new Promise<Response>(() => {}) as never,
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Checking invite links…")).toBeInTheDocument();
+  });
+});
+
+describe("invite link dialog rotate, offline and load failure", () => {
+  const live = {
+    id: "l-editor",
+    role: "editor",
+    expires_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+    max_uses: 20,
+    use_count: 1,
+    created_at: "2026-11-09T10:00:00Z",
+    members: [],
+  };
+  const links = { [`GET /api/trips/${TRIP_ID}/invite-links`]: () => Response.json([live]) };
+
+  it("returns focus into the dialog after New link and closing the sheet", async () => {
+    const { calls } = await stubApi("owner", {
+      ...links,
+      [`POST /api/trips/${TRIP_ID}/invite-links/l-editor/rotate`]: () =>
+        Response.json({
+          ...live,
+          id: "l-new",
+          token: "tok-secret",
+          url: "https://rumbo.example/join/tok-secret",
+        }),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Editor link" });
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Get a new Editor link" }));
+    expect(calls).toContainEqual({
+      method: "POST",
+      url: `/api/trips/${TRIP_ID}/invite-links/l-editor/rotate`,
+      body: undefined,
+    });
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it("says it needs a connection and disables Revoke and New link offline", async () => {
+    await stubApi("owner", links);
+    const user = userEvent.setup();
+    renderMembers();
+    await screen.findByRole("listitem", { name: "Editor link" });
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+    expect(await within(dialog).findByText("Connect to manage invite links.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Revoke the Editor link" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Get a new Editor link" })).toBeDisabled();
+  });
+
+  it("says when the invite links could not be checked", async () => {
+    await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/invite-links`]: () => Response.json({ detail: "x" }, { status: 500 }),
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Remove Bob" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText("Could not check the invite links.")).toBeInTheDocument();
+  });
+});

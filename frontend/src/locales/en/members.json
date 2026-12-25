@@ -1,6 +1,14 @@
 {
-  "role": { "owner": "Owner", "editor": "Editor", "viewer": "Viewer" },
-  "roleLower": { "owner": "owner", "editor": "editor", "viewer": "viewer" },
+  "role": {
+    "owner": "Owner",
+    "editor": "Editor",
+    "viewer": "Viewer"
+  },
+  "roleLower": {
+    "owner": "owner",
+    "editor": "editor",
+    "viewer": "viewer"
+  },
   "somethingWrong": "Something went wrong.",
   "back": "Back to trip",
   "you": "You",
@@ -86,5 +94,20 @@
       "onlyOnce": "This link is shown only once. To get it again, rotate the link.",
       "done": "Done"
     }
+  },
+  "confirmDemoteTitle": "Change {{name}} to {{role}}?",
+  "confirmDemoteText": "Their access is reduced to the new role.",
+  "confirmDemote": "Change role",
+  "linkAccess": {
+    "removeText": "An active invite link still lets this person join again. Revoke it or get a new link to stop that.",
+    "demoteText": "An active invite link gives a higher role to anyone who opens it, including this person if they leave and join again. Revoke it or get a new link to stop that.",
+    "newLink": "New link",
+    "newLinkLabel": "Get a new {{role}} link",
+    "revoke": "Revoke link",
+    "revokeLabel": "Revoke the {{role}} link",
+    "cancel": "Cancel",
+    "checking": "Checking invite links…",
+    "offline": "Connect to manage invite links.",
+    "loadFailed": "Could not check the invite links."
   }
 }

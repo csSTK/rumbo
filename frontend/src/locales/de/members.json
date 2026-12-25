@@ -1,6 +1,14 @@
 {
-  "role": { "owner": "Eigentümer", "editor": "Bearbeiter", "viewer": "Betrachter" },
-  "roleLower": { "owner": "Eigentümer", "editor": "Bearbeiter", "viewer": "Betrachter" },
+  "role": {
+    "owner": "Eigentümer",
+    "editor": "Bearbeiter",
+    "viewer": "Betrachter"
+  },
+  "roleLower": {
+    "owner": "Eigentümer",
+    "editor": "Bearbeiter",
+    "viewer": "Betrachter"
+  },
   "somethingWrong": "Etwas ist schiefgelaufen.",
   "back": "Zurück zur Reise",
   "you": "Du",
@@ -86,5 +94,20 @@
       "onlyOnce": "Dieser Link wird nur einmal angezeigt. Um ihn erneut zu bekommen, erneuere den Link.",
       "done": "Fertig"
     }
+  },
+  "confirmDemoteTitle": "{{name}} auf {{role}} ändern?",
+  "confirmDemoteText": "Der Zugriff wird auf die neue Rolle beschränkt.",
+  "confirmDemote": "Rolle ändern",
+  "linkAccess": {
+    "removeText": "Ein aktiver Einladungslink lässt diese Person weiterhin wieder beitreten. Widerrufe ihn oder erstelle einen neuen Link, um das zu verhindern.",
+    "demoteText": "Ein aktiver Einladungslink gibt allen, die ihn öffnen, eine höhere Rolle, auch dieser Person, wenn sie geht und wieder beitritt. Widerrufe ihn oder erstelle einen neuen Link, um das zu verhindern.",
+    "newLink": "Neuer Link",
+    "newLinkLabel": "Neuen {{role}}-Link erstellen",
+    "revoke": "Link widerrufen",
+    "revokeLabel": "{{role}}-Link widerrufen",
+    "cancel": "Abbrechen",
+    "checking": "Einladungslinks werden geprüft …",
+    "offline": "Verbinde dich, um Einladungslinks zu verwalten.",
+    "loadFailed": "Die Einladungslinks konnten nicht geprüft werden."
   }
 }
