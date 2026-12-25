@@ -209,3 +209,15 @@
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+/* Home screen where the three controls no longer fit one row (a 320 px phone with a long label, or large text: the
+   query is in rem and follows the browser default size, so a 200% text setting on 390 px triggers it, a font-size
+   set on the root element does not): the bell gets its own row under them, at the right. */
+@media (max-width: 21.5rem) {
+  .notification-bell:not(.notification-bell--inline) {
+    top: calc(max(var(--space-7), env(safe-area-inset-top)) + var(--size-touch) + var(--space-3) + var(--sync-warning-offset));
+    left: auto;
+    right: var(--space-7);
+    margin: 0;
+  }
+}

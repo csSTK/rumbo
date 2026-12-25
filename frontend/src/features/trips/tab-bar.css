@@ -6,7 +6,7 @@
   left: var(--space-5);
   z-index: var(--z-sheet);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1);
   height: var(--size-bar);
   max-width: var(--content-form);
@@ -27,9 +27,11 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-width: var(--size-touch);
+  min-width: 0;
   min-height: var(--size-touch);
-  padding: 0;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;

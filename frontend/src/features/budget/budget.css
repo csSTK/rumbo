@@ -145,6 +145,7 @@
 .budget__actions {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-5);
 }
 

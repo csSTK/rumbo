@@ -4,6 +4,10 @@
   right: var(--space-7);
   min-height: var(--size-touch);
   padding: 0 var(--space-7);
+  /* Each takes at most half the screen (minus its inset and half the gap): a long label or large text wraps. */
+  max-width: calc(50% - var(--space-7) - var(--space-2));
+  text-align: center;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--color-surface-glass-soft);
