@@ -61,11 +61,14 @@
   box-shadow: var(--shadow-float);
 }
 
+/* The name block takes the whole first line of a row; the role and the buttons wrap to the line below, so a name
+   and a full e-mail are never squeezed or painted under a control. */
 .members__who {
   display: flex;
-  flex: 1;
+  flex: 1 1 100%;
   flex-direction: column;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .members__name {
@@ -85,8 +88,6 @@
 }
 
 .members__email {
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
   color: var(--color-ink-muted);
