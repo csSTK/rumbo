@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { i18n } from '../../shared/i18n'
 import type { Day, Lodging, PlaceBrief, Stay, Stop, Trip } from '../trips/api'
 import type { Booking } from '../bookings/api'
+import { bookingTitle } from '../bookings/transport'
 import { buildIcs, escapeText, foldLine, hasCalendarEvents } from './ics'
 
 const place = (name: string): PlaceBrief => ({ id: `p-${name}`, name, longitude: 1, latitude: 2, country_code: 'ES', timezone: null })
@@ -95,6 +96,30 @@ describe('buildIcs', () => {
     ])
     expect(ics).toContain('DTSTART:20270501T083000Z')
     expect(ics).not.toContain('UID:b3@rumbo')
+  })
+
+  describe('transport titles', () => {
+    const places = new Map([
+      ['p-ber', place('Berlin')],
+      ['p-tyo', place('Tokyo')],
+    ])
+    const summary = (b: Booking) => unfold(buildIcs(trip(), [], [b], { places })).match(/SUMMARY:(.*)/)![1]
+
+    it('titles a flight with number and route like bookingTitle', () => {
+      const b = booking({ details: { flight_number: 'LH714' }, start_place_id: 'p-ber', end_place_id: 'p-tyo' })
+      expect(summary(b)).toBe('LH714 · Berlin → Tokyo')
+      expect(summary(b)).toBe(bookingTitle(b, places))
+    })
+
+    it('uses the route alone without a number and the old title without both places', () => {
+      expect(summary(booking({ type: 'train', start_place_id: 'p-ber', end_place_id: 'p-tyo' }))).toBe('Berlin → Tokyo')
+      expect(summary(booking({ type: 'train', provider: 'DB', start_place_id: 'p-ber' }))).toBe('Train: DB')
+    })
+
+    it('keeps the old title for other booking kinds', () => {
+      const b = booking({ type: 'activity', provider: 'Tour', start_place_id: 'p-ber', end_place_id: 'p-tyo' })
+      expect(summary(b)).toBe('Activity: Tour')
+    })
   })
 
   describe('time zones', () => {

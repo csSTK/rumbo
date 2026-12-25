@@ -29,7 +29,7 @@ const CALENDARS: CalendarInfo[] = [
   { id: 'cal-trips', name: 'Trips', primary: false, writable: true, timezone: null },
   { id: 'cal-holidays', name: 'Holidays', primary: false, writable: false, timezone: null },
 ]
-const OFF: CalendarLink = { enabled: false, calendar_id: null, calendar_name: null, status: null, last_pushed_at: null, last_pulled_at: null }
+const OFF: CalendarLink = { enabled: false, calendar_id: null, calendar_name: null, status: null, last_pushed_at: null, last_pulled_at: null, error: null }
 const ON: CalendarLink = { ...OFF, enabled: true, calendar_id: 'cal-trips', calendar_name: 'Trips', status: 'active', last_pushed_at: '2027-05-01T10:30:00Z' }
 
 function serve(account: CalendarAccount, link: CalendarLink) {
@@ -169,5 +169,31 @@ describe('TripCalendarSheet', () => {
     await renderSheet()
     expect(await screen.findByText(/You're offline/)).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Sync this trip' })).toBeDisabled()
+  })
+
+  it('shows the stored error with a way out and turns sync off from it', async () => {
+    serve(GOOGLE, { ...ON, error: 'calendar_gone' })
+    await renderSheet()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The calendar you chose is no longer available.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Turn sync off' }))
+    await waitFor(() => expect(calls('DELETE')).toHaveLength(1))
+  })
+
+  it('offers Try again for a provider error, which confirms the same calendar', async () => {
+    serve(GOOGLE, { ...ON, error: 'provider_error' })
+    await renderSheet()
+    expect(await screen.findByText(/keeps refusing some changes/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(calls('PUT')).toHaveLength(1))
+    expect(JSON.parse(String(calls('PUT')[0][1].body))).toEqual({ calendar_id: 'cal-trips' })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull())
+  })
+
+  it('shows no error block when the link is fine', async () => {
+    serve(GOOGLE, ON)
+    await renderSheet()
+    await screen.findByRole('switch', { name: 'Sync this trip' })
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 })

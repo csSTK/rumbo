@@ -23,6 +23,14 @@ from rumbo.common.locales import resolve_locale
 from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip
 
 
+def _number(
+    kind: str, flight: str | None, train: str | None, line: str | None, route: str | None
+) -> str | None:
+    """The number the app shows for a transport booking (same keys as the frontend's numberOf)."""
+    value = {"flight": flight, "train": train, "bus": line}.get(kind, route)
+    return (value or "").strip() or None
+
+
 async def load_calendar_content(
     db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID | None = None
 ) -> CalendarContent | None:
@@ -155,6 +163,11 @@ async def load_calendar_content(
             Booking.timezone,
             start_place.updated_at,
             end_place.updated_at,
+            end_place.name,
+            Booking.details["flight_number"].as_string(),
+            Booking.details["train_number"].as_string(),
+            Booking.details["line"].as_string(),
+            Booking.details["route_number"].as_string(),
         )
         .outerjoin(
             start_place,
@@ -184,6 +197,9 @@ async def load_calendar_content(
                 start_zone=row[6] or row[11],
                 end_zone=row[7],
                 updated_at=max(x for x in (row[10], row[12], row[13]) if x is not None),
+                number=_number(row[1], row[15], row[16], row[17], row[18]),
+                from_name=row[5],
+                to_name=row[14],
             )
         )
     return CalendarContent(

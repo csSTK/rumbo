@@ -83,6 +83,7 @@ async def test_selects_trip_content_and_leaks_no_sensitive_value(db_session: Asy
         currency="EUR",
         details={
             "seat": "PRICE-SENTINEL",
+            "flight_number": "TP 1234",
             "address": "Rua Augusta 1",
             "note": "BOOKING-NOTE-SENTINEL",
         },
@@ -110,7 +111,7 @@ async def test_selects_trip_content_and_leaks_no_sensitive_value(db_session: Asy
     assert "SUMMARY:Tag 1: Lisbon" in ics
     assert "DESCRIPTION:Lisbon" in ics
     assert "SUMMARY:Unterkunft: Lisbon" in ics
-    assert "SUMMARY:Flug: TAP" in ics
+    assert "SUMMARY:TP 1234 · Lisbon → Tokyo" in ics
     assert "LOCATION:Rua Augusta 1" in ics or "LOCATION:Lisbon" in ics
     assert "DTSTART;TZID=Europe/Lisbon:20260710T090000" in ics
     assert "DTEND;TZID=Asia/Tokyo:20260710T050000" not in ics
