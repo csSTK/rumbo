@@ -137,3 +137,17 @@ async def test_closes_files_after_success(  # type: ignore[no-untyped-def]
     r = await post(a, file_part(ICS) + END)
     assert r.status_code == 201, r.text
     assert_all_closed(created)
+
+
+async def test_ics_draft_returns_its_iana_zone(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await make(make_actor, db_session, storage, inbound)
+    ics = (
+        b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:1@x\r\n"
+        b"DTSTART;TZID=Asia/Bangkok:20261105T150000\r\nDTEND;TZID=Asia/Bangkok:20261106T110000\r\n"
+        b"SUMMARY:Hotel Siam\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    r = await post(a, file_part(ics, "stay.ics") + END)
+    assert r.status_code == 201, r.text
+    assert r.json()["drafts"][0]["timezone"] == "Asia/Bangkok"

@@ -42,6 +42,15 @@ interface Props {
   actions?: ReactNode
   /** Disable the submit button (e.g. offline). */
   submitDisabled?: boolean
+  /** Places the import resolved on the server (not on this device yet): shown and used for the zone until the user picks another. */
+  draftPlaces?: { start: DraftPlace | null; end: DraftPlace | null }
+}
+
+/** A place known only by what the review needs: its name and IANA zone. */
+export interface DraftPlace {
+  id: string
+  name: string
+  timezone: string | null
 }
 
 /** Create or edit a booking; the details fields follow the chosen type. */
@@ -56,6 +65,7 @@ export function BookingForm({
   hideTravellers,
   actions,
   submitDisabled,
+  draftPlaces,
 }: Props) {
   const { t } = useTranslation('bookings')
   const days = useDays(tripId)
@@ -85,28 +95,30 @@ export function BookingForm({
   const hasPlaceField = LODGING_BOOKING_TYPES.includes(type)
   const trip = useTrip(tripId).data
   const stays = useStays(tripId)
-  const storedPlace = useLive(
+  const localPlace = useLive(
     async () => (initial?.start_place_id ? ((await db.places.get(initial.start_place_id)) ?? null) : null),
     [initial?.start_place_id],
   )
-  const placeName = pickedPlace !== undefined ? (pickedPlace?.name ?? null) : ((storedPlace?.name as string | undefined) ?? null)
+  const asDraftPlace = (p: NonNullable<typeof localPlace>): DraftPlace => ({ id: p.id, name: String(p.name ?? ''), timezone: (p.timezone as string | null | undefined) ?? null })
+  const storedPlace: DraftPlace | null = localPlace ? asDraftPlace(localPlace) : (draftPlaces?.start ?? null)
+  const placeName = pickedPlace !== undefined ? (pickedPlace?.name ?? null) : (storedPlace?.name ?? null)
   // transport: From and To (undefined = untouched, null = removed)
   const hasTransportPlaces = isTransport({ type })
   const [pickedFrom, setPickedFrom] = useState<PlaceValue | null | undefined>(undefined)
   const [pickedTo, setPickedTo] = useState<PlaceValue | null | undefined>(undefined)
-  const storedEnd = useLive(
+  const localEnd = useLive(
     async () => (initial?.end_place_id ? ((await db.places.get(initial.end_place_id)) ?? null) : null),
     [initial?.end_place_id],
   )
-  const stored = (p: typeof storedPlace): PlaceValue | null =>
-    p ? { id: p.id, name: String(p.name ?? ''), timezone: (p.timezone as string | null | undefined) ?? null, result: null } : null
+  const storedEnd: DraftPlace | null = localEnd ? asDraftPlace(localEnd) : (draftPlaces?.end ?? null)
+  const stored = (p: DraftPlace | null): PlaceValue | null => (p ? { id: p.id, name: p.name, timezone: p.timezone, result: null } : null)
   const fromValue = hasTransportPlaces && pickedFrom !== undefined ? pickedFrom : stored(storedPlace)
   const toValue = hasTransportPlaces && pickedTo !== undefined ? pickedTo : stored(storedEnd)
   const startPlaceZone = hasTransportPlaces
     ? knownZone(fromValue?.timezone)
     : pickedPlace !== undefined
       ? knownZone(pickedPlace?.timezone)
-      : knownZone(storedPlace?.timezone as string | null | undefined)
+      : knownZone(storedPlace?.timezone)
   const endPlaceZone = knownZone(toValue?.timezone)
   // a searched place exists on the server already; cache it so its zone and offline reading work
   const cachePicked = (v: PlaceValue | null) => {
@@ -216,7 +228,7 @@ export function BookingForm({
         <span>{t('form.code')}</span>
         <input value={code} maxLength={100} onChange={(e) => setCode(e.target.value)} />
       </label>
-      <div className="booking-form__row">
+      <div className="booking-form__row booking-form__row--stacked">
         <label className="booking-form__field">
           <span>{t('form.starts')}</span>
           <input type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />

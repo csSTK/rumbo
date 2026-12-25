@@ -114,3 +114,39 @@ async def test_new_types_are_rate_limited(  # type: ignore[no-untyped-def]
     a, t, b = await setup(make_actor, storage)
     assert (await upload(a, t, b["id"], ICS, "text/calendar")).status_code == 200
     assert (await upload(a, t, b["id"], ICS, "text/calendar")).status_code == 429
+
+
+@pytest.mark.parametrize(
+    ("data", "ctype", "expected"),
+    [
+        (PKPASS, "application/octet-stream", PASS_TYPE),
+        (PKPASS, "", PASS_TYPE),
+        (ICS, "application/octet-stream", "text/calendar"),
+        (WEBP, "", "image/webp"),
+    ],
+)
+async def test_empty_or_generic_declared_type_uses_the_sniffed_type(  # type: ignore[no-untyped-def]
+    make_actor, storage: FileStorage, data, ctype, expected
+) -> None:
+    a, t, b = await setup(make_actor, storage)
+    r = await upload(a, t, b["id"], data, ctype, "ticket.bin")
+    assert r.status_code == 200, r.text
+    d = await a.get(f"/api/trips/{t}/bookings/{b['id']}/attachment")
+    assert d.status_code == 200 and d.content == data
+    assert d.headers["content-type"].split(";")[0] == expected
+
+
+async def test_generic_declared_type_still_needs_a_recognised_content(  # type: ignore[no-untyped-def]
+    make_actor, storage: FileStorage
+) -> None:
+    a, t, b = await setup(make_actor, storage)
+    r = await upload(a, t, b["id"], b"just text\n", "application/octet-stream")
+    assert r.status_code == 415
+
+
+async def test_png_declared_as_pdf_is_still_refused(  # type: ignore[no-untyped-def]
+    make_actor, storage: FileStorage
+) -> None:
+    a, t, b = await setup(make_actor, storage)
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 50
+    assert (await upload(a, t, b["id"], png, "application/pdf", "x.pdf")).status_code == 415

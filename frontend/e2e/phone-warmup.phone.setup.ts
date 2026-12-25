@@ -97,7 +97,7 @@ test('warm up the dev server', async ({ page, api }) => {
   })
   const routes = [
     '/', '/settings', '/settings/ai', '/settings/calendar', '/documents', '/templates', '/visited', '/inbox', '/shared/tok', `/join/${JOIN_TOKEN}`,
-    `/trips/${T}?overview=true`, `/trips/${T}/budget`, `/trips/${T}/bookings`, `/trips/${T}/checklist`,
+    `/trips/${T}?overview=true`, `/trips/${T}/budget`, `/trips/${T}/bookings`, `/trips/${T}/bookings/new`, `/trips/${T}/checklist`,
     `/trips/${T}/wishlist`, `/trips/${T}/essentials`, `/trips/${T}/members`, `/trips/${T}/story`, `/trips/${T}/today`,
   ]
   for (let pass = 0; pass < 6; pass++) {

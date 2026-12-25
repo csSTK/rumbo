@@ -185,6 +185,33 @@ describe("TodayBookings", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  describe("stored ticket versions online", () => {
+    const store = async (version: number) => {
+      await db.attachments.put({ booking_id: "train", trip_id: TRIP, version, type: "image/png", size: 3 } as never);
+      await db.attachment_files.put({ booking_id: "train", data: new Uint8Array([1, 2, 3]).buffer } as never);
+    };
+    it("uses the stored ticket without a request when only another field was edited (version 5, attachment_version 2)", async () => {
+      const fetchMock = vi.fn(() => Promise.reject(new TypeError("no request expected")));
+      vi.stubGlobal("fetch", fetchMock);
+      await put(row("train", "train", "2027-06-02T08:00:00Z", null, { has_attachment: true, version: 5, attachment_version: 2 }));
+      await store(2);
+      renderIt();
+      await userEvent.click(await screen.findByRole("button", { name: /ticket/i }));
+      expect(await screen.findByRole("img", { name: "Ticket" })).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it("fetches again when the attachment version is newer than the stored file", async () => {
+      const fetchMock = vi.fn(() => Promise.resolve(new Response(new Uint8Array([120]), { headers: { "Content-Type": "image/png" } })));
+      vi.stubGlobal("fetch", fetchMock);
+      await put(row("train", "train", "2027-06-02T08:00:00Z", null, { has_attachment: true, version: 5, attachment_version: 3 }));
+      await store(2);
+      renderIt();
+      await userEvent.click(await screen.findByRole("button", { name: /ticket/i }));
+      expect(await screen.findByRole("img", { name: "Ticket" })).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("shows an empty state when nothing is booked today", async () => {
     await put(row("other-day", "bus", "2027-06-09T06:40:00Z"));
     renderIt();

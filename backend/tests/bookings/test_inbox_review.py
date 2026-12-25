@@ -398,3 +398,36 @@ async def test_openapi_shows_original_missing_on_confirm_only(make_actor) -> Non
     schemas = a.app.openapi()["components"]["schemas"]  # the served route is off by default
     assert "original_missing" in schemas["ConfirmedBookingOut"]["properties"]
     assert "original_missing" not in schemas["BookingOut"]["properties"]
+
+
+# --- place names and zone in the review (rumbo-eep.5) ----------------------------------------
+
+
+async def test_detail_returns_the_resolved_places_and_the_start_place_zone(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    place = await new_shared_place(db_session)
+    eid = await make_email(
+        db_session, a, drafts=[draft(start_place_id=place, end_place_id=None, timezone=None)]
+    )
+    out = (await a.get(f"{BASE}/{eid}")).json()["drafts"][0]
+    assert out["start_place"] == {"id": place, "name": "Sintra", "timezone": "Europe/Lisbon"}
+    assert out["end_place"] is None
+    assert out["timezone"] == "Europe/Lisbon"
+
+
+async def test_detail_prefers_the_file_zone_over_the_place_zone(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    place = await new_shared_place(db_session)
+    eid = await make_email(
+        db_session, a, drafts=[draft(start_place_id=place, timezone="Asia/Bangkok")]
+    )
+    assert (await a.get(f"{BASE}/{eid}")).json()["drafts"][0]["timezone"] == "Asia/Bangkok"
+
+
+async def test_detail_without_places_has_no_zone(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    eid = await make_email(db_session, a)
+    out = (await a.get(f"{BASE}/{eid}")).json()["drafts"][0]
+    assert out["timezone"] is None and out["start_place"] is None

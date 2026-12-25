@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
+import { attachmentVersion } from '../../shared/offline/attachments'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
 import { StaleStoreError, storeGuard } from '../../shared/offline/userKey'
@@ -26,6 +27,7 @@ import {
   type BookingInput,
 } from './api'
 import { calendarDate, knownZone } from '../../shared/dates/calendar'
+import { IMPORT_FILE_ACCEPT } from './import/api'
 import { BookingForm } from './BookingForm'
 import { bookingTitle } from './transport'
 import { useBooking, useBookingPending } from './hooks'
@@ -78,6 +80,8 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const placeZones = usePlaceZones(booking ? [booking] : undefined)
   const linkedExpense = useLive(() => readBookingExpense(db, bookingId), [bookingId])
   const [editing, setEditing] = useState(false)
+  // the row as the edit form opened: later pulls must not leak into what a save sends
+  const [opened, setOpened] = useState<Booking | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -121,7 +125,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))
 
   async function save(input: BookingInput) {
-    await writePatchBooking(db, bookingId, input)
+    await writePatchBooking(db, bookingId, input, opened ?? undefined)
     setEditing(false)
   }
 
@@ -187,7 +191,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
       {editing ? (
         <BookingForm
           tripId={tripId}
-          initial={booking}
+          initial={opened ?? booking}
           onSubmit={(input) => void save(input)}
           onCancel={() => setEditing(false)}
         />
@@ -257,7 +261,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
           <section className="bookings__ticket" aria-label={t('detail.ticketTitle')}>
             <h2 className="bookings__group-title">{t('detail.ticketTitle')}</h2>
             {booking.has_attachment ? (
-              <TicketView tripId={tripId} bookingId={bookingId} version={booking.version} online={online} />
+              <TicketView tripId={tripId} bookingId={bookingId} version={attachmentVersion(booking)} online={online} />
             ) : (
               <p className="bookings__hint">{t('detail.noTicket')}</p>
             )}
@@ -267,7 +271,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   <span>{t('detail.ticketFile')}</span>
                   <input
                     type="file"
-                    accept="application/pdf,image/png,image/jpeg"
+                    accept={IMPORT_FILE_ACCEPT}
                     disabled={uploadBlocked || busy}
                     onChange={(e) => {
                       const file = e.target.files?.[0]
@@ -313,7 +317,10 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   <button type="button" className="bookings__button bookings__button--danger" onClick={() => setConfirmDelete(true)}>
                     {t('detail.delete')}
                   </button>
-                  <button type="button" className="bookings__button" onClick={() => setEditing(true)}>
+                  <button type="button" className="bookings__button" onClick={() => {
+                      setOpened(booking)
+                      setEditing(true)
+                    }}>
                     {t('detail.edit')}
                   </button>
                 </>
