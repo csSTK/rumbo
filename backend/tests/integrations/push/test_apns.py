@@ -196,3 +196,17 @@ async def test_collapse_id_is_cut_on_utf8_bytes() -> None:
     )
     assert len(collapse.encode()) <= 64
     assert collapse == "é" * 32
+
+
+@pytest.mark.asyncio
+async def test_expiration_header_is_absolute_and_never_in_the_past(monkeypatch) -> None:
+    monkeypatch.setattr("rumbo.integrations.push.apns.time.time", lambda: 1_000_000.0)
+    handler = _responder()
+    sender = _sender(handler)
+    await sender.send(DEVICE, "T", "B", "/x", "tag-1", ttl=600)
+    await sender.send(DEVICE, "T", "B", "/x", "tag-1", ttl=-9)
+    await sender.send(DEVICE, "T", "B", "/x", "tag-1")
+    assert handler.seen[0].headers["apns-expiration"] == "1000600"
+    assert handler.seen[1].headers["apns-expiration"] == "0"
+    assert "apns-expiration" not in handler.seen[2].headers
+    await sender.aclose()

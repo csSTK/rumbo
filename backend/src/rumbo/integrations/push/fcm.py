@@ -9,6 +9,7 @@ import base64
 import json
 import logging
 import time
+from typing import Any
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
@@ -95,17 +96,22 @@ class FcmSender(NativePushSender):
         self._expires_at = now + expires_in
         return token
 
-    async def send(self, token: str, title: str, body: str, url: str, tag: str) -> PushResult:
+    async def send(
+        self, token: str, title: str, body: str, url: str, tag: str, ttl: int | None = None
+    ) -> PushResult:
         try:
             access = await self._token()
             if access is None:
                 return PushResult.FAILED
+            android: dict[str, Any] = {"collapse_key": tag, "notification": {"tag": tag}}
+            if ttl is not None:
+                android["ttl"] = f"{max(0, ttl)}s"
             message = {
                 "message": {
                     "token": token,
                     "notification": {"title": title, "body": body},
                     "data": {"url": url},
-                    "android": {"collapse_key": tag, "notification": {"tag": tag}},
+                    "android": android,
                 }
             }
             response = await self._client.post(

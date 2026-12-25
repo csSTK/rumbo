@@ -378,3 +378,22 @@ async def test_a_dripping_answer_body_is_not_waited_for(status: int, expected: P
     sender = _sender(lambda r: httpx.Response(status, stream=_Drip()))
     async with asyncio.timeout(_GUARD):
         assert await sender.send(_subscription(), {"a": 1}) is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ttl", "expected"), [(None, "86400"), (1800, "1800"), (-5, "0"), (10**9, "86400")]
+)
+async def test_ttl_header_follows_the_expiry_and_is_never_negative(
+    ttl: int | None, expected: str
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(201)
+
+    sender = _sender(handler)
+    assert await sender.send(_subscription(), {"a": 1}, ttl=ttl) is PushResult.OK
+    assert seen[0].headers["ttl"] == expected
+    await sender.aclose()
