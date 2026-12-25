@@ -27,12 +27,12 @@
   },
   "upload": {
     "tooLarge": "{{name}} est trop volumineux (15 Mo maximum).",
-    "quotaExceeded": "{{name}} : ton espace de stockage est plein. Supprime d’abord des documents, des billets ou des photos.",
+    "quotaExceeded": "{{name}} : ton espace de stockage est plein. Supprime d’abord des documents, des billets ou des photos.",
     "wrongType": "{{name}} n’est pas une image JPEG, PNG ou WebP.",
-    "rateLimited": "{{name}} : trop d’envois. Réessaie dans {{count}} secondes.",
-    "rateLimitedNow": "{{name}} : trop d’envois. Réessaie dans un instant.",
+    "rateLimited": "{{name}} : trop d’envois. Réessaie dans {{count}} secondes.",
+    "rateLimitedNow": "{{name}} : trop d’envois. Réessaie dans un instant.",
     "failed": "Impossible d’envoyer {{name}}.",
-    "waiting": "{{name}} patiente : trop d’envois, la suite arrive dans un instant."
+    "waiting": "{{name}} patiente : trop d’envois, la suite arrive dans un instant."
   },
   "track": {
     "title": "Trace",
