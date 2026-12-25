@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../../../app/router";
 import { db } from "../../../shared/offline/db";
+import { syncEngine } from "../../../shared/offline/instance";
 import { visitedQueryKey } from "../../visited/useVisited";
 
 vi.mock('../../map/LazyTripMap', () => ({ default: () => null }));
@@ -393,6 +394,57 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/you still have expenses/i);
     expect(within(alert).getByRole("link", { name: "budget screen" })).toBeInTheDocument();
+  });
+});
+
+describe("members screen syncs my own membership changes", () => {
+  it("syncs after leaving so the trip is dropped locally", async () => {
+    await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/members`]: () =>
+        Response.json(members("owner").map((m) => ({ ...m, role: "owner" }))),
+    });
+    const sync = vi.spyOn(syncEngine, "syncNow").mockImplementation(async () => {
+      await db.trips.delete(TRIP_ID);
+      await db.memberships.delete(TRIP_ID);
+      return "ok";
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.click(await screen.findByRole("button", { name: "Leave trip" }));
+    await confirmDialog(user, "Leave trip");
+    await waitFor(() => expect(sync).toHaveBeenCalled());
+    await waitFor(async () => expect(await db.trips.get(TRIP_ID)).toBeUndefined());
+  });
+
+  it("syncs after lowering my own role so owner controls disappear", async () => {
+    await stubApi("owner");
+    const sync = vi.spyOn(syncEngine, "syncNow").mockImplementation(async () => {
+      await db.memberships.put({ trip_id: TRIP_ID, role: "viewer" });
+      return "ok";
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(
+      await screen.findByLabelText("Role for Ada"),
+      "viewer",
+    );
+    await waitFor(() => expect(sync).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Role for Bob")).toBeNull(),
+    );
+  });
+
+  it("does not sync after changing someone else's role", async () => {
+    const { calls } = await stubApi("owner");
+    const sync = vi.spyOn(syncEngine, "syncNow").mockResolvedValue("ok");
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(
+      await screen.findByLabelText("Role for Bob"),
+      "viewer",
+    );
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(sync).not.toHaveBeenCalled();
   });
 });
 

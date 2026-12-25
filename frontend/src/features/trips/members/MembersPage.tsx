@@ -6,6 +6,7 @@ import { meQuery } from "../../auth/api";
 import { displayName, memberName } from "./memberName";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
+import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -181,12 +182,19 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: Role }) =>
       changeRole(tripId, v.userId, v.role),
-    onSettled: () => void refresh(),
+    onSettled: async (_data, _error, v) => {
+      // The page reads my role from the local store, so my own change needs a pull.
+      if (v.userId === me.data?.id)
+        await syncEngine.syncNow().catch(() => undefined);
+      void refresh();
+    },
   });
   const remove = useMutation({
     mutationFn: (userId: string) => removeMember(tripId, userId),
-    onSuccess: (_data, userId) => {
+    onSuccess: async (_data, userId) => {
       if (userId === me.data?.id) {
+        // Drop the trip from the local store before Home reads it.
+        await syncEngine.syncNow().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: ["trips"] });
         void navigate({ to: "/" });
       } else {
