@@ -59,6 +59,7 @@
     "arrivesNextDay": "Arrivée à {{time}} (le lendemain)",
     "arrivalUnknown": "Arrivée inconnue",
     "leaves": "Départ à {{time}}",
+    "leavesNextDay": "Départ à {{time}} (le lendemain)",
     "moved": "{{name}} : position {{position}} sur {{count}}",
     "reorder": "Réorganiser {{name}}",
     "details": "Détails de {{name}}",

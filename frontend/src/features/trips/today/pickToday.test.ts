@@ -140,6 +140,16 @@ describe('nextStopIndex', () => {
   it('is the first stop when no times are known', () => {
     expect(nextStopIndex(etas([[null, null], [null, null]]), 11 * 60)).toBe(0)
   })
+  it('keeps a stop whose departure is past midnight ahead', () => {
+    const e = [{ arrival: '20:00:00', departure: '08:00:00', next_day: true }]
+    expect(nextStopIndex([{ arrival: '10:00:00', departure: '12:00:00' }, ...e], 13 * 60)).toBe(1)
+  })
+  it('keeps a next-day arrival ahead in the evening', () => {
+    expect(nextStopIndex([{ arrival: '00:30:00', departure: null, next_day: true }], 22 * 60)).toBe(0)
+  })
+  it('keeps a same-day arrival with a next-day departure ahead', () => {
+    expect(nextStopIndex([{ arrival: "23:30:00", departure: "00:30:00", next_day: true }], 23 * 60 + 45)).toBe(0)
+  })
 })
 
 describe('mapsUrl', () => {
