@@ -6,6 +6,7 @@ import { meQuery } from "../../auth/api";
 import { displayName, memberName } from "./memberName";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
+import { syncEngine } from "../../../shared/offline/instance";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useTrip } from "../hooks";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -159,6 +160,10 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const [inviteRole, setInviteRole] = useState<Role>("editor");
   const [invited, setInvited] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Member | null>(null);
+  /** A role change that waits for confirmation; the select keeps showing the saved role meanwhile. */
+  const [confirmingRole, setConfirmingRole] = useState<{ member: Member; role: Role } | null>(
+    null,
+  );
   const ownerCount = (members.data ?? []).filter(
     (m) => m.role === "owner",
   ).length;
@@ -181,12 +186,19 @@ export function MembersPage({ tripId }: { tripId: string }) {
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: Role }) =>
       changeRole(tripId, v.userId, v.role),
-    onSettled: () => void refresh(),
+    onSettled: async (_data, _error, v) => {
+      // The page reads my role from the local store, so my own change needs a pull.
+      if (v.userId === me.data?.id)
+        await syncEngine.syncNow().catch(() => undefined);
+      void refresh();
+    },
   });
   const remove = useMutation({
     mutationFn: (userId: string) => removeMember(tripId, userId),
-    onSuccess: (_data, userId) => {
+    onSuccess: async (_data, userId) => {
       if (userId === me.data?.id) {
+        // Drop the trip from the local store before Home reads it.
+        await syncEngine.syncNow().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: ["trips"] });
         void navigate({ to: "/" });
       } else {
@@ -260,11 +272,16 @@ export function MembersPage({ tripId }: { tripId: string }) {
             value={member.role}
             disabled={!online || setRole.isPending}
             onChange={(e) => {
+              const role = e.target.value as Role;
+              if (role === member.role) return;
+              // Making someone an owner, or lowering my own role, is hard to take back.
+              const lowersSelf = self && ROLES.indexOf(role) > ROLES.indexOf(member.role);
+              if (role === "owner" || lowersSelf) {
+                setConfirmingRole({ member, role });
+                return;
+              }
               startAction();
-              setRole.mutate({
-                userId: member.user_id,
-                role: e.target.value as Role,
-              });
+              setRole.mutate({ userId: member.user_id, role });
             }}
           >
             <RoleOptions />
@@ -404,6 +421,28 @@ export function MembersPage({ tripId }: { tripId: string }) {
             setConfirming(null);
             startAction();
             remove.mutate(userId);
+          }}
+        />
+      )}
+      {confirmingRole && (
+        <ConfirmDialog
+          title={
+            confirmingRole.role === "owner"
+              ? t("confirmOwnerTitle", { name: displayName(confirmingRole.member) })
+              : t("confirmDemoteTitle", { role: ROLE_LABEL[confirmingRole.role] })
+          }
+          message={
+            confirmingRole.role === "owner" ? t("confirmOwnerText") : t("confirmDemoteText")
+          }
+          confirmLabel={
+            confirmingRole.role === "owner" ? t("confirmOwnerAction") : t("confirmDemoteAction")
+          }
+          onCancel={() => setConfirmingRole(null)}
+          onConfirm={() => {
+            const { member, role } = confirmingRole;
+            setConfirmingRole(null);
+            startAction();
+            setRole.mutate({ userId: member.user_id, role });
           }}
         />
       )}

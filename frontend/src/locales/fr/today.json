@@ -24,6 +24,7 @@
   "travelDay": "Jour de voyage",
   "nextLeg": "Prochain trajet",
   "next": "Suivant",
+  "stopDone": "Terminé",
   "timeMissingWalking": "Durée à pied pas encore disponible",
   "timeMissingDriving": "Durée en voiture pas encore disponible",
   "retry": "Réessayer",

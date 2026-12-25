@@ -131,3 +131,56 @@
   outline: var(--space-1) solid var(--color-pop);
   outline-offset: var(--space-1);
 }
+
+/*
+ * Attribution (OpenStreetMap requires a visible credit). On phones the glass sheet and the floating tab bar cover the
+ * bottom of the map, so the control rides on top of them: TripMap sets --map-attribution-bottom to the covered height.
+ * Capped, so with a full-height sheet it stays under the sheet instead of floating up the screen.
+ */
+.trip-map .maplibregl-ctrl-bottom-right {
+  bottom: min(var(--map-attribution-bottom, 0dvh), 60dvh);
+  margin: 0 var(--space-3) var(--space-3) 0;
+  /* Follows the sheet when it settles on another detent; reduced motion shortens --duration-base globally. */
+  transition: bottom var(--duration-base) var(--ease-out);
+}
+
+.trip-map .maplibregl-ctrl-attrib.maplibregl-compact,
+.trip-map .maplibregl-ctrl-attrib {
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: var(--blur-glass-soft);
+  backdrop-filter: var(--blur-glass-soft);
+  color: var(--color-ink);
+}
+
+.trip-map .maplibregl-ctrl-attrib a {
+  color: var(--color-ink);
+}
+
+/* The compact info button: the stock icon is a dark bitmap on white, so draw the glyph in ink on glass instead. */
+.trip-map .maplibregl-ctrl-attrib-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  background-image: none;
+  color: var(--color-ink);
+}
+
+/* MapLibre's button is 24 px and absolutely placed at the pill's top right: an invisible --size-touch square keeps the pill small and the target tappable. */
+.trip-map .maplibregl-ctrl-attrib-button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  transform: translate(-50%, -50%);
+}
+
+.trip-map .maplibregl-ctrl-attrib-button::before {
+  content: 'i';
+  font: inherit;
+  font-weight: 600;
+}

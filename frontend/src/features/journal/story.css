@@ -92,6 +92,7 @@
 
 .story__title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-display-size);
   font-weight: var(--text-display-weight);
   letter-spacing: var(--text-display-tracking);
