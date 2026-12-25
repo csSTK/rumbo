@@ -78,9 +78,12 @@ export function gapRows(days: Day[], transport: ReadonlyMap<string, TransportRow
  */
 export function transferRows(days: Day[], transport: ReadonlyMap<string, TransportRow[]>, stays: Stay[], next: Stay | null): { day: Day; row: TransportRow }[] {
   const { from, to } = gapBounds(stays, next)
+  if (next && from === null && to !== null) {
+    // An overnight flight can land on a later day of the first stay: an arrival at its place within the stay's days counts too.
+    return gapRows(days, transport, null, lastPos(next)).filter(({ day, row }) => row.role === 'arrives' && (day.position === to || row.booking.end_place_id === next.place_id))
+  }
   const rows = gapRows(days, transport, from, to)
   if (from !== null && to !== null) return rows
-  if (next && to !== null) return rows.filter(({ day, row }) => row.role === 'arrives' && (day.position === to || row.booking.end_place_id === next.place_id))
   const last = stays.filter((s) => s.days.length > 0).sort((a, b) => firstPos(a) - firstPos(b)).pop()
   if (!last || from === null) return []
   return rows.filter(({ day, row }) => row.role === 'departs' && (day.position === from || row.booking.start_place_id === last.place_id))

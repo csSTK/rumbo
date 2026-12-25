@@ -122,6 +122,59 @@ describe('AddStop', () => {
     expect(onPick).toHaveBeenCalledTimes(1)
   })
 
+  it('does not mark a place as added when the write fails', async () => {
+    const onPick = setup()
+    onPick.mockResolvedValue(false)
+    const box = screen.getByRole('searchbox', { name: 'Search places' })
+    await userEvent.type(box, 'camp')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Camping Alfa' }))
+    await vi.waitFor(() => expect(onPick).toHaveBeenCalledTimes(1))
+    expect(box).toHaveValue('camp')
+    expect(screen.getByRole('button', { name: 'Add Camping Alfa' })).toBeEnabled()
+  })
+
+  it('disables a result while its add is pending, ignores a second tap and re-enables it after a failure', async () => {
+    const onPick = setup()
+    let finish: (ok: boolean) => void = () => {}
+    onPick.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    const button = await screen.findByRole('button', { name: 'Add Camping Alfa' })
+    await userEvent.click(button)
+    expect(button).toBeDisabled()
+    await userEvent.click(button)
+    expect(onPick).toHaveBeenCalledTimes(1)
+    finish(false)
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Add Camping Alfa' })).toBeEnabled())
+  })
+
+  it('shows the failure text next to the field when the add fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json([found]))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <AddStop near={null} onPick={() => false} failedText="Could not save" />
+      </QueryClientProvider>,
+    )
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Camping Alfa' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save')
+  })
+
+  it('follows the day\'s places when given, so a removed place can be added again', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json([found]))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = (ids: ReadonlySet<string>) => (
+      <QueryClientProvider client={client}>
+        <AddStop near={null} onPick={vi.fn()} addedIds={ids} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(new Set(['pl1'])))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'camp')
+    expect(await screen.findByRole('button', { name: 'Added Camping Alfa' })).toBeDisabled()
+    rerender(view(new Set()))
+    expect(screen.getByRole('button', { name: 'Add Camping Alfa' })).toBeEnabled()
+  })
+
   it('shows a not-set-up message when place search is not configured (503)', async () => {
     vi.stubGlobal(
       'fetch',

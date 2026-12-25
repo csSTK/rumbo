@@ -30,6 +30,7 @@ class FakeGeocoder:
         self.queries: list[str] = []
         self.langs: list[str | None] = []
         self.fail = False
+        self.zones: dict[str, str | None] = {}  # query text -> zone; others are in Lisbon
 
     async def search(
         self,
@@ -46,6 +47,7 @@ class FakeGeocoder:
         if "nowhere" in query.lower():
             return []
         name = query.split(",")[0]
+        zone = next((z for key, z in self.zones.items() if key in query), "Europe/Lisbon")
         return [
             GeocodedPlace(
                 name=name,
@@ -53,7 +55,7 @@ class FakeGeocoder:
                 latitude=38.7,
                 address=None,
                 country_code="PT",
-                timezone="Europe/Lisbon",
+                timezone=zone,
                 category=None,
                 external_ref=f"fake:{uuid.uuid4().hex}",
             )

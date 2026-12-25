@@ -136,6 +136,30 @@ describe('origin transfers (strict)', () => {
     expect(calc(at('d4', [row('departs', { start: 'x', end: 'y' })])).transfersCovered).toBe(0)
   })
 
+  describe('overnight outbound flight (stay from day 1)', () => {
+    const e = [0, 1, 2].map((p) => day(p, { lodging_id: 'l' }))
+    const tokyo = [stay('a', 'Tokyo', e)]
+    const run = (m: Map<string, TransportRow[]>) => calc(m, e, tokyo)
+
+    it('counts a flight that departs day 1 and lands day 2 at the stay place as the outbound transfer', () => {
+      const m = new Map([['d0', [row('departs', { start: 'home', end: 'a' })]], ['d1', [row('arrives', { start: 'home', end: 'a' })]]])
+      expect(transferRows(e, m, tokyo, tokyo[0]).map((r) => r.day.id)).toEqual(['d1'])
+      expect(run(m).firstOpenGap?.next ?? null).toBeNull()
+      expect(run(m).transfersCovered).toBe(1)
+    })
+
+    it('does not count an unrelated ferry arrival on a later day of the stay', () => {
+      const m = new Map([['d1', [row('arrives', { start: 'x', end: 'y' })]]])
+      expect(run(m).transfersCovered).toBe(0)
+    })
+
+    it('does not count an arrival at the stay place after the stay ends', () => {
+      const f = [0, 1, 2, 3].map((p) => day(p, { lodging_id: 'l' }))
+      const s = [stay('a', 'Tokyo', [f[0], f[1]]), stay('b', 'Kyoto', [f[2], f[3]])]
+      expect(calc(new Map([['d3', [row('arrives', { end: 'a' })]]]), f, s).transfersCovered).toBe(0)
+    })
+  })
+
   it('covers both ends for a trip whose first stay starts on day 1', () => {
     const e = [day(0, { lodging_id: 'l' }), day(1, { lodging_id: 'l' })]
     const r = calc(new Map([['d0', [row('arrives')]], ['d1', [row('departs')]]]), e, [stay('a', 'Beijing', e)])

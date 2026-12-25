@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { Day, Issue, Leg } from "../../api";
 import { useTolls } from "../../../tolls/api";
 import { TollCard } from "../../../tolls/TollCard";
+import { useOriginLegs, useTrip } from "../../hooks";
 import { useDayWeather } from "../../../weather/api";
 import { useDayHolidayRow } from "../../../holidays/api";
-import { useTrip } from "../../hooks";
 import { useOnlineStatus } from "../../../../shared/offline/useOnlineStatus";
 import { DayStats } from "../DayStats";
 import { legsForDay, summarize } from "../stats";
@@ -51,7 +51,8 @@ export function DayWarningsSection({
   const holidays = useDayHolidayRow(tripId, selected?.id ?? null);
   const online = useOnlineStatus();
   const trip = useTrip(tripId).data;
-  const summary = summarize(legsForDay(days, selected, legs));
+  const originLegs = useOriginLegs(tripId);
+  const summary = summarize(legsForDay(days, selected, legs, originLegs ?? []));
   const shownIssues = selected ? issues.filter((i) => i.day_id === selected.id) : issues;
   return (
     <>
@@ -70,7 +71,7 @@ export function DayWarningsSection({
         walking={walking}
         suggestVehicle={trip?.travel_style === "road_trip" && trip.vehicle_profile == null}
       />
-      {!selected && !walking && <TollCard days={days} legs={legs} tolls={tolls} />}
+      {!selected && !walking && <TollCard days={days} legs={legs} originLegs={originLegs} tolls={tolls} />}
       {!online && (
         <p className="day-sheet__hint">{t(walking ? "sheet.onlineOnlyWalking" : "sheet.onlineOnlyDriving")}</p>
       )}

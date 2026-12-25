@@ -13,7 +13,12 @@ interface Props {
   near: [number, number] | null;
   /** Bounding box of the anchor's area; the search is biased to it when present. */
   bbox?: Bbox | null;
-  onPick: (place: PlaceResult) => void;
+  /** Adds the place; resolving to `false` means the write failed, so the place is not marked as added. */
+  onPick: (place: PlaceResult) => void | boolean | Promise<void | boolean>;
+  /** Ids of places already on the day; when given, the added state follows it instead of this session's clicks. */
+  addedIds?: ReadonlySet<string>;
+  /** Shown next to the search field after `onPick` resolved to `false`. */
+  failedText?: string;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
   /** Saves a result to the trip wishlist (editors; not offered on the wishlist page itself). */
@@ -29,12 +34,14 @@ interface Props {
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
+export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, failedText, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
   const { t } = useTranslation("day");
   const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
   const [saved, setSaved] = useState<SaveStatus | null>(null);
-  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
+  const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [pickFailed, setPickFailed] = useState(false);
   const id = useId();
   const online = useOnlineStatus();
 
@@ -68,6 +75,7 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
         onChange={(e) => {
           setText(e.target.value);
           setSaved(null);
+          setPickFailed(false);
         }}
         autoComplete="off"
         disabled={!online}
@@ -80,6 +88,11 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
         </p>
       )}
       {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("add.noPlaces")}</p>}
+      {pickFailed && failedText && (
+        <p role="alert" className="day-sheet__notice">
+          {failedText}
+        </p>
+      )}
       <div className="add-stop__results">
         {saved && (
           <p role={saved.error ? "alert" : "status"} className={saved.error ? "day-sheet__notice" : "day-sheet__hint"}>
@@ -88,7 +101,8 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
         )}
         {enabled &&
           results.data?.map((p) => {
-            const isAdded = addedIds.has(p.id);
+            const isAdded = (dayAddedIds ?? pickedIds).has(p.id);
+            const isPending = pending.has(p.id);
             const menu: RowMenuItem[] = [];
             if (onSaveToWishlist)
               menu.push({
@@ -105,12 +119,28 @@ export function AddStop({ near, bbox = null, onPick, onAddToVote, onSaveToWishli
                   type="button"
                   className="add-stop__result"
                   aria-label={isAdded ? t("add.added", { name: p.name }) : resultLabel ? resultLabel(p.name) : t("add.addPlace", { name: p.name })}
-                  disabled={isAdded}
+                  disabled={isAdded || isPending}
+                  aria-busy={isPending || undefined}
                   onClick={() => {
-                    setAddedIds((ids) => new Set(ids).add(p.id));
-                    onPick(p);
-                    setText("");
-                    setQ("");
+                    setPickFailed(false);
+                    setPending((ids) => new Set(ids).add(p.id));
+                    void (async () => {
+                      try {
+                        if ((await onPick(p)) === false) {
+                          setPickFailed(true);
+                          return;
+                        }
+                        setPickedIds((ids) => new Set(ids).add(p.id));
+                        setText("");
+                        setQ("");
+                      } finally {
+                        setPending((ids) => {
+                          const next = new Set(ids);
+                          next.delete(p.id);
+                          return next;
+                        });
+                      }
+                    })();
                   }}
                 >
                   <span className="stop-row__text">
