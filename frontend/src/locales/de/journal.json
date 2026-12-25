@@ -68,6 +68,7 @@
     "loading": "Die Geschichte wird geladen…",
     "notFound": "Diese Reise ist nicht auf diesem Gerät.",
     "overviewAlt": "Karte der ganzen Reise",
+    "mapCredit": "© OpenStreetMap-Mitwirkende, OpenFreeMap",
     "day": "Tag {{n}}",
     "dayTitled": "Tag {{n}}: {{title}}",
     "stay": "Unterkunft in {{name}}",

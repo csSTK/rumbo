@@ -67,4 +67,17 @@
     orphans: 3;
     widows: 3;
   }
+
+  /* The map credit is a plain line after the last sheet, so it never overlaps content. The last sheet is shorter
+     by the room the line needs, so the credit stays on the same page. */
+  .story > .story__page:has(+ .story__credit),
+  .story > .story__day:has(+ .story__credit) > .story__page:last-child {
+    break-after: auto;
+    min-height: 250mm;
+  }
+
+  .story__credit {
+    break-before: avoid;
+    color: var(--color-ink);
+  }
 }

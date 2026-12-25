@@ -69,6 +69,7 @@
     "loading": "Cargando la historia…",
     "notFound": "Este viaje no está en este dispositivo.",
     "overviewAlt": "Mapa de todo el viaje",
+    "mapCredit": "© colaboradores de OpenStreetMap, OpenFreeMap",
     "day": "Día {{n}}",
     "dayTitled": "Día {{n}}: {{title}}",
     "stay": "Estancia en {{name}}",
