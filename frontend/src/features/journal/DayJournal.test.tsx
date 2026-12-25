@@ -215,6 +215,40 @@ describe('note autosave', () => {
   })
 })
 
+describe('viewer with an own note', () => {
+  async function mountWith(role: Role) {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.journal_entries.put({ id: 'e1', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u1', text: 'My own words' } as never)
+    stubApi({
+      [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([]),
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [] }),
+      [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role={role} />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('lists my own note read-only as You and hides the empty hint', async () => {
+    await mountWith('viewer')
+    expect(await screen.findByText('My own words')).toBeInTheDocument()
+    expect(await screen.findByText('You')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText('No notes for this day yet.')).toBeNull()
+  })
+
+  it('shows an editor their note once, in the box only', async () => {
+    await mountWith('editor')
+    expect(await screen.findByDisplayValue('My own words')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Notes from the group' })).toBeNull()
+  })
+})
+
 describe('photo upload', () => {
   it('shows progress, then refreshes the grid', async () => {
     const { calls } = await setup('editor')

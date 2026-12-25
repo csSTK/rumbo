@@ -49,9 +49,10 @@ export function DayJournal({ tripId, dayId, role }: Props) {
 
   const canEdit = role !== 'viewer'
   const mine = myId ? entries?.find((e) => e.author_user_id === myId) : undefined
-  const others = (entries ?? []).filter((e) => e !== mine)
-  // Names of the others come from the members list, fetched only when there is someone else's note.
-  const members = useTripMembers(tripId, others.length > 0)
+  // Editors write mine in the text box; a viewer has no box, so their own note is listed read-only.
+  const listed = (entries ?? []).filter((e) => !canEdit || e !== mine)
+  // Names come from the members list, fetched only when there is a note to list.
+  const members = useTripMembers(tripId, listed.length > 0)
 
   // The draft is what the user typed; it wins over the stored text until the field loses focus.
   const [draft, setDraft] = useState<string | null>(null)
@@ -128,9 +129,9 @@ export function DayJournal({ tripId, dayId, role }: Props) {
         </div>
       )}
 
-      {others.length > 0 && (
+      {listed.length > 0 && (
         <ul className="journal__notes" aria-label={t('note.othersLabel')}>
-          {others.map((entry) => (
+          {listed.map((entry) => (
             <li key={entry.id} className="journal__entry">
               <span className="journal__author">{nameOf(entry.author_user_id)}</span>
               <p className="journal__entry-text">{entry.text}</p>
@@ -138,7 +139,7 @@ export function DayJournal({ tripId, dayId, role }: Props) {
           ))}
         </ul>
       )}
-      {!canEdit && others.length === 0 && entries && <p className="journal__hint">{t('note.empty')}</p>}
+      {!canEdit && listed.length === 0 && entries && <p className="journal__hint">{t('note.empty')}</p>}
 
       <h3 className="journal__subtitle">{t('photos.title')}</h3>
       {photoList.length > 0 ? (
