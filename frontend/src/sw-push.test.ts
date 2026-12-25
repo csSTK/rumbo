@@ -92,6 +92,21 @@ describe('notificationclick', () => {
     expect(openWindow).not.toHaveBeenCalled()
   })
 
+  it('opens the target when navigate rejects for an uncontrolled client', async () => {
+    const client = { url: `${ORIGIN}/`, focus: vi.fn().mockResolvedValue(undefined), navigate: vi.fn().mockRejectedValue(new TypeError('uncontrolled')) }
+    const { scope, openWindow } = makeScope([client])
+    await click(scope, { url: '/trips/abc' })
+    expect(openWindow).toHaveBeenCalledWith(`${ORIGIN}/trips/abc`)
+  })
+
+  it('focuses the client when navigate and openWindow both fail', async () => {
+    const client = { url: `${ORIGIN}/`, focus: vi.fn().mockResolvedValue(undefined), navigate: vi.fn().mockRejectedValue(new TypeError('uncontrolled')) }
+    const { scope, openWindow } = makeScope([client])
+    openWindow.mockRejectedValue(new Error('blocked'))
+    await click(scope, { url: '/trips/abc' })
+    expect(client.focus).toHaveBeenCalled()
+  })
+
   it('opens a window when no client is open', async () => {
     const { scope, openWindow } = makeScope()
     await click(scope, { url: '/trips/abc' })
