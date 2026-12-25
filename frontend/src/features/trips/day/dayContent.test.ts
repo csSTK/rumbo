@@ -78,3 +78,25 @@ describe("readDayContent", () => {
     expect(isEmptyDay(content)).toBe(false);
   });
 });
+
+describe("describeLoss for a stay's days, one day and several, in every language", () => {
+  const withStuff = { stops: 2, journal: 0, titles: 0, notes: 0, privateNotes: 0, absences: 0, lodgings: 0, photos: 0, tracks: 0 };
+  const sayStay = (lng: "de" | "en" | "es" | "fr", days: number, complete: boolean | undefined) => {
+    const t = i18n.getFixedT(lng, "day");
+    return describeLoss(t, createFormatters(lng).formatList, { ...withStuff, ...(complete === undefined ? {} : { photos: 0, tracks: 0, complete }) } as never, days, "lost.alsoDays");
+  };
+
+  it.each([
+    ["en", "Deleting the day also removes", "Deleting the days also removes", "If you delete the day,", "If you delete the days,"],
+    ["de", "Wenn du den Tag löschst", "Wenn du die Tage löschst", "Wenn du den Tag löschst", "Wenn du die Tage löschst"],
+    ["es", "Si eliminas el día,", "Si eliminas los días,", "Si eliminas el día,", "Si eliminas los días,"],
+    ["fr", "Supprimer le jour efface", "Supprimer les jours efface", "Si tu supprimes le jour,", "Si tu supprimes les jours,"],
+  ] as ["de" | "en" | "es" | "fr", string, string, string, string][])("%s says day for one day and days for several", (lng, alsoOne, alsoMany, stayOne, stayMany) => {
+    expect(sayStay(lng, 1, false)).toContain(alsoOne);
+    expect(sayStay(lng, 1, false)).toContain(stayOne);
+    expect(sayStay(lng, 1, undefined)).toContain(stayOne);
+    expect(sayStay(lng, 3, false)).toContain(alsoMany);
+    expect(sayStay(lng, 3, false)).toContain(stayMany);
+    expect(sayStay(lng, 3, undefined)).toContain(stayMany);
+  });
+});

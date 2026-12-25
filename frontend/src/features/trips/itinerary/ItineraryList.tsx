@@ -47,7 +47,7 @@ interface Props {
   /** Opens Add transport with these defaults (editors only; viewers get no buttons). */
   onAddTransport?: (defaults: TransportDefaults) => void;
   /** Opens the lodging picker (editors only; viewers get no buttons). */
-  onLodging?: (request: { mode: LodgingPickerMode; stay: Stay; lodging?: Lodging }) => void;
+  onLodging?: (request: { mode: LodgingPickerMode; stay?: Stay; day?: Day; lodging?: Lodging }) => void;
   /** The stay whose section is in view changed (null: none); the map highlights it. */
   onStayInView?: (stayId: string | null) => void;
   /** Opens Quick setup (editors only; none: no entry). */
@@ -170,6 +170,11 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
         onAddLodging={onLodging ? (nights) => {
           const stay = stayOfDay(nights.first);
           if (stay) onLodging({ mode: "add", stay });
+          else {
+            // The first open night is a travel day or lies before the first stay: anchor the picker on that day.
+            const day = days.find((d) => d.id === nights.first);
+            if (day) onLodging({ mode: "add", day });
+          }
         } : undefined}
         onAddTransport={onAddTransport}
         onSetUp={canEdit ? onQuickSetup : undefined}
