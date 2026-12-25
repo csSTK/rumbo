@@ -245,4 +245,36 @@ describe('NotificationsSheet', () => {
     renderInApp(<NotificationsSheet onClose={() => undefined} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your notifications.')
   })
+
+  it('shows more past 100 entries without ever asking for a limit above 100', async () => {
+    const all = Array.from({ length: 130 }, (_, i) => ({
+      id: `m${i}`,
+      kind: 'something_new',
+      trip_id: null,
+      payload: {},
+      read_at: null,
+      created_at: '2026-11-10T08:00:00Z',
+    }))
+    const requested: string[] = []
+    const fn = vi.fn((url: string) => {
+      requested.push(url)
+      const q = new URL(url, 'http://x').searchParams
+      const limit = Number(q.get('limit'))
+      const offset = Number(q.get('offset') ?? 0)
+      if (limit > 100) return Promise.resolve(Response.json({ detail: 'too big' }, { status: 422 }))
+      return Promise.resolve(
+        Response.json({ items: all.slice(offset, offset + limit), unread_count: 130, has_more: offset + limit < 130 }),
+      )
+    })
+    vi.stubGlobal('fetch', fn)
+    renderInApp(<NotificationsSheet onClose={() => undefined} />)
+    const user = userEvent.setup()
+    for (let shown = 30; shown < 130; shown += 30) {
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(shown))
+      await user.click(await screen.findByRole('button', { name: 'Show more' }))
+    }
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(130))
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(requested.every((u) => Number(new URL(u, 'http://x').searchParams.get('limit')) <= 100)).toBe(true)
+  })
 })

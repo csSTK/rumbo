@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { Sheet } from '../../shared/ui/Sheet'
-import { markAllRead, markRead, notificationsKey, notificationsQuery, PAGE_SIZE, type AppNotification } from './api'
+import { markAllRead, markRead, notificationsKey, notificationsPagesQuery, type NotificationList, type AppNotification } from './api'
 import { notificationText, safeNotificationPath } from './text'
 import './notifications.css'
 
@@ -15,8 +15,7 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
   const client = useQueryClient()
   const router = useRouter()
   const online = useOnlineStatus()
-  const [limit, setLimit] = useState(PAGE_SIZE)
-  const list = useQuery(notificationsQuery(limit))
+  const list = useInfiniteQuery(notificationsPagesQuery)
   const refresh = () => client.invalidateQueries({ queryKey: notificationsKey })
   const read = useMutation({ mutationFn: markRead, onSettled: refresh })
   const readAll = useMutation({ mutationFn: markAllRead, onSettled: refresh })
@@ -31,7 +30,14 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const data = list.data
+  // Pages are offset-based, so an entry that arrived meanwhile can show up twice: keep the first.
+  const data = useMemo<NotificationList | undefined>(() => {
+    const pages = list.data?.pages
+    if (!pages || pages.length === 0) return undefined
+    const seen = new Set<string>()
+    const items = pages.flatMap((p) => p.items).filter((n) => !seen.has(n.id) && !!seen.add(n.id))
+    return { items, unread_count: pages[0].unread_count, has_more: pages[pages.length - 1].has_more }
+  }, [list.data])
   return (
     <Sheet label={t('title')} onClose={onClose}>
       <div className="notifications">
@@ -80,7 +86,12 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
           </ul>
         )}
         {online && data?.has_more && (
-          <button type="button" className="notifications__action" onClick={() => setLimit(limit + PAGE_SIZE)}>
+          <button
+            type="button"
+            className="notifications__action"
+            disabled={list.isFetchingNextPage}
+            onClick={() => void list.fetchNextPage()}
+          >
             {t('showMore')}
           </button>
         )}
