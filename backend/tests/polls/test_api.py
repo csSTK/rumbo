@@ -235,3 +235,61 @@ async def test_options_keep_the_order_the_user_entered(make_actor, db_session) -
     assert [x["place"]["id"] for x in poll["options"]] == entered
     got = await v.get(f"/api/trips/{t}/polls/{poll['id']}")
     assert [x["place"]["id"] for x in got.json()["options"]] == entered
+
+
+async def _three_voters(make_actor, db):  # type: ignore[no-untyped-def]
+    """a and e vote for the first place, f for the second (2:1)."""
+    a, e, v, o, t, ps = await _setup(make_actor, db)
+    f = await make_actor("f@example.com")
+    await _invite(a, t, "f@example.com", "editor")
+    poll = await _poll(a, t, ps[:2])
+    pid, first, second = poll["id"], _opt(poll, ps[0]), _opt(poll, ps[1])
+    for who, opt in ((a, first), (e, first), (f, second)):
+        assert (
+            await who.post(f"/api/trips/{t}/polls/{pid}/vote", {"option_id": opt})
+        ).status_code == 200
+    return a, e, f, t, pid
+
+
+async def _member_id(a, t: str, email: str) -> str:  # type: ignore[no-untyped-def]
+    members = (await a.get(f"/api/trips/{t}/members")).json()
+    return next(m["user_id"] for m in members if m["email"] == email)
+
+
+async def test_removing_a_voter_drops_their_vote_from_an_open_poll(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, f, t, pid = await _three_voters(make_actor, db_session)
+    day = await _day(a, t)
+    r = await a.delete(f"/api/trips/{t}/members/{await _member_id(a, t, 'e@example.com')}")
+    assert r.status_code == 204, r.text
+    poll = (await a.get(f"/api/trips/{t}/polls/{pid}")).json()
+    assert sorted(x["votes"] for x in poll["options"]) == [1, 1]
+    assert poll["total_votes"] == 2
+    assert (
+        await a.post(
+            f"/api/trips/{t}/polls/{pid}/close", {"add_winner_to_day": True, "day_id": day["id"]}
+        )
+    ).status_code == 409
+
+
+async def test_leaving_drops_the_vote_from_an_open_poll(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, f, t, pid = await _three_voters(make_actor, db_session)
+    day = await _day(a, t)
+    r = await e.delete(f"/api/trips/{t}/members/{await _member_id(a, t, 'e@example.com')}")
+    assert r.status_code == 204, r.text
+    poll = (await a.get(f"/api/trips/{t}/polls/{pid}")).json()
+    assert poll["total_votes"] == 2
+    assert (
+        await a.post(
+            f"/api/trips/{t}/polls/{pid}/close", {"add_winner_to_day": True, "day_id": day["id"]}
+        )
+    ).status_code == 409
+
+
+async def test_removing_a_voter_keeps_votes_of_closed_polls(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, e, f, t, pid = await _three_voters(make_actor, db_session)
+    assert (await a.post(f"/api/trips/{t}/polls/{pid}/close", {})).status_code == 200
+    r = await a.delete(f"/api/trips/{t}/members/{await _member_id(a, t, 'e@example.com')}")
+    assert r.status_code == 204, r.text
+    poll = (await a.get(f"/api/trips/{t}/polls/{pid}")).json()
+    assert poll["status"] == "closed" and poll["total_votes"] == 3
+    assert sorted(x["votes"] for x in poll["options"]) == [1, 2]

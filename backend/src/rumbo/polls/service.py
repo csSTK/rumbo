@@ -14,7 +14,7 @@ import uuid
 from typing import Any, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.common.errors import CodedHTTPException
@@ -202,6 +202,15 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
     await db.commit()
     await db.refresh(poll)
     return await _out(db, access, poll)
+
+
+async def clear_open_votes(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Drop a leaving or removed member's votes in the trip's open polls (closed polls keep
+    their result). The caller holds the trip lock and commits."""
+    open_polls = select(Poll.id).where(Poll.trip_id == trip_id, Poll.status == "open")
+    await db.execute(
+        delete(PollVote).where(PollVote.user_id == user_id, PollVote.poll_id.in_(open_polls))
+    )
 
 
 async def delete_poll(db: AsyncSession, access: TripAccess, poll_id: uuid.UUID) -> None:

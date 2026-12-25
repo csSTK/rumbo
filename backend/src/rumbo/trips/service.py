@@ -20,6 +20,7 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router
 from rumbo.notes.service import delete_member_notes
+from rumbo.polls.service import clear_open_votes
 from rumbo.trips import absences, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
@@ -383,6 +384,7 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     await clear_assignments(db, access.trip.id, user_id)
     await clear_travellers(db, access.trip.id, user_id)
     await delete_member_notes(db, access.trip.id, user_id)
+    await clear_open_votes(db, access.trip.id, user_id)
     await absences.clear_member(db, access.trip.id, user_id)
     await revoke_member_feed(db, access.trip.id, user_id)
     await mark_removing(db, access.trip.id, user_id)
