@@ -49,7 +49,7 @@ test('pressing Enter on a city pin opens that city and its days', async ({ page,
   await expect(pin).toHaveAttribute('data-active', '')
   // The pins were rebuilt for the new highlight: focus is on the new pin, and shows its own ring beside the active halo.
   await expect(pin).toBeFocused()
-  expect(await pin.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+  await expect(pin).toHaveCSS('outline-style', 'solid')
 })
 
 test('a pressed city pin shows feedback without moving', async ({ page, api }) => {
@@ -68,9 +68,8 @@ test('a pressed city pin shows feedback without moving', async ({ page, api }) =
   const before = (await pin.boundingBox())!
   // The press ring exists and is hidden at rest.
   const ring = () => pin.evaluate((el) => ({ content: getComputedStyle(el, '::before').content, opacity: getComputedStyle(el, '::before').opacity }))
-  const rest = await ring()
-  expect(rest.content).not.toBe('none')
-  expect(rest.opacity).toBe('0')
+  await expect.poll(async () => (await ring()).content).not.toBe('none')
+  await expect.poll(async () => (await ring()).opacity).toBe('0')
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
   await page.mouse.down()
   await expect.poll(async () => (await ring()).opacity).toBe('1')
