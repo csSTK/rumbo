@@ -9,7 +9,7 @@ import { db } from '../../shared/offline/db'
 import { USER_KEY } from '../../shared/offline/userKey'
 import { stubApi } from '../assistant/testUtil'
 import { DayJournal } from './DayJournal'
-import { UPLOAD_STALL_MS, uploadFile, type JournalPhoto } from './api'
+import { UPLOAD_RESPONSE_MS, UPLOAD_STALL_MS, uploadFile, type JournalPhoto } from './api'
 import { resetUploadStore } from './uploadStore'
 
 const TRIP = 't1'
@@ -32,7 +32,7 @@ class FakeXhr {
   url = ''
   headers: Record<string, string> = {}
   withCredentials = false
-  upload: { onprogress: ((e: unknown) => void) | null } = { onprogress: null }
+  upload: { onprogress: ((e: unknown) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null }
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   onabort: (() => void) | null = null
@@ -46,6 +46,7 @@ class FakeXhr {
   setRequestHeader(k: string, v: string) { this.headers[k] = v }
   getResponseHeader(name: string) { return name === 'Retry-After' ? this.retryAfter : null }
   send(body: FormData) { this.body = body; FakeXhr.last = this; FakeXhr.all.push(this) }
+  bodySent() { act(() => this.upload.onload?.()) }
   progress(loaded: number, total: number) { act(() => this.upload.onprogress?.({ lengthComputable: true, loaded, total })) }
   respond(status: number, json: unknown = {}, retryAfter: string | null = null) {
     this.status = status
@@ -336,6 +337,23 @@ describe('photo upload', () => {
       expect(FakeXhr.last!.aborted).toBe(false)
       vi.advanceTimersByTime(2)
       expect(await stalled).toMatchObject({ name: 'UploadError', status: 0 })
+      expect(FakeXhr.last!.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for the server response after the body is sent, then aborts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const pending = uploadFile('/x', image()).catch((e: unknown) => e)
+      FakeXhr.last!.progress(10, 10)
+      FakeXhr.last!.bodySent()
+      FakeXhr.last!.progress(10, 10) // a late progress event must not shorten the window
+      vi.advanceTimersByTime(UPLOAD_STALL_MS + 1)
+      expect(FakeXhr.last!.aborted).toBe(false)
+      vi.advanceTimersByTime(UPLOAD_RESPONSE_MS)
+      expect(await pending).toMatchObject({ name: 'UploadError', status: 0 })
       expect(FakeXhr.last!.aborted).toBe(true)
     } finally {
       vi.useRealTimers()
