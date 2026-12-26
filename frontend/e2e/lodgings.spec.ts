@@ -51,7 +51,11 @@ test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep 
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   const stay = sheet.getByRole('group', { name: 'Stay Lisbon' })
-  await expect(sheet.getByRole('button', { name: /has no place to sleep/ }).first()).toBeVisible()
+  // Three nights without a lodging: the warnings collapse into one group with a count; its members are the single warnings.
+  const group = sheet.getByRole('button', { name: '3 warnings: no place to sleep' })
+  await expect(group).toBeVisible()
+  await group.click()
+  for (const n of [1, 2, 3]) await expect(sheet.getByRole('button', { name: new RegExp(`Day ${n} has no place to sleep`) })).toBeVisible()
 
   // Nights 1-2 at the first hotel.
   await stay.getByRole('button', { name: 'Add hotel' }).click()
@@ -74,7 +78,8 @@ test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep 
 
   await expect.poll(() => server.lodgings.filter((l) => !l.deleted_at).length).toBe(2)
   await expect.poll(() => server.days.map((d) => d.lodging_id !== null)).toEqual([true, true, true])
-  await expect(sheet.getByRole('button', { name: /has no place to sleep/ })).toHaveCount(0)
+  // Neither the group chip nor any single warning is left.
+  await expect(sheet.getByRole('button', { name: /no place to sleep/ })).toHaveCount(0)
 })
 
 test('use a hotel booking as lodging from its detail page', async ({ page, api }) => {
