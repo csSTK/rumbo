@@ -1,8 +1,24 @@
 import { useEffect, useRef, type RefObject } from "react";
+import type { Stay } from "../api";
+import type { PlanView } from "./planView";
 
 /** The stay to highlight: the topmost of the visible stay sections in trip order (none when none is in view). */
 export function pickActiveStay(visible: ReadonlySet<string>, order: readonly string[]): string | null {
   return order.find((id) => visible.has(id)) ?? null;
+}
+
+/**
+ * The unfolded city of the Cities view: what the user chose (null: all folded), else, while untouched (undefined),
+ * a trip's only city unfolded and several folded. A chosen city that is gone counts as none.
+ */
+export function resolveOpenStay(chosen: string | null | undefined, stays: readonly Stay[]): string | null {
+  if (chosen === undefined) return stays.length === 1 ? stays[0].id : null;
+  return chosen !== null && stays.some((s) => s.id === chosen) ? chosen : null;
+}
+
+/** The stay whose pin is highlighted: the unfolded city in the Cities view, else the section in view. */
+export function highlightedStay(view: PlanView, openStayId: string | null, inView: string | null): string | null {
+  return view === "cities" && openStayId ? openStayId : inView;
 }
 
 /**

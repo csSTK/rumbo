@@ -20,8 +20,11 @@ export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
   return merged;
 }
 
-/** One marker per stay (the place the nights are spent at); the id is prefixed so it never clashes with a stop or place id. */
-export function stayMarkers(stays: Stay[], activeId: string | null = null): MapMarker[] {
+/**
+ * One marker per stay (the place the nights are spent at); the id is prefixed so it never clashes with a stop or place id.
+ * With `onSelect` the markers are buttons that report their stay id; without it they stay display-only.
+ */
+export function stayMarkers(stays: Stay[], activeId: string | null = null, onSelect?: (stayId: string) => void): MapMarker[] {
   return stays.map((s) => ({
     id: `stay-${s.id}`,
     name: i18n.t("day:stay.markerName", { place: s.place.name, count: s.nights }),
@@ -29,6 +32,7 @@ export function stayMarkers(stays: Stay[], activeId: string | null = null): MapM
     destination: false,
     stay: true,
     ...(s.id === activeId ? { active: true } : {}),
+    ...(onSelect ? { onSelect: () => onSelect(s.id) } : {}),
   }));
 }
 

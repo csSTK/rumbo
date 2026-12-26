@@ -1,4 +1,4 @@
-import type { Bbox, PlaceBrief, Stay, Trip } from './api'
+import type { Bbox, Lodging, PlaceBrief, Stay, Trip } from './api'
 
 /**
  * The area a city trip's map shows while it has no stops: the bbox of the selected day's stay, else the
@@ -22,4 +22,27 @@ export function cityFitBbox(
     Math.max(...boxes.map((b) => b[2])),
     Math.max(...boxes.map((b) => b[3])),
   ]
+}
+
+/**
+ * The area of the unfolded city while no day is open (any travel style): its stay place, stops and lodgings; a city with
+ * nothing but its place gets that place's box. None when no city is open, a day is open or the city is gone.
+ */
+export function openCityBbox(
+  openStayId: string | null,
+  selectedDayId: string | null,
+  stays: Stay[],
+  lodgings: Lodging[],
+): Bbox | null {
+  const stay = openStayId && !selectedDayId ? stays.find((s) => s.id === openStayId) : undefined
+  if (!stay) return null
+  const extra = [
+    ...stay.days.flatMap((d) => d.stops.map((s) => s.place)),
+    ...lodgings.filter((l) => l.days[0]?.stay_id === stay.id).map((l) => l.place),
+  ]
+  if (extra.length === 0 && stay.place.bbox) return stay.place.bbox
+  const points = [stay.place, ...extra]
+  const lngs = points.map((p) => p.longitude)
+  const lats = points.map((p) => p.latitude)
+  return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)]
 }

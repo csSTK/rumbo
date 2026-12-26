@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Bbox, Day, PlaceBrief, Stay, Trip } from './api'
-import { cityFitBbox } from './cityFit'
+import type { Bbox, Day, Lodging, PlaceBrief, Stay, Trip } from './api'
+import { cityFitBbox, openCityBbox } from './cityFit'
 
 const box = (n: number): Bbox => [n, n, n + 1, n + 1]
 const place = (id: string, bbox?: Bbox): PlaceBrief => ({
@@ -44,5 +44,41 @@ describe('cityFitBbox', () => {
 
   it('returns null for other travel styles', () => {
     expect(cityFitBbox('road_trip' as Trip['travel_style'], stays, null, place('dest', box(1)))).toBeNull()
+  })
+})
+
+describe('openCityBbox', () => {
+  const at = (lng: number, lat: number) => ({ ...place('x'), longitude: lng, latitude: lat })
+  const withStops = (id: string, days: { id: string; stops: [number, number][] }[], bbox?: Bbox) =>
+    ({
+      id,
+      position: 0,
+      place: { ...at(10, 50), ...(bbox ? { bbox } : {}) },
+      days: days.map((d) => ({ id: d.id, stops: d.stops.map(([lng, lat]) => ({ place: at(lng, lat) })) })),
+    }) as unknown as Stay
+  const lodging = (stayId: string, lng: number, lat: number) =>
+    ({ id: `l-${stayId}`, place: at(lng, lat), days: [{ id: 'dx', stay_id: stayId }] }) as unknown as Lodging
+
+  it('frames the stay place, its stops and its lodgings', () => {
+    const s = withStops('s1', [{ id: 'd1', stops: [[11, 51]] }, { id: 'd2', stops: [[9, 49.5]] }])
+    expect(openCityBbox('s1', null, [s], [lodging('s1', 12, 50)])).toEqual([9, 49.5, 12, 51])
+  })
+
+  it('leaves out the lodgings and stops of other cities', () => {
+    const s1 = withStops('s1', [{ id: 'd1', stops: [] }])
+    const s2 = withStops('s2', [{ id: 'd2', stops: [[40, 40]] }])
+    expect(openCityBbox('s1', null, [s1, s2], [lodging('s2', 41, 41)])).toEqual([10, 50, 10, 50])
+  })
+
+  it('uses the stay box when the city has nothing but its place', () => {
+    const s = withStops('s1', [{ id: 'd1', stops: [] }], [9.5, 49.5, 10.5, 50.5])
+    expect(openCityBbox('s1', null, [s], [])).toEqual([9.5, 49.5, 10.5, 50.5])
+  })
+
+  it('is none when no city is open, a day is open or the city is gone', () => {
+    const s = withStops('s1', [{ id: 'd1', stops: [[11, 51]] }])
+    expect(openCityBbox(null, null, [s], [])).toBeNull()
+    expect(openCityBbox('s1', 'd1', [s], [])).toBeNull()
+    expect(openCityBbox('gone', null, [s], [])).toBeNull()
   })
 })

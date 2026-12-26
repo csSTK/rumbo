@@ -153,6 +153,7 @@ export default function TripMap({
   transport = NO_TRANSPORT,
   inset = NO_INSET,
   fitBbox = null,
+  focusBbox = null,
 }: {
   markers: MapMarker[]
   routes?: RouteLine[]
@@ -161,8 +162,11 @@ export default function TripMap({
   inset?: MapInset
   /** [min_lon, min_lat, max_lon, max_lat] the map fits to while there are no stops (a city trip's stay or destination). */
   fitBbox?: Bbox | null
+  /** [min_lon, min_lat, max_lon, max_lat] the map fits to even while there are stops (an unfolded city of the plan); wins over fitBbox. */
+  focusBbox?: Bbox | null
 }) {
   const container = useRef<HTMLDivElement>(null)
+  const refocusId = useRef<string | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const routesRef = useRef(routes)
   routesRef.current = routes
@@ -288,6 +292,11 @@ export default function TripMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+    // The pin that had focus when the markers were rebuilt gets it back (the old element is gone) unless focus moved on meanwhile.
+    const refocus = refocusId.current
+    refocusId.current = null
+    // A plain marker on top of a selectable one (a stop at its stay's place) must not swallow the tap.
+    const selectableAt = new Set(markers.filter((m) => m.onSelect).map((m) => m.lngLat.join(',')))
     const placed = markers.map((m) => {
       const element = document.createElement('div')
       element.className = 'trip-map__marker'
@@ -309,6 +318,7 @@ export default function TripMap({
         })
       } else {
         element.setAttribute('role', 'img')
+        if (selectableAt.has(m.lngLat.join(','))) element.setAttribute('data-covers-selectable', '')
       }
       if (m.destination) element.setAttribute('data-destination', '')
       if (m.proposed) element.setAttribute('data-proposed', '')
@@ -322,7 +332,18 @@ export default function TripMap({
       stopMarkers.current.set(m.id, marker)
       return marker
     })
+    if (refocus && (document.activeElement === document.body || document.activeElement === null)) {
+      const pin = Array.from(container.current?.querySelectorAll<HTMLElement>('[data-marker-id][data-selectable]') ?? []).find(
+        (el) => el.getAttribute('data-marker-id') === refocus,
+      )
+      pin?.focus({ preventScroll: true })
+    }
     return () => {
+      const focused = document.activeElement
+      refocusId.current =
+        focused instanceof HTMLElement && focused.hasAttribute('data-selectable') && container.current?.contains(focused)
+          ? focused.getAttribute('data-marker-id')
+          : null
       placed.forEach((m) => m.remove())
       stopMarkers.current.clear()
     }
@@ -384,7 +405,7 @@ export default function TripMap({
   const transportRefFit = useRef(transport)
   transportRefFit.current = transport
   const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
-  const bboxKey = fitBbox && !hasStops ? fitBbox.join(',') : ''
+  const bboxKey = focusBbox ? focusBbox.join(',') : fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
     fitPoints(markers, transport, routes)
       .map(([lng, lat]) => `${lng},${lat}`)
@@ -393,10 +414,10 @@ export default function TripMap({
   useEffect(() => {
     const map = mapRef.current
     const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
-    const area =
+    const area = focusBbox ?? (
       fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
         ? fitBbox
-        : null
+        : null)
     if (!map || (stops.length === 0 && !area)) return
     map.fitBounds(
       area

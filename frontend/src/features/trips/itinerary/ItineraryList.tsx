@@ -10,7 +10,7 @@ import { dateOfPosition, gapDefaults, type TransportDefaults } from "../day/tran
 import type { useDayEdits } from "../day/useDayEdits";
 import { computeReadiness, gapBounds, transferRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
-import { useActiveStay } from "./activeStay";
+import { resolveOpenStay, useActiveStay } from "./activeStay";
 import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
 import { type PlanView, usePlanView } from "./planView";
@@ -63,13 +63,16 @@ interface Props {
   /** The plan view when the parent owns it (with `onPlanViewChange`); else the list keeps the stored choice itself. */
   planView?: PlanView;
   onPlanViewChange?: (view: PlanView) => void;
+  /** A city asked for from the map (a stay pin): unfolded in the Cities view and scrolled into view; `nonce` makes the same city requestable again. */
+  revealStay?: { stayId: string; nonce: number } | null;
+  onRevealHandled?: () => void;
 }
 
 /**
  * The whole trip as one list: the readiness line, then each stay as a section with its day rows, travel days,
  * days without a stay and the origin rows. Exactly one day is open; it shows its content in place.
  */
-export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, originLegs, onStayInView, onQuickSetup, openStayId, onOpenStay, planView, onPlanViewChange }: Props) {
+export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, originLegs, onStayInView, onQuickSetup, openStayId, onOpenStay, planView, onPlanViewChange, revealStay, onRevealHandled }: Props) {
   const { t } = useTranslation("day");
   const { t: tTrips } = useTranslation("trips");
   const [deleting, setDeleting] = useState<Stay | null>(null);
@@ -91,7 +94,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const ownOpen = own && own.tripId === tripId ? own.open : undefined;
   const chosenOpen = openStayId !== undefined ? openStayId : ownOpen;
   // Untouched: a trip's only city starts unfolded, several start folded.
-  const openStay = chosenOpen !== undefined ? chosenOpen : stays.length === 1 ? stays[0].id : null;
+  const openStay = resolveOpenStay(chosenOpen, stays);
   const setOpenStay = (id: string | null) => {
     setOwn({ tripId, open: id });
     onOpenStay?.(id);
@@ -198,6 +201,30 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     // Only a new selection (or its stay becoming known) unfolds; a later fold is the user's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedStayId]);
+
+  // A stay pin of the map: the city unfolds (Cities view; another city's open day closes) and its section scrolls to the top.
+  const [scrollStay, setScrollStay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!revealStay) return;
+    onRevealHandled?.();
+    if (!stays.some((s) => s.id === revealStay.stayId)) return;
+    if (folding) {
+      setOpenStay(revealStay.stayId);
+      const openDayStay = selectedId ? stayOfDay(selectedId) : undefined;
+      if (openDayStay && openDayStay.id !== revealStay.stayId) onSelect(null);
+    }
+    setScrollStay(revealStay.stayId);
+    // Only a new request acts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealStay]);
+  useEffect(() => {
+    if (!scrollStay) return;
+    setScrollStay(null);
+    const el = Array.from(root.current?.querySelectorAll<HTMLElement>("[data-stay-id]") ?? []).find((e) => e.dataset.stayId === scrollStay);
+    if (typeof el?.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }, [scrollStay]);
 
   const toggleStay = (stay: Stay) => {
     const next = openStay === stay.id ? null : stay.id;

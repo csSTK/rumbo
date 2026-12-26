@@ -34,6 +34,24 @@ describe('mergeMarkers', () => {
   })
 })
 
+describe('stayMarkers select', () => {
+  const stays = [
+    { id: 'A', nights: 2, place: { name: 'Lisbon', longitude: -9.1, latitude: 38.7 } },
+    { id: 'B', nights: 1, place: { name: 'Porto', longitude: -8.6, latitude: 41.1 } },
+  ] as unknown as Stay[]
+
+  it('makes each stay marker selectable with its stay id', () => {
+    const onSelect = vi.fn()
+    const markers = stayMarkers(stays, null, onSelect)
+    markers[1].onSelect?.()
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('B')
+  })
+
+  it('leaves the markers display-only without a handler', () => {
+    expect(stayMarkers(stays).every((m) => m.onSelect === undefined)).toBe(true)
+  })
+})
+
 describe('stayMarkers', () => {
   it('makes one stay marker per stay, keyed apart from stop ids', () => {
     const stays = [

@@ -86,6 +86,14 @@ interface Props {
   onOpenStopChange?: (stopId: string | null) => void;
   /** The stay whose section is in view changed (null: none), for the map highlight. */
   onStayInView?: (stayId: string | null) => void;
+  /** The plan view and the unfolded city, when the page owns them (the map needs both); else the sheet keeps them itself. */
+  planView?: PlanView;
+  onPlanViewChange?: (view: PlanView) => void;
+  openStayId?: string | null;
+  onOpenStay?: (stayId: string | null) => void;
+  /** A city asked for from a map pin: unfolded and scrolled into view. */
+  revealStay?: { stayId: string; nonce: number } | null;
+  onRevealHandled?: () => void;
   /** Desktop expanded panel: the opened day (or the trip overview tools) moves to a second column beside the list. */
   expanded?: boolean;
 }
@@ -154,6 +162,12 @@ export function DaySheet({
   onFocusHandled,
   onOpenStopChange,
   onStayInView,
+  planView: planViewProp,
+  onPlanViewChange,
+  openStayId,
+  onOpenStay,
+  revealStay,
+  onRevealHandled,
   onQuickSetup,
   expanded = false,
 }: Props) {
@@ -187,6 +201,10 @@ export function DaySheet({
     }
     onOpenStopHandled?.();
   }, [openStopRequest, days, onOpenStopHandled]);
+  // A stay pin opens its city right away: an open stop detail goes.
+  useEffect(() => {
+    if (revealStay) setOpenStopId(null);
+  }, [revealStay]);
   const selected = days.find((d) => d.id === selectedId) ?? null;
   const selectedIndex = days.findIndex((d) => d.id === selectedId);
   const openStop = selected?.stops.find((s) => s.id === openStopId) ?? null;
@@ -211,8 +229,9 @@ export function DaySheet({
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
   // How the plan lists the stays; shared with the itinerary so the switch and the trip section always agree.
-  const [storedView, setPlanView] = usePlanView(tripId);
-  const planView: PlanView = storedView ?? "cities";
+  const [storedView, setStoredView] = usePlanView(tripId);
+  const planView: PlanView = planViewProp ?? storedView ?? "cities";
+  const setPlanView = onPlanViewChange ?? setStoredView;
   // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user
   // opens it, and collapsed on the overview too while the plan shows its cities, so the cities come first. The
   // user's own open or fold wins until the selection changes; the default is derived, not set in an effect.
@@ -526,6 +545,10 @@ export function DaySheet({
           onSelect={select}
           planView={planView}
           onPlanViewChange={setPlanView}
+          openStayId={openStayId}
+          onOpenStay={onOpenStay}
+          revealStay={revealStay}
+          onRevealHandled={onRevealHandled}
           issues={issues}
           lodgings={lodgings}
           transport={transport}

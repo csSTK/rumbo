@@ -10,6 +10,8 @@ export interface TripMapData {
   transport: TransportLine[]
   inset: MapInset
   fitBbox: Bbox | null
+  /** The unfolded city's area, fitted even while there are stops (none: the usual framing). */
+  focusBbox?: Bbox | null
 }
 
 /** Provided by TripShell on desktop, where the shell owns the one map; absent on the phone and outside the shell. */

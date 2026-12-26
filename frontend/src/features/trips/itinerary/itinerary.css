@@ -5,6 +5,11 @@
   padding-bottom: var(--space-5);
 }
 
+/* With the Trip overview folded its bar sits right above the readiness line: give it the normal section spacing. */
+.trip-section:has(> .trip-section__trigger[aria-expanded='false']) + .itinerary {
+  padding-top: var(--space-5);
+}
+
 .itinerary__days {
   display: flex;
   flex-direction: column;

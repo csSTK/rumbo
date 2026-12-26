@@ -97,9 +97,39 @@
   transform: translate(-50%, -50%);
 }
 
+/* Keyboard focus is an ink outline, apart from the active halo (a box-shadow); it appears at once. */
 .trip-map__marker[data-selectable]:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
+  outline: var(--space-1) solid var(--color-ink);
+  outline-offset: var(--space-2);
+  transition: none;
+}
+
+/*
+ * Press feedback: MapLibre positions the marker with an inline transform, so the pin itself never gets a transform
+ * or scale (it would jump). A ring converges on the dot instead; --press-scale and --duration-press are 1 and ~0 under reduced motion.
+ */
+.trip-map__marker[data-selectable]::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-2));
+  border: var(--space-1) solid var(--color-accent);
+  border-radius: var(--radius-pill);
+  opacity: 0;
+  scale: calc(1 + (1 - var(--press-scale)) * 6);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-press) var(--ease-out),
+    scale var(--duration-press) var(--ease-out);
+}
+
+.trip-map__marker[data-selectable]:active::before {
+  opacity: 1;
+  scale: 1;
+}
+
+/* A plain marker drawn over a selectable one (a stop at its stay's place) lets the tap reach the button below. */
+.trip-map__marker[data-covers-selectable] {
+  pointer-events: none;
 }
 
 /* A place the assistant mentions: a pop-ringed glass pin, apart from planned stops and saved places. */

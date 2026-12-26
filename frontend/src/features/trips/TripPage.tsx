@@ -22,6 +22,8 @@ import {
 } from "./api";
 import { canEditTrip, useDays, useLegs, useOriginLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { lodgingMarkers, mergeMarkers, stayMarkers } from "./mergeMarkers";
+import { highlightedStay, resolveOpenStay } from "./itinerary/activeStay";
+import { usePlanView, type PlanView } from "./itinerary/planView";
 import { useWishlist } from "../wishlist/hooks";
 import { wishlistMarkers } from "../wishlist/wishlistMarkers";
 import { WishlistPinLayer } from "../wishlist/WishlistPinLayer";
@@ -42,7 +44,7 @@ import { useLive } from "../../shared/offline/useLive";
 import { withPlaceholderLegs } from "./day/stats";
 import { TripHeaderMenu } from "./TripHeaderMenu";
 import { NotificationBell } from "../notifications/NotificationBell";
-import { cityFitBbox } from "./cityFit";
+import { cityFitBbox, openCityBbox } from "./cityFit";
 import { NO_LEGS, markersFor, routesFor } from "./mapData";
 import { dayRoutes } from "./dayRoutes";
 import { useDayTracks } from "../journal/hooks";
@@ -123,6 +125,17 @@ export function TripPage({
   const panelExpanded = desktop && panelExpandedChoice;
   // The stay whose section is in view in the itinerary, highlighted on the map.
   const [activeStayId, setActiveStayId] = useState<string | null>(null);
+  // How the plan lists the stays and which city is unfolded in the Cities view: the map highlights and frames that city.
+  const [storedView, setPlanView] = usePlanView(tripId);
+  const planView: PlanView = storedView ?? "cities";
+  // Untouched (undefined) is not "all folded" (null): a trip's only city starts unfolded. It belongs to one trip.
+  const [openChoice, setOpenChoice] = useState<{ tripId: string; open: string | null } | null>(null);
+  const chosenOpen = openChoice && openChoice.tripId === tripId ? openChoice.open : undefined;
+  const openStayId = resolveOpenStay(chosenOpen, stayList ?? []);
+  const onOpenStay = useCallback((id: string | null) => setOpenChoice({ tripId, open: id }), [tripId]);
+  // A stay pin asks the plan to open that city; `nonce` lets the same pin be tapped again.
+  const [revealStay, setRevealStay] = useState<{ stayId: string; nonce: number } | null>(null);
+  const clearRevealStay = useCallback(() => setRevealStay(null), []);
   const panelId = useId();
   // Tab bar: Plan = sheet expanded over the map, Map = sheet at its peek (the map full-screen).
   const [sheetSnap, setSheetSnap] = useState<Snap>(view === "map" ? "peek" : "half");
@@ -253,14 +266,30 @@ export function TripPage({
     () => (dayList ? markersFor(dayList, selected) : []),
     [dayList, selected],
   );
+  // Tapping a pin opens its city in the plan; from the peek the sheet rises to half so the card shows.
+  const selectStay = useCallback((stayId: string) => {
+    setSheetSnap((snap) => (snap === "peek" ? "half" : snap));
+    setRevealStay({ stayId, nonce: Date.now() });
+  }, []);
+  // The day sheet is not mounted while a sheet covers it: its pins are display-only and no pin request waits for a later mount.
+  const sheetMounted = Boolean(dayList && data) && !chatOpen && !plannerOpen && !importOpen;
+  useEffect(() => {
+    if (!sheetMounted) setRevealStay(null);
+  }, [sheetMounted]);
   const stayPins = useMemo(
-    () => (stayList ? stayMarkers(stayList, activeStayId) : []),
+    () => (stayList ? stayMarkers(stayList, highlightedStay(planView, openStayId, activeStayId), sheetMounted ? selectStay : undefined) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
-    [stayList, activeStayId, i18n.language],
+    [stayList, planView, openStayId, activeStayId, selectStay, sheetMounted, i18n.language],
   );
   const fitBbox = useMemo(
     () => (data ? cityFitBbox(data.travel_style, stayList ?? [], selectedId, data.destination) : null),
     [data, stayList, selectedId],
+  );
+  // While a city is unfolded and no day is open the map frames that city; folding it frames the whole trip again.
+  const focusBbox = useMemo(
+    // A draft or import preview is framed instead (its markers are part of the usual fit), then the city again.
+    () => (planView === "cities" && proposed.length === 0 ? openCityBbox(openStayId, selectedId, stayList ?? [], lodgingList ?? []) : null),
+    [planView, openStayId, selectedId, stayList, lodgingList, proposed],
   );
   // The day view shows the lodging of the selected day; the overview shows every lodging.
   const lodgingPins = useMemo(
@@ -284,8 +313,8 @@ export function TripPage({
   const mapOwner = useTripMapOwner();
   const publishMap = mapOwner?.publish;
   useEffect(() => {
-    publishMap?.({ markers, routes, transport, inset, fitBbox });
-  }, [publishMap, markers, routes, transport, inset, fitBbox]);
+    publishMap?.({ markers, routes, transport, inset, fitBbox, focusBbox });
+  }, [publishMap, markers, routes, transport, inset, fitBbox, focusBbox]);
   useEffect(() => () => publishMap?.(null), [publishMap]);
   const dates = data && formatDateRange(data.start_date, data.end_date);
   const budget =
@@ -294,7 +323,7 @@ export function TripPage({
 
   return (
     <section className="trip-page" id={panelId} data-layout={desktop ? "desktop" : "phone"} data-expanded={panelExpanded ? "" : undefined}>
-      {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} />}
+      {!mapOwner && <LazyTripMap markers={markers} routes={routes} transport={transport} inset={inset} fitBbox={fitBbox} focusBbox={focusBbox} />}
       {headerHidden && warningsStale && (
         <div className="trip-page__alerts">
           <p className="trip-page__hint">{warningsHint}</p>
@@ -460,7 +489,7 @@ export function TripPage({
           onItemGone={() => titleRef.current?.focus({ preventScroll: true })}
         />
       )}
-      {dayList && data && !chatOpen && !plannerOpen && !importOpen && (
+      {sheetMounted && dayList && data && (
         <DaySheet
           tripId={tripId}
           days={dayList}
@@ -492,6 +521,12 @@ export function TripPage({
           onFocusHandled={clearFocusRequest}
           onOpenStopChange={setOpenStopId}
           onStayInView={setActiveStayId}
+          planView={planView}
+          onPlanViewChange={setPlanView}
+          openStayId={openChoice && openChoice.tripId === tripId ? openChoice.open : undefined}
+          onOpenStay={onOpenStay}
+          revealStay={revealStay}
+          onRevealHandled={clearRevealStay}
           onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
           expanded={panelExpanded}
           aboveBar

@@ -86,6 +86,7 @@ function DesktopShell({ tripId }: { tripId: string }) {
             transport={shown.transport}
             inset={inset}
             fitBbox={shown.fitBbox}
+            focusBbox={shown.focusBbox}
           />
         )}
         <div className="trip-shell__rail" ref={dock}>

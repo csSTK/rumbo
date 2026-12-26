@@ -226,6 +226,82 @@ describe('TripMap fitBbox', () => {
   })
 })
 
+describe('TripMap focusBbox', () => {
+  const stay: MapMarker = { id: 'st', name: 'Hamburg', lngLat: [10, 53.55], destination: false, stay: true }
+
+  it('fits to the focus box even while there are stops, and back to the stops without it', () => {
+    const { rerender } = render(<TripMap markers={[stay, lisbon, faro]} focusBbox={[9.7, 53.4, 10.3, 53.7]} />)
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
+      [9.7, 53.4],
+      [10.3, 53.7],
+    ])
+    rerender(<TripMap markers={[stay, lisbon, faro]} focusBbox={null} />)
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
+      [-9.14, 37.02],
+      [-7.93, 38.72],
+    ])
+  })
+
+  it('moves without animation under prefers-reduced-motion', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    render(<TripMap markers={[stay, lisbon]} focusBbox={[9.7, 53.4, 10.3, 53.7]} />)
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![1]).toMatchObject({ animate: false })
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('TripMap covered selectable markers', () => {
+  it('lets a tap pass through a plain marker that sits on a selectable one', () => {
+    const select = vi.fn()
+    const stay: MapMarker = { id: 'st', name: 'Lisbon, 2 nights', lngLat: [-9.14, 38.72], destination: false, stay: true, onSelect: select }
+    render(<TripMap markers={[stay, lisbon, faro]} />)
+    expect(screen.getByRole('img', { name: 'Lisbon' })).toHaveAttribute('data-covers-selectable')
+    expect(screen.getByRole('img', { name: 'Faro' })).not.toHaveAttribute('data-covers-selectable')
+    expect(screen.getByRole('button', { name: 'Lisbon, 2 nights' })).not.toHaveAttribute('data-covers-selectable')
+  })
+})
+
+describe('TripMap focus after a rebuild', () => {
+  const pinOf = (active = false): MapMarker => ({ id: 'stay-1', name: 'Lisbon, 2 nights', lngLat: [-9.14, 38.72], destination: false, stay: true, onSelect: () => {}, ...(active ? { active: true } : {}) })
+
+  it('puts focus back on the rebuilt pin without scrolling the map', () => {
+    const { rerender } = render(<TripMap markers={[pinOf(), faro]} />)
+    const old = screen.getByRole('button', { name: 'Lisbon, 2 nights' })
+    old.focus()
+    expect(old).toHaveFocus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    rerender(<TripMap markers={[pinOf(true), faro]} />)
+    const fresh = screen.getByRole('button', { name: 'Lisbon, 2 nights' })
+    expect(fresh).not.toBe(old)
+    expect(fresh).toHaveFocus()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('leaves focus where something else took it', () => {
+    const { rerender } = render(
+      <>
+        <TripMap markers={[pinOf(), faro]} />
+        <button type="button">card</button>
+      </>,
+    )
+    screen.getByRole('button', { name: 'Lisbon, 2 nights' }).focus()
+    screen.getByRole('button', { name: 'card' }).focus()
+    rerender(
+      <>
+        <TripMap markers={[pinOf(true), faro]} />
+        <button type="button">card</button>
+      </>,
+    )
+    expect(screen.getByRole('button', { name: 'card' })).toHaveFocus()
+  })
+
+  it('does not move focus that was never on a pin', () => {
+    const { rerender } = render(<TripMap markers={[pinOf(), faro]} />)
+    rerender(<TripMap markers={[pinOf(true), faro]} />)
+    expect(document.body).toHaveFocus()
+  })
+})
+
 describe('TripMap transport', () => {
   const flight = {
     id: 'f', kind: 'flight' as const, number: 'LH720',
