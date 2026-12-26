@@ -469,7 +469,15 @@ export function ChatSheet({
         apply(draftKey, event)
         if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
         // A reply without text or proposal would leave the question unanswered on screen.
-        if (event.type === 'done' && !reply.trim() && !summary) setError(t('emptyReply'))
+        if (
+          event.type === 'done' &&
+          !reply.trim() &&
+          !summary &&
+          !event.places?.length &&
+          !event.travel_results?.length &&
+          !event.cut_off // the cut-off note explains this case
+        )
+          setError(t('emptyReply'))
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -528,7 +536,7 @@ export function ChatSheet({
         }
       }
     } finally {
-      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
+      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal || i.places || i.travel || i.cutOff))
       if (turn.current === myTurn) {
         setTool(null)
         setWaiting(false)

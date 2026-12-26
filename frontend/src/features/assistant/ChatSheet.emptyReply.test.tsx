@@ -56,6 +56,51 @@ describe('ChatSheet replies without text', () => {
     expect(screen.getByText('hello there')).toBeInTheDocument()
   })
 
+  const NO_REPLY = 'The assistant sent no reply. Try again or rephrase.'
+  const cafe = { place_id: 'p1', name: 'Cafe Alfama', category: 'cafe', lat: 2.1, lon: 1, opening_hours: null }
+  const tr = [
+    {
+      query: { kind: 'flight', from: { name: 'Lisbon', lat: 1, lon: 2 }, to: { name: 'Porto', lat: 3, lon: 4 }, place: null, depart_date: '2027-05-01', return_date: null, check_in: null, check_out: null, travellers: null },
+      mode: 'web',
+      reason: null,
+      error: null,
+      results: [{ kind: 'flight', title: 'TAP TP1932', provider: 'TAP', depart_at: '2027-05-01T09:30', arrive_at: null, check_in: null, check_out: null, price: 89, currency: 'EUR', price_is_estimate: true, url: 'https://www.flytap.com/x' }],
+    },
+  ]
+
+  it('shows no error when the reply has only travel results', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('flights')
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: false, places: [], travel_results: tr })
+    live.close()
+    expect(await screen.findByText('TAP TP1932')).toBeInTheDocument()
+    expect(screen.queryByText(NO_REPLY)).not.toBeInTheDocument()
+  })
+
+  it('shows no error when the reply has only places', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('cafes')
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: false, places: [cafe], travel_results: [] })
+    live.close()
+    expect(await screen.findByText('Cafe Alfama')).toBeInTheDocument()
+    expect(screen.queryByText(NO_REPLY)).not.toBeInTheDocument()
+  })
+
+  it('shows the cut-off note and no error when a cut-off reply has no text', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('long one')
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: true, places: [], travel_results: [] })
+    live.close()
+    expect(await screen.findByText('This answer was cut off. Ask it to continue.')).toBeInTheDocument()
+    expect(screen.queryByText(NO_REPLY)).not.toBeInTheDocument()
+  })
+
   it('does not show the empty-reply message after a normal reply', async () => {
     const live = liveStream()
     stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
