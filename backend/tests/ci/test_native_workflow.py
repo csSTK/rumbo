@@ -49,7 +49,7 @@ def test_release_calls_native_after_tests_with_read_only_token() -> None:
 
 def test_release_existing_jobs_unchanged() -> None:
     release = _load("release.yml")
-    assert set(release["jobs"]) == {"tests", "publish", "native"}
+    assert set(release["jobs"]) == {"tests", "symlinks", "publish", "native"}
     assert release["jobs"]["tests"]["with"] == {"backend": True, "frontend": True, "e2e": True}
     assert release["jobs"]["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     assert "native" not in release["jobs"]["publish"].get("needs", "")

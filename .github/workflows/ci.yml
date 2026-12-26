@@ -44,6 +44,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # No tracked symlinks: Portainer refuses to clone such a repository. Runs in every run that runs any job
+      # (all other jobs need `changes`), whatever paths changed and also for Renovate.
+      - name: No tracked symlinks
+        run: bash scripts/check-symlinks.sh
+
       - id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -197,3 +202,6 @@ jobs:
 
       - name: Release script test
         run: bash scripts/release.test.sh
+
+      - name: Symlink guard test
+        run: bash scripts/check-symlinks.test.sh

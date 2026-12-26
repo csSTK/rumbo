@@ -25,10 +25,22 @@ jobs:
       frontend: true
       e2e: true
 
+  # Portainer refuses to clone a repository with a tracked symlink, so such a release must not publish.
+  symlinks:
+    name: No tracked symlinks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: bash scripts/check-symlinks.sh
+
   # Images are published only after the full suite passed. Only this job may write packages.
   publish:
     name: Publish ${{ matrix.image }} image
-    needs: tests
+    needs: [tests, symlinks]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

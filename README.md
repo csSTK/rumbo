@@ -267,7 +267,7 @@ pnpm cap:android     # cap sync android, then opens Android Studio
 pnpm cap:ios         # cap sync ios, then opens Xcode
 ```
 
-Run `pnpm cap:sync` again after each frontend change. Build settings are read at build time:
+A fresh checkout needs `pnpm cap:sync` (or `pnpm exec cap sync ios`) once before the iOS project is opened in Xcode: Capacitor generates `ios/App/CapApp-SPM/symlinks/capacitor-ios`, a symlink to `node_modules/@capacitor/ios` that `Package.swift` resolves. It is git-ignored and never committed, because a tracked symlink stops Portainer from cloning the repository (CI fails on any tracked symlink, `scripts/check-symlinks.sh`). Run `pnpm cap:sync` again after each frontend change. Build settings are read at build time:
 
 - `RUMBO_APP_ID`: the application id (Android) and bundle id (iOS), default `app.rumbo.trips`. Android reads `-PRUMBO_APP_ID=...` or the environment variable; iOS reads the Xcode build setting. `capacitor.config.ts` reads it too.
 - `RUMBO_APP_LINK_HOST`: the host of your Rumbo server for Android app links, for example `trips.example.org`. Android reads `-PRUMBO_APP_LINK_HOST=...` or the environment variable; the default `rumbo.invalid` never verifies, so magic links open in the browser.
@@ -454,6 +454,7 @@ The bundled database needs `--profile db` and `DB_HOST=db`; without them the sta
 The compose file passes every backend setting by `${VAR}` interpolation, so it also works as a Portainer stack where no `.env` file exists next to it:
 
 - **Repository (Git) stack:** repository URL of your clone, reference `refs/heads/prd`, compose path `docker-compose.prod.yml`. Enter the variables from the table above (at least `RUMBO_SECRET_KEY`, `DB_HOST`, `DB_PASSWORD`, `PUBLIC_APP_URL`, `RUMBO_COOKIE_SECURE=true`, `SMTP_*`) under "Environment variables" in the Portainer UI. They feed the interpolation only; no env file is read from the clone.
+- **No symlinks in the repository:** Portainer refuses to clone a repository that contains a symlink (`repository contains a symlink, which is not allowed for security reasons`) and then never updates the stack. Never commit one; CI and the release workflow run `scripts/check-symlinks.sh` and fail on any tracked symlink.
 - **Web editor stack:** paste the file and enter the same variables in the Portainer UI. They feed the interpolation, so nothing extra is needed and `RUMBO_ENV_FILE` should not be set.
 - Variables you leave unset arrive empty and the app uses its defaults. A new setting is only picked up when it is listed in the compose `environment`, which a test enforces.
 - The bundled database needs the compose profile `db` (see [Start](#3-start)); otherwise point `DB_HOST` at your own PostgreSQL server.
