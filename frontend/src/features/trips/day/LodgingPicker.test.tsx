@@ -408,7 +408,16 @@ describe("lodging picker loading and retry", () => {
 
   it("shows an error and searches again on Retry", async () => {
     const { fetchMock } = await setup();
-    fetchMock.mockImplementationOnce(() => Promise.resolve(Response.json({ code: "bad_gateway", message: "x" }, { status: 502 })));
+    // Only the first hotel search fails; other requests (the folded trip overview counts its polls) are not the target.
+    const normal = fetchMock.getMockImplementation()!;
+    let failed = false;
+    fetchMock.mockImplementation(((url: string) => {
+      if (!failed && url.startsWith("/api/places/accommodation")) {
+        failed = true;
+        return Promise.resolve(Response.json({ code: "bad_gateway", message: "x" }, { status: 502 }));
+      }
+      return normal(url);
+    }) as never);
     await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
     const dialog = await search();
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Search failed.");

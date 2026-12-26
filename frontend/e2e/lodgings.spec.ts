@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { setPlanView } from './fixtures/planView'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -48,6 +49,7 @@ test('add a hotel for nights 1-2 and another for night 3; the no-place-to-sleep 
         : [result('p-sunny', 'Sunny Hostel', 'hostel')],
   })
 
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   const stay = sheet.getByRole('group', { name: 'Stay Lisbon' })
@@ -135,6 +137,7 @@ test('the hotel search shows a spinner while Overpass is slow, an error with Ret
     }
   })
 
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   const stay = page.getByRole('region', { name: 'Day plan' }).getByRole('group', { name: 'Stay Lisbon' })
   await stay.getByRole('button', { name: 'Add hotel' }).click()

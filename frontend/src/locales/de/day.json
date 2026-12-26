@@ -413,7 +413,14 @@
     "stops_one": "{{count}} Stopp",
     "stops_other": "{{count}} Stopps",
     "arrives": "Ankunft {{time}}",
-    "ideas": "Ideen"
+    "ideas": "Ideen",
+    "viewLabel": "Ansicht des Plans",
+    "viewCities": "Städte",
+    "viewDays": "Tag für Tag",
+    "noSleep_one": "{{count}} Nacht ohne Übernachtung",
+    "noSleep_other": "{{count}} Nächte ohne Übernachtung",
+    "issues_one": "{{count}} Warnung",
+    "issues_other": "{{count}} Warnungen"
   },
   "timeline": {
     "label": "Ablauf von Tag {{n}}",

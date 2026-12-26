@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { setPlanView } from './fixtures/planView'
 import { countPixels } from './fixtures/pixels'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
@@ -44,6 +45,7 @@ function backend(api: Parameters<typeof serveSync>[0], role: 'owner' | 'viewer' 
 test('the trip is one itinerary: readiness, stay sections, day rows and a transfer bar, no day pills', async ({ page, api }) => {
   backend(api)
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.clock.setFixedTime('2027-06-01T08:00:00Z') // before the trip: the plan, not Today
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -69,6 +71,7 @@ test('the trip is one itinerary: readiness, stay sections, day rows and a transf
 test('more for this day holds the day tools and stays closed until opened', async ({ page, api }) => {
   backend(api)
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.clock.setFixedTime('2027-06-01T08:00:00Z')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -85,6 +88,7 @@ test('more for this day holds the day tools and stays closed until opened', asyn
 test('an opened empty day offers Add stop, Ideas and Explore to an editor', async ({ page, api }) => {
   backend(api)
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.clock.setFixedTime('2027-06-01T08:00:00Z')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -98,6 +102,7 @@ test('an opened empty day offers Add stop, Ideas and Explore to an editor', asyn
 test('a viewer reads the itinerary and gets no editing controls', async ({ page, api }) => {
   backend(api, 'viewer')
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.clock.setFixedTime('2027-06-01T08:00:00Z')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
@@ -113,6 +118,7 @@ test('a viewer reads the itinerary and gets no editing controls', async ({ page,
 test('Today opens the plan on the itinerary with no day open', async ({ page, api }) => {
   backend(api)
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.clock.setFixedTime('2027-07-13T08:00:00Z') // inside the trip dates: lands on Today
   await page.goto(`/trips/${TRIP_ID}`)
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/today$`))
@@ -130,6 +136,7 @@ test.describe('desktop', () => {
   test('Expand shows the list and the opened day side by side and is remembered per device', async ({ page, api }) => {
     backend(api)
     await blockTiles(page)
+    await setPlanView(page, TRIP_ID, 'days')
     await page.clock.setFixedTime('2027-06-01T08:00:00Z')
     await page.goto(`/trips/${TRIP_ID}`)
     const expand = page.getByRole('button', { name: 'Expand panel' })
@@ -161,4 +168,60 @@ test('the route line is painted while the map tiles never load', async ({ page, 
       timeout: 30_000,
     })
     .toBeGreaterThan(50)
+})
+
+test.describe('Cities view', () => {
+  test('starts folded, unfolds a city in place, folds the other and remembers Day by day across a reload', async ({ page, api }) => {
+    backend(api)
+    await blockTiles(page)
+    await page.clock.setFixedTime('2027-06-01T08:00:00Z')
+    await page.goto(`/trips/${TRIP_ID}`)
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    const lisbon = sheet.getByRole('button', { name: /^Lisbon/ })
+    const porto = sheet.getByRole('button', { name: /^Porto/ })
+    await expect(lisbon).toHaveAttribute('aria-expanded', 'false')
+    await expect(porto).toHaveAttribute('aria-expanded', 'false')
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toHaveCount(0)
+    await expect(sheet.getByRole('group', { name: 'Transfer from Lisbon to Porto' })).toBeVisible()
+
+    await lisbon.click()
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible()
+    await porto.click()
+    await expect(sheet.getByRole('button', { name: 'Day 3', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toHaveCount(0)
+    await expect(lisbon).toHaveAttribute('aria-expanded', 'false')
+
+    await sheet.getByRole('button', { name: 'Day by day' }).click()
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Day 3', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(sheet.getByRole('button', { name: 'Day by day' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible()
+  })
+
+  test('opening a day from a link unfolds its city and folding the city closes the day', async ({ page, api }) => {
+    backend(api)
+    await blockTiles(page)
+    await page.clock.setFixedTime('2027-06-01T08:00:00Z')
+    await page.goto(`/trips/${TRIP_ID}?day=d3`)
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    await expect(sheet.getByRole('button', { name: 'Day 3', exact: true })).toHaveAttribute('aria-expanded', 'true')
+    await expect(sheet.getByRole('button', { name: /^Porto/ })).toHaveAttribute('aria-expanded', 'true')
+    await expect(sheet.getByRole('button', { name: /^Lisbon/ })).toHaveAttribute('aria-expanded', 'false')
+    await sheet.getByRole('button', { name: /^Porto/ }).click()
+    await expect(sheet.getByRole('button', { name: 'Day 3', exact: true })).toHaveCount(0)
+    await expect(sheet.getByRole('list', { name: 'Timeline of Day 3' })).toHaveCount(0)
+  })
+
+  test('a viewer can fold and unfold a city without edit controls', async ({ page, api }) => {
+    backend(api, 'viewer')
+    await blockTiles(page)
+    await page.clock.setFixedTime('2027-06-01T08:00:00Z')
+    await page.goto(`/trips/${TRIP_ID}`)
+    const sheet = page.getByRole('region', { name: 'Day plan' })
+    await expect(sheet.getByRole('button', { name: /^Lisbon/ })).toContainText('Lisbon')
+    await sheet.getByRole('button', { name: /^Lisbon/ }).click()
+    await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: /More nights|Fewer nights|Add hotel/ })).toHaveCount(0)
+  })
 })

@@ -7,6 +7,7 @@ import { TripPage } from './TripPage'
 import { TripMapProvider, type TripMapData } from './TripMapContext'
 import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
+import { writePlanView } from './itinerary/planView'
 import { seedItinerary, type SeedDay, type SeedStop } from './testSeed'
 
 vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
@@ -73,6 +74,8 @@ beforeEach(async () => {
   FakeObserver.inView = new Set()
   publish.mockClear()
   vi.stubGlobal('IntersectionObserver', FakeObserver)
+  // These tests are about the day rows of a stay; the Cities view folds them.
+  writePlanView(T, 'days')
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'nf', message: 'x' }, { status: 404 }))))
   await seedItinerary(trip, 'owner', [day('d1', 0, 'A', [stop('s1', 'Belem', -9.2, 0)]), day('d2', 1, 'B', [stop('s2', 'Porto Ribeira', -8.6, 0)])])
   await db.places.bulkPut([place('p-lisbon', 'Lisbon', -9.1), place('p-porto', 'Porto', -8.6)] as never[])
@@ -86,6 +89,7 @@ beforeEach(async () => {
   )
 })
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })

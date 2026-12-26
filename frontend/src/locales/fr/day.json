@@ -421,7 +421,16 @@
     "stops_many": "{{count}} étapes",
     "stops_other": "{{count}} étapes",
     "arrives": "arrivée à {{time}}",
-    "ideas": "Idées"
+    "ideas": "Idées",
+    "viewLabel": "Affichage du plan",
+    "viewCities": "Villes",
+    "viewDays": "Jour par jour",
+    "noSleep_one": "{{count}} nuit sans hébergement",
+    "noSleep_many": "{{count}} nuits sans hébergement",
+    "noSleep_other": "{{count}} nuits sans hébergement",
+    "issues_one": "{{count}} alerte",
+    "issues_many": "{{count}} alertes",
+    "issues_other": "{{count}} alertes"
   },
   "timeline": {
     "label": "Chronologie du jour {{n}}",

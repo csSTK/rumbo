@@ -1,4 +1,4 @@
-.scope-toggle {
+.segmented {
   display: inline-flex;
   align-self: flex-start;
   gap: var(--space-2);
@@ -8,7 +8,7 @@
   background: var(--color-surface-tint);
 }
 
-.scope-toggle__option {
+.segmented__option {
   min-height: var(--size-touch);
   padding: 0 var(--space-7);
   border: 0;
@@ -23,22 +23,22 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.scope-toggle__option[aria-pressed='true'] {
+.segmented__option[aria-pressed='true'] {
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
-.scope-toggle__option:active:not(:disabled) {
+.segmented__option:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
-.scope-toggle__option:focus-visible {
+.segmented__option:focus-visible {
   outline: none;
   box-shadow: var(--shadow-focus);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scope-toggle__option {
+  .segmented__option {
     transition: none;
   }
 }

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { setPlanView } from './fixtures/planView'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -95,6 +96,7 @@ test('assistant: a skeleton proposal is confirmed and the planner shows stays, t
     },
   })
 
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
@@ -140,6 +142,7 @@ test('assistant: a viewer sees day titles but cannot rename a day', async ({ pag
   const server = backend(api, 'viewer')
   applySkeleton(server)
   await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   const lisbon = sheet.getByRole('group', { name: 'Stay Lisbon' })

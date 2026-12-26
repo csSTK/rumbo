@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { setPlanView } from './fixtures/planView'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -61,6 +62,7 @@ test('a two-stay trip: change the nights and the days shift', async ({ page, api
   await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
   await serveNoMedia(page, TRIP_ID)
 
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   const sheet = page.getByRole('region', { name: 'Day plan' })
   const lisbon = sheet.getByRole('group', { name: 'Stay Lisbon' })
@@ -106,6 +108,7 @@ test('fewer nights asks before a day with only a journal note or uncheckable pho
   await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
   await serveNoMedia(page, TRIP_ID)
 
+  await setPlanView(page, TRIP_ID, 'days')
   await page.goto(`/trips/${TRIP_ID}`)
   const lisbon = page.getByRole('region', { name: 'Day plan' }).getByRole('group', { name: 'Stay Lisbon' })
   const fewer = lisbon.getByRole('button', { name: 'Fewer nights in Lisbon' })

@@ -413,7 +413,14 @@
     "stops_one": "{{count}} stop",
     "stops_other": "{{count}} stops",
     "arrives": "arrives {{time}}",
-    "ideas": "Ideas"
+    "ideas": "Ideas",
+    "viewLabel": "Plan view",
+    "viewCities": "Cities",
+    "viewDays": "Day by day",
+    "noSleep_one": "{{count}} night without a place to sleep",
+    "noSleep_other": "{{count}} nights without a place to sleep",
+    "issues_one": "{{count}} warning",
+    "issues_other": "{{count}} warnings"
   },
   "timeline": {
     "label": "Timeline of Day {{n}}",

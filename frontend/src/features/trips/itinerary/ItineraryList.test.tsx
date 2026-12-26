@@ -10,8 +10,11 @@ import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { i18n } from "../../../shared/i18n";
 import { DaySheet } from "../day/DaySheet";
 import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
+import type { Issue } from "../api";
+import { readPlanView, type PlanView, writePlanView } from "./planView";
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -60,16 +63,19 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean; photos?: Record<string, number> } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean; photos?: Record<string, number>; view?: PlanView | null; issues?: Issue[]; oneStay?: boolean; noStays?: boolean } = {}) {
   const style = opts.style ?? "city_trip";
+  // The stay groups below are written for the day-by-day list; the Cities view has its own tests.
+  const view = opts.view === undefined ? "days" : opts.view;
+  if (view) writePlanView(T, view);
   await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
     day("d2", 1, "A", [stop("s2", 0)]),
-    day("d3", 2, "B", [], opts.titled ? "Port cellars" : null),
+    day("d3", 2, opts.oneStay ? "A" : "B", [], opts.titled ? "Port cellars" : null),
     day("d4", 3, null),
-  ]);
+  ].map((d) => (opts.noStays ? { ...d, stay_id: null } : d)));
   await db.places.bulkPut([...(opts.origin ? [place("p-ham", "Hamburg")] : []), place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
-  await db.stays.bulkPut([stayRow("A", "p-lisbon", 0, 2), stayRow("B", "p-porto", 1, 1)] as never[]);
+  if (!opts.noStays) await db.stays.bulkPut((opts.oneStay ? [stayRow("A", "p-lisbon", 0, 3)] : [stayRow("A", "p-lisbon", 0, 2), stayRow("B", "p-porto", 1, 1)]) as never[]);
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
@@ -95,7 +101,7 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { sele
       role={role}
       legs={[]}
       travelStyle={style}
-      issues={[]}
+      issues={opts.issues ?? []}
       dailyBudget={null}
       onRetryLegs={vi.fn()}
       retryingLegs={false}
@@ -481,6 +487,135 @@ describe("stays in the itinerary", () => {
     expect(add).toBeDisabled();
     expect(screen.getByText("A stay can have at most 365 nights.")).toBeInTheDocument();
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+});
+
+const cityButton = async (name: string) => within(await header(name)).getByRole("button", { name: new RegExp(`^${name}`) });
+const dayButtons = () => screen.queryAllByRole("button", { name: /^Day \d/ });
+
+describe("the Cities view", () => {
+  it("starts with every city folded and no day rows of a stay in the DOM when there are two stays and no choice", async () => {
+    await setup("owner", { view: null });
+    expect(await cityButton("Lisbon")).toHaveAttribute("aria-expanded", "false");
+    expect(await cityButton("Porto")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Day 3" })).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Plan view" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cities" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("ties the card button to its body with aria-controls and names the city", async () => {
+    await setup("owner", { view: "cities" });
+    const lisbon = await cityButton("Lisbon");
+    const body = lisbon.getAttribute("aria-controls");
+    expect(body).toBeTruthy();
+    expect(document.getElementById(body!)).toBeInTheDocument();
+    expect(lisbon).toHaveAccessibleName(/Lisbon/);
+  });
+
+  it("unfolds a city in place, folds the other one, and folds it again with a second tap", async () => {
+    await setup("owner", { view: "cities" });
+    await userEvent.click(await cityButton("Lisbon"));
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Day 2" })).toBeInTheDocument();
+    await userEvent.click(await cityButton("Porto"));
+    expect(await screen.findByRole("button", { name: "Day 3" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument();
+    expect(await cityButton("Lisbon")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(await cityButton("Porto"));
+    expect(screen.queryByRole("button", { name: "Day 3" })).not.toBeInTheDocument();
+  });
+
+  it("closes the open day when its city is folded", async () => {
+    const { onSelect } = await setup("owner", { view: "cities", selectedId: "d2" });
+    const lisbon = await cityButton("Lisbon");
+    await waitFor(() => expect(lisbon).toHaveAttribute("aria-expanded", "true"));
+    await userEvent.click(lisbon);
+    expect(onSelect).toHaveBeenCalledWith(null);
+  });
+
+  it("unfolds the city of the day that is opened from outside", async () => {
+    await setup("owner", { view: "cities", selectedId: "d3" });
+    expect(await within(await header("Porto")).findByRole("button", { name: "Day 3" })).toHaveAttribute("aria-expanded", "true");
+    expect(await cityButton("Porto")).toHaveAttribute("aria-expanded", "true");
+    expect(await cityButton("Lisbon")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps an open day open when the view is switched", async () => {
+    await setup("owner", { view: "cities", selectedId: "d3" });
+    await userEvent.click(await screen.findByRole("button", { name: "Day by day" }));
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Day 3" })).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Cities" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Day 1" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Day 3" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("warns on a folded city that has open nights and counts its day issues", async () => {
+    const issue = (day_id: string, code: string): Issue => ({ severity: "warning", day_id, stop_id: null, code, message: "m" }) as Issue;
+    await setup("owner", { view: "cities", issues: [issue("d1", "day_overfull"), issue("d2", "day_overfull")] });
+    const lisbon = await cityButton("Lisbon");
+    expect(lisbon).toHaveTextContent(/without a place to sleep/);
+    expect(lisbon).toHaveTextContent(/2 warnings/);
+    expect(await cityButton("Porto")).not.toHaveTextContent(/warnings?$/);
+  });
+
+  it("hides the stepper and Add hotel until the city is unfolded", async () => {
+    await setup("owner", { view: "cities" });
+    await cityButton("Lisbon");
+    expect(screen.queryByRole("button", { name: "More nights in Lisbon" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add hotel" })).not.toBeInTheDocument();
+    await userEvent.click(await cityButton("Lisbon"));
+    expect(await screen.findByRole("button", { name: "More nights in Lisbon" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add hotel" })).toBeInTheDocument();
+  });
+
+  it("shows days without a stay in both views", async () => {
+    await setup("owner", { view: "cities" });
+    expect(await screen.findByRole("button", { name: "Day 4, no stay" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Day by day" }));
+    expect(await screen.findByRole("button", { name: "Day 4, no stay" })).toBeInTheDocument();
+  });
+
+  it("Day by day lists every day and remembers the choice for the trip", async () => {
+    await setup("owner", { view: "cities" });
+    await userEvent.click(await screen.findByRole("button", { name: "Day by day" }));
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(dayButtons().length).toBeGreaterThanOrEqual(4);
+    expect(readPlanView(T)).toBe("days");
+  });
+
+  it("starts in Cities, unfolded, with one stay and shows no switch without stays", async () => {
+    await setup("owner", { view: null, oneStay: true });
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(await cityButton("Lisbon")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows no switch when the trip has no stays", async () => {
+    await setup("owner", { view: null, noStays: true });
+    expect(await screen.findByRole("button", { name: /^Day 1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Plan view" })).not.toBeInTheDocument();
+  });
+
+  it("works when storage is unavailable", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    await setup("owner", { view: null });
+    await userEvent.click(await cityButton("Lisbon"));
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+  });
+
+  it("lets a viewer switch, fold and unfold without edit controls", async () => {
+    await setup("viewer", { view: "cities" });
+    await userEvent.click(await cityButton("Lisbon"));
+    expect(await screen.findByRole("button", { name: "Day 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /More nights|Fewer nights|Move Lisbon|Delete stay|Add hotel/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Day by day" }));
+    expect(await screen.findByRole("button", { name: "Day 3" })).toBeInTheDocument();
   });
 });
 

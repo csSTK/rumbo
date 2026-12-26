@@ -9,10 +9,12 @@ import { membersQuery } from "../members/api";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import type { Issue } from "../api";
+import { type PlanView, writePlanView } from "../itinerary/planView";
 import { DaySheet } from "./DaySheet";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -29,10 +31,22 @@ interface Opts {
   role?: "owner" | "viewer";
   polls?: ReturnType<typeof poll>[];
   onPollMarkers?: (m: unknown[]) => void;
+  /** Two stays over the two days (the default trip has none). */
+  stays?: boolean;
+  view?: PlanView;
 }
 
 async function setup(selectedId: string | null, issues: Issue[], o: Opts = {}) {
-  await seedItinerary(trip, o.role ?? "owner", [day("d1", 0), day("d2", 1)], []);
+  await seedItinerary(trip, o.role ?? "owner", [day("d1", 0), day("d2", 1)].map((d, i) => (o.stays ? { ...d, stay_id: i === 0 ? "A" : "B" } : d)) as SeedDay[], []);
+  if (o.stays) {
+    const place = (id: string, name: string) => ({ id, version: 1, deleted_at: null, name, longitude: -9, latitude: 38, address: null, country_code: "PT", timezone: null, category: "city" });
+    await db.places.bulkPut([place("p-a", "Lisbon"), place("p-b", "Porto")] as never[]);
+    await db.stays.bulkPut([
+      { id: "A", version: 1, trip_id: T, place_id: "p-a", position: 0, nights: 1, notes: null, deleted_at: null },
+      { id: "B", version: 1, trip_id: T, place_id: "p-b", position: 1, nights: 1, notes: null, deleted_at: null },
+    ] as never[]);
+  }
+  if (o.view) writePlanView(T, o.view);
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
@@ -129,5 +143,44 @@ describe("DaySheet trip section", () => {
       expect(await within(detail).findByRole("textbox", { name: "My private note" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Trip overview/ })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("DaySheet trip section with stays", () => {
+  const trigger = () => screen.findByRole("button", { name: /^Trip overview/ });
+
+  it("starts folded in the Cities view, keeps the counts in its trigger and opens on a tap", async () => {
+    await setup(null, [noBed], { stays: true });
+    const toggle = await screen.findByRole("button", { name: /^Trip overview · 1 warning · 1 open vote$/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("textbox", { name: "My private note" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Lisbon/ })).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("textbox", { name: "My private note" })).toBeInTheDocument();
+  });
+
+  it("starts open in Day by day", async () => {
+    await setup(null, [noBed], { stays: true, view: "days" });
+    expect(await trigger()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("follows the switch, and a manual choice wins over the view", async () => {
+    await setup(null, [noBed], { stays: true });
+    const toggle = await trigger();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Day by day" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Cities" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "Day by day" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cities" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("starts open on a trip without stays", async () => {
+    await setup(null, [noBed]);
+    expect(await trigger()).toHaveAttribute("aria-expanded", "true");
   });
 });

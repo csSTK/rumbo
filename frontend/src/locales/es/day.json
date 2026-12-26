@@ -421,7 +421,16 @@
     "stops_many": "{{count}} paradas",
     "stops_other": "{{count}} paradas",
     "arrives": "llega a las {{time}}",
-    "ideas": "Ideas"
+    "ideas": "Ideas",
+    "viewLabel": "Vista del plan",
+    "viewCities": "Ciudades",
+    "viewDays": "Día a día",
+    "noSleep_one": "{{count}} noche sin alojamiento",
+    "noSleep_many": "{{count}} noches sin alojamiento",
+    "noSleep_other": "{{count}} noches sin alojamiento",
+    "issues_one": "{{count}} aviso",
+    "issues_many": "{{count}} avisos",
+    "issues_other": "{{count}} avisos"
   },
   "timeline": {
     "label": "Cronología del día {{n}}",

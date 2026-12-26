@@ -36,6 +36,7 @@ import { stopKindFromPlace } from "./stopKindFromPlace";
 import { dayName } from "./dayName";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
+import { type PlanView, usePlanView } from "../itinerary/planView";
 import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
 import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
@@ -209,14 +210,22 @@ export function DaySheet({
   const transport = useTransportByDay(tripId, tripData, days);
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
-  // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user opens it.
-  const [tripOpen, setTripOpen] = useState(selectedId === null);
+  // How the plan lists the stays; shared with the itinerary so the switch and the trip section always agree.
+  const [storedView, setPlanView] = usePlanView(tripId);
+  const planView: PlanView = storedView ?? "cities";
+  // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user
+  // opens it, and collapsed on the overview too while the plan shows its cities, so the cities come first. The
+  // user's own open or fold wins until the selection changes; the default is derived, not set in an effect.
+  const [tripChoice, setTripChoice] = useState<boolean | null>(null);
   // Reset during render (not in an effect) so the trip content never lingers for a frame next to the opened day.
-  const [tripOpenFor, setTripOpenFor] = useState(selectedId);
-  if (tripOpenFor !== selectedId) {
-    setTripOpenFor(selectedId);
-    setTripOpen(selectedId === null);
+  const [tripChoiceFor, setTripChoiceFor] = useState(selectedId);
+  if (tripChoiceFor !== selectedId) {
+    setTripChoiceFor(selectedId);
+    setTripChoice(null);
   }
+  const citiesFirst = stays !== undefined && stays.length > 0 && planView === "cities";
+  const tripOpen = tripChoice ?? (selectedId === null && !citiesFirst);
+  const setTripOpen = (open: boolean) => setTripChoice(open);
   const saveToWishlist = async (poi: Parameters<typeof writeAddItemOutcome>[2]) =>
     (await writeAddItemOutcome(db, tripId, poi)).already ? ("already" as const) : ("saved" as const);
 
@@ -515,6 +524,8 @@ export function DaySheet({
           travelStyle={travelStyle}
           selectedId={selectedId}
           onSelect={select}
+          planView={planView}
+          onPlanViewChange={setPlanView}
           issues={issues}
           lodgings={lodgings}
           transport={transport}
@@ -565,7 +576,8 @@ export function DaySheet({
     </>
   );
 
-  const tripSection = (
+  // Not shown until the stays are known, so it never renders open and then folds.
+  const tripSection = stays === undefined ? null : (
     <TripSection tripId={tripId} warningCount={issues.length} open={tripOpen} onOpenChange={setTripOpen}>
       {tripContent}
     </TripSection>

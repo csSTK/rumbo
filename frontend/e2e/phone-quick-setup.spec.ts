@@ -47,6 +47,8 @@ test('phone: create a trip, set places and nights in Quick setup, then reopen it
   await expect(sheet).toHaveAttribute('data-snap', 'half')
   await expect(sheet.getByRole('group', { name: 'Stay Lisbon' })).toBeVisible()
   await expect(sheet.getByRole('group', { name: 'Stay Porto' })).toBeVisible()
+  // Two stays start folded in the Cities view; the day rows are counted in Day by day.
+  await sheet.getByRole('button', { name: 'Day by day' }).tap()
   await expect(sheet.getByRole('group', { name: 'Stay Lisbon' }).getByRole('button', { name: /^Day \d/ })).toHaveCount(2)
   await expect(sheet.getByRole('group', { name: 'Stay Porto' }).getByRole('button', { name: /^Day \d/ })).toHaveCount(2)
 
