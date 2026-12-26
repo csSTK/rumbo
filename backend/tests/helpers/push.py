@@ -35,14 +35,18 @@ class FakePushSender(PushSender):
         self.results = results or {}
         self.default = PushResult.OK
         self.sent: list[tuple[PushSubscription, dict[str, Any]]] = []
+        self.ttls: list[int | None] = []
         self.closed = False
 
     @property
     def public_key(self) -> str:
         return "fake-public-key"
 
-    async def send(self, subscription: PushSubscription, payload: dict[str, Any]) -> PushResult:
+    async def send(
+        self, subscription: PushSubscription, payload: dict[str, Any], ttl: int | None = None
+    ) -> PushResult:
         self.sent.append((subscription, payload))
+        self.ttls.append(ttl)
         return self.results.get(subscription.endpoint, self.default)
 
     async def aclose(self) -> None:

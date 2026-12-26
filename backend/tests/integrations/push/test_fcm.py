@@ -166,3 +166,14 @@ def test_get_native_senders_malformed_fcm_json_is_off_with_one_warning(
         assert get_native_senders(_settings(FCM_SERVICE_ACCOUNT_JSON=bad)) == {}
         assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
         assert "nope" not in caplog.text and "not json" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ttl", "expected"), [(None, None), (900, "900s"), (-3, "0s")])
+async def test_android_ttl_follows_the_expiry_and_is_never_negative(ttl, expected) -> None:
+    fake = _Fake()
+    sender = _sender(fake)
+    assert await sender.send(DEVICE, "T", "B", "/x", "tag-1", ttl=ttl) is PushResult.OK
+    android = json.loads(fake.requests[-1].content)["message"]["android"]
+    assert android.get("ttl") == expected
+    await sender.aclose()

@@ -60,6 +60,7 @@
     "arrivesNextDay": "Arrives {{time}} (next day)",
     "arrivalUnknown": "Arrival unknown",
     "leaves": "Leaves {{time}}",
+    "leavesNextDay": "Leaves {{time}} (next day)",
     "moved": "Moved {{name}} to position {{position}} of {{count}}",
     "reorder": "Reorder {{name}}",
     "details": "Details for {{name}}",

@@ -9,7 +9,7 @@ import { db } from '../../shared/offline/db'
 import { USER_KEY } from '../../shared/offline/userKey'
 import { stubApi } from '../assistant/testUtil'
 import { DayJournal } from './DayJournal'
-import type { JournalPhoto } from './api'
+import { UPLOAD_RESPONSE_MS, UPLOAD_STALL_MS, uploadFile, type JournalPhoto } from './api'
 import { resetUploadStore } from './uploadStore'
 
 const TRIP = 't1'
@@ -32,7 +32,7 @@ class FakeXhr {
   url = ''
   headers: Record<string, string> = {}
   withCredentials = false
-  upload: { onprogress: ((e: unknown) => void) | null } = { onprogress: null }
+  upload: { onprogress: ((e: unknown) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null }
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   onabort: (() => void) | null = null
@@ -40,10 +40,13 @@ class FakeXhr {
   responseText = ''
   retryAfter: string | null = null
   body: FormData | null = null
+  aborted = false
+  abort() { this.aborted = true; this.onabort?.() }
   open(method: string, url: string) { this.method = method; this.url = url }
   setRequestHeader(k: string, v: string) { this.headers[k] = v }
   getResponseHeader(name: string) { return name === 'Retry-After' ? this.retryAfter : null }
   send(body: FormData) { this.body = body; FakeXhr.last = this; FakeXhr.all.push(this) }
+  bodySent() { act(() => this.upload.onload?.()) }
   progress(loaded: number, total: number) { act(() => this.upload.onprogress?.({ lengthComputable: true, loaded, total })) }
   respond(status: number, json: unknown = {}, retryAfter: string | null = null) {
     this.status = status
@@ -213,6 +216,40 @@ describe('note autosave', () => {
   })
 })
 
+describe('viewer with an own note', () => {
+  async function mountWith(role: Role) {
+    await db.clearAll()
+    await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)
+    await db.journal_entries.put({ id: 'e1', version: 1, deleted_at: null, day_id: DAY, author_user_id: 'u1', text: 'My own words' } as never)
+    stubApi({
+      [`GET /api/trips/${TRIP}/days/${DAY}/photos`]: () => Response.json([]),
+      [`GET /api/trips/${TRIP}/track-days`]: () => Response.json({ day_ids: [] }),
+      [`GET /api/trips/${TRIP}/members`]: () => Response.json(MEMBERS),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    render(
+      <QueryClientProvider client={client}>
+        <DayJournal tripId={TRIP} dayId={DAY} role={role} />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('lists my own note read-only as You and hides the empty hint', async () => {
+    await mountWith('viewer')
+    expect(await screen.findByText('My own words')).toBeInTheDocument()
+    expect(await screen.findByText('You')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText('No notes for this day yet.')).toBeNull()
+  })
+
+  it('shows an editor their note once, in the box only', async () => {
+    await mountWith('editor')
+    expect(await screen.findByDisplayValue('My own words')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Notes from the group' })).toBeNull()
+  })
+})
+
 describe('photo upload', () => {
   it('shows progress, then refreshes the grid', async () => {
     const { calls } = await setup('editor')
@@ -236,7 +273,6 @@ describe('photo upload', () => {
   it.each([
     [413, undefined, 'a.jpg is too large (15 MB at most).'],
     [415, undefined, 'a.jpg is not a JPEG, PNG or WebP image.'],
-    [429, '12', 'Too many uploads. Try again in 12 seconds.'],
     [500, undefined, 'a.jpg could not be uploaded.'],
   ])('explains a %i answer', async (status, retryAfter, message) => {
     await setup('editor')
@@ -246,6 +282,82 @@ describe('photo upload', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('waits out a 429 and sends the same file again', async () => {
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image())
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.respond(429, { code: 'x', message: 'x' }, '1')
+    expect(await screen.findByRole('status')).toHaveTextContent('a.jpg is waiting')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await waitFor(() => expect(FakeXhr.all).toHaveLength(2), { timeout: 3000 })
+    expect((FakeXhr.all[1].body!.get('file') as File).name).toBe('a.jpg')
+  })
+
+  it('lets me dismiss a file that waits out a 429, and the next one continues', async () => {
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), [image('a.jpg'), image('b.jpg')])
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.respond(429, { code: 'x', message: 'x' }, '60')
+    expect(await screen.findByText('a.jpg is waiting: too many uploads, continuing in a moment.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(FakeXhr.all).toHaveLength(2))
+    expect((FakeXhr.all[1].body!.get('file') as File).name).toBe('b.jpg')
+    expect(screen.queryByText(/a\.jpg/)).toBeNull()
+  })
+
+  it('retries a failed upload with the same file', async () => {
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image())
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.onerror?.()
+    expect(await screen.findByRole('alert')).toHaveTextContent('a.jpg could not be uploaded.')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(FakeXhr.all).toHaveLength(2))
+    expect((FakeXhr.all[1].body!.get('file') as File).name).toBe('a.jpg')
+  })
+
+  it('offers no retry for a refused file', async () => {
+    await setup('editor')
+    await userEvent.upload(await screen.findByTestId('journal-photo-input'), image())
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull())
+    FakeXhr.last!.respond(415, { code: 'x', message: 'x' })
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('aborts an upload that sends no progress, and keeps progressing ones alive', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const stalled = uploadFile('/x', image()).catch((e: unknown) => e)
+      vi.advanceTimersByTime(UPLOAD_STALL_MS - 1)
+      FakeXhr.last!.progress(1, 10)
+      vi.advanceTimersByTime(UPLOAD_STALL_MS - 1)
+      expect(FakeXhr.last!.aborted).toBe(false)
+      vi.advanceTimersByTime(2)
+      expect(await stalled).toMatchObject({ name: 'UploadError', status: 0 })
+      expect(FakeXhr.last!.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for the server response after the body is sent, then aborts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const pending = uploadFile('/x', image()).catch((e: unknown) => e)
+      FakeXhr.last!.progress(10, 10)
+      FakeXhr.last!.bodySent()
+      FakeXhr.last!.progress(10, 10) // a late progress event must not shorten the window
+      vi.advanceTimersByTime(UPLOAD_STALL_MS + 1)
+      expect(FakeXhr.last!.aborted).toBe(false)
+      vi.advanceTimersByTime(UPLOAD_RESPONSE_MS)
+      expect(await pending).toMatchObject({ name: 'UploadError', status: 0 })
+      expect(FakeXhr.last!.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reports a 401 to the session-expiry handler', async () => {

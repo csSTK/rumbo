@@ -76,6 +76,7 @@ async function renderPage(props: { onJoined?: (id: string) => void; onNeedSignIn
       <JoinPage token="tok" onJoined={props.onJoined ?? vi.fn()} onNeedSignIn={props.onNeedSignIn ?? vi.fn()} />
     </QueryClientProvider>,
   )
+  return client
 }
 
 describe('JoinPage preview', () => {
@@ -125,6 +126,23 @@ describe('JoinPage loading and failures', () => {
     const before = fn.mock.calls.length
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(fn.mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it('keeps the invite visible when a refetch fails on the network, but shows the invalid page on 404', async () => {
+    const stub: Stub = {}
+    stubApi(stub)
+    const client = await renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    stub.previewStatus = 500
+    stub.previewCode = 'internal_error'
+    await client.refetchQueries({ queryKey: ['join', 'preview', 'tok'] })
+    await waitFor(() => expect(client.getQueryState(['join', 'preview', 'tok'])?.status).toBe('error'))
+    expect(screen.getByRole('heading', { name: 'Portugal' })).toBeInTheDocument()
+    expect(screen.queryByText('Could not load this invite.')).not.toBeInTheDocument()
+    stub.previewStatus = 404
+    stub.previewCode = 'invite_link_invalid'
+    await client.refetchQueries({ queryKey: ['join', 'preview', 'tok'] })
+    expect(await screen.findByRole('heading', { name: 'This invite link is no longer valid' })).toBeInTheDocument()
   })
 })
 

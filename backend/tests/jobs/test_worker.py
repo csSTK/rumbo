@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -59,6 +60,32 @@ def test_default_registry_includes_auth_cleanup() -> None:
     register_jobs(scheduler, object())  # type: ignore[arg-type]
     assert {j["id"] for j in scheduler.added} == {job.name for job in JOBS}
     assert "auth_cleanup" in {job.name for job in JOBS}
+
+
+def test_long_interval_jobs_run_shortly_after_start_staggered() -> None:
+    scheduler = FakeScheduler()
+    register_jobs(scheduler, object())  # type: ignore[arg-type]
+    now = datetime.now(UTC)
+    long_jobs = [a for a in scheduler.added if a["seconds"] >= 3600]
+    assert len(long_jobs) >= 7
+    runs = [a["next_run_time"] for a in long_jobs]
+    assert len(set(runs)) == len(runs)
+    for run in runs:
+        assert now - timedelta(seconds=5) <= run <= now + timedelta(minutes=5)
+
+
+def test_short_interval_jobs_keep_first_run_one_interval_after_start() -> None:
+    scheduler = FakeScheduler()
+    register_jobs(scheduler, object(), [Job("s", _noop, 30)])  # type: ignore[arg-type]
+    assert "next_run_time" not in scheduler.added[0]
+
+
+def test_every_job_has_an_explicit_misfire_grace_time() -> None:
+    scheduler = FakeScheduler()
+    register_jobs(scheduler, object())  # type: ignore[arg-type]
+    assert scheduler.added
+    for added in scheduler.added:
+        assert 1 <= added["misfire_grace_time"] <= added["seconds"]
 
 
 @pytest.fixture

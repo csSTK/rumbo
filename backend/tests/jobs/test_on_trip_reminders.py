@@ -132,6 +132,7 @@ async def test_time_to_leave_fires_at_due_not_before(world: World, kind: str, bu
     assert note.payload["time"] == "12:00"
     assert note.payload["url"] == f"/trips/{world.trip_id}/today"
     assert note.payload["trip"] == TITLE and "place" in note.payload
+    assert note.payload["expires_at"] == START.isoformat()
 
 
 @pytest.mark.parametrize(
@@ -276,6 +277,10 @@ async def test_check_out_in_tokyo_fires_at_8_local_once_for_multiday_lodging(
     assert await _run(world, due + timedelta(minutes=5)) == 0
     notes = await world.notes("lodging_check_out")
     assert {n.payload["place"] for n in notes} == {"inb-rem-hotel"}
+    # the reminder is pointless after 12:00 local (03:00 UTC)
+    assert {datetime.fromisoformat(n.payload["expires_at"]) for n in notes} == {
+        datetime(2026, 6, 12, 3, 0, tzinfo=UTC)
+    }
     assert {n.user_id for n in notes} == {u.id for u in world.users.values()}
     assert await _run(world, due - timedelta(hours=24)) == 0
 

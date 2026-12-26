@@ -48,7 +48,7 @@ async function entry(dayId: string, text: string) {
   await db.journal_entries.put({ id: `e-${dayId}`, version: 1, deleted_at: null, day_id: dayId, author_user_id: 'u1', text } as SyncedRow)
 }
 
-async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<string, unknown>[] = [], language: 'en' | 'de' = 'en', notes: Record<string, string> = {}) {
+async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<string, unknown>[] = [], language: 'en' | 'de' | 'es' | 'fr' = 'en', notes: Record<string, string> = {}) {
   await seedItinerary(trip, 'owner', days, legs)
   for (const [dayId, text] of Object.entries(notes)) await entry(dayId, text)
   stubFetch(backend)
@@ -133,6 +133,28 @@ describe('StoryPage', () => {
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
     expect(await screen.findByText('Lisbon')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('credits OpenStreetMap contributors and OpenFreeMap once a map is shown', async () => {
+    await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
+    await screen.findByRole('img', { name: /Map of day/ })
+    expect(screen.getByText('© OpenStreetMap contributors, OpenFreeMap')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['de', '© OpenStreetMap-Mitwirkende, OpenFreeMap'],
+    ['es', '© colaboradores de OpenStreetMap, OpenFreeMap'],
+    ['fr', '© contributeurs d’OpenStreetMap, OpenFreeMap'],
+  ] as const)('shows the map credit in %s', async (language, text) => {
+    await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])], {}, [], language)
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('shows no map credit when no map rendered', async () => {
+    vi.mocked(snapshotRoute).mockResolvedValue(null)
+    await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
+    expect(await screen.findByText('Lisbon')).toBeInTheDocument()
+    expect(screen.queryByText(/OpenStreetMap/)).not.toBeInTheDocument()
   })
 
   it('prints through the Save as PDF button', async () => {

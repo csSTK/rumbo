@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 
@@ -37,6 +37,32 @@ const META_KEY = 'notifications'
 
 export const notificationsKey = ['notifications'] as const
 
+/** One page of `limit` notifications starting at `offset` (newest first). `limit` never exceeds the API maximum of 100. */
+async function fetchPage(limit: number, offset: number): Promise<NotificationList> {
+  try {
+    const list = await apiFetch<NotificationList>(`/notifications?limit=${limit}&offset=${offset}`)
+    if (offset === 0) {
+      try {
+        await db.setMeta(META_KEY, list)
+      } catch {
+        // storage unavailable: the fresh answer still counts
+      }
+    }
+    return list
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 401 || error.status === 403) await db.meta.delete(META_KEY).catch(() => undefined)
+      throw error
+    }
+    // Offline: only the first page has a stored copy.
+    if (offset === 0) {
+      const stored = await db.getMeta<NotificationList>(META_KEY).catch(() => undefined)
+      if (stored) return stored
+    }
+    throw error
+  }
+}
+
 /**
  * The newest `limit` notifications. Each successful load is kept in the Dexie `meta` table; a
  * failure without a server answer (offline) is answered by that copy, so the list stays readable
@@ -45,28 +71,20 @@ export const notificationsKey = ['notifications'] as const
 export const notificationsQuery = (limit: number = PAGE_SIZE) =>
   queryOptions({
     queryKey: [...notificationsKey, limit],
-    queryFn: async (): Promise<NotificationList> => {
-      try {
-        const list = await apiFetch<NotificationList>(`/notifications?limit=${limit}`)
-        try {
-          await db.setMeta(META_KEY, list)
-        } catch {
-          // storage unavailable: the fresh answer still counts
-        }
-        return list
-      } catch (error) {
-        if (error instanceof ApiError) {
-          if (error.status === 401 || error.status === 403) await db.meta.delete(META_KEY).catch(() => undefined)
-          throw error
-        }
-        const stored = await db.getMeta<NotificationList>(META_KEY).catch(() => undefined)
-        if (stored) return stored
-        throw error
-      }
-    },
+    queryFn: () => fetchPage(limit, 0),
     networkMode: 'always',
     refetchInterval: () => (navigator.onLine ? REFRESH_MS : false),
   })
+
+/** The full list in pages of PAGE_SIZE (offset paging), for the notification sheet's 'Show more'. */
+export const notificationsPagesQuery = infiniteQueryOptions({
+  queryKey: [...notificationsKey, 'pages'],
+  queryFn: ({ pageParam }) => fetchPage(PAGE_SIZE, pageParam),
+  initialPageParam: 0,
+  getNextPageParam: (last, pages) => (last.has_more ? pages.length * PAGE_SIZE : undefined),
+  networkMode: 'always',
+  refetchInterval: () => (navigator.onLine ? REFRESH_MS : false),
+})
 
 export const markRead = (id: string) => apiFetch<AppNotification>(`/notifications/${id}/read`, { method: 'POST' })
 

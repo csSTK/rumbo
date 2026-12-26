@@ -96,18 +96,45 @@ function minutesOf(t: string | null): number | null {
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
 }
 
+interface EtaTimes {
+  arrival: string | null;
+  departure: string | null;
+  next_day?: boolean;
+}
+
+/**
+ * Which of an ETA's times lie on the next day. The schedule's `next_day` flag is about the last time of the
+ * stop (departure, else arrival). The arrival is on the next day too unless its clock time is later than the
+ * departure's (23:30 arrival, 00:30 departure).
+ */
+export function etaNextDay(eta: EtaTimes): { arrival: boolean; departure: boolean } {
+  if (!eta.next_day) return { arrival: false, departure: false };
+  const arrival = minutesOf(eta.arrival);
+  const departure = minutesOf(eta.departure);
+  return {
+    departure: departure !== null,
+    arrival: arrival !== null && (departure === null || arrival <= departure),
+  };
+}
+
 /**
  * Index of the next stop to head for: the first one whose departure (else arrival) is still ahead of
- * `nowMinutes`. Without any times that is the first stop; null when every stop is behind us.
+ * `nowMinutes`; a time on the next day is always ahead. Without any times that is the first stop; null when
+ * every stop is behind us.
  */
-export function nextStopIndex(
-  etas: { arrival: string | null; departure: string | null }[],
-  nowMinutes: number,
-): number | null {
-  for (const [i, e] of etas.entries()) {
-    const end = minutesOf(e.departure) ?? minutesOf(e.arrival);
-    if (end === null || end > nowMinutes) return i;
-  }
+export function nextStopIndex(etas: EtaTimes[], nowMinutes: number): number | null {
+  const ahead = (e: EtaTimes): boolean | null => {
+    const next = etaNextDay(e);
+    const departure = minutesOf(e.departure);
+    const end = departure ?? minutesOf(e.arrival);
+    if (end === null) return null;
+    const past = departure !== null ? next.departure : next.arrival;
+    return end + (past ? 24 * 60 : 0) > nowMinutes;
+  };
+  // A stop without times that sits before a stop already left is behind us too.
+  let from = 0;
+  for (const [i, e] of etas.entries()) if (ahead(e) === false) from = i + 1;
+  for (let i = from; i < etas.length; i++) if (ahead(etas[i]) !== false) return i;
   return null;
 }
 

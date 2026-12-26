@@ -31,11 +31,12 @@ const stop = (id: string, name: string, position: number, extra: Partial<SeedSto
 const day = (id: string, position: number, stops: SeedStop[]): SeedDay => ({
   id, trip_id: TRIP_ID, position, title: null, notes: null, overnight_stop_id: null, version: 1, stops,
 })
-const days = () => [
+const days = (extra: SeedStop[] = []) => [
   day('d0', 0, [stop('a', 'Lisbon', 0)]),
   day('d1', 1, [
     stop('b', 'Sintra', 1, { planned_arrival: '09:30:00', planned_departure: '11:00:00' }),
     stop('c', 'Cascais', 2, { planned_arrival: '12:30:00', planned_departure: '14:00:00' }),
+    ...extra,
   ]),
   day('d2', 2, [stop('d', 'Porto', 3)]),
 ]
@@ -66,8 +67,9 @@ function answer(respond: () => Response) {
   )
 }
 
-async function setup(opts: { transit?: boolean; style?: string; language?: 'en' | 'de'; stored?: CachedTransitPlan; configFails?: boolean; storedConfig?: boolean; zones?: Record<string, string> } = {}) {
-  await seedItinerary({ ...trip, travel_style: opts.style ?? 'city_trip', vehicle_profile: opts.style === 'road_trip' ? 'car' : null }, 'owner', days(), [])
+async function setup(opts: { transit?: boolean; style?: string; language?: 'en' | 'de'; stored?: CachedTransitPlan; configFails?: boolean; storedConfig?: boolean; zones?: Record<string, string>; laterStop?: boolean } = {}) {
+  const later = opts.laterStop ? [stop('e', 'Belem', 4, { planned_arrival: '16:00:00', planned_departure: '17:00:00' })] : []
+  await seedItinerary({ ...trip, travel_style: opts.style ?? 'city_trip', vehicle_profile: opts.style === 'road_trip' ? 'car' : null }, 'owner', days(later), [])
   await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
   for (const [id, timezone] of Object.entries(opts.zones ?? {})) await db.places.update(id, { timezone })
   if (opts.storedConfig) await db.setMeta(transitConfigMetaKey, { transit_plans: true, transit_sources_url: SOURCES })
@@ -194,6 +196,27 @@ describe('TodayPage transit now', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(within(next).getByTestId('transit-summary')).toBeInTheDocument()
     expect(planCalls()).toHaveLength(1)
+  })
+
+  it('resets to Transit now when the next leg changes and sends no request until the next tap (rumbo-vsk.99)', async () => {
+    vi.setSystemTime(new Date('2027-06-02T10:32:40Z')) // 11:32 Lisbon: heading to Cascais
+    answer(() => Response.json(okPlan()))
+    const { user } = await setup({ laterStop: true })
+    const next = await nextCard()
+    await user.click(within(next).getByRole('button', { name: 'Transit now' }))
+    await within(next).findByTestId('transit-summary')
+    expect(planCalls()).toHaveLength(1)
+    vi.setSystemTime(new Date('2027-06-02T14:32:40Z')) // 15:32 Lisbon: Cascais left, heading to Belem
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: /Next leg/ })).getByRole('button', { name: 'Transit now' })).toBeInTheDocument())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(planCalls()).toHaveLength(1)
+    const card = screen.getByRole('region', { name: /Next leg/ })
+    expect(within(card).queryByTestId('transit-summary')).not.toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'Transit now' }))
+    await waitFor(() => expect(planCalls()).toHaveLength(2))
+    expect(atOf(1)).toBe('2027-06-02T14:30:00.000Z')
+    expect(new URL(String(planCalls()[1]![0]), 'http://localhost').searchParams.get('to_stop')).toBe('e')
   })
 
   it('keeps the stored plan shown offline when the clock ticks or the connection returns', async () => {

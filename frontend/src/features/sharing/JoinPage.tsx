@@ -56,10 +56,12 @@ export function JoinPage({
     },
   })
 
-  if (preview.isError) {
+  const previewGone = preview.error instanceof ApiError && (preview.error.status === 404 || preview.error.code === 'invite_link_invalid')
+  // A failed refetch keeps the invite on screen; only a definitive invalid answer replaces it.
+  if (preview.isError && (!preview.data || previewGone)) {
     const error = preview.error
     // One page for every invalid case: expired, revoked, never existed. It never says which.
-    if (error instanceof ApiError && (error.status === 404 || error.code === 'invite_link_invalid')) {
+    if (previewGone) {
       return (
         <section className="join">
           <div className="join__card">

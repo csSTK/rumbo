@@ -143,7 +143,7 @@ describe('day formatting helpers (de)', () => {
       stop_id: 's', arrival: '10:30:00', departure: '11:30:00', arrival_fixed: false, departure_fixed: true,
       duration_minutes: 60, duration_is_default: false, unknown: false, next_day: true,
     }
-    expect(etaLabel(base)).toBe('Ankunft ~10:30 (nächster Tag) · Abfahrt 11:30')
+    expect(etaLabel(base)).toBe('Ankunft ~10:30 (nächster Tag) · Abfahrt 11:30 (nächster Tag)')
     expect(etaLabel({ ...base, arrival: null, departure: null, unknown: true })).toBe('Ankunft unbekannt')
     expect(stopMeta(stop('a', 'x', 0, { duration_minutes: 20 }) as never)).toBe('Sehenswürdigkeit · 20 Min.')
   })
