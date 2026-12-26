@@ -17,7 +17,7 @@ describe('pickActiveStay', () => {
   })
 })
 
-const stays = (...ids: string[]) => ids.map((id) => ({ id })) as Stay[]
+const stays = (...ids: string[]) => ids.map((id) => ({ id, days: [{ id: `d-${id}` }] })) as unknown as Stay[]
 
 describe('resolveOpenStay', () => {
   it('starts a trip with one city unfolded and several folded while untouched', () => {
@@ -28,6 +28,17 @@ describe('resolveOpenStay', () => {
   it('keeps what the user chose, including all folded', () => {
     expect(resolveOpenStay(null, stays('a'))).toBeNull()
     expect(resolveOpenStay('b', stays('a', 'b'))).toBe('b')
+  })
+
+  it('keeps the city of the open day unfolded, whatever was chosen and however many cities there are', () => {
+    expect(resolveOpenStay(undefined, stays('a', 'b'), 'd-a')).toBe('a')
+    expect(resolveOpenStay(null, stays('a', 'b'), 'd-b')).toBe('b')
+    expect(resolveOpenStay('a', stays('a', 'b'), 'd-b')).toBe('b')
+  })
+
+  it('falls back to the choice when the open day is in no city', () => {
+    expect(resolveOpenStay('a', stays('a', 'b'), 'loose')).toBe('a')
+    expect(resolveOpenStay(undefined, stays('a'), 'loose')).toBe('a')
   })
 
   it('treats a chosen city that is gone as none', () => {

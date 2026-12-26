@@ -131,8 +131,13 @@ export function TripPage({
   // Untouched (undefined) is not "all folded" (null): a trip's only city starts unfolded. It belongs to one trip.
   const [openChoice, setOpenChoice] = useState<{ tripId: string; open: string | null } | null>(null);
   const chosenOpen = openChoice && openChoice.tripId === tripId ? openChoice.open : undefined;
-  const openStayId = resolveOpenStay(chosenOpen, stayList ?? []);
+  const openStayId = resolveOpenStay(chosenOpen, stayList ?? [], selectedId);
   const onOpenStay = useCallback((id: string | null) => setOpenChoice({ tripId, open: id }), [tripId]);
+  // The only city is unfolded because nothing was chosen; make that a choice so a second city does not fold it (also while the list is not mounted).
+  const onlyStayId = stayList?.length === 1 ? stayList[0].id : null;
+  useEffect(() => {
+    if (chosenOpen === undefined && onlyStayId) onOpenStay(onlyStayId);
+  }, [chosenOpen, onlyStayId, onOpenStay]);
   // A stay pin asks the plan to open that city; `nonce` lets the same pin be tapped again.
   const [revealStay, setRevealStay] = useState<{ stayId: string; nonce: number } | null>(null);
   const clearRevealStay = useCallback(() => setRevealStay(null), []);

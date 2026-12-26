@@ -8,10 +8,13 @@ export function pickActiveStay(visible: ReadonlySet<string>, order: readonly str
 }
 
 /**
- * The unfolded city of the Cities view: what the user chose (null: all folded), else, while untouched (undefined),
- * a trip's only city unfolded and several folded. A chosen city that is gone counts as none.
+ * The unfolded city of the Cities view. An open day is always visible, so its city wins, whatever was chosen and
+ * however the stay list or the day's stay changed meanwhile. Else what the user chose (null: all folded), else,
+ * while untouched (undefined), a trip's only city unfolded and several folded. A chosen city that is gone counts as none.
  */
-export function resolveOpenStay(chosen: string | null | undefined, stays: readonly Stay[]): string | null {
+export function resolveOpenStay(chosen: string | null | undefined, stays: readonly Stay[], selectedDayId: string | null = null): string | null {
+  const ofDay = selectedDayId ? stays.find((s) => s.days.some((d) => d.id === selectedDayId)) : undefined;
+  if (ofDay) return ofDay.id;
   if (chosen === undefined) return stays.length === 1 ? stays[0].id : null;
   return chosen !== null && stays.some((s) => s.id === chosen) ? chosen : null;
 }

@@ -94,7 +94,15 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const ownOpen = own && own.tripId === tripId ? own.open : undefined;
   const chosenOpen = openStayId !== undefined ? openStayId : ownOpen;
   // Untouched: a trip's only city starts unfolded, several start folded.
-  const openStay = resolveOpenStay(chosenOpen, stays);
+  const openStay = resolveOpenStay(chosenOpen, stays, selectedId);
+  // A trip's only city is unfolded because nothing was chosen; once it is unfolded it stays so when a second city arrives.
+  useEffect(() => {
+    if (chosenOpen === undefined && stays.length === 1) {
+      setOwn({ tripId, open: stays[0].id });
+      onOpenStay?.(stays[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenOpen, stays.length, tripId]);
   const setOpenStay = (id: string | null) => {
     setOwn({ tripId, open: id });
     onOpenStay?.(id);
@@ -192,9 +200,12 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const stayOfDay = (id: string) => stays.find((s) => s.days.some((d) => d.id === id));
 
   // Whatever opens a day (chat links, ?day=, Add day, readiness buttons, the map) unfolds its city and brings the row in view.
+  // The city is compared with the choice, not with `openStay` (which already follows the open day): the unfold records
+  // the city as the choice (so it stays unfolded when the day closes) and asks for the scroll once per new selection.
   const selectedStayId = selectedId ? (stayOfDay(selectedId)?.id ?? null) : null;
+  const chosenStay = resolveOpenStay(chosenOpen, stays);
   useEffect(() => {
-    if (!selectedId || !selectedStayId || selectedStayId === openStay) return;
+    if (!selectedId || !selectedStayId || selectedStayId === chosenStay) return;
     setOpenStay(selectedStayId);
     // The row mounts open when its city unfolds, which scrolls nothing by itself.
     if (folding) setCreated(selectedId);
