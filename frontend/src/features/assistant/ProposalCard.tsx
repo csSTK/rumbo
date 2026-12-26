@@ -7,7 +7,8 @@ import { formatDuration } from '../trips/day/stats'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { syncEngine } from '../../shared/offline/instance'
-import { useDays, useTrip } from '../trips/hooks'
+import { describeLoss, UNKNOWN_CONTENT, useDayContent } from '../trips/day/dayContent'
+import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
 import { runUndo, useUndoState } from './undo'
 import { useProposalPreview } from './useProposalPreview'
@@ -19,6 +20,17 @@ function plusDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+interface ShareParam {
+  user_id: string
+  name: string
+  amount?: string
+  weight?: number
+}
+interface ItemParam {
+  title: string
+  quantity?: number
+}
+
 export type CardState = ProposalStatus | 'stale'
 
 /** The title a proposal card shows: the model's summary, else the text for the server's title code. */
@@ -27,6 +39,31 @@ export function proposalTitle(
   p: { summary: string; summaryCode?: string | null; summaryParams?: Record<string, string | number | boolean> | null },
 ): string {
   return p.summary || (p.summaryCode ? t(`proposal.summary.${p.summaryCode}`, { ...p.summaryParams }) : '')
+}
+
+/** What the last days of a shrinking stay take with them (notes, photos, tracks...), like the Fewer nights dialog. */
+function ShrinkLoss({ tripId, stayId, old, next }: { tripId: string; stayId: string; old: number; next: number }) {
+  const { t } = useTranslation('day')
+  const { formatList } = useFormatters()
+  const stays = useStays(tripId)
+  const stay = stays?.find((s) => s.id === stayId)
+  // The stay as shown: its last (old - new) days go.
+  const gone = stay ? stay.days.slice(Math.max(0, stay.days.length - (old - next))) : []
+  const content = useDayContent(tripId, gone.map((d) => d.id))
+  // Not resolved yet: "checking"; stay row unknown locally: "can't be checked" (never "empty").
+  const count = Math.max(1, old - next)
+  const checking = { ...UNKNOWN_CONTENT, complete: undefined }
+  // Without the stay list there are no days to read yet: never let the empty read of [] say "empty".
+  const text = !stays
+    ? describeLoss(t, formatList, checking, count)
+    : !stay
+      ? describeLoss(t, formatList, UNKNOWN_CONTENT, count)
+      : describeLoss(t, formatList, content ?? checking, gone.length)
+  return (
+    <span className="proposal__hint" role="status">
+      {text}
+    </span>
+  )
 }
 
 /** False while the chat is closed but still mounted: its cards publish no map preview. */
@@ -68,7 +105,7 @@ export function ProposalCard({
   onReject: () => void
 }) {
   const { t, i18n } = useTranslation('assistant')
-  const { formatDate, formatTime } = useFormatters()
+  const { formatDate, formatTime, formatCurrency } = useFormatters()
   const { data: trip } = useTrip(tripId ?? '')
   const days = useDays(tripId ?? '')
   const issueText = useIssueText()
@@ -210,6 +247,53 @@ export function ProposalCard({
     if (!currentEnd) return t('proposal.op.add_stay_appends', { count: appended })
     return t('proposal.op.add_stay_appends_ends', { count: appended, date: formatDate(plusDays(currentEnd, total)) })
   }
+  /** What the confirm writes beyond the one-line text: who shares an expense, its day and note, every packing item. */
+  const details = (op: ProposalOp) => {
+    const params = (op.params ?? {}) as Record<string, unknown>
+    const currency = String(params.currency ?? '')
+    const shares = Array.isArray(params.shares) ? (params.shares as ShareParam[]) : []
+    const items = Array.isArray(params.items) ? (params.items as ItemParam[]) : []
+    const lines: string[] = []
+    if (typeof params.day === 'number') lines.push(t('proposal.detail.day', { n: params.day }))
+    if (typeof params.note === 'string' && params.note) lines.push(t('proposal.detail.note', { note: params.note }))
+    return (
+      <>
+        {(lines.length > 0 || shares.length > 0) && (
+          <ul className="proposal__detail" role="list">
+            {lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+            {shares.length > 0 && (
+              <li>
+                {t('proposal.detail.sharesLabel')}
+                <ul role="list">
+                  {shares.map((s) => (
+                    <li key={s.user_id}>
+                      {s.amount !== undefined
+                        ? t('proposal.detail.shareAmount', { name: s.name, amount: formatCurrency(Number(s.amount), currency) })
+                        : s.weight !== undefined
+                          ? t('proposal.detail.shareWeight', { name: s.name, weight: s.weight })
+                          : t('proposal.detail.shareEqual', { name: s.name })}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            )}
+          </ul>
+        )}
+        {items.length > 0 && (
+          <details className="proposal__more">
+            <summary>{t('proposal.detail.allItems', { count: items.length })}</summary>
+            <ul className="proposal__detail" role="list">
+              {items.map((item, i) => (
+                <li key={i}>{item.quantity && item.quantity > 1 ? t('proposal.detail.item', { title: item.title, quantity: item.quantity }) : item.title}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </>
+    )
+  }
   const estimated = (op: ProposalOp) => op.code === 'add_transport' && op.params?.estimated === true
   return (
     <div ref={root} role="group" aria-label={t('proposal.label')} className="proposal">
@@ -226,6 +310,10 @@ export function ProposalCard({
               </label>
             ) : (
               text(op)
+            )}
+            {details(op)}
+            {state === 'pending' && !off.has(i) && tripId && op.code === 'set_stay_nights_shrinks' && typeof op.stay_id === 'string' && (
+              <ShrinkLoss tripId={tripId} stayId={op.stay_id} old={Number(op.params?.old)} next={Number(op.params?.new)} />
             )}
             {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
             {notApplied(i) && (

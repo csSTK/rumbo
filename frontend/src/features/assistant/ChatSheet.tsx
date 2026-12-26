@@ -90,7 +90,8 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     const shown = proposal?.summaryCode && !proposal.summary ? '' : text
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
     const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
-    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel })
+    const cutOff = m.role === 'assistant' && m.content.some((b) => b.type === 'cut_off')
+    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
   }
   return items
 }
@@ -149,6 +150,12 @@ export function ChatSheet({
   // Cached warnings only: the sheet never fetches them itself.
   const issues = useQuery({ ...feasibilityQuery(tripId), enabled: false }).data
   const sessionId = useRef<string | null>(null)
+  const loadOk = useRef(false) // the sessions and the latest session's messages were loaded
+  const loadingRef = useRef(false) // a history load is running: sends wait for it
+  const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [resend, setResend] = useState<string | null>(null) // a message waiting for a retried history load
+  const [reloadKey, setReloadKey] = useState(0)
   const abort = useRef<AbortController | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const afterTool = useRef(false)
@@ -255,6 +262,11 @@ export function ChatSheet({
     let live = true
     restoreSettled.current = false
     runningRef.current = false
+    loadOk.current = false
+    loadingRef.current = true
+    setLoading(true)
+    setLoadFailed(false)
+    if (reloadKey > 0) setError(null)
     ;(async () => {
       let running = false
       try {
@@ -272,10 +284,16 @@ export function ChatSheet({
             restoreInterrupted(loaded)
           }
         }
+        loadOk.current = true
       } catch {
-        if (live) setError(t('loadFailed'))
+        if (live) {
+          setError(t('loadFailed'))
+          setLoadFailed(true)
+        }
       }
       if (!live) return
+      loadingRef.current = false
+      setLoading(false)
       setReady(true)
       if (!running) return
       // A reply is still being written (another tab, or a stream that dropped): wait for it.
@@ -296,7 +314,29 @@ export function ChatSheet({
       live = false
       abort.current?.abort() // closing the sheet stops the reply
     }
-  }, [tripId])
+  }, [tripId, reloadKey])
+
+  // A failed history load is tried again as soon as the device is back online.
+  useEffect(() => {
+    if (online && loadFailed && !streaming && !loadingRef.current) setReloadKey((k) => k + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online])
+
+  // A message typed after a failed load goes out once the retried load succeeded.
+  useEffect(() => {
+    if (resend === null || loading) return
+    const message = resend
+    setResend(null)
+    if (loadOk.current) void send(message)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resend, loading])
+
+  function reloadHistory() {
+    if (loadingRef.current) return
+    loadingRef.current = true
+    setLoading(true)
+    setReloadKey((k) => k + 1)
+  }
 
   const patchProposal = useCallback((messageId: string, patch: Partial<NonNullable<ChatItem['proposal']>>) => {
     setItems((all) =>
@@ -330,10 +370,12 @@ export function ChatSheet({
       setLimitReached(event.limit_reached)
       const places = event.places.length > 0 ? event.places : undefined
       const travel = event.travel_results.length > 0 ? event.travel_results : undefined
-      if (places || travel) {
+      if (places || travel || event.cut_off) {
         setItems((all) =>
           all.map((i) =>
-            i.key === draftKey ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}) } : i,
+            i.key === draftKey
+              ? { ...i, messageId: event.message_id, ...(places ? { places } : {}), ...(travel ? { travel } : {}), ...(event.cut_off ? { cutOff: true } : {}) }
+              : i,
           ),
         )
       }
@@ -384,6 +426,13 @@ export function ChatSheet({
 
   async function send(message: string) {
     if (!message || streaming || !ready || !online) return
+    if (loadingRef.current) return
+    if (!loadOk.current) {
+      // The history never loaded: never create a session before the server confirmed there is none.
+      setResend(message)
+      reloadHistory()
+      return
+    }
     restoreSettled.current = true
     setText('')
     setError(null)
@@ -419,6 +468,16 @@ export function ChatSheet({
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
         if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
+        // A reply without text or proposal would leave the question unanswered on screen.
+        if (
+          event.type === 'done' &&
+          !reply.trim() &&
+          !summary &&
+          !event.places?.length &&
+          !event.travel_results?.length &&
+          !event.cut_off // the cut-off note explains this case
+        )
+          setError(t('emptyReply'))
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -477,7 +536,7 @@ export function ChatSheet({
         }
       }
     } finally {
-      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal))
+      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal || i.places || i.travel || i.cutOff))
       if (turn.current === myTurn) {
         setTool(null)
         setWaiting(false)
@@ -514,15 +573,21 @@ export function ChatSheet({
   async function clearChat() {
     setConfirmClear(false)
     clearButton.current?.focus()
-    const id = sessionId.current
     try {
-      if (id) await deleteSession(id)
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 404)) {
-        setError(t('clear.failed'))
-        clearButton.current?.focus()
-        return
+      // Every session of this trip goes, so no older conversation comes back on the next open.
+      const ids = new Set((await listSessions(tripId)).map((s) => s.id))
+      if (sessionId.current) ids.add(sessionId.current)
+      for (const id of ids) {
+        try {
+          await deleteSession(id)
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err
+        }
       }
+    } catch {
+      setError(t('clear.failed'))
+      clearButton.current?.focus()
+      return
     }
     sessionId.current = null
     setPlaceMarkers(null)
@@ -587,6 +652,13 @@ export function ChatSheet({
   }
 
   const lastUserText = [...items].reverse().find((i) => i.role === 'user' && i.text)?.text
+  const reloadRetry =
+    loadFailed && !loading && online && error === t('loadFailed')
+      ? () => {
+          focusComposer() // the button unmounts with the error row
+          reloadHistory()
+        }
+      : undefined
   const retry = lastUserText && !streaming && ready && !restored ? () => void send(lastUserText) : undefined
   const dayInfo = (days ?? []).map((d, i) => ({ id: d.id, number: i + 1, sleepsSomewhere: d.lodging_id != null || d.overnight_stop_id != null }))
   const openDay = dayInfo.find((d) => d.id === view?.day_id)
@@ -636,7 +708,7 @@ export function ChatSheet({
             </div>
           </div>
         )}
-        <div className="chat__scroll">
+        <div className="chat__scroll" aria-busy={loading}>
           <MessageList
             items={items}
             tool={tool}
@@ -708,13 +780,18 @@ export function ChatSheet({
           <div role="status" aria-live="polite" className="visually-hidden">
             {announce}
           </div>
+          {loading && (
+            <p role="status" className="chat__hint">
+              {t('loadingHistory')}
+            </p>
+          )}
           {error && (
             <div className="chat__error-row">
               <p role="alert" className="chat__error">
                 {error}
               </p>
-              {retry && (
-                <button type="button" className="chat__button" disabled={!online} onClick={retry}>
+              {(reloadRetry ?? retry) && (
+                <button type="button" className="chat__button" disabled={!online} onClick={reloadRetry ?? retry}>
                   {t('retry')}
                 </button>
               )}
@@ -739,7 +816,7 @@ export function ChatSheet({
             type="submit"
             className="chat__send"
             aria-label={t('send')}
-            disabled={!ready || streaming || !online || text.trim() === ''}
+            disabled={!ready || loading || streaming || !online || text.trim() === ''}
           >
             <SendIcon />
           </button>

@@ -800,3 +800,51 @@ test('assistant: offline with the sheet open disables Send and Save to wishlist 
   await context.setOffline(false)
   await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-porto' && !i.deleted_at)).toHaveLength(1)
 })
+
+test('assistant: a failed history load shows the error and Try again loads the history', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  let failing = true
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    return failing
+      ? route.fulfill({ status: 500, json: { detail: 'boom' } })
+      : route.fulfill({ json: [storedMessage('u1', 'user', 'Plan day 1'), storedMessage('a1', 'assistant', 'Day 1 is planned.')] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await expect(chat.getByRole('alert')).toHaveText('Could not load the conversation.')
+  failing = false
+  await chat.getByRole('button', { name: 'Try again' }).click()
+  await expect(bubble(chat, 'Day 1 is planned.')).toBeVisible()
+  await expect(chat.getByRole('alert')).toHaveCount(0)
+})
+
+test('assistant: a reply that ends cut off shows the cut-off note', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'text/event-stream',
+          body: sse('text', { delta: 'A long answer that stops mid' }) + sse('done', { message_id: 'm1', limit_reached: false, cut_off: true, places: [], travel_results: [] }),
+        })
+      : route.fallback(),
+  )
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  await chat.getByRole('textbox', { name: 'Message' }).fill('Tell me everything')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chat.getByText('This answer was cut off. Ask it to continue.')).toBeVisible()
+  await expect(bubble(chat, 'A long answer that stops mid')).toBeVisible()
+})
