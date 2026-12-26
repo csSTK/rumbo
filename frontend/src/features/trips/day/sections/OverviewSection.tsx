@@ -34,7 +34,7 @@ export function TripSection({ tripId, warningCount, open, onOpenChange, children
     openVotes > 0 ? t("tripSection.votes", { count: openVotes }) : null,
   ].filter(Boolean);
   return (
-    <div className="trip-section">
+    <div className={open ? "trip-section" : "trip-section trip-section--folded"}>
       <button
         type="button"
         className="day-sheet__secondary trip-section__trigger"

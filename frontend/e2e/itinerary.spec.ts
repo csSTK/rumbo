@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { setPlanView } from './fixtures/planView'
 import { countPixels } from './fixtures/pixels'
+import { rowOffsetInScroller } from './fixtures/rowAtTop'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
@@ -66,6 +67,52 @@ test('the trip is one itinerary: readiness, stay sections, day rows and a transf
   await expect(day1).toHaveAttribute('aria-expanded', 'false')
   await expect(sheet.getByRole('list', { name: 'Timeline of Day 2' })).toBeVisible()
   await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' })).toHaveCount(0)
+})
+
+test.describe('opened day row', () => {
+test.use({ reducedMotion: 'reduce' })
+
+test('sits at the top edge of the scroll area, with stays', async ({ page, api }) => {
+  backend(api)
+  await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 2', exact: true }).click()
+  await expect(sheet.getByRole('list', { name: 'Timeline of Day 2' })).toBeVisible()
+  const row = sheet.locator('.day-row[data-open]')
+  await expect(async () => {
+    const { offset, scroller } = await rowOffsetInScroller(row)
+    expect(Math.abs(offset), `row offset in ${scroller}`).toBeLessThanOrEqual(1)
+  }).toPass({ timeout: 3000 })
+})
+
+test('sits at the top edge of the scroll area, without stays', async ({ page, api }) => {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addDay('d3', TRIP_ID, 2)
+  server.addPlace('p-lis', 'Lisbon', -9.14, 38.72)
+  server.addPlace('p-sin', 'Sintra', -9.38, 38.8)
+  server.addStop('s1', 'd1', 0, 'p-lis')
+  server.addStop('s2', 'd1', 1, 'p-sin')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', `/api/trips/${TRIP_ID}/members`, { body: [] })
+  await blockTiles(page)
+  await setPlanView(page, TRIP_ID, 'days')
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible()
+  const row = sheet.locator('.day-row[data-open]')
+  await expect(async () => {
+    const { offset, scroller } = await rowOffsetInScroller(row)
+    expect(Math.abs(offset), `row offset in ${scroller}`).toBeLessThanOrEqual(1)
+  }).toPass({ timeout: 3000 })
+})
+
 })
 
 test('more for this day holds the day tools and stays closed until opened', async ({ page, api }) => {
@@ -211,6 +258,37 @@ test.describe('Cities view', () => {
     await sheet.getByRole('button', { name: /^Porto/ }).click()
     await expect(sheet.getByRole('button', { name: 'Day 3', exact: true })).toHaveCount(0)
     await expect(sheet.getByRole('list', { name: 'Timeline of Day 3' })).toHaveCount(0)
+  })
+
+  test.describe('opened day row at the top edge', () => {
+    test.use({ reducedMotion: 'reduce' })
+
+    async function expectAtTop(row: ReturnType<Page['locator']>) {
+      await expect(async () => {
+        const { offset, scroller } = await rowOffsetInScroller(row)
+        expect(Math.abs(offset), `row offset in ${scroller}`).toBeLessThanOrEqual(1)
+      }).toPass({ timeout: 3000 })
+    }
+
+    test('after unfolding a city and tapping a day', async ({ page, api }) => {
+      backend(api)
+      await blockTiles(page)
+      await page.goto(`/trips/${TRIP_ID}`)
+      const sheet = page.getByRole('region', { name: 'Day plan' })
+      await sheet.getByRole('button', { name: /^Lisbon/ }).click()
+      await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+      await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' })).toBeVisible()
+      await expectAtTop(sheet.locator('.day-row[data-open]'))
+    })
+
+    test('when a link opens a day of a folded city', async ({ page, api }) => {
+      backend(api)
+      await blockTiles(page)
+      await page.goto(`/trips/${TRIP_ID}?day=d2`)
+      const sheet = page.getByRole('region', { name: 'Day plan' })
+      await expect(sheet.getByRole('list', { name: 'Timeline of Day 2' })).toBeVisible()
+      await expectAtTop(sheet.locator('.day-row[data-open]'))
+    })
   })
 
   test('a viewer can fold and unfold a city without edit controls', async ({ page, api }) => {

@@ -1133,6 +1133,12 @@ button.participants__chip:focus-visible {
   gap: var(--space-3);
 }
 
+/* Folded, its bar sits right above the readiness line: give it the normal section spacing. A class set in the same
+   render as the fold (not a :has() rule on the attribute) so the spacing is there when a day row scrolls into view. */
+.trip-section--folded {
+  padding-bottom: var(--space-5);
+}
+
 .trip-section__trigger {
   display: flex;
   align-items: center;
