@@ -138,7 +138,7 @@ services:
   # Bundled database: only with `--profile db` (then set DB_HOST=db in .env).
   db:
     profiles: [db]
-    image: ${DB_IMAGE:-postgis/postgis:16-3.5}
+    image: ${DB_IMAGE:-postgis/postgis:17-3.5}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-rumbo}
@@ -162,7 +162,7 @@ services:
   # set PG_CLIENT_IMAGE (e.g. postgis/postgis:17-3.5) when the server is newer than 16.
   pgdump:
     profiles: [backup]
-    image: ${PG_CLIENT_IMAGE:-postgis/postgis:16-3.5}
+    image: ${PG_CLIENT_IMAGE:-postgis/postgis:17-3.5}
     entrypoint: ["bash", "/usr/local/bin/rumbo-pgdump"]
     environment:
       DB_HOST: ${DB_HOST:-}
