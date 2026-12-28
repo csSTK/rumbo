@@ -592,6 +592,8 @@ def _localize(
 async def _localize_times(db: AsyncSession, drafts: list[ExtractedBooking]) -> None:
     """Read times without an offset in the resolved place's zone (start for starts_at, end for
     ends_at, each falling back to the other), then check that the end is not before the start.
+    That check is skipped when only one of the two was assumed to be UTC: they do not compare, and
+    the user's confirm checks the order again.
     A flight does not borrow the other airport's zone for an airport it names but that was not
     found: the two may be far apart, so UTC is assumed and noted."""
     zones = await _place_zones(db, drafts)
@@ -611,7 +613,8 @@ async def _localize_times(db: AsyncSession, drafts: list[ExtractedBooking]) -> N
         if end_assumed:
             d.note_codes.append(_note("time_assumed_utc", field="ends_at"))
         if (
-            d.starts_at
+            start_assumed == end_assumed
+            and d.starts_at
             and d.ends_at
             and datetime.fromisoformat(d.ends_at) < datetime.fromisoformat(d.starts_at)
         ):

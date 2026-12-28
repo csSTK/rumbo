@@ -1346,11 +1346,13 @@ describe('draft times without a time zone', () => {
   const place = (id: string, name: string, timezone: string) => ({ id, name, timezone })
   const BERLIN = { ...place('p-ber', 'Berlin Hbf', 'Europe/Berlin'), longitude: 13.37, latitude: 52.52, address: 'Berlin', country_code: 'DE', category: 'station' }
   const LISBON = { ...place('p-lis', 'Lisboa Oriente', 'Europe/Lisbon'), longitude: -9.1, latitude: 38.76, address: 'Lisboa', country_code: 'PT', category: 'station' }
+  const HONOLULU = { ...place('p-hnl', 'Honolulu HNL', 'Pacific/Honolulu'), longitude: -157.92, latitude: 21.32, address: 'Honolulu', country_code: 'US', category: 'aerodrome' }
   const noted = (...fields: string[]) => fields.map((field) => ({ code: 'time_assumed_utc', params: { field } }))
 
   async function review(over: Record<string, unknown>) {
     vi.stubEnv('TZ', DEVICE)
     const { calls } = await setup([email('e1', { drafts: [draft(0, over)] })], (c) => {
+      if (c.url.includes('Hon')) return Response.json([HONOLULU])
       if (c.url.startsWith('/api/places/search')) return Response.json(c.url.includes('Ber') ? [BERLIN] : [LISBON])
       if (c.url === '/api/inbox/emails/e1/drafts/0/confirm') return Response.json({ id: 'b1' }, { status: 201 })
       return undefined
@@ -1410,6 +1412,26 @@ describe('draft times without a time zone', () => {
     expect(arrives()).toHaveValue('2026-11-10T09:30')
     expect(await page.add()).toMatchObject({
       booking: { starts_at: '2026-11-10T05:55:00.000Z', ends_at: '2026-11-10T09:30:00.000Z' },
+    })
+  })
+
+  it('keeps a printed arrival that is earlier on the departure clock and saves it once the airport is picked', async () => {
+    const page = await review({
+      starts_at: '2026-11-10T23:00:00+09:00',
+      ends_at: '2026-11-10T11:00:00+00:00',
+      start_place_id: 'p-hnd',
+      start_place: place('p-hnd', 'Tokyo Haneda', 'Asia/Tokyo'),
+      timezone: 'Asia/Tokyo',
+      note_codes: noted('ends_at'),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The end must not be before the start.')
+    expect(arrives()).toHaveValue('2026-11-10T11:00')
+
+    await page.pick('To', 'Hon', 'Honolulu HNL')
+
+    expect(await page.add()).toMatchObject({
+      booking: { starts_at: '2026-11-10T14:00:00.000Z', ends_at: '2026-11-10T21:00:00.000Z' },
     })
   })
 

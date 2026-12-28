@@ -314,7 +314,7 @@ async def test_naive_time_without_a_known_zone_is_utc_with_a_code_and_end_before
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient, geo: FakeGeocoder
 ) -> None:
     geo.fail = True  # no place, so no zone
-    llm.script = [answer(hotel(starts_at="2026-12-03T15:00:00", ends_at="2026-12-01T10:00:00Z"))]
+    llm.script = [answer(hotel(starts_at="2026-12-03T15:00:00", ends_at="2026-12-01T10:00:00"))]
     rid = await put_mail(maker, storage, user, mail(user))
     await run(maker)
     draft = (await get_row(maker, rid)).extracted["bookings"][0]  # type: ignore[index]
@@ -323,6 +323,7 @@ async def test_naive_time_without_a_known_zone_is_utc_with_a_code_and_end_before
     assert draft["notes"] == []
     assert draft["note_codes"] == [
         {"code": "time_assumed_utc", "params": {"field": "starts_at"}},
+        {"code": "time_assumed_utc", "params": {"field": "ends_at"}},
         {"code": "ends_before_start", "params": {}},
     ]
 
@@ -1012,6 +1013,49 @@ async def test_flight_time_is_not_read_in_the_other_airports_zone_when_its_own_i
     assert draft["start_place_id"] is None and draft["end_place_id"] is not None
     assert draft["starts_at"] == "2027-03-01T06:55:00+00:00"
     assert draft["note_codes"] == [{"code": "time_assumed_utc", "params": {"field": "starts_at"}}]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "starts_at", "ends_at", "assumed"),
+    [
+        # 18:00 New York is 23:00Z, the printed 21:00 read as UTC only looks earlier
+        (
+            "New York",
+            "Nowhere (LAX)",
+            ("2027-03-01T18:00:00", "2027-03-01T18:00:00-05:00"),
+            ("2027-03-01T21:00:00", "2027-03-01T21:00:00+00:00"),
+            "ends_at",
+        ),
+        # 08:00 Tokyo is 23:00Z the day before the printed 06:00 departure read as UTC
+        (
+            "Nowhere (LAX)",
+            "Tokyo",
+            ("2027-03-01T06:00:00", "2027-03-01T06:00:00+00:00"),
+            ("2027-03-01T08:00:00", "2027-03-01T08:00:00+09:00"),
+            "starts_at",
+        ),
+    ],
+)
+async def test_a_time_is_not_dropped_for_being_before_one_that_was_only_assumed_utc(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: FakeGeocoder,
+    start: str,
+    end: str,
+    starts_at: tuple[str, str],
+    ends_at: tuple[str, str],
+    assumed: str,
+) -> None:
+    geo.zones = {"New York": "America/New_York", "Tokyo": "Asia/Tokyo"}
+    booking = flight(start, end, starts_at=starts_at[0], ends_at=ends_at[0])
+
+    (draft,) = await extract_drafts(maker, storage, user, llm, booking)
+
+    assert (draft["starts_at"], draft["ends_at"]) == (starts_at[1], ends_at[1])
+    assert draft["note_codes"] == [{"code": "time_assumed_utc", "params": {"field": assumed}}]
 
 
 async def test_flight_and_train_with_the_same_text_are_searched_apart_within_the_limit(
