@@ -9,14 +9,10 @@
   "aiSettings": "Réglages IA",
   "retry": "Réessayer",
   "ignore": "Ignorer l’e-mail",
-  "added": "Ajouté : {{name}}",
-  "dismissed": "Écarté : {{name}}",
   "originalMissing": "Réservation enregistrée. Le fichier d’origine n’a pas pu être joint.",
   "openBooking": "Ouvrir la réservation",
   "trip": "Ajouter au voyage",
   "chooseTrip": "Choisis un voyage",
-  "confirm": "Confirmer",
-  "dismiss": "Écarter",
   "chooseTripFirst": "Choisis d’abord un voyage.",
   "failure": {
     "handled": "C’est déjà traité. Recharge la liste.",
@@ -127,6 +123,22 @@
     "bus": "Ajouter des bus",
     "ferry": "Ajouter des ferries",
     "booking": "Ajouter des réservations"
+  },
+  "addOne": {
+    "accommodation": "Ajouter l’hôtel",
+    "campsite": "Ajouter le camping",
+    "car_rental": "Ajouter la voiture de location",
+    "activity": "Ajouter l’activité",
+    "other": "Ajouter la réservation"
+  },
+  "single": {
+    "pick": "Ajouter {{name}}",
+    "noDates": "Aucune date",
+    "checkIn": "Arrivée à partir de {{time}}",
+    "nights_one": "{{count}} nuit",
+    "nights_many": "{{count}} nuits",
+    "nights_other": "{{count}} nuits",
+    "outside": "En dehors des dates de ton voyage, {{range}}. Tu peux quand même l’ajouter."
   },
   "count": {
     "flight_one": "{{count}} vol",

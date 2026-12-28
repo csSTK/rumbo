@@ -117,10 +117,6 @@ export function confirmDraft(emailId: string, index: number, tripId: string, boo
   })
 }
 
-export function dismissDraft(emailId: string, index: number): Promise<InboxEmail> {
-  return apiFetch<InboxEmail>(`/inbox/emails/${emailId}/drafts/${index}/dismiss`, { method: 'POST' })
-}
-
 export function ignoreEmail(emailId: string): Promise<InboxEmail> {
   return apiFetch<InboxEmail>(`/inbox/emails/${emailId}/ignore`, { method: 'POST' })
 }

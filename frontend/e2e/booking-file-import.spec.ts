@@ -62,7 +62,7 @@ async function chooseFile(page: import('@playwright/test').Page, name: string, m
   await (await chooser).setFiles({ name, mimeType, buffer })
 }
 
-test('imports a calendar file, edits and saves one draft, dismisses the other', async ({ page, api }) => {
+test('imports a calendar file, edits and saves one draft, leaves the other out', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)
   const items = drafts()
@@ -95,13 +95,6 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
       return { ...sent!.booking, id: 'b-train', trip_id: TRIP_ID, version: 1, has_attachment: true, source: 'file', original_missing: true }
     },
   })
-  api.mock('POST', '/api/inbox/emails/f1/drafts/1/dismiss', {
-    respond: () => {
-      items[1].dismissed = true
-      return { id: 'f1', received_at: NOW, subject: '', sender: '', status: 'needs_review', error: null, raw_available: true, kind: 'file', file_name: 'two-bookings.ics', drafts: items }
-    },
-  })
-
   await page.goto(`/trips/${TRIP_ID}/bookings`)
   await expect(page.getByRole('heading', { name: 'Bookings' })).toBeVisible()
   await chooseFile(page, 'two-bookings.ics', 'text/calendar', readFileSync(ICS))
@@ -115,6 +108,7 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
   await page.getByRole('combobox', { name: 'Add to trip' }).selectOption(TRIP_ID)
   await page.getByRole('button', { name: 'Edit Train' }).click()
   await page.getByLabel('Seat').fill('14C')
+  await page.getByRole('checkbox', { name: 'Add Kayak tour' }).uncheck()
   await page.getByRole('button', { name: 'Add 1 train' }).click()
 
   await expect(page.getByText('1 train added to Portugal')).toBeVisible()
@@ -122,9 +116,8 @@ test('imports a calendar file, edits and saves one draft, dismisses the other', 
   await expect(page.getByRole('link', { name: 'Open booking' })).toHaveAttribute('href', `/trips/${TRIP_ID}/bookings/b-train`)
   expect(sent?.trip_id).toBe(TRIP_ID)
   expect(sent?.booking).toMatchObject({ provider: 'CP Comboios', details: { seat: '14C' } })
-
-  await page.getByRole('button', { name: 'Dismiss' }).click()
-  await expect(page.getByText('Dismissed: Kayak tour')).toBeVisible()
+  // the booking left out stays to be added later
+  await expect(page.getByRole('checkbox', { name: 'Add Kayak tour' })).not.toBeChecked()
 
   await page.getByRole('link', { name: 'Back to bookings' }).click()
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))

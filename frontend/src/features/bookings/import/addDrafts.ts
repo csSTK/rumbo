@@ -1,4 +1,4 @@
-/** Adding the ticked legs of an import card: one confirm after the other, and where the ticket's price and code go. */
+/** Adding the ticked bookings of an import card: one confirm after the other, and where the ticket's price and code go. */
 import { ApiError } from '../../../shared/api/apiFetch'
 import { apiErrorText } from '../../../shared/api/errorText'
 import { i18n } from '../../../shared/i18n'
@@ -29,15 +29,17 @@ export interface LegAdd {
 }
 
 /**
- * The payloads to send, from the validated ones (same order: departure). The ticket total goes on the first leg of
- * each ticket only, and on none when a leg of the ticket is already a booking.
+ * The payloads to send, from the validated ones (same order: legs by departure, then single bookings). The ticket total
+ * goes on the first leg of each ticket only, and on none when a leg of the ticket is already a booking. A booking in no
+ * ticket is sent as it is.
  */
 export function withTicketValues(indexes: number[], bookings: ConfirmBooking[], tickets: TicketInput[]): LegAdd[] {
   const priced = new Set<TicketInput>()
   return indexes.map((index, i) => {
-    const input = tickets.find((t) => t.ticket.legs.some((l) => l.draft.index === index))!
-    const { ticket, amount, code } = input
+    const input = tickets.find((t) => t.ticket.legs.some((l) => l.draft.index === index))
     let booking = bookings[i]
+    if (!input) return { index, booking }
+    const { ticket, amount, code } = input
     // a leg without its own code joined the ticket, so it gets the ticket's
     if (code !== undefined) booking = { ...booking, confirmation_code: code.trim() || null }
     else if (!booking.confirmation_code) booking = { ...booking, confirmation_code: ticket.code }

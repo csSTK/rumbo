@@ -1,25 +1,25 @@
 /**
- * One email or file to review: one trip, the transport legs as journeys with one code and price per ticket and one
- * button that adds the ticked legs. Other bookings keep their own form below, in the card's trip. Renders the content of
- * the item's article, which the page keeps across the item's states.
+ * One email or file to review: one trip, the transport legs as journeys with one code and price per ticket, the other
+ * bookings as short summaries and one button that adds everything ticked. Renders the content of the item's article,
+ * which the page keeps across the item's states.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, TriangleAlert } from 'lucide-react'
-import { Fragment, useId, useRef, useState, type RefObject } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../../shared/i18n'
 import { syncEngine } from '../../../shared/offline/instance'
 import { calendarDate } from '../../../shared/dates/calendar'
 import type { Trip } from '../../trips/api'
-import { formatPrice, isBookingType, parsePrice, priceInputValue, typeLabel } from '../api'
-import { BookingForm } from '../BookingForm'
+import { formatPrice, parsePrice, priceInputValue, typeLabel } from '../api'
 import { bookingErrorText, initialBookingValues, type BookingError } from '../bookingValues'
-import { isTransport, TRANSPORT_TYPES } from '../transport'
+import { TRANSPORT_TYPES } from '../transport'
 import { addDrafts, failureMessage, withTicketValues, type TicketInput } from './addDrafts'
-import { confirmDraft, dismissDraft, ignoreEmail, inboxEmailsQuery, type ConfirmedBooking, type Draft, type InboxEmail } from './api'
+import { ignoreEmail, inboxEmailsQuery, type ConfirmBooking, type ConfirmedBooking, type InboxEmail } from './api'
 import { addedText, byTrip, MissingOriginalNotice, type Added, type AddedFrom } from './DoneCard'
 import { buildImportModel, byDeparture, tripFit, type Journey, type Money, type Ticket, type TripFit } from './journey'
-import { durationText, LegRow, noteText, useLegs, type Legs } from './LegRow'
+import { durationText, LegRow, useLegs, type Legs } from './LegRow'
+import { singleDates, singleName, SingleBooking, SingleHead, SinglePrice } from './SingleBooking'
 import '../bookings.css'
 import './import.css'
 
@@ -73,6 +73,8 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   const [openTickets, setOpenTickets] = useState<Record<string, boolean>>({})
   const [badTickets, setBadTickets] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
+  // counts the adds stopped by an invalid booking, to bring its error into view
+  const [rejected, setRejected] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
   // what this page added counts as confirmed even before (or without) a refetch, so no total is sent twice
@@ -84,7 +86,20 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   const model = buildImportModel(legs.drafts)
   const trip = trips.find((x) => x.id === tripId)
   const open = model.tickets.flatMap((ticket) => ticket.legs).sort(byDeparture)
-  const ticked = open.filter((leg) => !unticked.has(leg.draft.index))
+  const singles = model.singles.map((d) => legs.leg(d.index))
+  // legs by departure, then the single bookings in draft order; the order they are added in
+  const openItems = [
+    ...open.map((leg) => ({ index: leg.draft.index, type: leg.draft.type })),
+    ...singles.map((s) => ({ index: s.draft.index, type: s.values.type })),
+  ]
+  const ticked = openItems.filter((item) => !unticked.has(item.index))
+  const tick = (index: number, on: boolean) =>
+    setUnticked((s) => {
+      const next = new Set(s)
+      if (on) next.delete(index)
+      else next.add(index)
+      return next
+    })
 
   const refresh = () => client.invalidateQueries({ queryKey: inboxEmailsQuery.queryKey })
   const ignore = useMutation({ mutationFn: () => ignoreEmail(email.id), onSuccess: refresh })
@@ -94,15 +109,15 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     picker.current?.focus()
   }
 
-  const record = (draft: Draft, booking: ConfirmedBooking, withTotal: boolean) => {
-    const number = String(draft.details.flight_number ?? draft.details.train_number ?? draft.details.line ?? draft.details.route_number ?? '')
+  const record = (index: number, sent: ConfirmBooking, booking: ConfirmedBooking, withTotal: boolean) => {
+    const number = String(sent.details.flight_number ?? sent.details.train_number ?? sent.details.line ?? sent.details.route_number ?? '')
     onAdded({
-      index: draft.index,
+      index,
       tripId: booking.trip_id ?? tripId,
       tripTitle: trips.find((x) => x.id === (booking.trip_id ?? tripId))?.title ?? '',
       bookingId: booking.id,
-      type: draft.type,
-      name: number || draft.provider || typeLabel(draft.type),
+      type: sent.type,
+      name: number || sent.provider || typeLabel(sent.type),
       originalMissing: !!booking.original_missing,
       withTotal,
     })
@@ -120,7 +135,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     if (running.current) return
     setError(null)
     if (!tripId) return needTrip()
-    const indexes = ticked.map((leg) => leg.draft.index)
+    const indexes = ticked.map((item) => item.index)
     const inputs: TicketInput[] = []
     const bad: Record<string, boolean> = {}
     for (const ticket of model.tickets) {
@@ -133,13 +148,14 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     setBadTickets(bad)
     setOpenTickets((o) => ({ ...o, ...bad }))
     const bookings = legs.validate(indexes)
+    if (!bookings) setRejected((n) => n + 1)
     if (!bookings || Object.keys(bad).length) return
     running.current = true
     setAdding(true)
     const items = withTicketValues(indexes, bookings, inputs)
     const result = await addDrafts(email.id, tripId, items, (item, booking) => {
-      const ticket = model.tickets.find((x) => x.legs.some((l) => l.draft.index === item.index))!
-      record(legs.leg(item.index).draft, booking, ticket.price.kind !== 'per_leg' && item.booking.price_minor !== null)
+      const ticket = model.tickets.find((x) => x.legs.some((l) => l.draft.index === item.index))
+      record(item.index, item.booking, booking, !!ticket && ticket.price.kind !== 'per_leg' && item.booking.price_minor !== null)
     })
     if (result.error) setError(failureMessage(result.error))
     await refresh()
@@ -153,6 +169,11 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     }
   }
 
+  // after the rows with errors have opened; focus also scrolls there
+  useEffect(() => {
+    if (rejected) cardRef.current?.querySelector<HTMLElement>('.legrow [role="alert"]')?.focus()
+  }, [rejected, cardRef])
+
   const isFile = email.kind === 'file'
   const name = isFile ? (email.file_name ?? t('importedFile')) : email.subject
   // judged on all drafts, so the title does not change while legs are added
@@ -163,34 +184,67 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     places?.from && places.to && (journeys.length === 1 || journeys[0].direction)
       ? t(journeys.length === 1 ? 'card.route' : 'card.routeBack', places)
       : null
+  // a file with one booking and nothing else is headed by it
+  const sole = !whole.tickets.length && whole.singles.length === 1 ? legs.leg(whole.singles[0].index) : null
+  const soleOpen = !!sole && model.singles.length === 1
+  const heading = route ?? (sole ? singleName(sole) : null)
   const received = formatDateRange(calendarDate(email.received_at), null)
   const providers = [...new Set(email.drafts.map((d) => d.provider).filter(Boolean))].join(', ')
   const meta = [
     route && providers,
-    route && (isFile ? email.file_name : email.subject),
-    isFile ? (route ? !email.file_name && t('importedFile') : email.file_name && t('importedFile')) : email.sender,
+    sole?.values.provider.trim() && typeLabel(sole.values.type),
+    heading && (isFile ? email.file_name : email.subject),
+    isFile ? (heading ? !email.file_name && t('importedFile') : email.file_name && t('importedFile')) : email.sender,
     received,
   ]
     .filter(Boolean)
     .join(' · ')
 
-  // the button names the kind of the legs it adds ("flights"), "bookings" when they are mixed
-  const named = ticked.length ? ticked : open
-  const kind = named.length && TRANSPORT_TYPES.includes(named[0].draft.type) && named.every((l) => l.draft.type === named[0].draft.type) ? named[0].draft.type : 'booking'
-  const fits = trip ? model.tickets.flatMap((x) => x.journeys).map((j) => tripFit(j, trip)) : []
+  // the button names what it adds: "flights" for legs of one kind, "hotel" for one booking, else "bookings"
+  const named = ticked.length ? ticked : openItems
+  const first = named[0]?.type
+  const transportKind = first && TRANSPORT_TYPES.includes(first) && named.every((x) => x.type === first) ? first : null
+  const addLabel = !transportKind && named.length === 1
+    ? t(`addOne.${first as 'accommodation' | 'campsite' | 'car_rental' | 'activity' | 'other'}`)
+    : ticked.length
+      ? t(`add.${transportKind ?? 'booking'}`, { count: ticked.length })
+      : t(`addNone.${transportKind ?? 'booking'}`)
+  // what has no dates can neither fit nor not
+  const dated = [...model.tickets.flatMap((x) => x.journeys), ...singles.map(singleDates)].filter((x) => x.startDate || x.endDate)
+  const fits = trip ? dated.map((x) => tripFit(x, trip)) : []
   const range = trip ? formatDateRange(trip.start_date, trip.end_date) : null
-  // added legs leave the journeys, so say what happened to them; other bookings keep their own "Added" line
-  const addedLegs = byTrip((added?.items ?? []).filter(isTransport))
-  const others = drafts.filter((d) => (isTransport(d) ? false : !!d.confirmed_booking_id || d.dismissed || model.singles.some((s) => s.index === d.index)))
+  // added bookings leave the card, so say what happened to them
+  const addedByTrip = byTrip(added?.items ?? [])
+  const singleRows = singles.length > 0 && (
+    <ul className="importcard__legs importcard__singles">
+      {singles.map((single) => (
+        <SingleBooking
+          key={single.draft.index}
+          tripId={tripId}
+          leg={single}
+          trip={trip}
+          sole={soleOpen}
+          selected={!unticked.has(single.draft.index)}
+          disabled={adding}
+          onSelectedChange={(on) => tick(single.draft.index, on)}
+        />
+      ))}
+    </ul>
+  )
 
   return (
     <>
-      <header className="import__head">
-        <h2 id={titleId} className="import__subject">
-          {route ?? name}
-        </h2>
-        <p className="bookings__meta">{meta}</p>
+      <header className="importcard__head">
+        {sole && <SingleHead type={sole.values.type} />}
+        <div className="import__head">
+          <h2 id={titleId} className="import__subject">
+            {heading ?? name}
+          </h2>
+          <p className="bookings__meta">{meta}</p>
+        </div>
       </header>
+
+      {soleOpen && singleRows}
 
       <div className="importcard__trip">
         <label className="booking-form__field">
@@ -229,7 +283,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
 
       {/* always there, so that what is filled in later is announced */}
       <div ref={statusBox} role="status" tabIndex={-1} className="importcard__status">
-        {addedLegs.map((items) => (
+        {addedByTrip.map((items) => (
           <p key={items[0].tripId} className="importcard__fits">
             {addedText(t, items)}
           </p>
@@ -250,14 +304,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
                 trip={trip}
                 unticked={unticked}
                 disabled={adding}
-                onTick={(index, on) =>
-                  setUnticked((s) => {
-                    const next = new Set(s)
-                    if (on) next.delete(index)
-                    else next.add(index)
-                    return next
-                  })
-                }
+                onTick={tick}
               />
             ))}
             <TicketFacts
@@ -281,23 +328,8 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
         )
       })}
 
-      {others.map((draft) => (
-          <DraftReview
-            key={draft.index}
-            emailId={email.id}
-            draft={draft}
-            tripId={tripId}
-            online={online}
-            disabled={adding}
-            onNeedTrip={needTrip}
-            onConfirmed={async (booking) => {
-              record(draft, booking, false)
-              void refresh()
-              await sync()
-            }}
-            onDismissed={refresh}
-          />
-      ))}
+      {!soleOpen && singleRows}
+      {soleOpen && <SinglePrice leg={singles[0]} />}
 
       {error && (
         <p role="alert" className="bookings__notice">
@@ -308,9 +340,9 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
         <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || adding || ignore.isPending} onClick={() => ignore.mutate()}>
           {isFile ? t('ignoreFile') : t('ignore')}
         </button>
-        {open.length > 0 && (
+        {openItems.length > 0 && (
           <button type="button" className="bookings__button importcard__add" disabled={!online || adding || !ticked.length} onClick={() => void addTicked()}>
-            {ticked.length ? t(`add.${kind}`, { count: ticked.length }) : t(`addNone.${kind}`)}
+            {addLabel}
           </button>
         )}
       </div>
@@ -508,107 +540,6 @@ function TicketFacts({
             </button>
           </div>
         </fieldset>
-      )}
-    </div>
-  )
-}
-
-/** A booking that is no transport: its own form and buttons, in the card's trip. */
-function DraftReview({
-  emailId,
-  draft,
-  tripId,
-  online,
-  disabled,
-  onNeedTrip,
-  onConfirmed,
-  onDismissed,
-}: {
-  emailId: string
-  draft: Draft
-  tripId: string
-  online: boolean
-  disabled: boolean
-  onNeedTrip: () => void
-  onConfirmed: (booking: ConfirmedBooking) => Promise<void>
-  onDismissed: () => void
-}) {
-  const { t } = useTranslation('bookingImport')
-  const [error, setError] = useState<string | null>(null)
-
-  const confirm = useMutation({
-    mutationFn: (vars: { tripId: string; input: Parameters<typeof confirmDraft>[3] }) =>
-      confirmDraft(emailId, draft.index, vars.tripId, vars.input),
-    onSuccess: onConfirmed,
-    onError: (e) => setError(failureMessage(e)),
-  })
-  const dismiss = useMutation({
-    mutationFn: () => dismissDraft(emailId, draft.index),
-    onSuccess: onDismissed,
-    onError: (e) => setError(failureMessage(e)),
-  })
-
-  if (draft.confirmed_booking_id) return <p className="import__status">{t('added', { name: draft.provider ?? typeLabel(draft.type) })}</p>
-  if (draft.dismissed) return <p className="import__status">{t('dismissed', { name: draft.provider ?? typeLabel(draft.type) })}</p>
-
-  const price = draft.price_minor != null && draft.currency ? formatPrice(draft.price_minor, draft.currency) : null
-  const places = [draft.start_location, draft.end_location].filter(Boolean).join(' → ')
-
-  return (
-    <div className="import__draft">
-      <p className="bookings__meta">
-        {typeLabel(draft.type)}
-        {places && ` · ${places}`}
-        {price && ` · ${price}`}
-      </p>
-      {(draft.note_codes ?? []).map((n, i) => (
-        <p key={`code-${i}-${n.code}`} className="bookings__hint">
-          {noteText(t, n)}
-        </p>
-      ))}
-      {draft.notes.map((n, i) => (
-        <p key={`${i}-${n}`} className="bookings__hint">
-          {n}
-        </p>
-      ))}
-      <BookingForm
-        tripId={tripId}
-        hideStop
-        hideTravellers
-        initial={{
-          type: isBookingType(draft.type) ? draft.type : 'other',
-          provider: draft.provider,
-          confirmation_code: draft.confirmation_code,
-          starts_at: draft.starts_at,
-          ends_at: draft.ends_at,
-          price_minor: draft.price_minor,
-          currency: draft.currency,
-          details: draft.details,
-          timezone: draft.timezone ?? null,
-          start_place_id: draft.start_place_id,
-          end_place_id: draft.end_place_id,
-        }}
-        draftPlaces={{ start: draft.start_place ?? null, end: draft.end_place ?? null }}
-        submitLabel={t('confirm')}
-        submitDisabled={!online || disabled || confirm.isPending}
-        onSubmit={(input) => {
-          if (!tripId) return onNeedTrip()
-          setError(null)
-          // the form only sends a place the user picked or cleared; an untouched one keeps what the import resolved
-          const startPlace = input.start_place_id !== undefined ? input.start_place_id : draft.start_place_id
-          const endPlace = input.end_place_id !== undefined ? input.end_place_id : draft.end_place_id
-          confirm.mutate({ tripId, input: { ...input, start_place_id: startPlace, end_place_id: endPlace } })
-        }}
-        actions={
-          <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || disabled || dismiss.isPending} onClick={() => dismiss.mutate()}>
-            {t('dismiss')}
-          </button>
-        }
-      />
-      {error && (
-        <p role="alert" className="bookings__notice">
-          {error}
-        </p>
       )}
     </div>
   )

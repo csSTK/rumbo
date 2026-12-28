@@ -9,14 +9,10 @@
   "aiSettings": "KI-Einstellungen",
   "retry": "Erneut versuchen",
   "ignore": "E-Mail ignorieren",
-  "added": "Hinzugefügt: {{name}}",
-  "dismissed": "Verworfen: {{name}}",
   "originalMissing": "Buchung gespeichert. Die Originaldatei konnte nicht angehängt werden.",
   "openBooking": "Buchung öffnen",
   "trip": "Zur Reise hinzufügen",
   "chooseTrip": "Reise wählen",
-  "confirm": "Bestätigen",
-  "dismiss": "Verwerfen",
   "chooseTripFirst": "Wähle zuerst eine Reise.",
   "failure": {
     "handled": "Das wurde schon bearbeitet. Lade die Liste neu.",
@@ -122,6 +118,21 @@
     "bus": "Busse hinzufügen",
     "ferry": "Fähren hinzufügen",
     "booking": "Buchungen hinzufügen"
+  },
+  "addOne": {
+    "accommodation": "Hotel hinzufügen",
+    "campsite": "Campingplatz hinzufügen",
+    "car_rental": "Mietwagen hinzufügen",
+    "activity": "Aktivität hinzufügen",
+    "other": "Buchung hinzufügen"
+  },
+  "single": {
+    "pick": "{{name}} hinzufügen",
+    "noDates": "Kein Datum",
+    "checkIn": "Check-in ab {{time}}",
+    "nights_one": "{{count}} Nacht",
+    "nights_other": "{{count}} Nächte",
+    "outside": "Außerhalb deiner Reisedaten, {{range}}. Du kannst es trotzdem hinzufügen."
   },
   "count": {
     "flight_one": "{{count}} Flug",

@@ -128,6 +128,76 @@
   flex: 1;
 }
 
+.importcard__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.singlebooking__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-touch);
+  block-size: var(--size-touch);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-accent);
+}
+
+.importcard__singles {
+  gap: var(--space-9);
+}
+
+.singlebooking--sole .legrow__main {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.singlebooking__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  line-height: var(--text-body-leading);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.singlebooking__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.singlebooking__line svg {
+  flex: none;
+}
+
+.singlebooking[data-selected='false'] .singlebooking__text {
+  color: var(--color-ink-muted);
+  font-weight: var(--text-body-weight);
+}
+
+/* Inside the card the form is no surface of its own. */
+.singlebooking .booking-form {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.importcard .bookings__notice:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 .importcard__check {
   display: flex;
   align-items: center;
@@ -176,7 +246,6 @@
   color: var(--color-ink-muted);
 }
 
-.import__draft,
 .import__failed {
   display: flex;
   flex-direction: column;

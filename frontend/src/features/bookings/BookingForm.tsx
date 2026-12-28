@@ -29,7 +29,9 @@ interface Props {
   tripId: string
   initial?: Partial<Booking>
   defaultCurrency?: string | null
-  onSubmit: (input: BookingInput) => void
+  onSubmit?: (input: BookingInput) => void
+  /** The caller holds the form state and builds the payload itself (import review): submitting only calls `onDone`. */
+  state?: { values: BookingValues; error: string | null; onChange: (patch: Partial<BookingValues>) => void; onDone: () => void }
   onCancel?: () => void
   /** Label of the submit button (default: "Save booking"). */
   submitLabel?: string
@@ -51,6 +53,7 @@ export function BookingForm({
   initial,
   defaultCurrency,
   onSubmit,
+  state,
   onCancel,
   submitLabel,
   hideStop,
@@ -61,14 +64,16 @@ export function BookingForm({
 }: Props) {
   const { t } = useTranslation('bookings')
   const days = useDays(tripId)
-  const [values, setValues] = useState(() => initialBookingValues(initial, defaultCurrency))
-  const set = (patch: Partial<BookingValues>) => setValues((v) => ({ ...v, ...patch }))
+  const [own, setOwn] = useState(() => initialBookingValues(initial, defaultCurrency))
+  const values = state?.values ?? own
+  const set = state?.onChange ?? ((patch: Partial<BookingValues>) => setOwn((v) => ({ ...v, ...patch })))
   const { type, provider, code, pickedZone, currency, price, stopId, details, pickedPlace } = values
   const zoneHintId = useId()
   const { members, fromStore } = useTripMembersSource(tripId, !hideTravellers)
   const meId = useMeId()
   const [travellers, setTravellers] = useState<string[]>(initial?.traveller_ids ?? [])
-  const [error, setError] = useState<string | null>(null)
+  const [ownError, setError] = useState<string | null>(null)
+  const error = state ? state.error : ownError
   const hasPlaceField = LODGING_BOOKING_TYPES.includes(type)
   const trip = useTrip(tripId).data
   const stays = useStays(tripId)
@@ -116,10 +121,11 @@ export function BookingForm({
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (state) return state.onDone()
     const built = buildBookingInput(values, context)
     if (built.error) return setError(bookingErrorText(built.error))
     setError(null)
-    onSubmit({
+    onSubmit?.({
       ...built.input,
       // only sent when the picker was shown, so an offline edit keeps what the server has
       ...(members && !hideTravellers ? { traveller_ids: travellerIds(members.map((m) => m.user_id)) } : {}),
@@ -269,7 +275,7 @@ export function BookingForm({
         )}
       </fieldset>
       {error && (
-        <p role="alert" className="bookings__notice">
+        <p role="alert" tabIndex={-1} className="bookings__notice">
           {error}
         </p>
       )}
@@ -280,7 +286,7 @@ export function BookingForm({
           </button>
         )}
         {actions}
-        <button type="submit" className="bookings__button" disabled={submitDisabled}>
+        <button type="submit" className={`bookings__button${state ? ' bookings__button--quiet' : ''}`} disabled={submitDisabled}>
           {submitLabel ?? t('form.save')}
         </button>
       </div>

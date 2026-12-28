@@ -21,6 +21,8 @@ import {
   type DraftPlace,
 } from '../bookingValues'
 import { allZones, zonedLocalToIso } from '../dates'
+import { LODGING_BOOKING_TYPES } from '../lodging'
+import { isTransport } from '../transport'
 import { TransportPlaces, type PlaceValue } from '../TransportPlaces'
 import type { ConfirmBooking, Draft } from './api'
 import { buildImportModel, legOf } from './journey'
@@ -116,11 +118,12 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
     )
   }, [placeIds.join(',')])
   // judged on the drafts as imported, so editing a price never turns per-leg prices into a total
-  const perLeg = new Set(
-    buildImportModel(drafts)
-      .tickets.filter((ticket) => ticket.price.kind === 'per_leg')
-      .flatMap((ticket) => ticket.legs.map((l) => l.draft.index)),
-  )
+  const { tickets } = buildImportModel(drafts)
+  const legIndexes = (wanted: (kind: string) => boolean) =>
+    new Set(tickets.filter((ticket) => wanted(ticket.price.kind)).flatMap((ticket) => ticket.legs.map((l) => l.draft.index)))
+  const perLeg = legIndexes((kind) => kind === 'per_leg')
+  // legs whose price is the ticket's; single bookings are in no ticket and keep their own
+  const shared = legIndexes((kind) => kind !== 'per_leg')
 
   const byIndex = (index: number) => drafts.find((d) => d.index === index)!
   const storedPlace = (id: string | null, resolved: DraftPlace | null | undefined) => (id ? (local?.get(id) ?? resolved ?? null) : (resolved ?? null))
@@ -132,19 +135,25 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
   })
   const valuesOf = (draft: Draft): BookingValues => {
     const values = edits[draft.index] ?? initialBookingValues(draftInitial(draft))
-    return perLeg.has(draft.index) ? values : { ...values, price: '' }
+    return shared.has(draft.index) ? { ...values, price: '' } : values
   }
 
   function payload(draft: Draft): { booking: ConfirmBooking; error?: never } | { error: string; booking?: never } {
-    const built = buildBookingInput(valuesOf(draft), contextOf(draft))
+    const context = contextOf(draft)
+    const built = buildBookingInput(valuesOf(draft), context)
     if (built.error) return { error: bookingErrorText(built.error) }
     const { input } = built
-    // only a place the user picked or cleared is in the input; an untouched one keeps what the import resolved
+    // only a place the user picked or cleared is in the input; an untouched one keeps what the import resolved,
+    // unless the type changed to one whose form does not show that place
+    const changed = input.type !== context.initial?.type
+    const transport = isTransport({ type: input.type })
+    const keep = (id: string | null, shown: boolean) => (!changed || shown ? id : null)
     return {
       booking: {
         ...input,
-        start_place_id: input.start_place_id !== undefined ? input.start_place_id : draft.start_place_id,
-        end_place_id: input.end_place_id !== undefined ? input.end_place_id : draft.end_place_id,
+        start_place_id:
+          input.start_place_id !== undefined ? input.start_place_id : keep(draft.start_place_id, transport || LODGING_BOOKING_TYPES.includes(input.type)),
+        end_place_id: input.end_place_id !== undefined ? input.end_place_id : keep(draft.end_place_id, transport),
       },
     }
   }
@@ -286,7 +295,7 @@ export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
         </p>
       ))}
       {error && (
-        <p role="alert" className="bookings__notice">
+        <p role="alert" tabIndex={-1} className="bookings__notice">
           {error}
         </p>
       )}

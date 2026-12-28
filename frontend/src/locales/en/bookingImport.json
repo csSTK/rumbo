@@ -9,14 +9,10 @@
   "aiSettings": "AI settings",
   "retry": "Retry",
   "ignore": "Ignore email",
-  "added": "Added: {{name}}",
-  "dismissed": "Dismissed: {{name}}",
   "originalMissing": "Booking saved. The original file couldn't be attached.",
   "openBooking": "Open booking",
   "trip": "Add to trip",
   "chooseTrip": "Choose a trip",
-  "confirm": "Confirm",
-  "dismiss": "Dismiss",
   "chooseTripFirst": "Choose a trip first.",
   "failure": {
     "handled": "This has already been handled. Reload the list.",
@@ -122,6 +118,21 @@
     "bus": "Add buses",
     "ferry": "Add ferries",
     "booking": "Add bookings"
+  },
+  "addOne": {
+    "accommodation": "Add hotel",
+    "campsite": "Add campsite",
+    "car_rental": "Add car rental",
+    "activity": "Add activity",
+    "other": "Add booking"
+  },
+  "single": {
+    "pick": "Add {{name}}",
+    "noDates": "No dates",
+    "checkIn": "Check-in from {{time}}",
+    "nights_one": "{{count}} night",
+    "nights_other": "{{count}} nights",
+    "outside": "Outside your trip dates, {{range}}. You can still add it."
   },
   "count": {
     "flight_one": "{{count}} flight",
