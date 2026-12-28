@@ -13,7 +13,7 @@
   "dismissed": "Verworfen: {{name}}",
   "originalMissing": "Buchung gespeichert. Die Originaldatei konnte nicht angehängt werden.",
   "openBooking": "Buchung öffnen",
-  "trip": "Reise",
+  "trip": "Zur Reise hinzufügen",
   "chooseTrip": "Reise wählen",
   "confirm": "Bestätigen",
   "dismiss": "Verwerfen",
@@ -52,7 +52,9 @@
     "copied": "Kopiert",
     "review": "Importierte Buchungen prüfen",
     "needsKey": "Füge einen KI-Schlüssel hinzu, um eine Weiterleitungsadresse für Buchungs-E-Mails zu bekommen.",
-    "aiSettings": "KI-Einstellungen"
+    "aiSettings": "KI-Einstellungen",
+    "route": "{{from}} nach {{to}}",
+    "routeBack": "{{from}} nach {{to}} und zurück"
   },
   "importedFile": "Importierte Datei",
   "ignoreFile": "Datei ignorieren",
@@ -100,5 +102,85 @@
     "hours": "{{h}} Std.",
     "minutes": "{{m}} Min.",
     "hoursMinutes": "{{h}} Std. {{m}} Min."
+  },
+  "openBookingNamed": "Buchung öffnen: {{name}}",
+  "add": {
+    "flight_one": "{{count}} Flug hinzufügen",
+    "flight_other": "{{count}} Flüge hinzufügen",
+    "train_one": "{{count}} Zug hinzufügen",
+    "train_other": "{{count}} Züge hinzufügen",
+    "bus_one": "{{count}} Bus hinzufügen",
+    "bus_other": "{{count}} Busse hinzufügen",
+    "ferry_one": "{{count}} Fähre hinzufügen",
+    "ferry_other": "{{count}} Fähren hinzufügen",
+    "booking_one": "{{count}} Buchung hinzufügen",
+    "booking_other": "{{count}} Buchungen hinzufügen"
+  },
+  "addNone": {
+    "flight": "Flüge hinzufügen",
+    "train": "Züge hinzufügen",
+    "bus": "Busse hinzufügen",
+    "ferry": "Fähren hinzufügen",
+    "booking": "Buchungen hinzufügen"
+  },
+  "count": {
+    "flight_one": "{{count}} Flug",
+    "flight_other": "{{count}} Flüge",
+    "train_one": "{{count}} Zug",
+    "train_other": "{{count}} Züge",
+    "bus_one": "{{count}} Bus",
+    "bus_other": "{{count}} Busse",
+    "ferry_one": "{{count}} Fähre",
+    "ferry_other": "{{count}} Fähren",
+    "booking_one": "{{count}} Buchung",
+    "booking_other": "{{count}} Buchungen"
+  },
+  "journey": {
+    "outbound": "Hinreise",
+    "return": "Rückreise",
+    "total": "{{duration}} insgesamt",
+    "connection": "{{duration}} in {{place}}",
+    "changes_one": "{{count}} Umstieg",
+    "changes_other": "{{count}} Umstiege"
+  },
+  "ticket": {
+    "code": "Buchungscode",
+    "noCode": "Kein Code",
+    "total": "Gesamtpreis",
+    "noPrice": "Kein Preis",
+    "saved": "Schon mit einer früher hinzugefügten Buchung gespeichert.",
+    "editBoth": "Buchungscode und Preis bearbeiten",
+    "editCode": "Buchungscode bearbeiten",
+    "close": "Buchungscode und Preis schließen",
+    "together": {
+      "flight_one": "Für alle {{count}} Flug zusammen",
+      "flight_other": "Für alle {{count}} Flüge zusammen",
+      "train_one": "Für alle {{count}} Zug zusammen",
+      "train_other": "Für alle {{count}} Züge zusammen",
+      "bus_one": "Für alle {{count}} Bus zusammen",
+      "bus_other": "Für alle {{count}} Busse zusammen",
+      "ferry_one": "Für alle {{count}} Fähre zusammen",
+      "ferry_other": "Für alle {{count}} Fähren zusammen",
+      "booking_one": "Für alle {{count}} Buchung zusammen",
+      "booking_other": "Für alle {{count}} Buchungen zusammen"
+    }
+  },
+  "fit": {
+    "fits": "Passt zu deinen Reisedaten, {{range}}",
+    "leaves_before_start_one": "Startet {{count}} Tag vor Reisebeginn am {{date}}. Du kannst es trotzdem hinzufügen.",
+    "leaves_before_start_other": "Startet {{count}} Tage vor Reisebeginn am {{date}}. Du kannst es trotzdem hinzufügen.",
+    "lands_before_start_one": "Kommt {{count}} Tag vor Reisebeginn am {{date}} an. Du kannst es trotzdem hinzufügen.",
+    "lands_before_start_other": "Kommt {{count}} Tage vor Reisebeginn am {{date}} an. Du kannst es trotzdem hinzufügen.",
+    "leaves_after_end_one": "Startet {{count}} Tag nach Reiseende am {{date}}. Du kannst es trotzdem hinzufügen.",
+    "leaves_after_end_other": "Startet {{count}} Tage nach Reiseende am {{date}}. Du kannst es trotzdem hinzufügen.",
+    "lands_after_end_one": "Kommt {{count}} Tag nach Reiseende am {{date}} an. Du kannst es trotzdem hinzufügen.",
+    "lands_after_end_other": "Kommt {{count}} Tage nach Reiseende am {{date}} an. Du kannst es trotzdem hinzufügen.",
+    "far_outside": "Weit außerhalb deiner Reisedaten, {{range}}. Prüf die Reise. Du kannst es trotzdem hinzufügen."
+  },
+  "done": {
+    "title": "{{things}} zu {{trip}} hinzugefügt",
+    "attached": "Das Original hängt an jeder Buchung.",
+    "price": "Der Preis ist einmal gespeichert, für das ganze Ticket.",
+    "open": "Buchungen öffnen"
   }
 }

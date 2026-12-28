@@ -84,8 +84,8 @@ describe('import inbox list', () => {
     ])
     renderAt('/inbox')
     expect(await screen.findByText('Reading…')).toBeInTheDocument()
-    expect(screen.getByText('Mail e2')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    expect(screen.getByText(/Mail e2/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add 1 train' })).toBeInTheDocument()
     expect(screen.getByText('This email is too large to read.')).toBeInTheDocument()
   })
 
@@ -125,20 +125,21 @@ describe('draft review', () => {
       c.url === '/api/inbox/emails/e1/drafts/0/confirm' ? Response.json({ id: 'b1' }, { status: 201 }) : undefined,
     )
     renderAt('/inbox')
-    const trip = await screen.findByLabelText('Trip')
+    const trip = await screen.findByLabelText('Add to trip')
     expect(trip).toHaveValue(TRIP_A)
     expect(within(trip).queryByRole('option', { name: 'Viewer trip' })).toBeNull()
     await userEvent.selectOptions(trip, TRIP_B)
-    const provider = screen.getByLabelText('Provider')
-    await userEvent.clear(provider)
-    await userEvent.type(provider, 'Iryo')
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Train' }))
+    const seat = screen.getByLabelText('Seat')
+    await userEvent.clear(seat)
+    await userEvent.type(seat, '14C')
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
     const call = calls.find((c) => c.url.endsWith('/drafts/0/confirm'))!
     expect(call.method).toBe('POST')
     const body = call.body as { trip_id: string; booking: Record<string, unknown> }
     expect(body.trip_id).toBe(TRIP_B)
-    expect(body.booking).toMatchObject({ type: 'train', provider: 'Iryo', confirmation_code: 'ABC123', price_minor: 4550, currency: 'EUR', details: { seat: '12A' } })
+    expect(body.booking).toMatchObject({ type: 'train', provider: 'Renfe', confirmation_code: 'ABC123', price_minor: 4550, currency: 'EUR', details: { seat: '14C' } })
     await waitFor(() => expect(syncEngine.syncNow).toHaveBeenCalled())
   })
 
@@ -162,7 +163,7 @@ describe('draft review', () => {
       (c) => (c.url.endsWith('/drafts/0/confirm') ? Response.json({ id: 'b1' }, { status: 201 }) : undefined),
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 flight' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
       trip_id: TRIP_A,
@@ -178,8 +179,8 @@ describe('draft review', () => {
   it('requires a trip when none matched', async () => {
     const { calls } = await setup([email('e1', { drafts: [draft(0, { trip_id: null })] })])
     renderAt('/inbox')
-    expect(await screen.findByLabelText('Trip')).toHaveValue('')
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByLabelText('Add to trip')).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Choose a trip')
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
@@ -192,10 +193,10 @@ describe('draft review', () => {
         : undefined,
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already been handled')
     status = 422
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Price must be positive'))
   })
 
@@ -212,11 +213,11 @@ describe('draft review', () => {
         : undefined,
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Your storage is full'))
     expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
     status = 503
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Storage is unavailable right now'))
     expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument()
   })
@@ -228,7 +229,7 @@ describe('draft review', () => {
         : undefined,
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
     expect(screen.getByRole('alert')).toHaveTextContent('The request failed.')
     expect(screen.getByRole('alert')).not.toHaveTextContent('<html>')
@@ -241,7 +242,7 @@ describe('draft review', () => {
       return undefined
     })
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server')
   })
 
@@ -263,7 +264,7 @@ describe('draft review', () => {
         : undefined,
     )
     renderAt('/inbox')
-    const confirm = await screen.findByRole('button', { name: 'Confirm' })
+    const confirm = await screen.findByRole('button', { name: 'Add 1 train' })
     await userEvent.dblClick(confirm)
     await waitFor(() => expect(confirm).toBeDisabled())
     expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/drafts/0/confirm'))).toHaveLength(1)
@@ -274,7 +275,7 @@ describe('draft review', () => {
     await setup([email('e1')])
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderAt('/inbox')
-    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Add 1 train' })).toBeDisabled()
   })
 
   it('shows a 403 on confirm as a permission message', async () => {
@@ -282,7 +283,7 @@ describe('draft review', () => {
       c.method === 'POST' ? Response.json({ code: 'FORBIDDEN', message: 'no' }, { status: 403 }) : undefined,
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('You can only add bookings to trips you can edit.')
   })
 
@@ -291,7 +292,7 @@ describe('draft review', () => {
       c.method === 'POST' ? Response.json({ code: 'NOT_FOUND', message: 'no' }, { status: 404 }) : undefined,
     )
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This email or trip no longer exists.')
   })
 
@@ -303,7 +304,7 @@ describe('draft review', () => {
       }),
     ])
     renderAt('/inbox')
-    expect(await screen.findByText('<b>Bold</b> ticket')).toBeInTheDocument()
+    expect(await screen.findByText(/<b>Bold<\/b> ticket/)).toBeInTheDocument()
     expect(screen.getByText('<img src="x" alt="note">')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
     expect(document.querySelector('img')).toBeNull()
@@ -355,16 +356,18 @@ describe('draft review', () => {
   it('says which draft details are not saved for the chosen type', async () => {
     await setup([email('e1', { drafts: [draft(0, { details: { seat: '12A', gate: 'B3' } })] })])
     renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Train' }))
     expect(await screen.findByText('Not saved with this booking: gate')).toBeInTheDocument()
     expect(screen.queryByText(/Not saved with this booking:.*seat/)).toBeNull()
   })
 
   it('dismisses a draft and ignores an email', async () => {
-    const { calls } = await setup([email('e1'), email('e2')], (c) =>
+    const hotel = draft(0, { type: 'accommodation', details: {} })
+    const { calls } = await setup([email('e1', { drafts: [hotel] }), email('e2')], (c) =>
       c.method === 'POST' ? Response.json(email('e1', { status: 'ignored', drafts: [] })) : undefined,
     )
     renderAt('/inbox')
-    await screen.findByText('Mail e1')
+    await screen.findByText(/Mail e1/)
     await userEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0])
     await waitFor(() => expect(calls.some((c) => c.url === '/api/inbox/emails/e1/drafts/0/dismiss')).toBe(true))
     await userEvent.click(screen.getAllByRole('button', { name: 'Ignore email' })[1])
@@ -380,10 +383,10 @@ describe('file imports', () => {
   it('shows the file name and an Imported file label instead of sender and subject', async () => {
     await setup([fileItem('f1', { drafts: [draft(0), draft(1, { provider: 'Iryo' })] })])
     renderAt('/inbox')
-    expect(await screen.findByRole('heading', { name: 'ticket.pdf' })).toBeInTheDocument()
-    expect(screen.getByText(/Imported file/)).toBeInTheDocument()
-    expect(screen.queryByText('noreply@renfe.example')).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(2)
+    expect(await screen.findByRole('heading', { name: 'Madrid to Sevilla' })).toBeInTheDocument()
+    expect(screen.getByText(/ticket\.pdf/)).toBeInTheDocument()
+    expect(screen.queryByText(/noreply@renfe\.example/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add 2 trains' })).toBeInTheDocument()
   })
 
   it('confirms one draft of a file and the list refreshes', async () => {
@@ -394,7 +397,7 @@ describe('file imports', () => {
         return Response.json({ id: 'b1' }, { status: 201 })
       }
       if (c.method === 'GET' && c.url === '/api/inbox/emails')
-        return Response.json([fileItem('f1', { drafts: [draft(0, { confirmed_booking_id: confirmed ? 'b1' : null }), draft(1, { provider: 'Iryo' })] })])
+        return Response.json([fileItem('f1', { drafts: [draft(0, { type: 'activity', details: {}, confirmed_booking_id: confirmed ? 'b1' : null }), draft(1, { type: 'activity', details: {}, provider: 'Iryo' })] })])
       return undefined
     })
     renderAt('/inbox')
@@ -415,7 +418,7 @@ describe('file imports', () => {
     })
     renderAt('/inbox')
     expect(await screen.findByText('Reading…')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Confirm' }, { timeout: 8000 })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add 1 train' }, { timeout: 8000 })).toBeInTheDocument()
     const listCalls = () => calls.filter((c) => c.url === '/api/inbox/emails').length
     const settled = listCalls()
     await new Promise((r) => setTimeout(r, 2600))
@@ -496,7 +499,7 @@ describe('file wording', () => {
   it('shows Imported file once when the file has no name', async () => {
     await setup([fileItem('f1', { file_name: null })])
     renderAt('/inbox')
-    await screen.findByRole('heading', { name: 'Imported file' })
+    await screen.findByRole('heading', { name: 'Madrid to Sevilla' })
     expect(screen.getAllByText(/Imported file/)).toHaveLength(1)
   })
 })
@@ -519,8 +522,9 @@ describe('original not attached notice', () => {
       return undefined
     })
     renderAt('/inbox')
-    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
-    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    await userEvent.click((await screen.findAllByRole('checkbox'))[1])
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+    expect(await screen.findByText('1 train added to Lofoten')).toBeInTheDocument()
     expect(await screen.findByText(notice)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open booking' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings/b1`)
   })
@@ -536,7 +540,7 @@ describe('original not attached notice', () => {
       return undefined
     })
     renderAt('/inbox')
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add 1 train' }))
     expect(await screen.findByText(notice)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open booking' })).toBeInTheDocument()
   })
@@ -554,8 +558,9 @@ describe('original not attached notice', () => {
       return undefined
     })
     renderAt('/inbox')
-    await userEvent.click((await screen.findAllByRole('button', { name: 'Confirm' }))[0])
-    expect(await screen.findByText('Added: Renfe')).toBeInTheDocument()
+    await userEvent.click((await screen.findAllByRole('checkbox'))[1])
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+    expect(await screen.findByText('1 train added to Lofoten')).toBeInTheDocument()
     expect(screen.queryByText(notice)).toBeNull()
     expect(screen.queryByRole('link', { name: 'Open booking' })).toBeNull()
   })
@@ -573,9 +578,10 @@ describe('places and zone in the review (rumbo-eep.5)', () => {
       confirmed,
     )
     renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Train' }))
     expect(await screen.findByRole('group', { name: 'From' })).toHaveTextContent('Madrid Atocha')
     expect(screen.getByRole('group', { name: 'To' })).toHaveTextContent('Sevilla Santa Justa')
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
     expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-sev', timezone: 'Europe/Madrid' })
   })
@@ -586,11 +592,12 @@ describe('places and zone in the review (rumbo-eep.5)', () => {
       (c) => (c.url.startsWith('/api/places/search') ? Response.json([SEVILLA]) : confirmed(c)),
     )
     renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Train' }))
     await screen.findByRole('group', { name: 'To' })
     await userEvent.click(screen.getByRole('button', { name: 'Change To' }))
     await userEvent.type(screen.getByLabelText('To'), 'Sevilla')
     await userEvent.click(await screen.findByRole('button', { name: /Sevilla Santa Justa/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
     expect(confirmBody(calls)).toMatchObject({ start_place_id: 'p-mad', end_place_id: 'p-new' })
   })
@@ -601,9 +608,10 @@ describe('places and zone in the review (rumbo-eep.5)', () => {
       confirmed,
     )
     renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Train' }))
     await screen.findByRole('group', { name: 'From' })
     await userEvent.click(screen.getByRole('button', { name: 'Change From' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
     expect(confirmBody(calls)).toMatchObject({ start_place_id: null, end_place_id: 'p-sev' })
   })
@@ -645,4 +653,378 @@ describe('places and zone in the review (rumbo-eep.5)', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/0/confirm'))).toBe(true))
     expect(confirmBody(calls)).toMatchObject({ timezone: 'Asia/Bangkok' })
   })
+})
+
+describe('import card (one ticket with four legs)', () => {
+  const ZONES: Record<string, string> = { Hamburg: 'Europe/Berlin', Istanbul: 'Europe/Istanbul', Beijing: 'Asia/Shanghai' }
+  function flight(index: number, number: string, from: string, to: string, starts_at: string, ends_at: string, over: Record<string, unknown> = {}) {
+    return draft(index, {
+      type: 'flight', provider: 'Turkish Airlines', confirmation_code: 'T7QK2M', starts_at, ends_at,
+      start_location: from, end_location: to, start_place_id: `p-${from}`, end_place_id: `p-${to}`,
+      start_place: { id: `p-${from}`, name: from, timezone: ZONES[from] }, end_place: { id: `p-${to}`, name: to, timezone: ZONES[to] },
+      price_minor: 118460, currency: 'EUR', details: { flight_number: number }, ...over,
+    })
+  }
+  const four = (over: Record<string, unknown>[] = [{}, {}, {}, {}]) => [
+    flight(0, 'TK 1662', 'Hamburg', 'Istanbul', '2027-04-02T12:55:00Z', '2027-04-02T16:10:00Z', over[0]),
+    flight(1, 'TK 88', 'Istanbul', 'Beijing', '2027-04-02T20:55:00Z', '2027-04-03T05:55:00Z', over[1]),
+    flight(2, 'TK 89', 'Beijing', 'Istanbul', '2027-04-16T16:30:00Z', '2027-04-17T02:50:00Z', over[2]),
+    flight(3, 'TK 1663', 'Istanbul', 'Hamburg', '2027-04-17T05:25:00Z', '2027-04-17T08:50:00Z', over[3]),
+  ]
+
+  type Body = { trip_id: string; booking: Record<string, unknown> }
+
+  /** A stateful server: a fully handled email leaves the list. */
+  async function server(drafts: ReturnType<typeof draft>[], options: { fail?: (index: number) => Response | 'throw' | undefined; missing?: number[]; gate?: Promise<void>; dates?: [string, string] } = {}) {
+    const state = drafts.map((d) => ({ ...d }))
+    const { calls } = await setup([], (c) => {
+      const confirm = /\/drafts\/(\d+)\/confirm$/.exec(c.url)
+      if (confirm) {
+        const index = Number(confirm[1])
+        const failure = options.fail?.(index)
+        if (failure === 'throw') throw new TypeError('Failed to fetch')
+        if (failure) return failure
+        const finish = () => {
+          state.find((d) => d.index === index)!.confirmed_booking_id = `b${index}` as never
+          return JSON.stringify({ id: `b${index}`, trip_id: (c.body as Body).trip_id, original_missing: !!options.missing?.includes(index) })
+        }
+        const init = { status: 201, headers: { 'content-type': 'application/json' } }
+        if (!options.gate) return new Response(finish(), init)
+        return new Response(new ReadableStream({ async start(ctl) { await options.gate; ctl.enqueue(new TextEncoder().encode(finish())); ctl.close() } }), init)
+      }
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        const open = state.some((d) => !d.confirmed_booking_id && !d.dismissed)
+        return Response.json(open ? [fileItem('f1', { drafts: state })] : [])
+      }
+      return undefined
+    })
+    await db.trips.update(TRIP_A, { title: 'China in April', start_date: options.dates?.[0] ?? '2027-04-02', end_date: options.dates?.[1] ?? '2027-04-17' })
+    const sent = () => calls.filter((c) => c.method === 'POST').map((c) => ({ index: Number(/drafts\/(\d+)/.exec(c.url)![1]), ...(c.body as Body) }))
+    const prices = () => sent().map((s) => s.booking.price_minor)
+    return { calls, sent, prices }
+  }
+
+  const add = (name = 'Add 4 flights') => screen.findByRole('button', { name })
+  const pick = (number: string) => screen.getByRole('checkbox', { name: new RegExp(`^Add ${number},`) })
+
+  it('shows one trip picker, Outbound and Return and the connection times, with one total price', async () => {
+    await server(four())
+    renderAt('/inbox')
+    expect(await screen.findByRole('heading', { name: 'Hamburg to Beijing and back' })).toBeInTheDocument()
+    expect(screen.getAllByLabelText('Add to trip')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Outbound' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Return' })).toBeInTheDocument()
+    expect(screen.getByText('4 h 45 min in Istanbul')).toBeInTheDocument()
+    expect(screen.getByText('2 h 35 min in Istanbul')).toBeInTheDocument()
+    expect(screen.getByText('€1,184.60')).toBeInTheDocument()
+    expect(screen.getByText('T7QK2M')).toBeInTheDocument()
+    expect(screen.getByText(/Fits your trip dates/)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('adds four legs in departure order with the chosen trip, the edited code and one total price', async () => {
+    const [a, b, c, d] = four()
+    const { sent, prices } = await server([d, c, b, a])
+    renderAt('/inbox')
+    await userEvent.selectOptions(await screen.findByLabelText('Add to trip'), TRIP_B)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit booking code and price' }))
+    const code = screen.getByLabelText('Booking code')
+    await userEvent.clear(code)
+    await userEvent.type(code, 'NEW123')
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(sent().map((s) => s.index)).toEqual([0, 1, 2, 3])
+    expect(sent().map((s) => s.trip_id)).toEqual([TRIP_B, TRIP_B, TRIP_B, TRIP_B])
+    expect(sent().map((s) => s.booking.confirmation_code)).toEqual(['NEW123', 'NEW123', 'NEW123', 'NEW123'])
+    expect(prices()).toEqual([118460, null, null, null])
+    expect(sent().map((s) => s.booking.currency)).toEqual(['EUR', null, null, null])
+    await waitFor(() => expect(syncEngine.syncNow).toHaveBeenCalledTimes(1))
+  })
+
+  it('sends the edited total', async () => {
+    const { sent, prices } = await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    const price = screen.getByLabelText('Total price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '999.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByText('€999.50')).toBeInTheDocument()
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(prices()).toEqual([99950, null, null, null])
+  })
+
+  it('treats a price typed into a ticket without one as the total', async () => {
+    const none = { price_minor: null, currency: null }
+    const { sent, prices } = await server(four([none, none, none, none]))
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    await userEvent.type(screen.getByLabelText('Total price'), '100')
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(prices()).toEqual([10000, null, null, null])
+  })
+
+  it('keeps an unreadable total from being sent', async () => {
+    const { sent } = await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    const price = screen.getByLabelText('Total price')
+    await userEvent.clear(price)
+    await userEvent.type(price, 'abc')
+    await userEvent.click(await add())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Price must be a number such as 120.50.')
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('puts the total on the earliest ticked leg when the first one is unticked, and keeps that leg', async () => {
+    const { sent, prices } = await server(four())
+    renderAt('/inbox')
+    await add()
+    await userEvent.click(pick('TK 1662'))
+    await userEvent.click(await add('Add 3 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(3))
+    expect(sent().map((s) => s.index)).toEqual([1, 2, 3])
+    expect(prices()).toEqual([118460, null, null])
+    expect((await screen.findByText('3 flights added to China in April')).closest('[role="status"]')).not.toBeNull()
+    await waitFor(() => expect(screen.getAllByRole('listitem').filter((li) => li.classList.contains('legrow'))).toHaveLength(1))
+    expect(pick('TK 1662')).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Add flights' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Hamburg to Istanbul' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Outbound' })).toBeNull()
+    // the rest is added without a second total
+    await userEvent.click(pick('TK 1662'))
+    await userEvent.click(await add('Add 1 flight'))
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(prices()).toEqual([118460, null, null, null])
+    expect(await screen.findByText('4 flights added to China in April')).toBeInTheDocument()
+  })
+
+  it('sends no total for legs added after a reload when a sibling is already confirmed', async () => {
+    const { sent, prices } = await server(four([{ confirmed_booking_id: 'b0' }]))
+    renderAt('/inbox')
+    await userEvent.click(await add('Add 3 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(3))
+    expect(prices()).toEqual([null, null, null])
+  })
+
+  it('keeps different prices on their legs', async () => {
+    const { sent, prices } = await server(four([{ price_minor: 1000 }, { price_minor: 2000 }, { price_minor: 3000 }, { price_minor: 4000 }]))
+    renderAt('/inbox')
+    await add()
+    expect(screen.queryByText('Total price')).toBeNull()
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(prices()).toEqual([1000, 2000, 3000, 4000])
+  })
+
+  it('opens an invalid leg and sends nothing', async () => {
+    const { sent } = await server(four([{}, {}, { details: {} }]))
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Flight number is required.')
+    expect(sent()).toHaveLength(0)
+  })
+
+  it.each([
+    ['409', () => Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 }), 'already been handled'],
+    ['413', () => Response.json({ code: 'storage_quota_exceeded', message: 'Quota full' }, { status: 413 }), 'Your storage is full'],
+    ['network', () => 'throw' as const, 'Could not reach the server'],
+  ])('stops at a %s failure on leg 3 and retries only the open legs without a second total', async (_name, failure, text) => {
+    let failing = true
+    const { sent, prices } = await server(four(), { fail: (i) => (failing && i === 2 ? failure() : undefined) })
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(screen.getByText('2 flights added to China in April')).toBeInTheDocument()
+    expect(sent().map((s) => s.index)).toEqual([0, 1, 2])
+    failing = false
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(5))
+    expect(sent().map((s) => s.index)).toEqual([0, 1, 2, 2, 3])
+    expect(prices().slice(3)).toEqual([null, null])
+  })
+
+  it('holds the total on a retry even when the list cannot be refetched', async () => {
+    let failing = true
+    let listDown = false
+    const { calls } = await setup([], (c) => {
+      if (c.url.endsWith('/drafts/1/confirm') && failing) {
+        listDown = true
+        return Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 })
+      }
+      if (c.method === 'POST') return Response.json({ id: 'b', trip_id: TRIP_A }, { status: 201 })
+      if (c.url === '/api/inbox/emails') return listDown ? new Response('down', { status: 500 }) : Response.json([fileItem('f1', { drafts: four() })])
+      return undefined
+    })
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    await screen.findByText(/already been handled/)
+    failing = false
+    await userEvent.click(await add('Add 3 flights'))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(5))
+    expect(calls.filter((c) => c.method === 'POST').map((c) => (c.body as Body).booking.price_minor)).toEqual([118460, null, null, null, null])
+  })
+
+  it('sends each leg once on a double tap and disables the controls while adding', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const { sent } = await server(four(), { gate })
+    renderAt('/inbox')
+    const button = await add()
+    await userEvent.dblClick(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(pick('TK 1662')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Edit TK 1662' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Edit booking code and price' })).toBeDisabled()
+    expect(screen.getByLabelText('Add to trip')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Ignore file' })).toBeDisabled()
+    expect(sent()).toHaveLength(1)
+    release()
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(sent().map((s) => s.index)).toEqual([0, 1, 2, 3])
+  })
+
+  it('disables Add offline and with nothing ticked', async () => {
+    await server(four())
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderAt('/inbox')
+    expect(await add()).toBeDisabled()
+  })
+
+  it('shows an error at the picker and sends nothing without a trip', async () => {
+    const no = { trip_id: null }
+    const { sent } = await server(four([no, no, no, no]))
+    renderAt('/inbox')
+    const trip = await screen.findByLabelText('Add to trip')
+    expect(trip).toHaveValue('')
+    await userEvent.click(await add())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a trip first.')
+    expect(trip).toHaveAttribute('aria-invalid', 'true')
+    expect(trip).toHaveFocus()
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('leaves the picker empty when the drafts matched several trips', async () => {
+    await server(four([{}, {}, { trip_id: TRIP_B }, {}]))
+    renderAt('/inbox')
+    expect(await screen.findByLabelText('Add to trip')).toHaveValue('')
+  })
+
+  it('warns at the journeys outside the trip dates and still adds them', async () => {
+    const { sent } = await server(four(), { dates: ['2027-04-03', '2027-04-16'] })
+    renderAt('/inbox')
+    expect(await screen.findByText(/Leaves 1 day before the trip starts on/)).toBeInTheDocument()
+    expect(screen.getByText(/Leaves 1 day after the trip ends on/)).toBeInTheDocument()
+    expect(screen.queryByText(/Fits your trip dates/)).toBeNull()
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+  })
+
+  it('names the count and the trip in the done card and links to its bookings, with a link per missing original', async () => {
+    await server(four(), { missing: [1, 3] })
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    expect(await screen.findByRole('heading', { name: '4 flights added to China in April' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open bookings' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings`)
+    expect(screen.getByText("Booking saved. The original file couldn't be attached.")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open booking TK 88' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings/b1`)
+    expect(screen.getByRole('link', { name: 'Open booking TK 1663' })).toHaveAttribute('href', `/trips/${TRIP_A}/bookings/b3`)
+    expect(screen.queryByText(/Nothing to review/)).toBeNull()
+  })
+
+  it('counts mixed transport as bookings and gives each code its own block', async () => {
+    const drafts = four()
+    drafts[3] = draft(3, { confirmation_code: 'RAIL', starts_at: '2027-04-17T12:00:00Z', ends_at: '2027-04-17T14:00:00Z', price_minor: 3000 })
+    const { sent, prices } = await server(drafts)
+    renderAt('/inbox')
+    await userEvent.click(await add('Add 4 bookings'))
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(prices()).toEqual([118460, null, null, 3000])
+  })
+
+  it('uses the card trip for a hotel in the same file', async () => {
+    const no = { trip_id: null }
+    const hotel = draft(4, { type: 'accommodation', details: {}, provider: 'Hotel', trip_id: null })
+    const { calls } = await server([...four([no, no, no, no]), hotel])
+    renderAt('/inbox')
+    expect(await screen.findAllByLabelText('Add to trip')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a trip first.')
+    await userEvent.selectOptions(screen.getByLabelText('Add to trip'), TRIP_B)
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/drafts/4/confirm'))).toBe(true))
+    expect((calls.find((c) => c.url.endsWith('/drafts/4/confirm'))!.body as Body).trip_id).toBe(TRIP_B)
+  })
+
+  it('limits the booking code to the 100 characters the server takes', async () => {
+    await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    expect(screen.getByLabelText('Booking code')).toHaveAttribute('maxlength', '100')
+  })
+
+  it('saves the ticket code on a leg that has none of its own', async () => {
+    const { sent } = await server(four([{}, { confirmation_code: null }, {}, { confirmation_code: null }]))
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(sent().map((s) => s.booking.confirmation_code)).toEqual(['T7QK2M', 'T7QK2M', 'T7QK2M', 'T7QK2M'])
+  })
+
+  it('fills an always present status region and focuses it after a partial add', async () => {
+    await server(four())
+    renderAt('/inbox')
+    await add()
+    const status = within(screen.getByRole('article')).getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+    await userEvent.click(pick('TK 1662'))
+    await userEvent.click(await add('Add 3 flights'))
+    await waitFor(() => expect(status).toHaveTextContent('3 flights added to China in April'))
+    await waitFor(() => expect(status).toHaveFocus())
+  })
+
+  it('focuses the status after a failure that added some legs', async () => {
+    await server(four(), { fail: (i) => (i === 2 ? Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 }) : undefined) })
+    renderAt('/inbox')
+    await add()
+    const status = within(screen.getByRole('article')).getByRole('status')
+    await userEvent.click(await add())
+    await waitFor(() => expect(status).toHaveFocus())
+    expect(status).toHaveTextContent('2 flights added to China in April')
+  })
+
+  it('keeps focus on the card after a failure that added nothing', async () => {
+    await server(four(), { fail: () => Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 }) })
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('article')).toHaveFocus())
+  })
+
+  it('focuses the done card after everything was added', async () => {
+    await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await add())
+    const heading = await screen.findByRole('heading', { name: '4 flights added to China in April' })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it('keeps the focus on an uploaded item when it has been read', async () => {
+    let reads = 0
+    await setup([], (c) => {
+      if (c.method === 'GET' && c.url === '/api/inbox/emails') {
+        reads += 1
+        return Response.json([reads < 2 ? fileItem('f1', { status: 'pending', drafts: [] }) : fileItem('f1')])
+      }
+      return undefined
+    })
+    setInboxFocus('f1', TRIP_A)
+    renderAt('/inbox')
+    await screen.findByText('Reading…')
+    await waitFor(() => expect(screen.getByRole('article')).toHaveFocus())
+    await screen.findByRole('button', { name: 'Add 1 train' }, { timeout: 8000 })
+    expect(screen.getByRole('article')).toHaveFocus()
+  }, 15000)
 })

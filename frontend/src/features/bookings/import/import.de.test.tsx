@@ -81,7 +81,8 @@ describe('booking import in German', () => {
     await renderIn(ImportInboxPage, (url, init) =>
       init?.method === 'POST' ? Response.json({ id: 'b1', trip_id: 't1', original_missing: true }, { status: 201 }) : Response.json(url.includes('/inbox/emails') ? [email] : []),
     )
-    await userEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }))
+    await userEvent.selectOptions(await screen.findByLabelText('Zur Reise hinzufügen'), 't1')
+    await userEvent.click(screen.getByRole('button', { name: '1 Zug hinzufügen' }))
     expect(await screen.findByText('Buchung gespeichert. Die Originaldatei konnte nicht angehängt werden.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Buchung öffnen' })).toBeInTheDocument()
   })

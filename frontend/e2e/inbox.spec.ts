@@ -57,20 +57,21 @@ test('settings shows the forwarding address; the inbox confirms an edited draft 
   await page.getByRole('link', { name: 'Review imported bookings' }).click()
 
   await expect(page).toHaveURL(/\/inbox$/)
-  await expect(page.getByRole('heading', { name: 'Your train ticket' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Trip', exact: true })).toHaveValue(TRIP_ID)
-  await page.getByLabel('Provider').fill('CP Alfa Pendular')
-  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Lisbon to Porto' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Add to trip' })).toHaveValue(TRIP_ID)
+  await page.getByRole('button', { name: 'Edit Train' }).click()
+  await page.getByLabel('Seat').fill('14C')
+  await page.getByRole('button', { name: 'Add 1 train' }).click()
 
-  await expect(page.getByText('Added: CP Comboios')).toBeVisible()
+  await expect(page.getByText('1 train added to Portugal')).toBeVisible()
   expect(sent?.trip_id).toBe(TRIP_ID)
-  expect(sent?.booking).toMatchObject({ provider: 'CP Alfa Pendular', confirmation_code: 'XYZ789', details: { seat: '12A' } })
+  expect(sent?.booking).toMatchObject({ provider: 'CP Comboios', confirmation_code: 'XYZ789', price_minor: 2500, details: { seat: '14C' } })
 
   await page.goto(`/trips/${TRIP_ID}/bookings`)
-  await expect(page.getByText('CP Alfa Pendular')).toBeVisible()
+  await expect(page.getByText('CP Comboios')).toBeVisible()
 })
 
-test('the inbox disables Confirm while offline', async ({ page, api }) => {
+test('the inbox disables adding while offline', async ({ page, api }) => {
   api.signedIn()
   const server = new FakeSyncServer({ trip })
   serveSync(api, server)
@@ -82,8 +83,8 @@ test('the inbox disables Confirm while offline', async ({ page, api }) => {
   })
 
   await page.goto('/inbox')
-  await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Add 1 train' })).toBeEnabled()
   await page.context().setOffline(true)
   await expect(page.getByText('You are offline. Reviewing imported bookings needs a connection.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Add 1 train' })).toBeDisabled()
 })

@@ -13,7 +13,7 @@
   "dismissed": "Dismissed: {{name}}",
   "originalMissing": "Booking saved. The original file couldn't be attached.",
   "openBooking": "Open booking",
-  "trip": "Trip",
+  "trip": "Add to trip",
   "chooseTrip": "Choose a trip",
   "confirm": "Confirm",
   "dismiss": "Dismiss",
@@ -52,7 +52,9 @@
     "copied": "Copied",
     "review": "Review imported bookings",
     "needsKey": "Add an AI key to get a forwarding address for booking emails.",
-    "aiSettings": "AI settings"
+    "aiSettings": "AI settings",
+    "route": "{{from}} to {{to}}",
+    "routeBack": "{{from}} to {{to}} and back"
   },
   "importedFile": "Imported file",
   "ignoreFile": "Ignore file",
@@ -100,5 +102,85 @@
     "hours": "{{h}} h",
     "minutes": "{{m}} min",
     "hoursMinutes": "{{h}} h {{m}} min"
+  },
+  "openBookingNamed": "Open booking {{name}}",
+  "add": {
+    "flight_one": "Add {{count}} flight",
+    "flight_other": "Add {{count}} flights",
+    "train_one": "Add {{count}} train",
+    "train_other": "Add {{count}} trains",
+    "bus_one": "Add {{count}} bus",
+    "bus_other": "Add {{count}} buses",
+    "ferry_one": "Add {{count}} ferry",
+    "ferry_other": "Add {{count}} ferries",
+    "booking_one": "Add {{count}} booking",
+    "booking_other": "Add {{count}} bookings"
+  },
+  "addNone": {
+    "flight": "Add flights",
+    "train": "Add trains",
+    "bus": "Add buses",
+    "ferry": "Add ferries",
+    "booking": "Add bookings"
+  },
+  "count": {
+    "flight_one": "{{count}} flight",
+    "flight_other": "{{count}} flights",
+    "train_one": "{{count}} train",
+    "train_other": "{{count}} trains",
+    "bus_one": "{{count}} bus",
+    "bus_other": "{{count}} buses",
+    "ferry_one": "{{count}} ferry",
+    "ferry_other": "{{count}} ferries",
+    "booking_one": "{{count}} booking",
+    "booking_other": "{{count}} bookings"
+  },
+  "journey": {
+    "outbound": "Outbound",
+    "return": "Return",
+    "total": "{{duration}} in all",
+    "connection": "{{duration}} in {{place}}",
+    "changes_one": "{{count}} change",
+    "changes_other": "{{count}} changes"
+  },
+  "ticket": {
+    "code": "Booking code",
+    "noCode": "No code",
+    "total": "Total price",
+    "noPrice": "No price",
+    "saved": "Saved with a booking added earlier.",
+    "editBoth": "Edit booking code and price",
+    "editCode": "Edit booking code",
+    "close": "Close booking code and price",
+    "together": {
+      "flight_one": "For all {{count}} flight together",
+      "flight_other": "For all {{count}} flights together",
+      "train_one": "For all {{count}} train together",
+      "train_other": "For all {{count}} trains together",
+      "bus_one": "For all {{count}} bus together",
+      "bus_other": "For all {{count}} buses together",
+      "ferry_one": "For all {{count}} ferry together",
+      "ferry_other": "For all {{count}} ferries together",
+      "booking_one": "For all {{count}} booking together",
+      "booking_other": "For all {{count}} bookings together"
+    }
+  },
+  "fit": {
+    "fits": "Fits your trip dates, {{range}}",
+    "leaves_before_start_one": "Leaves {{count}} day before the trip starts on {{date}}. You can still add it.",
+    "leaves_before_start_other": "Leaves {{count}} days before the trip starts on {{date}}. You can still add it.",
+    "lands_before_start_one": "Arrives {{count}} day before the trip starts on {{date}}. You can still add it.",
+    "lands_before_start_other": "Arrives {{count}} days before the trip starts on {{date}}. You can still add it.",
+    "leaves_after_end_one": "Leaves {{count}} day after the trip ends on {{date}}. You can still add it.",
+    "leaves_after_end_other": "Leaves {{count}} days after the trip ends on {{date}}. You can still add it.",
+    "lands_after_end_one": "Arrives {{count}} day after the trip ends on {{date}}. You can still add it.",
+    "lands_after_end_other": "Arrives {{count}} days after the trip ends on {{date}}. You can still add it.",
+    "far_outside": "Far outside your trip dates, {{range}}. Check the trip. You can still add it."
+  },
+  "done": {
+    "title": "{{things}} added to {{trip}}",
+    "attached": "The original is attached to each of them.",
+    "price": "The price is saved once, for the whole ticket.",
+    "open": "Open bookings"
   }
 }

@@ -129,7 +129,7 @@ export function legOf<D extends DraftInput>(draft: D): Leg<D> {
 }
 
 /** By departure instant (else arrival); legs without any time last, in draft order. */
-function byDeparture(a: Leg<DraftInput>, b: Leg<DraftInput>): number {
+export function byDeparture(a: Leg<DraftInput>, b: Leg<DraftInput>): number {
   const at = (l: Leg<DraftInput>) => {
     const iso = l.startsAt ?? l.endsAt
     return iso ? Date.parse(iso) : Number.MAX_SAFE_INTEGER
