@@ -42,7 +42,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import ScalarResult, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -458,6 +458,26 @@ def _id_taken(table: SyncTable) -> SyncRejected:
     return SyncRejected(422, "invalid", "Invalid id")
 
 
+def _same_value(table: SyncTable, row: Any, current: dict[str, Any], key: str, value: Any) -> bool:
+    """Does the sent value already equal the stored one? A resend whose answer was lost carries
+    the client's form ('09:00'), the row the parsed one ('09:00:00'); `checked_at` is stamped by
+    the server, so only checked or not counts."""
+    if table.same_value is not None and key == "checked_at":
+        return table.same_value(row, key, value)
+    stored = current.get(key, _MISSING)
+    if stored == value:
+        return True
+    schema = getattr(table.to_row, "__self__", None)
+    field = schema.model_fields.get(key) if isinstance(schema, type) else None  # type: ignore[attr-defined]
+    if field is None or stored is _MISSING:
+        return False
+    adapter = TypeAdapter(field.annotation)
+    try:
+        return bool(adapter.dump_python(adapter.validate_python(value), mode="json") == stored)
+    except ValidationError, TypeError, ValueError:
+        return False
+
+
 async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     table = TABLES[change.table]
     db = ctx.db
@@ -549,7 +569,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
 
     if row.deleted_at is not None:
         return _result(table, row, "conflict")
-    differing = {k: v for k, v in data.items() if current.get(k, _MISSING) != v}
+    differing = {k: v for k, v in data.items() if not _same_value(table, row, current, k, v)}
     for key, trigger in table.keep_with.items():
         if key in data and trigger in differing:
             differing[key] = data[key]
