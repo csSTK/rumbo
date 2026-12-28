@@ -26,9 +26,18 @@
   gap: var(--space-2);
 }
 
+/* Cards with several parts are spaced like the card itself. */
+.importcard__body,
+.importcard__summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+  min-width: 0;
+}
+
 /* Empty, it takes no room but stays announced (display: none would not). */
 .importcard__status:empty {
-  margin-block-start: calc(-1 * var(--space-9));
+  margin-block-start: calc(-1 * var(--space-3));
 }
 
 .importcard__status:focus-visible {
@@ -431,4 +440,118 @@
   .legrow__link:active:not(:disabled) {
     transform: none;
   }
+}
+
+/* Wide screens: a standalone page as wide as the start screen, not the trip panel's layout from bookings.css. */
+.bookings.import[data-layout='desktop'] {
+  gap: var(--space-7);
+  max-width: var(--content-wide);
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-7);
+}
+
+.bookings.import[data-layout='desktop'] .bookings__title {
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  letter-spacing: var(--text-display-tracking);
+  line-height: var(--text-display-leading);
+}
+
+.import[data-layout='desktop'] .importcard,
+.import[data-layout='desktop'] .import__email {
+  padding: var(--space-9);
+}
+
+/* The bookings left, the summary right. The last row takes what the bookings need, so both columns pack from the top. */
+.import[data-layout='desktop'] .importcard--review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-summary);
+  grid-template-rows: auto auto 1fr;
+  align-items: start;
+  column-gap: var(--space-10);
+}
+
+.import[data-layout='desktop'] .importcard__head {
+  grid-area: 1 / 1;
+}
+
+.import[data-layout='desktop'] .importcard__body {
+  grid-area: 2 / 1 / span 2;
+}
+
+.import[data-layout='desktop'] .importcard__trip {
+  grid-area: 1 / 2 / span 2;
+}
+
+.import[data-layout='desktop'] .importcard__summary {
+  grid-area: 3 / 2;
+}
+
+/* In a leg's panel the column is wide enough for departure and arrival side by side. */
+.import[data-layout='desktop'] .importcard__body .legrow__wide {
+  grid-column: span 2;
+}
+
+.import[data-layout='desktop'] .importcard__actions {
+  flex-direction: column;
+}
+
+.import[data-layout='desktop'] .importcard__add {
+  flex: none;
+}
+
+/* One line per leg: departure, duration, arrival, number. The same tracks in every row keep them in columns. */
+.legrow__summary--line {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) calc(var(--size-touch) * 1.5);
+  align-items: center;
+  column-gap: var(--space-7);
+}
+
+/* One width for Edit and Close in every language, so an open leg keeps its columns in line. */
+.legrow__main:has(> .legrow__summary--line) {
+  grid-template-columns: var(--size-touch) minmax(0, 1fr) calc(var(--size-touch) * 2.25);
+}
+
+.legrow__end {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The place is the quiet second line under its time. */
+.legrow__end .legrow__place {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.legrow__duration {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+/* The line of the journey, on both sides of the duration. */
+.legrow__duration::before,
+.legrow__duration::after {
+  content: '';
+  flex: 1;
+  border-block-start: thin solid var(--color-ink-muted);
+  opacity: var(--opacity-faded);
+}
+
+.legrow__number {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+  overflow-wrap: anywhere;
+}
+
+.legrow__summary--line .legrow__meta {
+  grid-column: 1 / -1;
 }

@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n, useFormatters } from '../../../shared/i18n'
 import { db } from '../../../shared/offline/db'
 import { useLive } from '../../../shared/offline/useLive'
+import { useDesktopLayout } from '../../../shared/styles/layout'
 import { DETAIL_FIELDS, formatPrice, isBookingType, parsePrice, typeLabel, type Booking, type DetailField } from '../api'
 import {
   bookingErrorText,
@@ -228,6 +229,7 @@ interface Props {
 export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
   const { t } = useTranslation(['bookingImport', 'bookings'])
   const { formatTime } = useFormatters()
+  const desktop = useDesktopLayout()
   const panelId = useId()
   const editButton = useRef<HTMLButtonElement>(null)
   const { draft, values, open, error } = leg
@@ -238,14 +240,23 @@ export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
   const to = summary.to.name ?? t('leg.unknownPlace')
   const time = (iso: string | null, zone: string | null) => (iso ? formatTime(iso, zone) : t('leg.unknownTime'))
   const minor = leg.perLegPrice && values.price.trim() ? parsePrice(values.price, values.currency) : null
-  const meta = [
-    number,
-    summary.durationMinutes !== null && durationText(summary.durationMinutes),
-    minor !== null && formatPrice(minor, values.currency.trim().toUpperCase()),
-    !selected && t('leg.notSelected'),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const duration = summary.durationMinutes === null ? '' : durationText(summary.durationMinutes)
+  const price = minor === null ? '' : formatPrice(minor, values.currency.trim().toUpperCase())
+  // one line per leg on a wide screen has the number and the duration in their own places
+  const meta = [!desktop && number, !desktop && duration, price, !selected && t('leg.notSelected')].filter(Boolean).join(' · ')
+  const departure = <span className="legrow__time">{time(summary.startsAt, summary.startZone)}</span>
+  const arrival = <span className="legrow__time">{time(summary.endsAt, summary.endZone)}</span>
+  const offset = summary.dayOffset !== 0 && (
+    <>
+      {' '}
+      <span className="legrow__offset" aria-hidden="true">
+        {summary.dayOffset > 0 ? t('bookings:list.dayOffset', { n: summary.dayOffset }) : summary.dayOffset}
+      </span>
+      <span className="visually-hidden">
+        {summary.dayOffset > 0 ? t('bookings:list.nextDay', { count: summary.dayOffset }) : t('leg.previousDay')}
+      </span>
+    </>
+  )
   const warnings = [...(draft.note_codes ?? []).map((n) => noteText(t, n)), ...draft.notes]
 
   return (
@@ -254,26 +265,35 @@ export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
         <label className="legrow__pick">
           <input type="checkbox" checked={selected} disabled={disabled} aria-label={t('leg.pick', { name, from, to })} onChange={(e) => onSelectedChange(e.target.checked)} />
         </label>
-        <div className="legrow__summary">
-          <span className="legrow__time">{time(summary.startsAt, summary.startZone)}</span>
-          <span className="legrow__place">{from}</span>
-          <span className="legrow__time">{time(summary.endsAt, summary.endZone)}</span>
-          <span className="legrow__place">
-            {to}
-            {summary.dayOffset !== 0 && (
-              <>
-                {' '}
-                <span className="legrow__offset" aria-hidden="true">
-                  {summary.dayOffset > 0 ? t('bookings:list.dayOffset', { n: summary.dayOffset }) : summary.dayOffset}
-                </span>
-                <span className="visually-hidden">
-                  {summary.dayOffset > 0 ? t('bookings:list.nextDay', { count: summary.dayOffset }) : t('leg.previousDay')}
-                </span>
-              </>
-            )}
-          </span>
-          <span className="legrow__meta">{meta}</span>
-        </div>
+        {desktop ? (
+          <div className="legrow__summary legrow__summary--line">
+            <span className="legrow__end">
+              {departure}
+              <span className="legrow__place">{from}</span>
+            </span>
+            <span className="legrow__duration">{duration}</span>
+            <span className="legrow__end">
+              <span>
+                {arrival}
+                {offset}
+              </span>
+              <span className="legrow__place">{to}</span>
+            </span>
+            <span className="legrow__number">{number}</span>
+            {meta && <span className="legrow__meta">{meta}</span>}
+          </div>
+        ) : (
+          <div className="legrow__summary">
+            {departure}
+            <span className="legrow__place">{from}</span>
+            {arrival}
+            <span className="legrow__place">
+              {to}
+              {offset}
+            </span>
+            <span className="legrow__meta">{meta}</span>
+          </div>
+        )}
         <button
           ref={editButton}
           type="button"

@@ -80,6 +80,8 @@
   --content-form: 24rem;
   /* Start screen column on desktop (1024px). */
   --content-wide: 64rem;
+  /* Summary column of the booking import review on desktop (272px). */
+  --size-summary: 17rem;
   --size-touch: 2.75rem;
   /* Desktop side panel width (400px); the breakpoint lives in layout.ts. */
   --size-panel: 25rem;

@@ -6,6 +6,7 @@ import { useFormatters } from '../../../shared/i18n'
 import { useTrips } from '../../trips/hooks'
 import type { Trip } from '../../trips/api'
 import { calendarDate } from '../../../shared/dates/calendar'
+import { useDesktopLayout } from '../../../shared/styles/layout'
 import { failureMessage } from './addDrafts'
 import {
   errorMessage,
@@ -38,6 +39,7 @@ const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.on
 export function ImportInboxPage() {
   const { t } = useTranslation('bookingImport')
   const online = useOnline()
+  const desktop = useDesktopLayout()
   const emails = useQuery(inboxEmailsQuery)
   const trips = useTrips()
   const writable = (trips.data ?? []).filter((t) => t.role !== 'viewer')
@@ -50,7 +52,7 @@ export function ImportInboxPage() {
   const done = Object.entries(added).filter(([id]) => !listed.has(id))
 
   return (
-    <section className="bookings import">
+    <section className="bookings import" data-layout={desktop ? 'desktop' : 'phone'}>
       {returnTripId ? (
         <Link to="/trips/$tripId/bookings" params={{ tripId: returnTripId }} className="bookings__back">
           {t('backToBookings')}
@@ -136,7 +138,7 @@ function EmailCard({
   const review = email.status === 'needs_review'
   // one element for every state, so focus stays when a pending item has been read
   return (
-    <article ref={card} tabIndex={-1} className={`bookings__facts ${review ? 'importcard' : 'import__email'}`} aria-labelledby={titleId}>
+    <article ref={card} tabIndex={-1} className={`bookings__facts ${review ? 'importcard importcard--review' : 'import__email'}`} aria-labelledby={titleId}>
       {review ? (
         <ImportCard email={email} trips={trips} online={online} cardRef={card} titleId={titleId} added={added} onAdded={onAdded} />
       ) : (

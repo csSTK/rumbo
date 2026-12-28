@@ -61,6 +61,7 @@ Same structure, derived from the light palette: ink `#E8F1F4`, muted `#9DB3BC`, 
 
 - Radii: `--radius-sheet` 28px, `--radius-bar` 22px, `--radius-control` 14px, `--radius-chip` 10–12px, pills fully round.
 - Spacing scale: 4, 6, 8, 10, 12, 14, 16, 18, 24, 32.
+- Page widths: `--content-wide` (64rem) for wide standalone pages; `--size-summary` (17rem) for the summary column of the booking import review.
 - Shadow: `--shadow-float` `0 20px 40px rgba(15,37,48,0.12)` for sheets; nothing else casts shadows.
 - Motion: springs from the apple-design skill (snappy for chips and press, smooth for sheets); sheets snap to peek / half / full.
 
@@ -98,6 +99,17 @@ Decided 2026-11-09 (breakpoint set to 1024 px on 2026-11-10). From **1024 px** v
 - **No drag or snap points:** the sheet always fills the panel, so the resize handle is not rendered (`data-snap` is `full`). The sheet stays a labelled region and all controls keep their keyboard behaviour.
 - **Floating buttons:** the assistant (sparkle) and draft buttons stay in the top-right corner of the viewport, over the map, and never overlap the panel.
 - **Other pages** (settings, forms, budget lists) keep their centered single column. The panel pattern applies to trip screens and to the new-trip sheet ("Where to?", see New trip); the start screen uses a centered max-width column (see Start screen).
+
+## Booking import review
+
+Decided 2026-12-28. Mock: https://claude.ai/artifact/2fSYTkiNat2nC7fb9pLHHd (phone screens and "Desktop A"; Desktop B is rejected). `/inbox` shows one card per email or file.
+
+- **Phone (below 1024 px):** one column: title, trip picker with the date-fit line, the journeys, booking code and total price, then Ignore and Add side by side. A card with a single booking starts with that booking, then trip and price.
+- **Desktop (from 1024 px):** a standalone page `--content-wide` wide, not the trip panel layout. The card has two columns: journeys and other bookings left, each leg on one line (departure, duration, arrival, number); the summary right (`--size-summary`): trip, fit line, code and total per ticket, errors, Add above Ignore. A leg is edited in place in the left column. Failed, pending and done cards are one column.
+- **Order:** DOM and keyboard order follow what is seen in both layouts; crossing the breakpoint moves blocks without remounting them.
+- **Tickets:** the legs of one email or file with the same confirmation code (trimmed, any case) are one ticket; legs without a code join it when the file has exactly one code; otherwise they form one group for display only and never share a price (each keeps its own). Legs are ordered by departure and consecutive legs less than 24 h apart are one journey; such a chain that ends where it started is split at its longest gap (same-day return). Two journeys where the second goes back the way of the first read as Outbound and Return. With several tickets, or other bookings beside a ticket, each code and price block names its route.
+- **Price:** one price, or the same price repeated on several legs, is the ticket total. It is saved once, in full, on the earliest leg being added, never split; later adds send none. Different prices stay on their legs, never summed.
+- **Unticked** legs stay in the inbox until added or the item is ignored.
 
 ## Start screen
 

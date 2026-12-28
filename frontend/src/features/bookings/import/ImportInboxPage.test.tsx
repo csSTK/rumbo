@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
 import { db } from '../../../shared/offline/db'
 import { syncEngine } from '../../../shared/offline/instance'
+import { DESKTOP_QUERY } from '../../../shared/styles/layout'
 import { setInboxFocus } from './api'
 
 const TRIP_A = '11111111-1111-4111-8111-111111111111'
@@ -1033,6 +1034,94 @@ describe('import card (one ticket with four legs)', () => {
     await screen.findByRole('button', { name: 'Add 1 train' }, { timeout: 8000 })
     expect(screen.getByRole('article')).toHaveFocus()
   }, 15000)
+  describe('desktop layout', () => {
+    /** A viewport that can be resized across the breakpoint. */
+    function viewport(wide: boolean) {
+      const listeners = new Set<() => void>()
+      let desktop = wide
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        get matches() {
+          return query === DESKTOP_QUERY && desktop
+        },
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+      }))
+      return (next: boolean) => act(() => {
+        desktop = next
+        listeners.forEach((fn) => fn())
+      })
+    }
+
+    const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const order = () => {
+      const trip = screen.getByLabelText('Add to trip')
+      const leg = pick('TK 1662')
+      const total = screen.getByRole('button', { name: 'Edit booking code and price' })
+      const ignore = screen.getByRole('button', { name: 'Ignore file' })
+      const addButton = screen.getByRole('button', { name: 'Add 4 flights' })
+      return { trip, leg, total, ignore, addButton }
+    }
+
+    it('orders the journeys before the summary, with Add above Ignore', async () => {
+      viewport(true)
+      await server(four())
+      renderAt('/inbox')
+      await add()
+      const { trip, leg, total, ignore, addButton } = order()
+      expect(document.querySelector('.import')).toHaveAttribute('data-layout', 'desktop')
+      expect(before(leg, trip)).toBe(true)
+      expect(before(trip, total)).toBe(true)
+      expect(before(total, addButton)).toBe(true)
+      expect(before(addButton, ignore)).toBe(true)
+    })
+
+    it('orders the trip before the journeys on a phone, with Ignore before Add', async () => {
+      viewport(false)
+      await server(four())
+      renderAt('/inbox')
+      await add()
+      const { trip, leg, total, ignore, addButton } = order()
+      expect(document.querySelector('.import')).toHaveAttribute('data-layout', 'phone')
+      expect(before(trip, leg)).toBe(true)
+      expect(before(leg, total)).toBe(true)
+      expect(before(ignore, addButton)).toBe(true)
+    })
+
+    it('keeps edits, ticks and focus when the viewport crosses the breakpoint', async () => {
+      const resize = viewport(false)
+      await server(four())
+      renderAt('/inbox')
+      await add()
+      await userEvent.click(pick('TK 89'))
+      await userEvent.click(screen.getByRole('button', { name: 'Edit TK 88' }))
+      const seat = screen.getByLabelText('Seat')
+      await userEvent.type(seat, '14C')
+      for (const wide of [true, false]) {
+        resize(wide)
+        expect(screen.getByLabelText('Seat')).toBe(seat)
+        expect(seat).toHaveFocus()
+        expect(seat).toHaveValue('14C')
+        expect(pick('TK 89')).not.toBeChecked()
+      }
+      const trip = screen.getByLabelText('Add to trip')
+      act(() => trip.focus())
+      for (const wide of [true, false]) {
+        resize(wide)
+        expect(screen.getByLabelText('Add to trip')).toBe(trip)
+        expect(trip).toHaveFocus()
+      }
+    })
+
+    it('says which route each code belongs to when a file holds two tickets', async () => {
+      viewport(true)
+      const drafts = four()
+      drafts[3] = draft(3, { confirmation_code: 'RAIL', starts_at: '2027-04-17T12:00:00Z', ends_at: '2027-04-17T14:00:00Z', price_minor: 3000 })
+      await server(drafts)
+      renderAt('/inbox')
+      await add('Add 4 bookings')
+      expect(screen.getByRole('group', { name: 'Madrid to Sevilla' })).toHaveTextContent('RAIL')
+    })
+  })
 })
 
 describe('single bookings (rumbo-c33d.5)', () => {

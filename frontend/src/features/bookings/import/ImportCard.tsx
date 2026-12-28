@@ -5,11 +5,12 @@
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, TriangleAlert } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { Component, Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../../shared/i18n'
 import { syncEngine } from '../../../shared/offline/instance'
 import { calendarDate } from '../../../shared/dates/calendar'
+import { useDesktopLayout } from '../../../shared/styles/layout'
 import type { Trip } from '../../trips/api'
 import { formatPrice, parsePrice, priceInputValue, typeLabel } from '../api'
 import { bookingErrorText, initialBookingValues, type BookingError } from '../bookingValues'
@@ -59,6 +60,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   const { t } = useTranslation(['bookingImport', 'bookings'])
   const { formatDateRange } = useFormatters()
   const client = useQueryClient()
+  const desktop = useDesktopLayout()
   const statusBox = useRef<HTMLDivElement>(null)
   const tripErrorId = useId()
   const picker = useRef<HTMLSelectElement>(null)
@@ -232,55 +234,57 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     </ul>
   )
 
-  return (
-    <>
-      <header className="importcard__head">
-        {sole && <SingleHead type={sole.values.type} />}
-        <div className="import__head">
-          <h2 id={titleId} className="import__subject">
-            {heading ?? name}
-          </h2>
-          <p className="bookings__meta">{meta}</p>
-        </div>
-      </header>
+  // code and price have their own block below the journeys, so say whose they are when there is more than one thing
+  const captioned = model.tickets.length > 1 || (model.tickets.length > 0 && singles.length > 0)
+  const ticketRoute = (ticket: Ticket) =>
+    t('card.route', { from: ticket.journeys[0].from.name ?? t('leg.unknownPlace'), to: ticket.journeys[0].to.name ?? t('leg.unknownPlace') })
 
-      {soleOpen && singleRows}
-
-      <div className="importcard__trip">
-        <label className="booking-form__field">
-          <span>{t('trip')}</span>
-          <select
-            ref={picker}
-            value={tripId}
-            disabled={adding}
-            aria-invalid={tripError || undefined}
-            aria-describedby={tripError ? tripErrorId : undefined}
-            onChange={(e) => {
-              setTripId(e.target.value)
-              setTripError(false)
-            }}
-          >
-            <option value="">{t('chooseTrip')}</option>
-            {trips.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        {tripError && (
-          <p id={tripErrorId} role="alert" className="bookings__notice">
-            {t('chooseTripFirst')}
-          </p>
-        )}
-        {fits.length > 0 && fits.every((f) => f?.code === 'fits') && (
-          <p className="importcard__fits">
-            <Check size={16} aria-hidden="true" />
-            <span>{t('fit.fits', { range })}</span>
-          </p>
-        )}
+  const head = (
+    <header key="head" className="importcard__head">
+      {sole && <SingleHead type={sole.values.type} />}
+      <div className="import__head">
+        <h2 id={titleId} className="import__subject">
+          {heading ?? name}
+        </h2>
+        <p className="bookings__meta">{meta}</p>
       </div>
+    </header>
+  )
 
+  const tripBlock = (
+    <div key="trip" className="importcard__trip">
+      <label className="booking-form__field">
+        <span>{t('trip')}</span>
+        <select
+          ref={picker}
+          value={tripId}
+          disabled={adding}
+          aria-invalid={tripError || undefined}
+          aria-describedby={tripError ? tripErrorId : undefined}
+          onChange={(e) => {
+            setTripId(e.target.value)
+            setTripError(false)
+          }}
+        >
+          <option value="">{t('chooseTrip')}</option>
+          {trips.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      {tripError && (
+        <p id={tripErrorId} role="alert" className="bookings__notice">
+          {t('chooseTripFirst')}
+        </p>
+      )}
+      {fits.length > 0 && fits.every((f) => f?.code === 'fits') && (
+        <p className="importcard__fits">
+          <Check size={16} aria-hidden="true" />
+          <span>{t('fit.fits', { range })}</span>
+        </p>
+      )}
       {/* always there, so that what is filled in later is announced */}
       <div ref={statusBox} role="status" tabIndex={-1} className="importcard__status">
         {addedByTrip.map((items) => (
@@ -290,69 +294,102 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
         ))}
       </div>
       <MissingOriginalNotice items={added?.items ?? []} />
+    </div>
+  )
 
+  const body = (
+    <div key="body" className="importcard__body">
+      {model.tickets.map((ticket) => (
+        <Fragment key={ticketKey(ticket)}>
+          {ticket.journeys.map((journey) => (
+            <JourneyView
+              key={journey.legs[0].draft.index}
+              journey={journey}
+              cardTitle={route}
+              legs={legs}
+              trip={trip}
+              unticked={unticked}
+              disabled={adding}
+              onTick={tick}
+            />
+          ))}
+        </Fragment>
+      ))}
+      {singleRows}
+    </div>
+  )
+
+  const ignoreButton = (
+    <button key="ignore" type="button" className="bookings__button bookings__button--quiet" disabled={!online || adding || ignore.isPending} onClick={() => ignore.mutate()}>
+      {isFile ? t('ignoreFile') : t('ignore')}
+    </button>
+  )
+  const addButton = openItems.length > 0 && (
+    <button key="add" type="button" className="bookings__button importcard__add" disabled={!online || adding || !ticked.length} onClick={() => void addTicked()}>
+      {addLabel}
+    </button>
+  )
+
+  const summary = (
+    <div key="summary" className="importcard__summary">
       {model.tickets.map((ticket) => {
         const key = ticketKey(ticket)
         return (
-          <Fragment key={key}>
-            {ticket.journeys.map((journey) => (
-              <JourneyView
-                key={journey.legs[0].draft.index}
-                journey={journey}
-                cardTitle={route}
-                legs={legs}
-                trip={trip}
-                unticked={unticked}
-                disabled={adding}
-                onTick={tick}
-              />
-            ))}
-            <TicketFacts
-              ticket={ticket}
-              edit={edits[key] ?? {}}
-              open={!!openTickets[key]}
-              invalid={!!badTickets[key]}
-              several={model.tickets.length > 1}
-              disabled={adding}
-              onEdit={(patch) => setEdits((e) => ({ ...e, [key]: { ...e[key], ...patch } }))}
-              onOpen={(value) => {
-                if (!value) {
-                  const invalid = !!ticketAmount(ticket, edits[key]).error
-                  setBadTickets((b) => ({ ...b, [key]: invalid }))
-                  if (invalid) return
-                }
-                setOpenTickets((o) => ({ ...o, [key]: value }))
-              }}
-            />
-          </Fragment>
+          <TicketFacts
+            key={key}
+            ticket={ticket}
+            caption={captioned ? ticketRoute(ticket) : null}
+            edit={edits[key] ?? {}}
+            open={!!openTickets[key]}
+            invalid={!!badTickets[key]}
+            several={model.tickets.length > 1}
+            disabled={adding}
+            onEdit={(patch) => setEdits((e) => ({ ...e, [key]: { ...e[key], ...patch } }))}
+            onOpen={(value) => {
+              if (!value) {
+                const invalid = !!ticketAmount(ticket, edits[key]).error
+                setBadTickets((b) => ({ ...b, [key]: invalid }))
+                if (invalid) return
+              }
+              setOpenTickets((o) => ({ ...o, [key]: value }))
+            }}
+          />
         )
       })}
-
-      {!soleOpen && singleRows}
       {soleOpen && <SinglePrice leg={singles[0]} />}
-
       {error && (
         <p role="alert" className="bookings__notice">
           {error}
         </p>
       )}
-      <div className="importcard__actions">
-        <button type="button" className="bookings__button bookings__button--quiet" disabled={!online || adding || ignore.isPending} onClick={() => ignore.mutate()}>
-          {isFile ? t('ignoreFile') : t('ignore')}
-        </button>
-        {openItems.length > 0 && (
-          <button type="button" className="bookings__button importcard__add" disabled={!online || adding || !ticked.length} onClick={() => void addTicked()}>
-            {addLabel}
-          </button>
-        )}
-      </div>
+      {/* the wide column has Add above Ignore; the order in the DOM follows what is seen */}
+      <div className="importcard__actions">{desktop ? [addButton, ignoreButton] : [ignoreButton, addButton]}</div>
       {ignore.isError && (
         <p role="alert" className="bookings__notice">
           {failureMessage(ignore.error)}
         </p>
       )}
-    </>
+    </div>
   )
+
+  // Wide: the bookings on the left, the summary column after them. Narrow: the trip comes first, except for a card
+  // with one booking, which is its own head. Keyed, so crossing the breakpoint only moves the blocks.
+  return <KeepFocus layout={desktop}>{desktop || soleOpen ? [head, body, tripBlock, summary] : [head, tripBlock, body, summary]}</KeepFocus>
+}
+
+/** Moving a block in the DOM drops the focus inside it; give it back when the layout changes. */
+class KeepFocus extends Component<{ layout: boolean; children: ReactNode }> {
+  getSnapshotBeforeUpdate(previous: { layout: boolean }) {
+    return previous.layout === this.props.layout ? null : document.activeElement
+  }
+
+  componentDidUpdate(_props: unknown, _state: unknown, focused: Element | null) {
+    if (focused instanceof HTMLElement && focused.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true })
+  }
+
+  render() {
+    return this.props.children
+  }
 }
 
 function fitText(t: ReturnType<typeof useTranslation<'bookingImport'>>['t'], fit: TripFit, dates: { start: string; end: string; range: string }) {
@@ -435,6 +472,7 @@ function JourneyView({
 /** The booking code and the total price of one ticket, with one Edit for both. */
 function TicketFacts({
   ticket,
+  caption,
   edit,
   open,
   invalid,
@@ -444,6 +482,8 @@ function TicketFacts({
   onOpen,
 }: {
   ticket: Ticket
+  /** The ticket's route, when the block alone does not say which ticket it is. */
+  caption: string | null
   edit: TicketEdit
   open: boolean
   invalid: boolean
@@ -466,7 +506,8 @@ function TicketFacts({
   const label = [editPrice ? t('ticket.editBoth') : t('ticket.editCode'), several && code].filter(Boolean).join(' ')
 
   return (
-    <div className="importcard__ticket">
+    <div className="importcard__ticket" role={caption ? 'group' : undefined} aria-label={caption ?? undefined}>
+      {caption && <p className="bookings__meta">{caption}</p>}
       <dl className="importcard__facts">
         <dt>{t('ticket.code')}</dt>
         <dd className="bookings__code">{code.trim() || t('ticket.noCode')}</dd>
