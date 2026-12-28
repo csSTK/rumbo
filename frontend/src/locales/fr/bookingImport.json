@@ -81,5 +81,24 @@
       "starts_at": "heure de début",
       "ends_at": "heure de fin"
     }
+  },
+  "leg": {
+    "pick": "Ajouter {{name}}, de {{from}} à {{to}}",
+    "edit": "Modifier",
+    "close": "Fermer",
+    "editNamed": "Modifier {{name}}",
+    "closeNamed": "Fermer {{name}}",
+    "done": "Terminé",
+    "more": "Plus de détails",
+    "departs": "Départ, heure locale",
+    "arrives": "Arrivée, heure locale",
+    "notSelected": "non sélectionné",
+    "warning": "Attention",
+    "unknownPlace": "Aucun lieu",
+    "unknownTime": "Aucune heure",
+    "previousDay": "jour précédent",
+    "hours": "{{h}} h",
+    "minutes": "{{m}} min",
+    "hoursMinutes": "{{h}} h {{m}} min"
   }
 }

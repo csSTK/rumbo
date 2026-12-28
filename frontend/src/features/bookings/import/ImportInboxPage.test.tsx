@@ -142,6 +142,39 @@ describe('draft review', () => {
     await waitFor(() => expect(syncEngine.syncNow).toHaveBeenCalled())
   })
 
+  it('pins the confirm payload of an untouched transport draft', async () => {
+    const { calls } = await setup(
+      [
+        email('e1', {
+          drafts: [
+            draft(0, {
+              type: 'flight', provider: 'Turkish Airlines', confirmation_code: 'T7QK2M',
+              // times without an offset: read as device-local wall clock, sent as instants
+              starts_at: '2026-11-10T09:15:00', ends_at: '2026-11-10T14:40:00',
+              start_location: 'Hamburg HAM', end_location: 'Istanbul IST', start_place_id: 'p-ham', end_place_id: 'p-ist',
+              start_place: { id: 'p-ham', name: 'Hamburg', timezone: 'Europe/Berlin' },
+              end_place: { id: 'p-ist', name: 'Istanbul', timezone: 'Europe/Istanbul' },
+              price_minor: 118460, currency: 'EUR', details: { flight_number: 'TK 1662', seat: '14C', note: 'Meal' },
+            }),
+          ],
+        }),
+      ],
+      (c) => (c.url.endsWith('/drafts/0/confirm') ? Response.json({ id: 'b1' }, { status: 201 }) : undefined),
+    )
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
+      trip_id: TRIP_A,
+      booking: {
+        type: 'flight', stop_id: null, provider: 'Turkish Airlines', confirmation_code: 'T7QK2M',
+        starts_at: new Date('2026-11-10T09:15:00').toISOString(), ends_at: new Date('2026-11-10T14:40:00').toISOString(),
+        price_minor: 118460, currency: 'EUR', details: { flight_number: 'TK 1662', seat: '14C', note: 'Meal' },
+        timezone: 'Europe/Berlin', start_place_id: 'p-ham', end_place_id: 'p-ist',
+      },
+    })
+  })
+
   it('requires a trip when none matched', async () => {
     const { calls } = await setup([email('e1', { drafts: [draft(0, { trip_id: null })] })])
     renderAt('/inbox')

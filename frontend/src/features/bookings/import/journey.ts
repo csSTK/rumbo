@@ -116,7 +116,7 @@ function span(startsAt: string | null, endsAt: string | null, startZone: string 
   }
 }
 
-function legOf<D extends DraftInput>(draft: D): Leg<D> {
+export function legOf<D extends DraftInput>(draft: D): Leg<D> {
   const startZone = knownZone(draft.start_place?.timezone) ?? knownZone(draft.timezone)
   const endZone = knownZone(draft.end_place?.timezone) ?? startZone
   return {
