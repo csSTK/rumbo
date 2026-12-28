@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
+import { enqueueChange, isHeldDeletion, undoRefusedGroupKey, undoRefusedKey } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -2880,6 +2880,21 @@ describe('a refused undo', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(await db.getMeta(undoRefusedKey('days:d2'))).toBe(true)
     expect(getSyncErrors().map((e) => e.code)).toEqual(['undo_has_content', 'undo_has_content', 'undo_has_content'])
+  })
+
+  it.each(['forbidden', 'not_found'])('marks the undo as refused when the server answers %s, and brings the rows back', async (code) => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.stays.put({ id: 'y1', trip_id: T1, version: 2, nights: 2, deleted_at: null } as never)
+    await enqueueChange(db, 'stays', 'y1', { nights: 1 }, { undo: 'm1' })
+    route({
+      post: ({ changes }) => Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code })) }, { status: 409 }),
+    })
+    await engine.syncNow()
+    expect((await db.stays.get('y1'))?.nights).toBe(2)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBe(true)
+    expect(getSyncErrors().map((e) => e.code)).toEqual([code])
   })
 })
 

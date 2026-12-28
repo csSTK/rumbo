@@ -1,6 +1,6 @@
 import { type RumboDb, SYNC_TABLES, type SyncedRow, type SyncTableName } from '../../shared/offline/db'
 import { db as appDb } from '../../shared/offline/db'
-import { enqueueChange, MAX_CHANGES, undoRefusedKey } from '../../shared/offline/outbox'
+import { enqueueChange, MAX_CHANGES, undoRefusedGroupKey, undoRefusedKey } from '../../shared/offline/outbox'
 import { useLive } from '../../shared/offline/useLive'
 import type { ProposalApplied, UndoChange } from './api'
 
@@ -55,6 +55,7 @@ async function hasAddedContent(db: RumboDb, undo: UndoChange[]): Promise<boolean
 export async function readUndoState(db: RumboDb, messageId: string, applied: ProposalApplied | null | undefined): Promise<UndoState> {
   if (!applied?.undo) return 'hidden'
   if ((await db.getMeta<boolean>(undoMetaKey(messageId))) === true) {
+    if (await db.getMeta(undoRefusedGroupKey(messageId))) return 'refused'
     for (const c of applied.undo) if (isGuarded(c) && (await db.getMeta(undoRefusedKey(rowKey(c))))) return 'refused'
     return 'undone'
   }

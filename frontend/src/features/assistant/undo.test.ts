@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enqueueChange, onOutboxWrite, undoRefusedKey } from '../../shared/offline/outbox'
+import { enqueueChange, onOutboxWrite, undoRefusedGroupKey, undoRefusedKey } from '../../shared/offline/outbox'
 import { RumboDb, type SyncedRow } from '../../shared/offline/db'
 import type { ProposalApplied } from './api'
 import { readUndoState, runUndo, undoMetaKey } from './undo'
@@ -298,6 +298,12 @@ describe('undo that deletes appended days', () => {
   it('reads as refused once the server turned the delete down', async () => {
     await runUndo(db, 'm1', grown())
     await db.setMeta(undoRefusedKey('days:d2'), true)
+    expect(await readUndoState(db, 'm1', grown())).toBe('refused')
+  })
+
+  it('reads as refused when only the group was marked (an undo without a guarded delete)', async () => {
+    await runUndo(db, 'm1', grown())
+    await db.setMeta(undoRefusedGroupKey('m1'), true)
     expect(await readUndoState(db, 'm1', grown())).toBe('refused')
   })
 })
