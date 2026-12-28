@@ -4,5 +4,6 @@
   "placeholder": "Only for you: ideas, reminders, surprises",
   "onlyYou": "Only you can see this",
   "saving": "Saving…",
-  "saved": "Saved on this device"
+  "saved": "Saved on this device",
+  "saveFailed": "Could not save on this device. Your text is still here."
 }

@@ -11,7 +11,8 @@
     "saved": "Auf diesem Gerät gespeichert",
     "othersLabel": "Notizen der Gruppe",
     "authorUnknown": "Jemand",
-    "empty": "Noch keine Notizen für diesen Tag."
+    "empty": "Noch keine Notizen für diesen Tag.",
+    "saveFailed": "Auf diesem Gerät konnte nicht gespeichert werden. Dein Text steht noch hier."
   },
   "photos": {
     "title": "Fotos",

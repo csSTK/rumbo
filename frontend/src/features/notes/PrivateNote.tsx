@@ -14,7 +14,7 @@ interface Props {
   target: NoteTarget
 }
 
-type SaveState = 'idle' | 'saving' | 'saved'
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 
 /**
  * "My note": a private note on the trip, a day or a stop that only its author ever sees (every
@@ -38,14 +38,21 @@ export function PrivateNote({ tripId, target }: Props) {
     timer.current = null
     const text = pending.current
     pending.current = null
-    if (text === null) return Promise.resolve()
+    if (text === null) return Promise.resolve(true)
     setSaveState('saving')
     // Saves run one at a time so two quick saves never both create the note.
     const run = queue.current.then(() => writeSaveNote(db, tripId, target, text))
     queue.current = run.catch(() => undefined)
     return run.then(
-      () => setSaveState(pending.current === null ? 'saved' : 'saving'),
-      () => setSaveState('idle'),
+      () => {
+        setSaveState(pending.current === null ? 'saved' : 'saving')
+        return true
+      },
+      () => {
+        // The store refused the write (full device): keep the typed text and say so.
+        setSaveState('failed')
+        return false
+      },
     )
   }
   const flushRef = useRef(flush)
@@ -76,10 +83,10 @@ export function PrivateNote({ tripId, target }: Props) {
         rows={3}
         value={draft ?? stored?.text ?? ''}
         onChange={onText}
-        onBlur={() => void flush().then(() => setDraft(null))}
+        onBlur={() => void flush().then((ok) => ok && setDraft(null))}
       />
-      <p className="private-note__status" aria-live="polite">
-        {saveState === 'saving' ? t('saving') : saveState === 'saved' ? t('saved') : ''}
+      <p className="private-note__status" aria-live="polite" role={saveState === 'failed' ? 'alert' : undefined}>
+        {saveState === 'saving' ? t('saving') : saveState === 'saved' ? t('saved') : saveState === 'failed' ? t('saveFailed') : ''}
       </p>
     </section>
   )

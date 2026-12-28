@@ -11,7 +11,8 @@
     "saved": "Enregistré sur cet appareil",
     "othersLabel": "Notes du groupe",
     "authorUnknown": "Quelqu’un",
-    "empty": "Pas encore de note pour ce jour."
+    "empty": "Pas encore de note pour ce jour.",
+    "saveFailed": "Impossible d’enregistrer sur cet appareil. Ton texte est toujours là."
   },
   "photos": {
     "title": "Photos",

@@ -11,7 +11,8 @@
     "saved": "Guardado en este dispositivo",
     "othersLabel": "Notas del grupo",
     "authorUnknown": "Alguien",
-    "empty": "Aún no hay notas para este día."
+    "empty": "Aún no hay notas para este día.",
+    "saveFailed": "No se pudo guardar en este dispositivo. Tu texto sigue aquí."
   },
   "photos": {
     "title": "Fotos",

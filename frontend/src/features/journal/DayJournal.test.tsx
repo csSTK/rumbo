@@ -129,6 +129,21 @@ describe('note autosave', () => {
     await waitFor(async () => expect((await db.journal_entries.toArray())[0]?.text).toBe('Offline thoughts'))
   })
 
+  it('keeps the typed text, shows an error and retries on the next change when the store rejects the write', async () => {
+    await setup('editor')
+    const box = await screen.findByLabelText('Your note for this day')
+    const failing = vi.spyOn(db.outbox, 'get').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await userEvent.type(box, 'Lovely beach')
+    await userEvent.tab()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save on this device')
+    expect(box).toHaveValue('Lovely beach')
+    failing.mockRestore()
+    await userEvent.type(box, '!')
+    await userEvent.tab()
+    await waitFor(async () => expect((await db.journal_entries.toArray()).map((e) => e.text)).toEqual(['Lovely beach!']), { timeout: 3000 })
+    expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+  })
+
   it('shows my saved note and the notes of others read-only', async () => {
     await db.clearAll()
     await db.days.put({ id: DAY, version: 1, deleted_at: null, trip_id: TRIP } as never)

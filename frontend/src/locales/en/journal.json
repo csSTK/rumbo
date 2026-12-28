@@ -11,7 +11,8 @@
     "saved": "Saved on this device",
     "othersLabel": "Notes from the group",
     "authorUnknown": "Someone",
-    "empty": "No notes for this day yet."
+    "empty": "No notes for this day yet.",
+    "saveFailed": "Could not save on this device. Your text is still here."
   },
   "photos": {
     "title": "Photos",

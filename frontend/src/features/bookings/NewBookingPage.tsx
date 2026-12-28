@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { db } from '../../shared/offline/db'
+import { StaleStoreError } from '../../shared/offline/userKey'
 import { useTranslation } from 'react-i18next'
 import { useCurrencyOf } from '../budget/hooks'
 import { useTrip } from '../trips/hooks'
@@ -16,6 +18,7 @@ export function NewBookingPage({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const currency = useCurrencyOf(trip.data)
+  const [failed, setFailed] = useState(false)
   const list = () => void navigate({ to: '/trips/$tripId/bookings', params: { tripId } })
   return (
     <section className="bookings" data-layout={desktop ? 'desktop' : 'phone'}>
@@ -35,11 +38,19 @@ export function NewBookingPage({ tripId }: { tripId: string }) {
           {t('new.viewer')}
         </p>
       )}
+      {failed && (
+        <p role="alert" className="bookings__notice">
+          {t('form.saveFailed')}
+        </p>
+      )}
       {trip.data && trip.data.role !== 'viewer' && (
         <BookingForm
           tripId={tripId}
           defaultCurrency={currency}
-          onSubmit={(input) => void writeCreateBooking(db, tripId, input).then(list)}
+          onSubmit={(input) => {
+            setFailed(false)
+            writeCreateBooking(db, tripId, input).then(list, (e: unknown) => setFailed(!(e instanceof StaleStoreError)))
+          }}
           onCancel={list}
         />
       )}

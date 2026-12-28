@@ -38,6 +38,20 @@ describe('PrivateNote', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   })
 
+  it('keeps the typed text, shows an error and retries on the next change when the store rejects the write', async () => {
+    render(<PrivateNote tripId={TRIP} target={{ kind: 'trip' }} />)
+    const box = await screen.findByRole('textbox', { name: 'My private note' })
+    const failing = vi.spyOn(db.outbox, 'get').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await userEvent.type(box, 'Surprise')
+    await userEvent.tab()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save on this device')
+    expect(box).toHaveValue('Surprise')
+    failing.mockRestore()
+    await userEvent.type(box, '!')
+    await userEvent.tab()
+    await waitFor(async () => expect((await db.private_notes.toArray()).map((n) => n.text)).toEqual(['Surprise!']), { timeout: LOCAL_WRITE_TIMEOUT })
+  })
+
   it('autosaves after a pause without losing focus', async () => {
     render(<PrivateNote tripId={TRIP} target={{ kind: 'day', id: 'd1' }} />)
     await userEvent.type(await screen.findByRole('textbox', { name: 'My private note' }), 'Slow typing')

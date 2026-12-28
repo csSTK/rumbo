@@ -4,5 +4,6 @@
   "placeholder": "Solo para ti: ideas, recordatorios, sorpresas",
   "onlyYou": "Solo tú puedes verla",
   "saving": "Guardando…",
-  "saved": "Guardado en este dispositivo"
+  "saved": "Guardado en este dispositivo",
+  "saveFailed": "No se pudo guardar en este dispositivo. Tu texto sigue aquí."
 }

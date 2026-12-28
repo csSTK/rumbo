@@ -4,5 +4,6 @@
   "placeholder": "Rien que pour toi : idées, rappels, surprises",
   "onlyYou": "Visible par toi uniquement",
   "saving": "Enregistrement…",
-  "saved": "Enregistré sur cet appareil"
+  "saved": "Enregistré sur cet appareil",
+  "saveFailed": "Impossible d’enregistrer sur cet appareil. Ton texte est toujours là."
 }

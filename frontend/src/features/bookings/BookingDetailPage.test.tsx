@@ -311,6 +311,18 @@ describe('editing a booking', () => {
     expect((await db.bookings.get('b-ed'))?.confirmation_code).toBe('BEN42')
   }, LAZY_CHUNK_TIMEOUT * 2)
 
+  it('keeps the form open with an alert when the local store rejects the write', async () => {
+    await renderDetail(booking('b-full', { confirmation_code: null }), { role: 'owner' })
+    await openEdit()
+    const price = await screen.findByLabelText('Price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '50')
+    vi.spyOn(db.outbox, 'get').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await save()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save on this device')
+    expect(screen.getByRole('button', { name: 'Save booking' })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
   it('queues nothing when saved without changes', async () => {
     await renderDetail(booking('b-same'), { role: 'owner' })
     await openEdit()
