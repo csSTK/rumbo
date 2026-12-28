@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
@@ -989,25 +989,27 @@ describe('import card (one ticket with four legs)', () => {
     await userEvent.click(pick('TK 1662'))
     await userEvent.click(await add('Add 3 flights'))
     await waitFor(() => expect(status).toHaveTextContent('3 flights added to China in April'))
+    expect(status).toHaveTextContent('1 flight left to review')
     await waitFor(() => expect(status).toHaveFocus())
   })
 
-  it('focuses the status after a failure that added some legs', async () => {
+  it('focuses the error after a failure that added some legs, and announces what was added and what is left', async () => {
     await server(four(), { fail: (i) => (i === 2 ? Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 }) : undefined) })
     renderAt('/inbox')
     await add()
     const status = within(screen.getByRole('article')).getByRole('status')
     await userEvent.click(await add())
-    await waitFor(() => expect(status).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
     expect(status).toHaveTextContent('2 flights added to China in April')
+    expect(status).toHaveTextContent('2 flights left to review')
   })
 
-  it('keeps focus on the card after a failure that added nothing', async () => {
+  it('focuses the error after a failure that added nothing', async () => {
     await server(four(), { fail: () => Response.json({ code: 'CONFLICT', message: 'x' }, { status: 409 }) })
     renderAt('/inbox')
     await userEvent.click(await add())
-    await screen.findByRole('alert')
-    await waitFor(() => expect(screen.getByRole('article')).toHaveFocus())
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
   })
 
   it('focuses the done card after everything was added', async () => {
@@ -1034,6 +1036,55 @@ describe('import card (one ticket with four legs)', () => {
     await screen.findByRole('button', { name: 'Add 1 train' }, { timeout: 8000 })
     expect(screen.getByRole('article')).toHaveFocus()
   }, 15000)
+  describe('editing a leg that would move', () => {
+    const departs = () => screen.getByLabelText('Departs, local time')
+
+    it('keeps the open leg in place while its date changes and regroups after Done with Edit focused', async () => {
+      await server(four())
+      renderAt('/inbox')
+      await add()
+      await userEvent.click(screen.getByRole('button', { name: 'Edit TK 88' }))
+      await userEvent.click(screen.getByRole('button', { name: 'More details' }))
+      const input = departs()
+      input.focus()
+      fireEvent.change(input, { target: { value: '2027-04-06T23:55' } })
+      expect(departs()).toBe(input)
+      expect(input).toHaveFocus()
+      expect(screen.getByRole('button', { name: 'More details' })).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('heading', { name: 'Outbound' })).toBeInTheDocument()
+      // the row itself follows what is typed
+      expect(screen.getByRole('button', { name: 'Close TK 88' })).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText('Arrives, local time'), { target: { value: '2027-04-07T13:55' } })
+
+      await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+      expect(screen.queryByRole('heading', { name: 'Outbound' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Edit TK 88' })).toHaveFocus()
+    })
+
+    it('adds in the edited departure order with the total on the earliest leg while the panel is open', async () => {
+      const { sent, prices } = await server(four())
+      renderAt('/inbox')
+      await add()
+      await userEvent.click(screen.getByRole('button', { name: 'Edit TK 1662' }))
+      fireEvent.change(departs(), { target: { value: '2027-04-05T10:00' } })
+      fireEvent.change(screen.getByLabelText('Arrives, local time'), { target: { value: '2027-04-05T16:00' } })
+      await userEvent.click(await add())
+      await waitFor(() => expect(sent()).toHaveLength(4))
+      expect(sent().map((s) => s.index)).toEqual([1, 0, 2, 3])
+      expect(prices()).toEqual([118460, null, null, null])
+    })
+  })
+
+  it('words the done hint for several tickets when two of them carried a total', async () => {
+    const drafts = four()
+    drafts[3] = draft(3, { confirmation_code: 'RAIL', starts_at: '2027-04-17T12:00:00Z', ends_at: '2027-04-17T14:00:00Z', price_minor: 3000 })
+    await server(drafts)
+    renderAt('/inbox')
+    await userEvent.click(await add('Add 4 bookings'))
+    expect(await screen.findByText(/Each price is saved once, for its whole ticket\./)).toBeInTheDocument()
+    expect(screen.queryByText(/for the whole ticket/)).toBeNull()
+  })
+
   describe('desktop layout', () => {
     /** A viewport that can be resized across the breakpoint. */
     function viewport(wide: boolean) {

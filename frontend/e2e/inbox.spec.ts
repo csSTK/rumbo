@@ -202,3 +202,18 @@ test('a hotel card and a failed file fill their width on a wide screen', async (
   expect((await box(failed)).width).toBeGreaterThan(900)
   expect(await noSidewaysScroll(page)).toBe(true)
 })
+
+test('a flight left out is added after a reload, and one price was sent in all', async ({ page, api }) => {
+  const { sent } = serveInbox(api, [inboxFile('f1', fourFlights())])
+  await page.goto('/inbox')
+
+  await page.getByRole('checkbox', { name: /^Add TK 1663,/ }).uncheck()
+  await page.getByRole('button', { name: 'Add 3 flights' }).click()
+  await expect(page.getByText('1 flight left to review')).toBeVisible()
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Add 1 flight' }).click()
+  await expect(page.getByRole('heading', { name: '1 flight added to China in April' })).toBeVisible()
+  expect(sent.map((s) => s.index)).toEqual([0, 1, 2, 3])
+  expect(sent.map((s) => s.booking.price_minor)).toEqual([118460, null, null, null])
+})

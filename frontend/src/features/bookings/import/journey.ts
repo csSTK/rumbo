@@ -178,7 +178,7 @@ function chainsOf<D extends DraftInput>(legs: Leg<D>[]): Leg<D>[][] {
   return chains.flatMap(splitReturn)
 }
 
-function journeyOf<D extends DraftInput>(legs: Leg<D>[]): Journey<D> {
+export function journeyOf<D extends DraftInput>(legs: Leg<D>[]): Journey<D> {
   const first = legs[0]
   const last = legs[legs.length - 1]
   return {

@@ -213,6 +213,24 @@
     "title": "Añadido a {{trip}}: {{things}}",
     "attached": "El original está adjunto a cada reserva.",
     "price": "El precio se guarda una vez, para todo el billete.",
-    "open": "Abrir reservas"
+    "open": "Abrir reservas",
+    "prices": "Cada precio se guarda una vez, para todo su billete."
+  },
+  "left": {
+    "flight_one": "Queda {{count}} vuelo por revisar",
+    "flight_many": "Quedan {{count}} vuelos por revisar",
+    "flight_other": "Quedan {{count}} vuelos por revisar",
+    "train_one": "Queda {{count}} tren por revisar",
+    "train_many": "Quedan {{count}} trenes por revisar",
+    "train_other": "Quedan {{count}} trenes por revisar",
+    "bus_one": "Queda {{count}} autobús por revisar",
+    "bus_many": "Quedan {{count}} autobuses por revisar",
+    "bus_other": "Quedan {{count}} autobuses por revisar",
+    "ferry_one": "Queda {{count}} ferry por revisar",
+    "ferry_many": "Quedan {{count}} ferris por revisar",
+    "ferry_other": "Quedan {{count}} ferris por revisar",
+    "booking_one": "Queda {{count}} reserva por revisar",
+    "booking_many": "Quedan {{count}} reservas por revisar",
+    "booking_other": "Quedan {{count}} reservas por revisar"
   }
 }

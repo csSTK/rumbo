@@ -18,7 +18,7 @@ import { TRANSPORT_TYPES } from '../transport'
 import { addDrafts, failureMessage, withTicketValues, type TicketInput } from './addDrafts'
 import { ignoreEmail, inboxEmailsQuery, type ConfirmBooking, type ConfirmedBooking, type InboxEmail } from './api'
 import { addedText, byTrip, MissingOriginalNotice, type Added, type AddedFrom } from './DoneCard'
-import { buildImportModel, byDeparture, tripFit, type Journey, type Money, type Ticket, type TripFit } from './journey'
+import { buildImportModel, byDeparture, journeyOf, legOf, tripFit, type Journey, type Money, type Ticket, type TripFit } from './journey'
 import { durationText, LegRow, useLegs, type Legs } from './LegRow'
 import { singleDates, singleName, SingleBooking, SingleHead, SinglePrice } from './SingleBooking'
 import '../bookings.css'
@@ -56,6 +56,12 @@ function ticketAmount(ticket: Ticket, edit: TicketEdit = {}): { amount: Money | 
   return minor === null ? { amount: null, error: { key: 'price' } } : { amount: { minor, currency } }
 }
 
+/** The one kind of transport all of these are, else null. */
+function kindOf(items: { type: string }[]) {
+  const first = items[0]?.type
+  return first && TRANSPORT_TYPES.includes(first) && items.every((x) => x.type === first) ? (first as 'flight' | 'train' | 'bus' | 'ferry') : null
+}
+
 export function ImportCard({ email, trips, online, cardRef, titleId, added, onAdded }: Props) {
   const { t } = useTranslation(['bookingImport', 'bookings'])
   const { formatDateRange } = useFormatters()
@@ -77,6 +83,9 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   const [adding, setAdding] = useState(false)
   // counts the adds stopped by an invalid booking, to bring its error into view
   const [rejected, setRejected] = useState(0)
+  // counts the adds that ran into an error, to bring it into view
+  const [failed, setFailed] = useState(0)
+  const errorBox = useRef<HTMLParagraphElement>(null)
   const [error, setError] = useState<string | null>(null)
 
   // what this page added counts as confirmed even before (or without) a refetch, so no total is sent twice
@@ -85,7 +94,13 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     return done ? { ...d, confirmed_booking_id: done.bookingId } : d
   })
   const legs = useLegs(drafts, { tripId })
+  // `model` is what is added (the edited values); `shown` is what is laid out, which stays put while a leg is edited
   const model = buildImportModel(legs.drafts)
+  const shown = buildImportModel(legs.grouping)
+  const journeyNow = (journey: Journey): Journey => ({
+    ...journeyOf(journey.legs.map((l) => legOf(legs.leg(l.draft.index).draft))),
+    direction: journey.direction,
+  })
   const trip = trips.find((x) => x.id === tripId)
   const open = model.tickets.flatMap((ticket) => ticket.legs).sort(byDeparture)
   const singles = model.singles.map((d) => legs.leg(d.index))
@@ -167,7 +182,9 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
     // the button was disabled meanwhile, so focus may be lost; nothing to do once the card is gone
     const card = cardRef.current
     if (card && (document.activeElement === document.body || card.contains(document.activeElement))) {
-      ;(result.added ? statusBox.current : card)?.focus()
+      // the error sits by the button, far below the status on a phone; the status is announced on its own
+      if (result.error) setFailed((n) => n + 1)
+      else (result.added ? statusBox.current : card)?.focus()
     }
   }
 
@@ -175,6 +192,9 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   useEffect(() => {
     if (rejected) cardRef.current?.querySelector<HTMLElement>('.legrow [role="alert"]')?.focus()
   }, [rejected, cardRef])
+  useEffect(() => {
+    if (failed) errorBox.current?.focus()
+  }, [failed])
 
   const isFile = email.kind === 'file'
   const name = isFile ? (email.file_name ?? t('importedFile')) : email.subject
@@ -205,14 +225,14 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   // the button names what it adds: "flights" for legs of one kind, "hotel" for one booking, else "bookings"
   const named = ticked.length ? ticked : openItems
   const first = named[0]?.type
-  const transportKind = first && TRANSPORT_TYPES.includes(first) && named.every((x) => x.type === first) ? first : null
+  const transportKind = kindOf(named)
   const addLabel = !transportKind && named.length === 1
     ? t(`addOne.${first as 'accommodation' | 'campsite' | 'car_rental' | 'activity' | 'other'}`)
     : ticked.length
       ? t(`add.${transportKind ?? 'booking'}`, { count: ticked.length })
       : t(`addNone.${transportKind ?? 'booking'}`)
   // what has no dates can neither fit nor not
-  const dated = [...model.tickets.flatMap((x) => x.journeys), ...singles.map(singleDates)].filter((x) => x.startDate || x.endDate)
+  const dated = [...shown.tickets.flatMap((x) => x.journeys.map(journeyNow)), ...singles.map(singleDates)].filter((x) => x.startDate || x.endDate)
   const fits = trip ? dated.map((x) => tripFit(x, trip)) : []
   const range = trip ? formatDateRange(trip.start_date, trip.end_date) : null
   // added bookings leave the card, so say what happened to them
@@ -235,7 +255,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
   )
 
   // code and price have their own block below the journeys, so say whose they are when there is more than one thing
-  const captioned = model.tickets.length > 1 || (model.tickets.length > 0 && singles.length > 0)
+  const captioned = shown.tickets.length > 1 || (shown.tickets.length > 0 && singles.length > 0)
   const ticketRoute = (ticket: Ticket) =>
     t('card.route', { from: ticket.journeys[0].from.name ?? t('leg.unknownPlace'), to: ticket.journeys[0].to.name ?? t('leg.unknownPlace') })
 
@@ -292,6 +312,9 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
             {addedText(t, items)}
           </p>
         ))}
+        {addedByTrip.length > 0 && openItems.length > 0 && (
+          <p className="bookings__meta">{t(`left.${kindOf(openItems) ?? 'booking'}`, { count: openItems.length })}</p>
+        )}
       </div>
       <MissingOriginalNotice items={added?.items ?? []} />
     </div>
@@ -299,12 +322,12 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
 
   const body = (
     <div key="body" className="importcard__body">
-      {model.tickets.map((ticket) => (
+      {shown.tickets.map((ticket) => (
         <Fragment key={ticketKey(ticket)}>
           {ticket.journeys.map((journey) => (
             <JourneyView
               key={journey.legs[0].draft.index}
-              journey={journey}
+              journey={journeyNow(journey)}
               cardTitle={route}
               legs={legs}
               trip={trip}
@@ -332,7 +355,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
 
   const summary = (
     <div key="summary" className="importcard__summary">
-      {model.tickets.map((ticket) => {
+      {shown.tickets.map((ticket) => {
         const key = ticketKey(ticket)
         return (
           <TicketFacts
@@ -358,7 +381,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
       })}
       {soleOpen && <SinglePrice leg={singles[0]} />}
       {error && (
-        <p role="alert" className="bookings__notice">
+        <p ref={errorBox} role="alert" tabIndex={-1} className="bookings__notice">
           {error}
         </p>
       )}

@@ -75,7 +75,8 @@ export function DoneCard({ added }: { added: AddedFrom }) {
       {byTrip(added.items).map((items, i) => {
         const hints = [
           added.isFile && items.length > 1 && !items.some((x) => x.originalMissing) && t('done.attached'),
-          items.length > 1 && items.some((x) => x.withTotal) && t('done.price'),
+          // each ticket's total is on one booking, so two of them mean two tickets
+          items.length > 1 && items.some((x) => x.withTotal) && t(items.filter((x) => x.withTotal).length > 1 ? 'done.prices' : 'done.price'),
         ].filter(Boolean)
         return (
           <div key={items[0].tripId} className="importcard__done">

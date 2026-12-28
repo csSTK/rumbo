@@ -3,7 +3,7 @@
  * `useLegs` holds the edits of all legs, so they survive a leg moving between journeys.
  */
 import { TriangleAlert } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { i18n, useFormatters } from '../../../shared/i18n'
@@ -90,6 +90,8 @@ export interface LegState {
   cache: (place: PlaceValue | null) => void
   /** Open, or close if the values can be saved (else stay open with the error). True when it closed. */
   toggle: () => boolean
+  /** Set by closing this leg: its row (which the regrouping may have moved or mounted anew) takes the focus. */
+  focusPending: RefObject<number | null>
 }
 
 export interface Legs {
@@ -98,6 +100,11 @@ export interface Legs {
    * here, only in the leg's `values` and the `validate` payload.
    */
   drafts: Draft[]
+  /**
+   * What to group into journeys: `drafts`, but as they were when the first transport panel opened while one is open, so
+   * that no row moves (and no input is remounted) under the user's hands.
+   */
+  grouping: Draft[]
   leg: (index: number) => LegState
   /**
    * The confirm payloads of these legs, in the given order; null when any cannot be saved, and those open with their
@@ -111,6 +118,8 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
   const [edits, setEdits] = useState<Record<number, BookingValues>>({})
   const [open, setOpen] = useState<Record<number, boolean>>({})
   const [checked, setChecked] = useState<Record<number, boolean>>({})
+  const [settled, setSettled] = useState<Draft[]>([])
+  const focusPending = useRef<number | null>(null)
   const placeIds = [...new Set(drafts.flatMap((d) => [d.start_place_id, d.end_place_id]).filter((id): id is string => !!id))]
   const local = useLive(async () => {
     const rows = await db.places.bulkGet(placeIds)
@@ -179,8 +188,18 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
     }
   }
 
+  const frozen = drafts.some((d) => open[d.index] && !d.confirmed_booking_id && !d.dismissed && isTransport(d))
+  const settle = () => {
+    if (!frozen) setSettled(drafts.map(edited))
+  }
+  const grouping = drafts.map((d) => {
+    const before = frozen ? settled.find((s) => s.index === d.index) : undefined
+    return before ? { ...before, confirmed_booking_id: d.confirmed_booking_id, dismissed: d.dismissed } : edited(d)
+  })
+
   return {
     drafts: drafts.map(edited),
+    grouping,
     leg: (index) => {
       const draft = byIndex(index)
       return {
@@ -196,14 +215,17 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
         },
         toggle: () => {
           if (!open[index]) {
+            settle()
             setOpen((o) => ({ ...o, [index]: true }))
             return false
           }
           setChecked((c) => ({ ...c, [index]: true }))
           if (payload(draft).error) return false
+          focusPending.current = index
           setOpen((o) => ({ ...o, [index]: false }))
           return true
         },
+        focusPending,
       }
     },
     validate: (indexes) => {
@@ -212,6 +234,7 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
       if (!bad.length) return results.map((r) => r.booking!)
       const flags = Object.fromEntries(bad.map((r) => [r.index, true]))
       setChecked((c) => ({ ...c, ...flags }))
+      settle()
       setOpen((o) => ({ ...o, ...flags }))
       return null
     },
@@ -232,7 +255,12 @@ export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
   const desktop = useDesktopLayout()
   const panelId = useId()
   const editButton = useRef<HTMLButtonElement>(null)
-  const { draft, values, open, error } = leg
+  const { draft, values, open, error, focusPending } = leg
+  useLayoutEffect(() => {
+    if (focusPending.current !== draft.index) return
+    focusPending.current = null
+    editButton.current?.focus()
+  })
   const summary = legOf(draft)
   const number = NUMBER_KEYS.map((k) => (DETAIL_FIELDS[values.type].some((f) => f.key === k) ? values.details[k]?.trim() : '')).find(Boolean)
   const name = number || typeLabel(draft.type)
@@ -324,10 +352,7 @@ export function LegRow({ leg, selected, onSelectedChange, disabled }: Props) {
           id={panelId}
           leg={leg}
           disabled={disabled}
-          // Done goes away with the panel: hand its focus to this leg's Edit button
-          onDone={() => {
-            if (leg.toggle()) editButton.current?.focus()
-          }}
+          onDone={leg.toggle}
         />
       )}
     </li>

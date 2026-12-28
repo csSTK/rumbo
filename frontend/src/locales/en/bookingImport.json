@@ -192,6 +192,19 @@
     "title": "{{things}} added to {{trip}}",
     "attached": "The original is attached to each of them.",
     "price": "The price is saved once, for the whole ticket.",
-    "open": "Open bookings"
+    "open": "Open bookings",
+    "prices": "Each price is saved once, for its whole ticket."
+  },
+  "left": {
+    "flight_one": "{{count}} flight left to review",
+    "flight_other": "{{count}} flights left to review",
+    "train_one": "{{count}} train left to review",
+    "train_other": "{{count}} trains left to review",
+    "bus_one": "{{count}} bus left to review",
+    "bus_other": "{{count}} buses left to review",
+    "ferry_one": "{{count}} ferry left to review",
+    "ferry_other": "{{count}} ferries left to review",
+    "booking_one": "{{count}} booking left to review",
+    "booking_other": "{{count}} bookings left to review"
   }
 }

@@ -192,6 +192,19 @@
     "title": "{{things}} zu {{trip}} hinzugefügt",
     "attached": "Das Original hängt an jeder Buchung.",
     "price": "Der Preis ist einmal gespeichert, für das ganze Ticket.",
-    "open": "Buchungen öffnen"
+    "open": "Buchungen öffnen",
+    "prices": "Jeder Preis ist einmal gespeichert, für sein ganzes Ticket."
+  },
+  "left": {
+    "flight_one": "Noch {{count}} Flug zu prüfen",
+    "flight_other": "Noch {{count}} Flüge zu prüfen",
+    "train_one": "Noch {{count}} Zug zu prüfen",
+    "train_other": "Noch {{count}} Züge zu prüfen",
+    "bus_one": "Noch {{count}} Bus zu prüfen",
+    "bus_other": "Noch {{count}} Busse zu prüfen",
+    "ferry_one": "Noch {{count}} Fähre zu prüfen",
+    "ferry_other": "Noch {{count}} Fähren zu prüfen",
+    "booking_one": "Noch {{count}} Buchung zu prüfen",
+    "booking_other": "Noch {{count}} Buchungen zu prüfen"
   }
 }

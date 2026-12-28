@@ -109,7 +109,8 @@ Decided 2026-12-28. Mock: https://claude.ai/artifact/2fSYTkiNat2nC7fb9pLHHd (pho
 - **Order:** DOM and keyboard order follow what is seen in both layouts; crossing the breakpoint moves blocks without remounting them.
 - **Tickets:** the legs of one email or file with the same confirmation code (trimmed, any case) are one ticket; legs without a code join it when the file has exactly one code; otherwise they form one group for display only and never share a price (each keeps its own). Legs are ordered by departure and consecutive legs less than 24 h apart are one journey; such a chain that ends where it started is split at its longest gap (same-day return). Two journeys where the second goes back the way of the first read as Outbound and Return. With several tickets, or other bookings beside a ticket, each code and price block names its route.
 - **Price:** one price, or the same price repeated on several legs, is the ticket total. It is saved once, in full, on the earliest leg being added, never split; later adds send none. Different prices stay on their legs, never summed.
-- **Unticked** legs stay in the inbox until added or the item is ignored.
+- **Unticked** legs stay in the inbox until added or the item is ignored; after a partial add the card says how many are left.
+- **While a leg is open** the journeys and their order stay as they were, and regroup when it is closed, with focus on that leg's Edit. A failed add moves focus to the error by the button.
 
 ## Start screen
 
