@@ -25,7 +25,7 @@ function trip(id: string, cities: string[]): { stays: Stay[]; days: Day[] } {
   const stays = cities.map((c, i) => ({ id: `${id}-${c}`, trip_id: id, place_id: `p-${c}`, place: place(c), position: i, nights: 1, notes: null, version: 1, days: [days[i]] })) as unknown as Stay[];
   return { stays, days };
 }
-const edits = { newDay: vi.fn(), setNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
+const edits = { newDay: vi.fn(), stepNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
 const list = (t: { stays: Stay[]; days: Day[] }, extra: Partial<React.ComponentProps<typeof ItineraryList>> = {}) => (
   <ItineraryList stays={t.stays} days={t.days} startDate={null} canEdit edits={edits} near={null} selectedId={null} onSelect={vi.fn()} issues={[]} {...extra} />
 );
@@ -64,7 +64,7 @@ describe("Add day in the Cities view", () => {
     function Harness() {
       const [days, setDays] = useState(A.days);
       const [selected, setSelected] = useState<string | null>(null);
-      const e = { newDay: async () => { setDays((d) => [...d, day("A", "A-new", d.length, null)]); return "A-new"; }, setNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
+      const e = { newDay: async () => { setDays((d) => [...d, day("A", "A-new", d.length, null)]); return "A-new"; }, stepNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
       return list({ stays: A.stays, days }, { edits: e, selectedId: selected, onSelect: setSelected, renderOpenDay: (d) => <p>content of {d.id}</p> });
     }
     render(<Harness />);
@@ -80,7 +80,7 @@ describe("Add day in the Cities view", () => {
     const A = trip("A", ["Lisbon", "Porto"]);
     function Harness() {
       const [selected, setSelected] = useState<string | null>(null);
-      const e = { newDay: async () => "A-d1", setNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
+      const e = { newDay: async () => "A-d1", stepNights: vi.fn() } as unknown as ReturnType<typeof useDayEdits>;
       return list(A, { edits: e, selectedId: selected, onSelect: setSelected });
     }
     render(<Harness />);

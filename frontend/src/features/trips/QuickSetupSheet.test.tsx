@@ -74,6 +74,14 @@ describe("QuickSetupSheet", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("counts five quick taps on More nights without waiting for a re-render", async () => {
+    await seedTrip();
+    mount();
+    const more = await screen.findByRole("button", { name: "More nights in Lisbon" });
+    for (let i = 0; i < 5; i++) fireEvent.click(more);
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 7, 7], ["Porto", 2, 2]]));
+  });
+
   it("adds a place from the stay search through the local store, like the stay list", async () => {
     await seedTrip("owner", { planned: false });
     const { fetchMock } = mount();

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
@@ -222,6 +222,15 @@ describe("stays in the itinerary", () => {
     await setup();
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" }));
     await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]), {
+      timeout: LOCAL_WRITE_TIMEOUT,
+    });
+  });
+
+  it("counts five quick taps on + without waiting for a re-render", async () => {
+    await setup();
+    const more = within(await header("Porto")).getByRole("button", { name: "More nights in Porto" });
+    for (let i = 0; i < 5; i++) fireEvent.click(more);
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 6, 6]]), {
       timeout: LOCAL_WRITE_TIMEOUT,
     });
   });

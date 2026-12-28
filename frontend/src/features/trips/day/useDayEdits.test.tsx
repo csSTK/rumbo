@@ -50,7 +50,7 @@ describe('useDayEdits nights', () => {
     await db.days.put({ id: 'd2', version: 1, trip_id: T, position: 1, stay_id: 'A', lodging_id: null, deleted_at: null })
     const { result } = renderHook(() => useDayEdits(T))
     await act(async () => {
-      await result.current.setNights('A', 1, true)
+      await result.current.stepNights('A', -1, true)
     })
     expect((await db.days.get('d2'))?.stay_id).toBeNull()
     expect((await db.days.get('d2'))?.deleted_at).toBeNull()

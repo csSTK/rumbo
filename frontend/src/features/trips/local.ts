@@ -952,8 +952,17 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
   const stay = await db.stays.get(stayId);
   if (!stay || !live(stay)) return;
   if (!isValidStayNights(nights)) throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
-  const tripId = stay.trip_id as string;
   await db.transaction("rw", [...db.tables], async () => {
+    await setStayNightsIn(db, stayId, nights, keepDays);
+  });
+}
+
+/** The unguarded write of `writeSetStayNights`: runs inside a transaction whose role check was done before it opened. */
+async function setStayNightsIn(db: RumboDb, stayId: string, nights: number, keepDays: boolean): Promise<void> {
+  const stay = await db.stays.get(stayId);
+  if (!stay || !live(stay)) return;
+  const tripId = stay.trip_id as string;
+  {
     const days = await orderedDays(db, tripId);
     const own = days.filter((d) => d.stay_id === stayId);
     const diff = nights - own.length;
@@ -976,6 +985,22 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
       await numberDays(db, days.filter((d) => !gone.has(d.id)));
     }
     await syncEndDate(db, tripId);
+  }
+}
+
+/**
+ * Steps a stay's nights by `delta` (clamped to 1..MAX_STAY_NIGHTS) against the stored stay inside the
+ * transaction, so taps made before the list re-renders each count (like the packing list's quantity step).
+ * `keepDays` is as in `writeSetStayNights`.
+ */
+export async function writeStepStayNights(db: RumboDb, stayId: string, delta: number, keepDays = false): Promise<void> {
+  await requireRole(db, await tripOfStay(db, stayId));
+  await db.transaction("rw", [...db.tables], async () => {
+    const stay = await db.stays.get(stayId);
+    if (!stay || !live(stay)) return;
+    const current = stay.nights as number;
+    const next = Math.max(1, Math.min(MAX_STAY_NIGHTS, current + delta));
+    if (next !== current) await setStayNightsIn(db, stayId, next, keepDays);
   });
 }
 

@@ -32,6 +32,7 @@ import {
   writeDeleteStay,
   writeMoveStay,
   writeSetStayNights,
+  writeStepStayNights,
   readAbsences,
   writeSetAbsent,
   readLodgings,
@@ -785,6 +786,23 @@ describe('stays', () => {
     // real IndexedDB commits it early (PrematureCommitError) while that work is pending.
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every((inside) => !inside)).toBe(true)
+  })
+
+  it('steps the nights by a delta against the stored stay, so taps before a re-render each count', async () => {
+    await seedStays()
+    await Promise.all([1, 2, 3, 4, 5].map(() => writeStepStayNights(db, 'A', 1)))
+    expect((await readStays(db, T))[0].nights).toBe(7)
+    expect((await readDays(db, T)).filter((d) => d.stay_id === 'A')).toHaveLength(7)
+    await Promise.all([1, 2, 3].map(() => writeStepStayNights(db, 'A', -1)))
+    expect((await readStays(db, T))[0].nights).toBe(4)
+  })
+
+  it('clamps stepped nights to 1..max', async () => {
+    await seedStays()
+    await Promise.all([1, 2, 3, 4].map(() => writeStepStayNights(db, 'A', -1)))
+    expect((await readStays(db, T))[0].nights).toBe(1)
+    await writeStepStayNights(db, 'A', 10_000)
+    expect((await readStays(db, T))[0].nights).toBe(365)
   })
 
   it('nights + adds days after the stay last day; nights - removes its last days with their unsynced stops', async () => {
