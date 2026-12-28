@@ -201,7 +201,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
   const isFile = email.kind === 'file'
   const name = isFile ? (email.file_name ?? t('importedFile')) : email.subject
   // judged on all drafts, so the title does not change while legs are added
-  const whole = buildImportModel(email.drafts.map((d) => ({ ...d, confirmed_booking_id: null, dismissed: false })))
+  const whole = buildImportModel(legs.imported.map((d) => ({ ...d, confirmed_booking_id: null, dismissed: false })))
   const journeys = whole.tickets.length === 1 && !whole.singles.length ? whole.tickets[0].journeys : []
   const places = journeys.length ? { from: journeys[0].from.name, to: journeys[0].to.name } : null
   const route =

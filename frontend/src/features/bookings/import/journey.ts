@@ -4,6 +4,7 @@
  */
 import { calendarDate, daysBetween, knownZone } from '../../../shared/dates/calendar'
 import type { Trip } from '../../trips/api'
+import { deviceZone, isoToZonedLocal } from '../dates'
 import { isTransport } from '../transport'
 import type { Draft } from './api'
 
@@ -12,7 +13,13 @@ export type DraftInput = Pick<
   | 'index' | 'type' | 'confirmation_code' | 'starts_at' | 'ends_at' | 'start_location' | 'end_location'
   | 'start_place_id' | 'end_place_id' | 'price_minor' | 'currency' | 'confirmed_booking_id' | 'dismissed'
   | 'timezone' | 'start_place' | 'end_place'
->
+> & {
+  /**
+   * Ends whose zone is not known (a printed time without one): their instant is read in a borrowed zone, so only their
+   * local clock holds.
+   */
+  unzoned?: { start: boolean; end: boolean }
+}
 
 export interface Endpoint {
   id: string | null
@@ -38,7 +45,7 @@ export interface Span {
   /** Local calendar dates (YYYY-MM-DD) in those zones. */
   startDate: string | null
   endDate: string | null
-  /** From the instants; null without both or when the end is before the start. */
+  /** From the instants; null without both, when a zone is unknown or when the end is before the start. */
   durationMinutes: number | null
   /** Local calendar days from the start date to the end date (+1 arrivals); 0 without both. */
   dayOffset: number
@@ -96,14 +103,40 @@ const FAR_DAYS = 14
 const isOpen = (d: DraftInput) => !d.confirmed_booking_id && !d.dismissed
 const codeKey = (d: DraftInput) => d.confirmation_code?.trim().toLowerCase() ?? ''
 const instant = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? iso : null)
-const minutesBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 60_000)
+/** One end of a leg in time; `unzoned` as in `DraftInput`. */
+interface Moment {
+  iso: string
+  zone: string | null
+  unzoned: boolean
+}
+
+const moment = (iso: string | null, zone: string | null, unzoned = false): Moment | null => (iso ? { iso, zone, unzoned } : null)
+const departureOf = (l: Leg<DraftInput>) => moment(l.startsAt, l.startZone, l.draft.unzoned?.start)
+const arrivalOf = (l: Leg<DraftInput>) => moment(l.endsAt, l.endZone, l.draft.unzoned?.end)
+
+/** The local clock of a moment, as if it were UTC. */
+const clock = (m: Moment) => Date.parse(`${isoToZonedLocal(m.iso, m.zone ?? deviceZone() ?? 'UTC')}Z`)
+
+/** By the instants; by the local clocks when a zone is unknown (a wait is at one place, so both clocks are its own). */
+function millisBetween(from: Moment, to: Moment): number {
+  return from.unzoned || to.unzoned ? clock(to) - clock(from) : Date.parse(to.iso) - Date.parse(from.iso)
+}
+
+const minutesBetween = (from: Moment, to: Moment) => Math.round(millisBetween(from, to) / 60_000)
 const priceOf = (d: DraftInput): Money | null =>
   d.price_minor != null && d.currency ? { minor: d.price_minor, currency: d.currency } : null
 
-function span(startsAt: string | null, endsAt: string | null, startZone: string | null, endZone: string | null): Span {
+function span(
+  startsAt: string | null,
+  endsAt: string | null,
+  startZone: string | null,
+  endZone: string | null,
+  unzoned: boolean,
+): Span {
   const startDate = startsAt ? calendarDate(startsAt, startZone) : null
   const endDate = endsAt ? calendarDate(endsAt, endZone) : null
-  const minutes = startsAt && endsAt ? minutesBetween(startsAt, endsAt) : null
+  // two different places: without both zones the time between them is not known
+  const minutes = startsAt && endsAt && !unzoned ? (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000 : null
   return {
     startsAt,
     endsAt,
@@ -111,7 +144,7 @@ function span(startsAt: string | null, endsAt: string | null, startZone: string 
     endZone,
     startDate,
     endDate,
-    durationMinutes: minutes !== null && minutes >= 0 ? minutes : null,
+    durationMinutes: minutes !== null && minutes >= 0 ? Math.round(minutes) : null,
     dayOffset: startDate && endDate ? daysBetween(startDate, endDate) : 0,
   }
 }
@@ -124,17 +157,16 @@ export function legOf<D extends DraftInput>(draft: D): Leg<D> {
     from: { id: draft.start_place_id, name: draft.start_location?.trim() || draft.start_place?.name || null },
     to: { id: draft.end_place_id, name: draft.end_location?.trim() || draft.end_place?.name || null },
     price: priceOf(draft),
-    ...span(instant(draft.starts_at), instant(draft.ends_at), startZone, endZone),
+    ...span(instant(draft.starts_at), instant(draft.ends_at), startZone, endZone, !!(draft.unzoned?.start || draft.unzoned?.end)),
   }
 }
 
-/** By departure instant (else arrival); legs without any time last, in draft order. */
+/** By departure instant (else arrival), as `millisBetween`; legs without any time last, in draft order. */
 export function byDeparture(a: Leg<DraftInput>, b: Leg<DraftInput>): number {
-  const at = (l: Leg<DraftInput>) => {
-    const iso = l.startsAt ?? l.endsAt
-    return iso ? Date.parse(iso) : Number.MAX_SAFE_INTEGER
-  }
-  return at(a) - at(b) || a.draft.index - b.draft.index
+  const from = departureOf(a) ?? arrivalOf(a)
+  const to = departureOf(b) ?? arrivalOf(b)
+  const order = from && to ? millisBetween(to, from) : Number(!from) - Number(!to)
+  return order || a.draft.index - b.draft.index
 }
 
 const normalise = (text: string | null) =>
@@ -153,8 +185,8 @@ function samePlace(a: Endpoint, b: Endpoint): boolean {
 
 /** Minutes from the previous arrival (else departure) to the next departure; null when unknown. */
 function gap(previous: Leg<DraftInput>, next: Leg<DraftInput>): number | null {
-  const from = previous.endsAt ?? previous.startsAt
-  const to = next.startsAt ?? next.endsAt
+  const from = arrivalOf(previous) ?? departureOf(previous)
+  const to = departureOf(next) ?? arrivalOf(next)
   return from && to ? minutesBetween(from, to) : null
 }
 
@@ -188,11 +220,13 @@ export function journeyOf<D extends DraftInput>(legs: Leg<D>[]): Journey<D> {
     legs,
     connections: legs.slice(1).map((next, i) => {
       const previous = legs[i]
-      const minutes = previous.endsAt && next.startsAt ? minutesBetween(previous.endsAt, next.startsAt) : null
+      const arrived = arrivalOf(previous)
+      const leaves = departureOf(next)
+      const minutes = arrived && leaves ? minutesBetween(arrived, leaves) : null
       return { minutes: minutes !== null && minutes >= 0 ? minutes : null, at: previous.to }
     }),
     changes: legs.length - 1,
-    ...span(first.startsAt, last.endsAt, first.startZone, last.endZone),
+    ...span(first.startsAt, last.endsAt, first.startZone, last.endZone, !!(first.draft.unzoned?.start || last.draft.unzoned?.end)),
   }
 }
 

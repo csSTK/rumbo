@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Draft } from './api'
-import { buildImportModel, tripFit } from './journey'
+import { buildImportModel, tripFit, type DraftInput } from './journey'
 
 const ZONES: Record<string, string> = {
   Hamburg: 'Europe/Berlin',
@@ -13,14 +13,14 @@ const ZONES: Record<string, string> = {
 
 const place = (name: string | null) => (name ? { id: name.toLowerCase(), name, timezone: ZONES[name] ?? null } : null)
 
-const draft = (index: number, over: Partial<Draft> = {}): Draft => ({
+const draft = (index: number, over: Partial<DraftInput & Draft> = {}): DraftInput & Draft => ({
   index, type: 'flight', provider: null, confirmation_code: 'T7QK2M', starts_at: null, ends_at: null,
   start_location: null, end_location: null, start_place_id: null, end_place_id: null, price_minor: null, currency: null,
   details: {}, trip_id: null, notes: [], confirmed_booking_id: null, dismissed: false, ...over,
 })
 
 /** A leg between two named places; times are ISO strings with their own offset. */
-const leg = (index: number, from: string | null, to: string | null, starts: string | null, ends: string | null, over: Partial<Draft> = {}) =>
+const leg = (index: number, from: string | null, to: string | null, starts: string | null, ends: string | null, over: Partial<DraftInput & Draft> = {}) =>
   draft(index, {
     start_location: from, end_location: to, start_place: place(from), end_place: place(to),
     start_place_id: place(from)?.id ?? null, end_place_id: place(to)?.id ?? null, starts_at: starts, ends_at: ends, ...over,
@@ -246,5 +246,40 @@ describe('tripFit', () => {
   it('states nothing without trip dates or journey times', () => {
     expect(fit(at('2027-04-05'), at('2027-04-05'), { start_date: null, end_date: null })).toBeNull()
     expect(fit(null, null)).toBeNull()
+  })
+})
+
+describe('buildImportModel with printed times whose zone is unknown', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  /**
+   * Hamburg 06:55 to Istanbul, on to Beijing, with no airport found in Istanbul: the printed 11:30 arrival is read in
+   * Berlin (the departure's zone) and the printed 13:00 departure in the device zone, so the instants are out of order.
+   */
+  const viaUnknown = () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    return [
+      leg(0, 'Hamburg', null, '2027-04-02T04:55:00Z', '2027-04-02T09:30:00Z', { end_location: 'Istanbul', timezone: 'Europe/Berlin', unzoned: { start: false, end: true } }),
+      leg(1, null, 'Beijing', '2027-04-02T04:00:00Z', '2027-04-02T19:00:00Z', { start_location: 'Istanbul', timezone: 'Asia/Tokyo', unzoned: { start: true, end: false } }),
+    ]
+  }
+
+  it('orders and joins the legs by the printed clock and takes the connection from it', () => {
+    const drafts = viaUnknown()
+    expect(shape(drafts)).toEqual([['-:0,1']])
+    expect(buildImportModel(drafts).tickets[0].journeys[0].connections).toEqual([{ minutes: 90, at: { id: null, name: 'Istanbul' } }])
+  })
+
+  it('gives no duration from a time whose zone is unknown, but keeps the dates', () => {
+    const [journey] = buildImportModel(viaUnknown()).tickets[0].journeys
+    expect(journey.legs.map((l) => l.durationMinutes)).toEqual([null, null])
+    expect(journey).toMatchObject({ startDate: '2027-04-02', endDate: '2027-04-03', dayOffset: 1 })
+  })
+
+  it('gives no journey total when its first departure has an unknown zone', () => {
+    const d = leg(0, 'Hamburg', 'Istanbul', '2027-04-02T04:55:00Z', '2027-04-02T09:30:00Z', { unzoned: { start: true, end: false } })
+    expect(buildImportModel([d]).tickets[0].journeys[0].durationMinutes).toBeNull()
   })
 })

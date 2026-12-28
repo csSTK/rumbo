@@ -1445,3 +1445,60 @@ describe('draft times without a time zone', () => {
     expect(await page.add()).toMatchObject({ booking: { starts_at: '2026-11-10T06:55:00.000Z' } })
   })
 })
+
+describe('one-step add and summaries with printed times', () => {
+  const noted = (...fields: string[]) => fields.map((field) => ({ code: 'time_assumed_utc', params: { field } }))
+  const station = (name: string, timezone: string) => ({ id: `p-${name}`, name, timezone })
+
+  async function open(drafts: ReturnType<typeof draft>[]) {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    const { calls } = await setup([email('e1', { drafts })], (c) =>
+      c.url.endsWith('/confirm') ? Response.json({ id: 'b1' }, { status: 201 }) : undefined,
+    )
+    renderAt('/inbox')
+    await screen.findAllByRole('checkbox')
+    return { sent: () => calls.filter((c) => c.method === 'POST').map((c) => (c.body as { booking: Record<string, unknown> }).booking) }
+  }
+
+  const rows = () => screen.getAllByRole('checkbox').map((box) => box.closest('li')!.textContent)
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('shows the printed times in the row, without a duration, and adds them in one step', async () => {
+    const page = await open([
+      draft(0, { starts_at: '2026-11-10T06:55:00+00:00', ends_at: '2026-11-10T09:30:00+00:00', note_codes: noted('starts_at', 'ends_at') }),
+    ])
+    expect(rows()[0]).toMatch(/6:55.*9:30/)
+    expect(rows()[0]).not.toContain('2 h 35 min')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+
+    await waitFor(() => expect(page.sent()).toHaveLength(1))
+    expect(page.sent()[0]).toMatchObject({
+      starts_at: '2026-11-09T21:55:00.000Z',
+      ends_at: '2026-11-10T00:30:00.000Z',
+      timezone: 'Asia/Tokyo',
+    })
+  })
+
+  it('keeps a connection through an airport that was not found in order, with its printed wait', async () => {
+    const shared = { type: 'flight', confirmation_code: 'T7QK2M', price_minor: null, currency: null, details: { flight_number: 'TK 1' } }
+    await open([
+      draft(0, {
+        ...shared, start_location: 'Hamburg', end_location: 'Istanbul', start_place_id: 'p-Hamburg', start_place: station('Hamburg', 'Europe/Berlin'),
+        starts_at: '2027-04-02T06:55:00+02:00', ends_at: '2027-04-02T11:30:00+00:00', note_codes: noted('ends_at'),
+      }),
+      draft(1, {
+        ...shared, start_location: 'Istanbul', end_location: 'Beijing', end_place_id: 'p-Beijing', end_place: station('Beijing', 'Asia/Shanghai'),
+        starts_at: '2027-04-02T13:00:00+00:00', ends_at: '2027-04-03T03:00:00+08:00', note_codes: noted('starts_at'),
+      }),
+    ])
+    expect(screen.getByRole('heading', { name: 'Hamburg to Beijing' })).toBeInTheDocument()
+    expect(screen.getByText('1 h 30 min in Istanbul')).toBeInTheDocument()
+    expect(rows()[0]).toMatch(/6:55.*11:30/)
+    expect(rows()[1]).toMatch(/1:00.*3:00/)
+    expect(screen.queryByText(/total/)).toBeNull()
+  })
+})

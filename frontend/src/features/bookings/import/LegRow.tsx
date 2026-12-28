@@ -26,7 +26,7 @@ import { LODGING_BOOKING_TYPES } from '../lodging'
 import { isTransport } from '../transport'
 import { TransportPlaces, type PlaceValue } from '../TransportPlaces'
 import type { ConfirmBooking, Draft } from './api'
-import { buildImportModel, legOf } from './journey'
+import { buildImportModel, legOf, type DraftInput } from './journey'
 import '../bookings.css'
 import './import.css'
 
@@ -85,7 +85,7 @@ function printedTimes(draft: Draft): { start: boolean; end: boolean } {
 
 export interface LegState {
   /** The draft with the edits applied, except price and currency: those are only in `values` and the `validate` payload. */
-  draft: Draft
+  draft: Draft & Pick<DraftInput, 'unzoned'>
   values: BookingValues
   context: BookingContext
   /** The ticket's legs have different prices, so each leg keeps and edits its own. */
@@ -106,6 +106,8 @@ export interface Legs {
    * here, only in the leg's `values` and the `validate` payload.
    */
   drafts: Draft[]
+  /** The drafts as imported, without any edit, with their printed times read like those in `drafts`. */
+  imported: Draft[]
   /**
    * What to group into journeys: `drafts`, but as they were when the first transport panel opened while one is open, so
    * that no row moves (and no input is remounted) under the user's hands.
@@ -175,12 +177,12 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
     }
   }
 
-  function edited(draft: Draft): Draft {
+  function edited(draft: Draft, edit: BookingValues | null | undefined = edits[draft.index]): LegState['draft'] {
     const printed = printedTimes(draft)
     // a printed time is no instant yet: it becomes one in the zone that applies, like an edited draft
-    const values = edits[draft.index] ?? (printed.start || printed.end ? initialBookingValues(draftInitial(draft)) : undefined)
+    const values = edit ?? (printed.start || printed.end ? initialBookingValues(draftInitial(draft)) : undefined)
     if (!values) return draft
-    const { from, to, starts, ends, startZone, endZone } = resolveBooking(values, contextOf(draft))
+    const { from, to, starts, ends, startZone, endZone, unzoned } = resolveBooking(values, contextOf(draft))
     const place = (v: PlaceValue | null) => (v ? { id: v.id, name: v.name, timezone: v.timezone } : null)
     return {
       ...draft,
@@ -194,12 +196,13 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
       end_place: place(to),
       timezone: startZone,
       details: values.details,
+      unzoned,
     }
   }
 
   const frozen = drafts.some((d) => open[d.index] && !d.confirmed_booking_id && !d.dismissed && isTransport(d))
   const settle = () => {
-    if (!frozen) setSettled(drafts.map(edited))
+    if (!frozen) setSettled(drafts.map((d) => edited(d)))
   }
   const grouping = drafts.map((d) => {
     const before = frozen ? settled.find((s) => s.index === d.index) : undefined
@@ -207,7 +210,8 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
   })
 
   return {
-    drafts: drafts.map(edited),
+    drafts: drafts.map((d) => edited(d)),
+    imported: drafts.map((d) => edited(d, null)),
     grouping,
     leg: (index) => {
       const draft = byIndex(index)

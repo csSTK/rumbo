@@ -89,7 +89,9 @@ export function resolveBooking(values: BookingValues, { initial, storedStart, st
   const endShownIn = printedTimes?.end ? 'UTC' : (endPlaceZone ?? (placeZone ? startZone : fallbackZone))
   const starts = values.typedStarts ?? isoToZonedLocal(initial?.starts_at ?? null, startShownIn)
   const ends = values.typedEnds ?? isoToZonedLocal(initial?.ends_at ?? null, endShownIn)
-  return { from, to, placeZone, startZone, endZone, starts, ends }
+  // a printed time that no place gives a zone: what is saved reads it in a borrowed one
+  const unzoned = { start: !!printedTimes?.start && !placeZone, end: !!printedTimes?.end && !endPlaceZone }
+  return { from, to, placeZone, startZone, endZone, starts, ends, unzoned }
 }
 
 export interface BookingError {
