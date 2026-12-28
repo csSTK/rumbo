@@ -3187,3 +3187,161 @@ describe('a refused create keeps what the user wrote', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 })
+
+describe('keeping a day without a stay: the push never splits a lodging (rumbo-11y.317)', () => {
+  type Row = Record<string, unknown> & { id: string }
+  type Sent = { table: string; id: string; base_version: number | null; data: Record<string, unknown> }
+
+  /**
+   * The server's day rules (sync/service.py, update_day/create_day): one push is applied in table order, then
+   * request order; a change that differs in nothing is a no-op; a stale version conflicts; a position inserts
+   * and shifts; a lodging split by an update is refused; a day leaving a stay recounts that stay's nights.
+   */
+  function fakeServer(days: Row[], stays: Row[]) {
+    const state = { days: days.map((d) => ({ ...d })), stays: stays.map((s) => ({ ...s })) }
+    const pushes: Sent[][] = []
+    const splits: string[] = []
+    const rejected: string[] = []
+    const ordered = () => [...state.days].sort((a, b) => (a.position as number) - (b.position as number))
+    const split = () => {
+      const ids = ordered().map((d) => d.lodging_id)
+      return ids.some((l, i) => l && ids.indexOf(l) < i && ids[i - 1] !== l)
+    }
+    const place = (row: Row, position: number) => {
+      const order = ordered().filter((d) => d !== row)
+      order.splice(Math.min(position, order.length), 0, row)
+      for (const [i, d] of order.entries()) if (d.position !== i) Object.assign(d, { position: i, version: (d.version as number) + 1 })
+    }
+    const apply = (c: Sent) => {
+      const rows = c.table === 'days' ? state.days : c.table === 'stays' ? state.stays : null
+      if (!rows) return { table: c.table, id: c.id, status: 'applied', row: { id: c.id, ...c.data, version: (c.base_version ?? 0) + 1 } }
+      let row = rows.find((r) => r.id === c.id)
+      const answer = (status: string) => ({ table: c.table, id: c.id, status, row: { ...row! } })
+      if (!row) {
+        row = { ...c.data, id: c.id, version: 1, deleted_at: null, position: rows.length }
+        rows.push(row)
+        if (c.table === 'days') place(row, c.data.position as number)
+      } else {
+        const differing = Object.keys(c.data).filter((k) => row![k] !== c.data[k])
+        if (differing.length === 0) return answer('applied')
+        if (row.version !== c.base_version) return answer('conflict')
+        const before = { ...row }
+        for (const k of differing) if (k !== 'position') row[k] = c.data[k]
+        row.version = (row.version as number) + 1
+        if (differing.includes('position')) place(row, c.data.position as number)
+        if (c.table === 'days') {
+          if ((differing.includes('lodging_id') || differing.includes('position')) && split()) {
+            rejected.push(`${c.id} ${JSON.stringify(c.data)}`)
+            Object.assign(row, before)
+            return answer('rejected')
+          }
+          if (differing.includes('stay_id')) {
+            const old = state.stays.find((s) => s.id === before.stay_id)
+            if (old) old.nights = state.days.filter((d) => d.stay_id === old.id).length
+          }
+        }
+      }
+      if (c.table === 'days' && split()) splits.push(`after ${c.id} ${JSON.stringify(c.data)}`)
+      return answer('applied')
+    }
+    route({
+      post: (body) => {
+        const changes = body.changes as unknown as Sent[]
+        pushes.push(changes)
+        const results = new Map(
+          [...changes].sort((x, y) => SYNC_TABLES.indexOf(x.table as never) - SYNC_TABLES.indexOf(y.table as never)).map((c) => [c, apply(c)]),
+        )
+        return Response.json({ results: changes.map((c) => results.get(c)) })
+      },
+    })
+    /** The day changes in the order sent, per push. */
+    const sentDays = () => pushes.map((p) => p.filter((c) => c.table === 'days').map((c) => ({ id: c.id, data: c.data })))
+    return { state, sentDays, splits, rejected, ordered }
+  }
+
+  const day = (id: string, position: number, stay_id: string | null, lodging_id: string | null): Row => ({
+    id, version: 2, trip_id: T1, position, title: null, notes: null, overnight_stop_id: null, stay_id, lodging_id, deleted_at: null,
+  })
+  const stay = (id: string, position: number, nights: number): Row => ({ id, version: 1, trip_id: T1, place_id: 'pl', position, nights, notes: null, deleted_at: null })
+
+  async function seed(days: Row[], stays: Row[]) {
+    await db.setMeta('cursor', 'c')
+    await db.trips.put(tripRow({ start_date: null, end_date: null }))
+    await db.memberships.put({ trip_id: T1, role: 'editor' })
+    await db.stays.bulkPut(stays as never[])
+    await db.lodgings.put({ id: 'L', version: 1, trip_id: T1, place_id: 'pl', booking_id: null, notes: null, deleted_at: null })
+    await db.days.bulkPut(days as never[])
+    return fakeServer(days, stays)
+  }
+
+  async function expectConverged(server: ReturnType<typeof fakeServer>) {
+    const pick = (d: Record<string, unknown>) => [d.id, d.position, d.stay_id ?? null, d.lodging_id ?? null, d.title ?? null]
+    const local = (await db.days.toArray()).sort((a, b) => (a.position as number) - (b.position as number))
+    expect(server.ordered().map(pick)).toEqual(local.map(pick))
+    const nights = (rows: Record<string, unknown>[]) => rows.map((s) => [s.id, s.nights]).sort()
+    expect(nights(server.state.stays)).toEqual(nights(await db.stays.toArray()))
+    expect(await db.outbox.toArray()).toEqual([])
+    expect(server.rejected).toEqual([])
+    expect(server.splits).toEqual([])
+  }
+
+  /** Lodging L on d1 (stays in A), d2 (A's last day, to be kept) and d3 (a day of stay B). */
+  const shared = () => seed([day('d1', 0, 'A', 'L'), day('d2', 1, 'A', 'L'), day('d3', 2, 'B', 'L')], [stay('A', 0, 2), stay('B', 1, 1)])
+  /** The kept day is the lodging's last day. */
+  const simple = () => seed([day('d1', 0, 'A', 'L'), day('d2', 1, 'A', 'L'), day('d3', 2, 'B', null)], [stay('A', 0, 2), stay('B', 1, 1)])
+
+  it('frees the later day before the kept one, even when the kept day was queued earlier', async () => {
+    const server = await shared()
+    await enqueueChange(db, 'days', 'd2', { title: 'Sintra' })
+    await writeSetStayNights(db, 'A', 1, true)
+    await engine.syncNow()
+    expect(server.sentDays()).toEqual([[
+      { id: 'd3', data: { lodging_id: null } },
+      { id: 'd2', data: { title: 'Sintra', stay_id: null, lodging_id: null } },
+    ]])
+    await expectConverged(server)
+  })
+
+  it('keeps the simple case as one change', async () => {
+    const server = await simple()
+    await writeSetStayNights(db, 'A', 1, true)
+    await engine.syncNow()
+    expect(server.sentDays()).toEqual([[{ id: 'd2', data: { stay_id: null, lodging_id: null } }]])
+    await expectConverged(server)
+  })
+
+  it('keep, then nights + before the first sync: frees the lodging first, then adds the day, then moves and detaches', async () => {
+    const server = await shared()
+    await writeSetStayNights(db, 'A', 1, true)
+    await writeSetStayNights(db, 'A', 2)
+    const added = (await db.days.toArray()).find((d) => !['d1', 'd2', 'd3'].includes(d.id))!.id
+    await engine.syncNow()
+    const [first, ...later] = server.sentDays()
+    expect(first.map((c) => c.id)).toEqual(['d3', 'd2', added])
+    expect(first[0].data).toEqual({ lodging_id: null })
+    expect(first[1].data).toEqual({ lodging_id: null })
+    expect(later.flat()).toContainEqual({ id: 'd2', data: { stay_id: null, position: 2 } })
+    await expectConverged(server)
+  })
+
+  it('keep, then nights + before the first sync, when the kept day is the last of its lodging', async () => {
+    const server = await simple()
+    await writeSetStayNights(db, 'A', 1, true)
+    await writeSetStayNights(db, 'A', 2)
+    await engine.syncNow()
+    await expectConverged(server)
+  })
+
+  it('keeps two days one after the other and then adds a night, farthest first', async () => {
+    const server = await seed(
+      [day('d1', 0, 'A', 'L'), day('d2', 1, 'A', 'L'), day('d3', 2, 'A', 'L'), day('d4', 3, 'B', null)],
+      [stay('A', 0, 3), stay('B', 1, 1)],
+    )
+    await writeSetStayNights(db, 'A', 2, true)
+    await writeSetStayNights(db, 'A', 1, true)
+    await writeSetStayNights(db, 'A', 2)
+    await engine.syncNow()
+    expect(server.sentDays()[0].slice(0, 2).map((c) => c.id)).toEqual(['d3', 'd2'])
+    await expectConverged(server)
+  })
+})

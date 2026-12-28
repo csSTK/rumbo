@@ -942,8 +942,12 @@ export async function writeCreateStay(
   return id;
 }
 
-/** Sets a stay's nights: adds days after its last day, or removes its last days (and their stops). */
-export async function writeSetStayNights(db: RumboDb, stayId: string, nights: number): Promise<void> {
+/**
+ * Sets a stay's nights: adds days after its last day, or removes its last days (and their stops). With
+ * `keepDays` those last days stay where they are and are only detached, as in `writeDeleteStay`. A lodging
+ * they share with a remaining day ends there: days added later go in between, and its days must stay consecutive.
+ */
+export async function writeSetStayNights(db: RumboDb, stayId: string, nights: number, keepDays = false): Promise<void> {
   await requireRole(db, await tripOfStay(db, stayId));
   const stay = await db.stays.get(stayId);
   if (!stay || !live(stay)) return;
@@ -956,6 +960,16 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
     await enqueueChange(db, "stays", stayId, { nights });
     if (diff > 0) {
       await insertStayDays(db, tripId, stay, diff);
+    } else if (diff < 0 && keepDays) {
+      for (const d of own.slice(diff)) await enqueueChange(db, "days", d.id, { stay_id: null });
+      const staying = own.slice(0, diff);
+      const shared = new Set(staying.map((d) => d.lodging_id).filter(Boolean));
+      for (const d of days.slice(days.indexOf(staying[staying.length - 1]) + 1)) {
+        if (!shared.has(d.lodging_id)) continue;
+        await enqueueChange(db, "days", d.id, { lodging_id: null });
+        // The server applies day changes one by one and refuses a split lodging: see `releasesLodging`.
+        await db.outbox.update(outboxKey("days", d.id), { releasesLodging: d.position as number });
+      }
     } else if (diff < 0) {
       const gone = new Set(own.slice(diff).map((d) => d.id));
       for (const id of gone) await removeDay(db, id);

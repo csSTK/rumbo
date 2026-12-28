@@ -34,9 +34,9 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const days = useDays(tripId);
   const edits = useDayEdits(tripId);
   const [deleting, setDeleting] = useState<Stay | null>(null);
-  const fewer = useFewerNights(tripId, (stay) => {
+  const fewer = useFewerNights(tripId, (stay, keepDay) => {
     if (stay.nights - 1 <= 1) handoff.current = { id: stay.id, from: "fewer" };
-    return edits.setNights(stay.id, stay.nights - 1);
+    return edits.setNights(stay.id, stay.nights - 1, keepDay);
   });
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRefs = useRef(new Map<string, HTMLButtonElement>());

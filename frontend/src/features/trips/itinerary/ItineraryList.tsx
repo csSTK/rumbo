@@ -81,7 +81,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const city = travelStyle === "city_trip";
   const root = useRef<HTMLDivElement>(null);
   // All days of a trip share its id; without days there is no night to remove.
-  const fewer = useFewerNights(days[0]?.trip_id ?? "", (stay) => edits.setNights(stay.id, stay.nights - 1));
+  const fewer = useFewerNights(days[0]?.trip_id ?? "", (stay, keepDay) => edits.setNights(stay.id, stay.nights - 1, keepDay));
   useActiveStay(root, stays.map((s) => s.id), onStayInView);
   const readiness = computeReadiness({ days, stays, transport: transport ?? new Map(), origin, startDate });
   const tripId = stays[0]?.trip_id ?? days[0]?.trip_id ?? "";

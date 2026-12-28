@@ -72,12 +72,32 @@ interface ChangeResult {
   message?: string | null
 }
 
+/** A day update that clears its lodging to keep that lodging's days consecutive (`OutboxEntry.releasesLodging`). */
+const releasesLodging = (e: OutboxEntry) =>
+  e.table === 'days' && !e.deleted && e.base_version !== null && e.releasesLodging !== undefined && e.data.lodging_id === null
+
+/**
+ * Releases pushed as `lodging_id` alone, the rest of the entry following in the next round: when it writes a
+ * position, or a day create is pending. A position only converges after the inserts before it, and a stay's
+ * nights (recounted when a day leaves it) only after the stay's new days exist.
+ */
+function deferredReleaseKeys(all: OutboxEntry[]): Set<string> {
+  const newDays = all.some((e) => e.table === 'days' && isCreate(e))
+  return new Set(
+    all
+      .filter((e) => releasesLodging(e) && Object.keys(e.data).some((k) => k !== 'lodging_id') && (newDays || 'position' in e.data))
+      .map((e) => e.key),
+  )
+}
+
 /**
  * Within days, stays, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
  * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
  * changes without a position, then position writes ascending (each lands after the final prefix).
  */
 function positionRank(e: OutboxEntry): number {
+  // Lodging releases go ahead of every other day change except deletes, so no insert or move meets a lodging still on the freed days.
+  if (releasesLodging(e)) return -1.5
   if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
   if (e.deleted) return -2
   return typeof e.data.position === 'number' ? e.data.position : -1
@@ -136,13 +156,16 @@ async function postChanges(
   entries: OutboxEntry[],
   deferredBookings: ReadonlySet<string>,
   deferredOvernight: ReadonlySet<string>,
+  deferredRelease: ReadonlySet<string>,
 ): Promise<ChangeResult[]> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
     base_version: e.base_version,
     deleted: e.deleted,
-    data: withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
+    data: deferredRelease.has(e.key)
+      ? { lodging_id: null }
+      : withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
   }))
   let results: ChangeResult[] | undefined
   try {
@@ -372,6 +395,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     entries: OutboxEntry[],
     results: ChangeResult[],
     deferredOvernight: ReadonlySet<string>,
+    deferredRelease: ReadonlySet<string>,
   ): Promise<boolean> {
     const errors: SyncError[] = []
     let followUps = false
@@ -445,7 +469,25 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
           await db.outbox.delete(entry.key)
           const wanted = entry.data.overnight_stop_id
-          if (
+          if (deferredRelease.has(entry.key)) {
+            // Only the lodging went out (see deferredReleaseKeys): queue the rest. Our inserts may move the day first.
+            const { lodging_id: _sent, ...rest } = entry.data
+            await rows.put({ ...server, ...rest })
+            await db.outbox.put({
+              key: entry.key,
+              uid: newEntryUid(),
+              seq: nextSeq(),
+              table: 'days',
+              id: entry.id,
+              base_version: server.version,
+              deleted: false,
+              data: rest,
+              rev: 1,
+              before: server,
+              rebaseOnConflict: true,
+            })
+            followUps = true
+          } else if (
             entry.table === 'days' &&
             (entry.base_version === null || deferredOvernight.has(entry.key)) &&
             !entry.deleted &&
@@ -544,6 +586,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const held = heldIds(all)
     const deferred = new Set(all.filter((e) => e.table === 'bookings' && isCreate(e) && !e.refused).map((e) => e.id))
     const overnight = deferredOvernightKeys(all)
+    const release = deferredReleaseKeys(all)
     const keys = new Set(all.map((e) => e.key))
     const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
     // An undo with one entry in conflict or on hold waits as a whole.
@@ -554,7 +597,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       .filter((e) => sendable(e) && !holdsOnlyOvernight(e, overnight))
       .sort(
         (a, b) =>
-          tableRank(a) - tableRank(b) || positionRank(a) - positionRank(b) || (a.seq ?? 0) - (b.seq ?? 0),
+          tableRank(a) - tableRank(b) ||
+          positionRank(a) - positionRank(b) ||
+          // Among lodging releases the farthest day first: each step leaves the lodging in one piece.
+          (b.releasesLodging ?? 0) - (a.releasesLodging ?? 0) ||
+          (a.seq ?? 0) - (b.seq ?? 0),
       )
     // A held-back overnight, or an entry waiting for others (`after`), needs another round once something was pushed.
     let followUps = pending.length < all.filter(sendable).length || (waiting.size > 0 && pending.length > 0)
@@ -567,8 +614,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (chunk.length === 0) continue
       await assertFresh()
       try {
-        const results = await postChanges(chunk, deferred, overnight)
-        followUps = (await applyResults(chunk, results, overnight)) || followUps
+        const results = await postChanges(chunk, deferred, overnight, release)
+        followUps = (await applyResults(chunk, results, overnight, release)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one (an undo stays together).
@@ -580,7 +627,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           try {
-            followUps = (await applyResults(unit, await postChanges(unit, deferred, overnight), overnight)) || followUps
+            followUps = (await applyResults(unit, await postChanges(unit, deferred, overnight, release), overnight, release)) || followUps
           } catch (single) {
             if (!isEntryFailure(single)) throw single
             for (const entry of unit) {

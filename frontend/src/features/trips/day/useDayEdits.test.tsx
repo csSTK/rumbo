@@ -43,6 +43,20 @@ describe('useDayEdits lodgings', () => {
   })
 })
 
+describe('useDayEdits nights', () => {
+  it('keeps the removed day without a stay when asked to', async () => {
+    await db.stays.put({ id: 'A', version: 1, trip_id: T, place_id: 'p-h', position: 0, nights: 2, notes: null, deleted_at: null })
+    await db.days.update('d1', { stay_id: 'A' })
+    await db.days.put({ id: 'd2', version: 1, trip_id: T, position: 1, stay_id: 'A', lodging_id: null, deleted_at: null })
+    const { result } = renderHook(() => useDayEdits(T))
+    await act(async () => {
+      await result.current.setNights('A', 1, true)
+    })
+    expect((await db.days.get('d2'))?.stay_id).toBeNull()
+    expect((await db.days.get('d2'))?.deleted_at).toBeNull()
+  })
+})
+
 describe('useDayEdits reorder', () => {
   const stop = (id: string, position: number) => ({ id, version: 1, day_id: 'd1', position, place_id: 'p-h', kind: 'sight', planned_arrival: null, planned_departure: null, deleted_at: null })
 

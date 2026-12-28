@@ -263,9 +263,25 @@ describe("QuickSetupSheet", () => {
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Lisbon" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("This also removes 1 stop.");
+    expect(dialog).toHaveTextContent("Deleting the day also removes 1 stop.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
+  });
+
+  it("keeps the day without a stay when chosen, also offline, and hands focus to More nights", async () => {
+    await seedTrip();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Lisbon" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep the day without a stay" }));
+    await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 1, 1], ["Porto", 2, 2]]));
+    const days = await readDays(db, T);
+    expect(days.map((d) => [d.id, d.stay_id])).toEqual([["d1", "A"], ["d2", null], ["d3", "B"], ["d4", "B"]]);
+    expect(days[1].stops.map((s) => s.id)).toEqual(["s2"]);
+    expect((await db.trips.get(T))?.end_date).toBe("2026-12-04");
+    expect(await screen.findByText("3 of 4 nights placed · 1 without a place")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "More nights in Lisbon" })).toHaveFocus());
   });
 
   it("asks before removing a day that only has a journal note, and Cancel changes nothing", async () => {
@@ -274,7 +290,7 @@ describe("QuickSetupSheet", () => {
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("This also removes 1 journal note.");
+    expect(dialog).toHaveTextContent("Deleting the day also removes 1 journal note.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]);
     expect(await queued()).toEqual([]);
@@ -285,7 +301,7 @@ describe("QuickSetupSheet", () => {
     mount(vi.fn(), vi.fn(), { d4: 2 });
     await userEvent.click(await screen.findByRole("button", { name: "Fewer nights in Porto" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("This also removes 2 photos.");
+    expect(dialog).toHaveTextContent("Deleting the day also removes 2 photos.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
     await vi.waitFor(async () => expect(await summary()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]));
   });

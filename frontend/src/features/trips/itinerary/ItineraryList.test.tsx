@@ -238,7 +238,7 @@ describe("stays in the itinerary", () => {
     await setup();
     await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("This also removes 1 stop.");
+    expect(dialog).toHaveTextContent("Deleting the day also removes 1 stop.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
     await userEvent.click(within(await header("Lisbon")).getByRole("button", { name: "Fewer nights in Lisbon" }));
@@ -259,7 +259,7 @@ describe("stays in the itinerary", () => {
     await db.journal_entries.put(journalRow("j1", "d2"));
     await fewer();
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("This also removes 1 journal note.");
+    expect(dialog).toHaveTextContent("Deleting the day also removes 1 journal note.");
     expect(dialog.querySelector("#confirm-message")).toHaveAttribute("aria-live", "polite");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
@@ -270,7 +270,7 @@ describe("stays in the itinerary", () => {
   it("- asks first when the removed day only has photos, and says how many", async () => {
     await emptyLastDay({ photos: { d2: 3 } });
     await fewer();
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent("This also removes 3 photos.");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Deleting the day also removes 3 photos.");
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
   });
 
@@ -278,8 +278,37 @@ describe("stays in the itinerary", () => {
     await emptyLastDay();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await fewer();
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Photos and GPX tracks can’t be checked right now.");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("They can’t be checked right now.");
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
+  });
+
+  const keep = () => userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep the day without a stay" }));
+  const stayOfDays = async () => (await readDays(db, T)).map((d) => [d.id, d.stay_id]);
+
+  it("- can keep the day without a stay, with its title and stops", async () => {
+    await setup();
+    await db.days.update("d2", { title: "Sintra" });
+    await fewer();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Keep the last day, or delete it. Deleting the day also removes 1 stop and 1 day title.");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await keep();
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 1, 1], ["Porto", 1, 1]]), { timeout: LOCAL_WRITE_TIMEOUT });
+    expect(await stayOfDays()).toEqual([["d1", "A"], ["d2", null], ["d3", "B"], ["d4", null]]);
+    expect((await readDays(db, T))[1]).toMatchObject({ title: "Sintra" });
+    expect((await db.stops.get("s2"))?.day_id).toBe("d2");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("- asks again instead of keeping the day when a sync adds a night while the question is open", async () => {
+    await setup();
+    await fewer();
+    await screen.findByRole("alertdialog");
+    await writeSetStayNights(db, "A", 3);
+    await keep();
+    await vi.waitFor(() => expect(screen.getByRole("alertdialog")).toHaveTextContent("This day is empty."));
+    expect((await readStays(db, T))[0].days).toHaveLength(3);
+    expect((await db.days.get("d2"))?.stay_id).toBe("A");
   });
 
   it("delete stay names the journal notes and photos that go with its days", async () => {
@@ -342,7 +371,7 @@ describe("stays in the itinerary", () => {
     const dialog = await screen.findByRole("alertdialog");
     await db.journal_entries.put(journalRow("j2", "d2"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove night" }));
-    await vi.waitFor(() => expect(dialog).toHaveTextContent("This also removes 2 journal notes."));
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("Deleting the day also removes 2 journal notes."));
     expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 1, 1]]);
   });
 
@@ -354,7 +383,7 @@ describe("stays in the itinerary", () => {
     });
     await fewer();
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Photos and GPX tracks can’t be checked right now.");
+    expect(dialog).toHaveTextContent("They can’t be checked right now.");
     expect(await liveDayIds()).toEqual(["d1", "d2", "d3", "d4"]);
     // Readable again: the real content is shown before anything goes.
     broken.mockRestore();

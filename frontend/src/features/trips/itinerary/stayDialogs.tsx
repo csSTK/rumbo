@@ -9,7 +9,6 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
 import { type PlaceResult, placeSearchQuery, type Stay } from "../api";
 import { isValidStayNights, MAX_STAY_NIGHTS, readStays } from "../local";
-import { ConfirmDialog } from "../ConfirmDialog";
 import { type DayContent, describeLoss, isEmptyDay, localSignature, readDayContent, UNKNOWN_CONTENT, useDayContent } from "../day/dayContent";
 import { PlusIcon } from "../day/icons";
 import "../create-trip-sheet.css";
@@ -71,6 +70,59 @@ export function DeleteStayDialog({
   );
 }
 
+/** Asks what happens to a stay's last day when its nights are lowered; Cancel has focus so Enter never deletes. */
+function FewerNightsDialog({
+  place,
+  content,
+  onCancel,
+  onFewer,
+}: {
+  place: string;
+  content: DayContent;
+  onCancel: () => void;
+  onFewer: (keepDay: boolean) => void;
+}) {
+  const { t } = useTranslation("day");
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
+  const formatters = useFormatters();
+
+  return createPortal(
+    <div className="sheet-backdrop" onClick={onCancel}>
+      <div
+        ref={dialogRef}
+        className="sheet"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="confirm-title" className="sheet__title">
+          {t("stay.fewerTitle", { place })}
+        </h2>
+        {/* Live: the text can change while the dialog is open (the data moved on). */}
+        <p id="confirm-message" className="sheet__text" aria-live="polite" aria-atomic="true">
+          {`${t("stay.fewerMessage")} ${describeLoss(t, formatters.formatList, content, 1, "lost.alsoDays")}`}
+        </p>
+        <div className="sheet__actions stay__dialog-actions">
+          <button ref={cancelRef} type="button" className="sheet__button sheet__button--quiet" onClick={onCancel}>
+            {t("stay.cancel")}
+          </button>
+          <button type="button" className="sheet__button sheet__button--quiet" onClick={() => onFewer(true)}>
+            {t("stay.keepDay")}
+          </button>
+          <button type="button" className="sheet__button sheet__button--danger" onClick={() => onFewer(false)}>
+            {t("stay.removeNight")}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** A last day as it was looked at: what the confirm describes, and what has to be unchanged to remove it. */
 interface Check {
   stay: Stay;
@@ -106,13 +158,12 @@ const unchanged = async (tripId: string, now: Stay, check: Check) =>
   lastDayId(now) === check.dayId && (await signatureOf(tripId, check.dayId)) === check.signature;
 
 /**
- * The nights minus button of the stay list and Quick setup. It removes exactly the last day it looked at: at
- * once when that day is really empty, else after `dialog` has named what goes with it. A stay or day that
- * changed meanwhile is asked about again. `pending` holds the stays being looked at.
+ * The nights minus button of the stay list and Quick setup. It takes exactly the last day it looked at from
+ * the stay: removed at once when that day is really empty, else after `dialog` has named what goes with it and
+ * offered to keep the day without a stay. A stay or day that changed meanwhile is asked about again. `pending`
+ * holds the stays being looked at.
  */
-export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
-  const { t } = useTranslation("day");
-  const formatters = useFormatters();
+export function useFewerNights(tripId: string, lower: (stay: Stay, keepDay: boolean) => unknown) {
   const client = useQueryClient();
   // Stays can be checked side by side; their questions are asked one after the other.
   const [queue, setQueue] = useState<Check[]>([]);
@@ -133,12 +184,12 @@ export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
   }
 
   // The writer takes a night count: counted from the current days, so only the last one goes.
-  const remove = async (stay: Stay) => {
-    if (stay.days.length > 1) await lower({ ...stay, nights: stay.days.length });
+  const remove = async (stay: Stay, keepDay = false) => {
+    if (stay.days.length > 1) await lower({ ...stay, nights: stay.days.length }, keepDay);
   };
 
   async function request(stay: Stay) {
-    if (!lastDayId(stay)) return void lower(stay);
+    if (!lastDayId(stay)) return void lower(stay, false);
     if (busy.current.has(stay.id)) return;
     busy.current.add(stay.id);
     setPending(new Set(busy.current));
@@ -158,7 +209,7 @@ export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
     }
   }
 
-  async function confirm(asked: Check) {
+  async function confirm(asked: Check, keepDay: boolean) {
     if (confirming.current) return;
     confirming.current = true;
     try {
@@ -170,7 +221,7 @@ export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
         return;
       }
       setQueue((q) => q.slice(1));
-      if (now) await remove(now);
+      if (now) await remove(now, keepDay);
     } finally {
       confirming.current = false;
     }
@@ -178,13 +229,12 @@ export function useFewerNights(tripId: string, lower: (stay: Stay) => unknown) {
 
   const asked = queue[0];
   const dialog = asked && (
-    <ConfirmDialog
+    <FewerNightsDialog
       key={asked.stay.id}
-      title={t("stay.fewerTitle", { place: asked.stay.place.name })}
-      message={`${t("stay.fewerMessage")} ${describeLoss(t, formatters.formatList, asked.content, 1)}`}
-      confirmLabel={t("stay.removeNight")}
+      place={asked.stay.place.name}
+      content={asked.content}
       onCancel={() => setQueue((q) => q.slice(1))}
-      onConfirm={() => void confirm(asked)}
+      onFewer={(keepDay) => void confirm(asked, keepDay)}
     />
   );
   return { request: (stay: Stay) => void request(stay), pending, dialog };
