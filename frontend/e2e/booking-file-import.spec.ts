@@ -142,6 +142,58 @@ test('an unsupported file shows the unsupported-type message and stays on the bo
   await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))
 })
 
+const waiting = {
+  id: 'f1', received_at: NOW, subject: 'two-bookings.ics', sender: '', status: 'needs_review', error: null,
+  raw_available: true, kind: 'file', file_name: 'two-bookings.ics', drafts: drafts(),
+}
+
+test('a file already waiting for review leads to the existing entry and says so', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  api.mock('POST', '/api/inbox/files', { body: { ...waiting, already_waiting: true } })
+  api.mock('GET', '/api/inbox/emails', { body: [waiting] })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'two-bookings.ics', 'text/calendar', readFileSync(ICS))
+
+  await expect(page).toHaveURL(/\/inbox$/)
+  await expect(page.getByRole('article', { name: 'two-bookings.ics' })).toHaveCount(1)
+  await expect(page.getByText('This file is already waiting for review.')).toBeVisible()
+})
+
+test('a file whose bookings exist is imported again only on request', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  const uploads: (string | null)[] = []
+  const record = (request: import('@playwright/test').Request) => uploads.push(new URL(request.url()).searchParams.get('again'))
+  api.mock('POST', '/api/inbox/files', {
+    status: 409,
+    respond: (request) => {
+      record(request)
+      return { code: 'file_already_imported', message: 'x' }
+    },
+  })
+  api.mock('GET', '/api/inbox/emails', { body: [waiting] })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'two-bookings.ics', 'text/calendar', readFileSync(ICS))
+  await expect(page.getByRole('alert')).toHaveText('The bookings from this file were already added.')
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))
+  expect(uploads).toEqual([null])
+
+  api.mock('POST', '/api/inbox/files', {
+    status: 201,
+    respond: (request) => {
+      record(request)
+      return waiting
+    },
+  })
+  await page.getByRole('button', { name: 'Import again' }).click()
+  await expect(page).toHaveURL(/\/inbox$/)
+  await expect(page.getByRole('article', { name: 'two-bookings.ics' })).toBeVisible()
+  expect(uploads).toEqual([null, 'true'])
+})
+
 test('the import button is disabled offline with a hint', async ({ page, api }) => {
   api.signedIn()
   backend(api)

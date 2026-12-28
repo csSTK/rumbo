@@ -48,6 +48,8 @@ class InboundEmailOut(BaseModel):
     raw_available: bool
     kind: Literal["email", "file"] = "email"
     file_name: str | None = None
+    # Only on an upload: the same file is already waiting for review, and this is that entry.
+    already_waiting: bool = False
 
 
 class ConfirmDraftIn(BaseModel):

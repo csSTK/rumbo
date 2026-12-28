@@ -5,6 +5,7 @@ scripted fake. The stored import file is encrypted, each confirmed booking gets 
 attachment and the import file is deleted once every draft is handled.
 """
 
+import asyncio
 import errno
 import logging
 import uuid
@@ -13,10 +14,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from starlette.formparsers import MultiPartParser
 
-from rumbo.bookings import extraction
+from rumbo.auth.models import User
+from rumbo.bookings import extraction, inbox_service
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage, StorageError
 from rumbo.documents import quota
@@ -284,7 +288,7 @@ async def test_rate_limit_is_per_user(make_actor, db_session, storage, inbound) 
     a = await actor(make_actor, db_session, storage, inbound, upload_rate_limit=2)
     b = await actor(make_actor, db_session, storage, inbound, "b@example.com", upload_rate_limit=2)
     assert (await upload_file(a, ICS, "1.ics")).status_code == 201
-    assert (await upload_file(a, ICS, "2.ics")).status_code == 201
+    assert (await upload_file(a, ICS + b"\r\n", "2.ics")).status_code == 201
     r = await upload_file(a, ICS, "3.ics")
     assert r.status_code == 429 and r.json()["code"] == "rate_limited"
     assert (await upload_file(b, ICS, "1.ics")).status_code == 201
@@ -560,3 +564,217 @@ async def test_retry_without_the_file_is_409(make_actor, db_session, storage, in
     row.kind = "file"
     await db_session.flush()
     assert (await a.post(f"{BASE}/{eid}/retry")).status_code == 409
+
+
+# --- the same file again (rumbo-11y.320) ------------------------------------------------------
+
+
+async def upload_again(a, data: bytes, name: str = "a.ics"):  # type: ignore[no-untyped-def]
+    return await a.client.post(
+        f"{FILES_URL}?again=true",
+        files={"file": (name, data, "application/octet-stream")},
+        headers=a._headers(),
+    )
+
+
+async def test_same_file_waiting_for_review_returns_the_existing_entry(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    first = await upload_file(a, ICS, "trip.ics")
+    assert first.status_code == 201 and first.json()["already_waiting"] is False
+    for r in (await upload_file(a, ICS, "other name.ics"), await upload_again(a, ICS)):
+        assert r.status_code == 200, r.text
+        assert r.json()["id"] == first.json()["id"]
+        assert r.json()["already_waiting"] is True and r.json()["status"] == "needs_review"
+    assert len(await rows(db_session)) == 1 and len(stored_files(inbound)) == 1
+
+
+async def test_same_pdf_still_pending_makes_no_ai_call_and_spends_no_limit(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, llm, monkeypatch
+) -> None:
+    ran: list[Any] = []
+
+    async def record(*args: Any) -> str:
+        ran.append(args)
+        return "skipped"
+
+    monkeypatch.setattr("rumbo.bookings.inbox_router.extraction.extract_file", record)
+    checked: list[Any] = []
+    original = inbox_service.ai_service.check_daily_limit
+
+    async def spy(*args: Any) -> None:
+        checked.append(args)
+        await original(*args)
+
+    monkeypatch.setattr(inbox_service.ai_service, "check_daily_limit", spy)
+    a = await actor(make_actor, db_session, storage, inbound)
+    await save_key(a)
+    first = await upload_file(a, PDF, "t.pdf")
+    assert first.status_code == 202
+    second = await upload_file(a, PDF, "t.pdf")
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["already_waiting"] is True
+    assert len(ran) == 1 and len(checked) == 1
+    assert llm.requests == [] and len(await rows(db_session)) == 1
+
+
+async def test_same_file_waiting_is_reported_even_with_a_full_quota(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(
+        make_actor, db_session, storage, inbound, user_storage_quota_mb=len(ICS) / (1024 * 1024)
+    )
+    assert (await upload_file(a, ICS, "trip.ics")).status_code == 201
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 200 and r.json()["already_waiting"] is True
+
+
+async def test_another_users_same_file_is_unaffected(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    b = await actor(make_actor, db_session, storage, inbound, "b@example.com")
+    trip = await new_trip(a)
+    first = await upload_file(a, ICS, "trip.ics")
+    r = await upload_file(b, ICS, "trip.ics")
+    assert r.status_code == 201 and r.json()["already_waiting"] is False
+    assert r.json()["id"] != first.json()["id"]
+    assert (await a.post(confirm_url(first.json()["id"], 0), body(trip))).status_code == 201
+    c = await actor(make_actor, db_session, storage, inbound, "c@example.com")
+    assert (await upload_file(c, ICS, "trip.ics")).status_code == 201
+
+
+async def test_ignored_or_dismissed_file_can_be_imported_again(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    assert (await a.post(f"{BASE}/{first['id']}/ignore")).status_code == 200
+    second = await upload_file(a, ICS, "trip.ics")
+    assert second.status_code == 201 and second.json()["id"] != first["id"]
+    for i in (0, 1):
+        assert (await a.post(f"{BASE}/{second.json()['id']}/drafts/{i}/dismiss")).status_code == 200
+    third = await upload_file(a, ICS, "trip.ics")
+    assert third.status_code == 201 and third.json()["already_waiting"] is False
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "purged"),
+    [("failed", "file_unreadable", False), ("needs_review", None, True)],
+    ids=["failed", "purged"],
+)
+async def test_failed_or_purged_file_can_be_imported_again(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, status, error, purged
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    row = await db_session.get(InboundEmail, uuid.UUID(first["id"]))
+    assert row is not None
+    row.status, row.error = status, error
+    if purged:
+        row.raw_object_key = None
+    await db_session.flush()
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 201 and r.json()["id"] != first["id"]
+
+
+async def test_confirmed_file_needs_an_explicit_import_again(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    assert (await a.post(confirm_url(first["id"], 0), body(trip))).status_code == 201
+    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    blobs = len(stored_files(inbound))
+
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "file_already_imported"
+    assert len(await rows(db_session)) == 1 and len(stored_files(inbound)) == blobs
+
+    again = await upload_again(a, ICS)
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] != first["id"] and again.json()["already_waiting"] is False
+    # the new entry is now the one waiting
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 200 and r.json()["id"] == again.json()["id"]
+
+
+async def test_confirmed_then_ignored_file_still_needs_import_again(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    assert (await a.post(confirm_url(first["id"], 0), body(trip))).status_code == 201
+    assert (await a.post(f"{BASE}/{first['id']}/ignore")).status_code == 200
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 409 and r.json()["code"] == "file_already_imported"
+
+
+@pytest.mark.parametrize("what", ["booking", "trip"])
+async def test_deleted_bookings_do_not_count_as_imported(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound, what
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip = await new_trip(a)
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    booking = (await a.post(confirm_url(first["id"], 0), body(trip))).json()
+    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    url = f"/api/trips/{trip}" + (f"/bookings/{booking['id']}" if what == "booking" else "")
+    assert (await a.client.delete(url, headers=a._headers())).status_code == 204
+    assert (await upload_file(a, ICS, "trip.ics")).status_code == 201
+
+
+async def test_removed_member_is_not_told_about_the_trips_bookings(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    owner = await make_actor("o@example.com")
+    trip = await new_trip(owner)
+    a = await actor(make_actor, db_session, storage, inbound)
+    await invite(owner, trip, "a@example.com", "editor")
+    first = (await upload_file(a, ICS, "trip.ics")).json()
+    assert (await a.post(confirm_url(first["id"], 0), body(trip))).status_code == 201
+    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    assert (await upload_file(a, ICS, "trip.ics")).status_code == 409
+    member = await user_of(db_session, a)
+    url = f"/api/trips/{trip}/members/{member.id}"
+    r = await owner.client.delete(url, headers=owner._headers())
+    assert r.status_code == 204, r.text
+
+    r = await upload_file(a, ICS, "trip.ics")
+    assert r.status_code == 201, r.text
+    assert r.json()["already_waiting"] is False
+
+
+async def test_parallel_uploads_of_one_file_make_one_entry(  # type: ignore[no-untyped-def]
+    database_url, settings, inbound
+) -> None:
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    user_id = uuid.uuid4()
+    async with maker() as s:
+        s.add(User(id=user_id, email=f"{user_id}@example.com"))
+        await s.commit()
+
+    async def run() -> tuple[uuid.UUID, bool]:
+        async with maker() as s:
+            user = await s.get_one(User, user_id)
+            row, waiting = await inbox_service.create_file_import(
+                s, user, settings, inbound, ICS, "trip.ics", None, NOW
+            )
+            return row.id, waiting
+
+    try:
+        results = await asyncio.gather(*(run() for _ in range(4)))
+        assert len({row_id for row_id, _ in results}) == 1
+        assert sorted(waiting for _, waiting in results) == [False, True, True, True]
+        assert len(stored_files(inbound)) == 1
+    finally:
+        async with maker() as s:
+            await s.execute(delete(User).where(User.id == user_id))
+            await s.commit()
+        await engine.dispose()

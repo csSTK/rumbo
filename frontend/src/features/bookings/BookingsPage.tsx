@@ -2,8 +2,9 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '../../shared/api/apiFetch'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
-import { IMPORT_FILE_ACCEPT, setInboxFocus, uploadBookingFile } from './import/api'
+import { IMPORT_FILE_ACCEPT, setInboxAlreadyWaiting, setInboxFocus, uploadBookingFile } from './import/api'
 import { importErrorKey } from './import/errors'
 import { useBookings } from './hooks'
 import { canEditTrip, useDays, useTrip } from '../trips/hooks'
@@ -112,15 +113,19 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
   const { t } = useTranslation('bookings')
   const online = useOnlineStatus()
   const navigate = useNavigate()
+  const { t: tImport } = useTranslation('bookingImport')
   const input = useRef<HTMLInputElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
   const upload = useMutation({
-    mutationFn: (file: File) => uploadBookingFile(file, tripId),
+    mutationFn: ({ file, again }: { file: File; again?: boolean }) => uploadBookingFile(file, tripId, again),
     onSuccess: (item) => {
       setInboxFocus(item.id, tripId)
+      setInboxAlreadyWaiting(item.already_waiting ? item.id : null)
       void navigate({ to: '/inbox' })
     },
   })
-  const errorKey = upload.isError ? importErrorKey(upload.error) : null
+  const imported = upload.error instanceof ApiError && upload.error.code === 'file_already_imported'
+  const errorKey = upload.isError && !imported ? importErrorKey(upload.error) : null
 
   return (
     <>
@@ -136,10 +141,11 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
           onChange={(e) => {
             const file = e.target.files?.[0]
             e.target.value = '' // the same file can be picked again after an error
-            if (file) upload.mutate(file)
+            if (file) upload.mutate({ file })
           }}
         />
         <button
+          ref={button}
           type="button"
           className="bookings__button bookings__button--quiet"
           disabled={!online}
@@ -160,6 +166,24 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
         <p role="status" className="bookings__hint bookings__feedback">
           {t('importFile.offline')}
         </p>
+      )}
+      {imported && (
+        <div className="bookings__actions bookings__feedback">
+          <p role="alert" className="bookings__notice">
+            {tImport('alreadyImported')}
+          </p>
+          <button
+            type="button"
+            className="bookings__button bookings__button--quiet"
+            disabled={!online}
+            onClick={() => {
+              button.current?.focus() // this button goes away with the message
+              if (upload.variables) upload.mutate({ file: upload.variables.file, again: true })
+            }}
+          >
+            {tImport('importAgain')}
+          </button>
+        </div>
       )}
       {errorKey && (
         <p role="alert" className="bookings__notice bookings__feedback">

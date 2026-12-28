@@ -166,18 +166,25 @@ async def upload_file(
     inbound: Annotated[FileStorage, Depends(get_inbound_storage)],
     sessionmaker: Annotated[async_sessionmaker[AsyncSession], Depends(get_background_sessionmaker)],
     geocoder: Annotated[Geocoder, Depends(get_geocoder)],
+    again: bool = False,
 ) -> InboundEmailOut:
     """Import one booking file (PDF, JPEG, PNG, WebP, .pkpass or .ics) for review. .pkpass and
     .ics are read right away (201, drafts without any AI key); a PDF or image needs the user's AI
-    key and is extracted after the response (202, `pending`)."""
+    key and is extracted after the response (202, `pending`). The same file while it waits for
+    review: 200 with that entry and `already_waiting`, nothing stored or extracted. After a booking
+    of it was saved: 409 `file_already_imported` unless `?again=true`."""
     enforce_upload_rate(request, user.id, "inbox_file_upload_limiter", settings.upload_rate_limit)
     # Release the pooled connection: the body may take a while to arrive from a slow client.
     await db.commit()
     data, file_name, trip_id = await read_form_file(request, settings.document_max_bytes)
     now = datetime.now(UTC)
-    row = await inbox_service.create_file_import(
-        db, user, settings, inbound, data, file_name, trip_id, now
+    row, waiting = await inbox_service.create_file_import(
+        db, user, settings, inbound, data, file_name, trip_id, now, again=again
     )
+    if waiting:
+        response.status_code = status.HTTP_200_OK
+        out = await inbox_service.to_out(db, row)
+        return out.model_copy(update={"already_waiting": True})
     args = (sessionmaker, inbound, settings, geocoder, row.id, now)
     if row.file_content_type in inbox_service.AI_FILE_TYPES:
         response.status_code = status.HTTP_202_ACCEPTED

@@ -11,6 +11,7 @@ import { failureMessage } from './addDrafts'
 import {
   errorMessage,
   ignoreEmail,
+  takeInboxAlreadyWaiting,
   takeInboxReturnTrip,
   inboxEmailsQuery,
   NEEDS_AI_SETTINGS,
@@ -45,6 +46,7 @@ export function ImportInboxPage() {
   const writable = (trips.data ?? []).filter((t) => t.role !== 'viewer')
   // Set by the Bookings page after an upload; read once, so a later visit does not scroll.
   const [focusId] = useState(takeInboxFocus)
+  const [alreadyWaitingId] = useState(takeInboxAlreadyWaiting)
   const [returnTripId] = useState(takeInboxReturnTrip)
   const [added, setAdded] = useState<Record<string, AddedFrom>>({})
   const listed = new Set((emails.data ?? []).map((e) => e.id))
@@ -90,6 +92,7 @@ export function ImportInboxPage() {
               trips={writable}
               online={online}
               focused={email.id === focusId}
+              alreadyWaiting={email.id === alreadyWaitingId}
               added={added[email.id]}
               onAdded={(item) =>
                 setAdded((all) => ({
@@ -110,6 +113,7 @@ function EmailCard({
   trips,
   online,
   focused,
+  alreadyWaiting,
   added,
   onAdded,
 }: {
@@ -117,6 +121,7 @@ function EmailCard({
   trips: Trip[]
   online: boolean
   focused: boolean
+  alreadyWaiting: boolean
   added: AddedFrom | undefined
   onAdded: (item: Added) => void
 }) {
@@ -128,6 +133,7 @@ function EmailCard({
   const retry = useMutation({ mutationFn: () => retryEmail(email.id), onSuccess: refresh })
   const card = useRef<HTMLElement>(null)
   const titleId = useId()
+  const waitingId = useId()
   useEffect(() => {
     if (!focused) return
     card.current?.scrollIntoView?.({ block: 'start' })
@@ -136,11 +142,22 @@ function EmailCard({
   const isFile = email.kind === 'file'
   const title = isFile ? (email.file_name ?? t('importedFile')) : email.subject
   const review = email.status === 'needs_review'
+  const waiting = alreadyWaiting && (
+    <p id={waitingId} role="status" className="import__status">
+      {t('alreadyWaiting')}
+    </p>
+  )
   // one element for every state, so focus stays when a pending item has been read
   return (
-    <article ref={card} tabIndex={-1} className={`bookings__facts ${review ? 'importcard importcard--review' : 'import__email'}`} aria-labelledby={titleId}>
+    <article
+      ref={card}
+      tabIndex={-1}
+      className={`bookings__facts ${review ? 'importcard importcard--review' : 'import__email'}`}
+      aria-labelledby={titleId}
+      aria-describedby={alreadyWaiting ? waitingId : undefined}
+    >
       {review ? (
-        <ImportCard email={email} trips={trips} online={online} cardRef={card} titleId={titleId} added={added} onAdded={onAdded} />
+        <ImportCard email={email} trips={trips} online={online} cardRef={card} titleId={titleId} notice={waiting} added={added} onAdded={onAdded} />
       ) : (
         <>
           <header className="import__head">
@@ -151,6 +168,8 @@ function EmailCard({
               {[isFile ? (email.file_name ? t('importedFile') : null) : email.sender, formatDateRange(calendarDate(email.received_at), null)].filter(Boolean).join(' · ')}
             </p>
           </header>
+
+          {waiting}
 
           {email.status === 'pending' && <p className="import__status">{t('reading')}</p>}
 

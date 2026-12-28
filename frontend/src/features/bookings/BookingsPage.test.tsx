@@ -579,6 +579,61 @@ describe('import from file', () => {
   })
 })
 
+describe('import of a file imported before', () => {
+  const LABEL = 'Booking file'
+  const pdf = () => new File(['%PDF'], 'ticket.pdf', { type: 'application/pdf' })
+  const item = { id: 'f1', received_at: '2026-11-09T10:00:00Z', subject: 'ticket.pdf', sender: '', status: 'pending', error: null, drafts: [], raw_available: true, kind: 'file', file_name: 'ticket.pdf' }
+
+  async function arrange(respond: (url: string) => Response) {
+    const { calls } = await setup('editor', [booking('b1')])
+    const inner = vi.mocked(fetch).getMockImplementation()!
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/inbox/files')) {
+        calls.push({ method: init?.method ?? 'GET', url, body: init?.body })
+        return Promise.resolve(respond(url))
+      }
+      if (url === '/api/inbox/emails') return Promise.resolve(Response.json([item]))
+      return inner(url, init)
+    }))
+    const router = renderAt(`/trips/${TRIP}/bookings`)
+    await userEvent.upload(await screen.findByLabelText(LABEL, undefined, { timeout: LAZY_CHUNK_TIMEOUT }), pdf())
+    return { calls, router }
+  }
+
+  it('says that the file is already waiting and shows the existing entry', async () => {
+    const { router } = await arrange(() => Response.json({ ...item, already_waiting: true }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+    const card = await screen.findByRole('article', { name: 'ticket.pdf' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(within(card).getByRole('status')).toHaveTextContent('This file is already waiting for review.')
+    expect(card).toHaveAccessibleDescription('This file is already waiting for review.')
+    await waitFor(() => expect(card).toHaveFocus())
+  })
+
+  it('has no such message after a new upload', async () => {
+    await arrange(() => Response.json({ ...item, already_waiting: false }, { status: 202 }))
+    await screen.findByRole('article', { name: 'ticket.pdf' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(screen.queryByText('This file is already waiting for review.')).toBeNull()
+  })
+
+  it('tells that the bookings exist and imports again only on request', async () => {
+    const { calls, router } = await arrange((url) =>
+      url.endsWith('again=true')
+        ? Response.json(item, { status: 202 })
+        : Response.json({ code: 'file_already_imported', message: 'x' }, { status: 409 }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The bookings from this file were already added.')
+    expect(router.state.location.pathname).toBe(`/trips/${TRIP}/bookings`)
+    const uploads = () => calls.filter((c) => c.url.startsWith('/api/inbox/files'))
+    expect(uploads().map((c) => c.url)).toEqual(['/api/inbox/files'])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Import again' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+    expect(uploads().map((c) => c.url)).toEqual(['/api/inbox/files', '/api/inbox/files?again=true'])
+    const form = uploads()[1].body as FormData
+    expect((form.get('file') as File).name).toBe('ticket.pdf')
+    expect(form.get('trip_id')).toBe(TRIP)
+  })
+})
+
 describe('ticket files', () => {
   it('shows a WebP ticket inline', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:webp', revokeObjectURL: () => undefined }))

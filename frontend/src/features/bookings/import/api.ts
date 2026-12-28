@@ -46,6 +46,8 @@ export interface InboxEmail {
   /** A file import (PDF, screenshot, Wallet pass, .ics) has a file name instead of sender and subject. Absent on older servers: an email. */
   kind?: 'email' | 'file'
   file_name?: string | null
+  /** Upload only: the same file is already waiting for review and this is that entry. */
+  already_waiting?: boolean
 }
 
 export interface InboxAddress {
@@ -75,18 +77,32 @@ export const takeInboxReturnTrip = (): string | null => {
   returnTripId = null
   return id
 }
+/** Whether the upload found the file already waiting for review (read once, like the focus). */
+let alreadyWaitingId: string | null = null
+export const setInboxAlreadyWaiting = (id: string | null) => {
+  alreadyWaitingId = id
+}
+export const takeInboxAlreadyWaiting = (): string | null => {
+  const id = alreadyWaitingId
+  alreadyWaitingId = null
+  return id
+}
 export const takeInboxFocus = (): string | null => {
   const id = focusId
   focusId = null
   return id
 }
 
-/** Uploads one booking file. PDFs and images answer 202 (pending, extracted in the background), .pkpass/.ics 201 (already read). */
-export function uploadBookingFile(file: File, tripId: string): Promise<InboxEmail> {
+/**
+ * Uploads one booking file. PDFs and images answer 202 (pending, extracted in the background), .pkpass/.ics 201 (already read).
+ * A file already waiting for review answers 200 with that entry (`already_waiting`); one whose bookings were saved before
+ * answers 409 `file_already_imported` unless `again` asks to import it once more.
+ */
+export function uploadBookingFile(file: File, tripId: string, again = false): Promise<InboxEmail> {
   const body = new FormData()
   body.append('file', file)
   body.append('trip_id', tripId)
-  return apiFetch<InboxEmail>('/inbox/files', { method: 'POST', body })
+  return apiFetch<InboxEmail>(again ? '/inbox/files?again=true' : '/inbox/files', { method: 'POST', body })
 }
 
 /** The file types the file picker offers (the server checks the content, not this list). */

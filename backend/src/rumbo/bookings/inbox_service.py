@@ -7,7 +7,9 @@ validated by the bookings service, in a trip where the user is editor. Draft sta
 together with the Booking insert, so a draft yields at most one booking.
 File imports (rumbo-3br) are rows with `kind` "file": the upload stores the file encrypted,
 confirming a draft attaches a copy of it to the new booking and the file is deleted once all
-drafts are handled.
+drafts are handled. The same bytes are not imported twice (rumbo-11y.320): while an entry of the
+user waits for review the upload returns it, and once a booking of it was saved a second import
+must be asked for explicitly.
 """
 
 import copy
@@ -20,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,7 +47,7 @@ from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.config import Settings
 from rumbo.documents import quota
 from rumbo.trips.access import get_trip_access
-from rumbo.trips.models import Place
+from rumbo.trips.models import Place, Trip, TripMember
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,7 @@ UNSUPPORTED_MESSAGE = (
 )
 
 
+ALREADY_IMPORTED_MESSAGE = "The bookings from this file were already added."
 PDF_TOO_LARGE_MESSAGE = "This PDF is too large to read. Use a file under 4 MB."
 
 
@@ -330,6 +333,43 @@ def clean_file_name(raw: str | None) -> str:
     return name or "file"
 
 
+async def _find_duplicate(
+    db: AsyncSession, user: User, content_hash: str, *, again: bool
+) -> InboundEmail | None:
+    """The user's entry for these bytes that still waits for review (ignored, failed, handled and
+    purged rows don't), else None. 409 `file_already_imported` when a booking saved from the same
+    bytes still exists in a trip of the user, unless the caller asked to import `again`."""
+    same = (
+        InboundEmail.user_id == user.id,
+        InboundEmail.kind == "file",
+        InboundEmail.content_hash == content_hash,
+    )
+    waiting = await db.scalar(
+        select(InboundEmail)
+        .where(
+            *same,
+            InboundEmail.status.in_(("pending", "needs_review")),
+            InboundEmail.raw_object_key.is_not(None),
+        )
+        .order_by(InboundEmail.received_at.desc(), InboundEmail.id)
+        .limit(1)
+    )
+    if waiting is not None or again:
+        return waiting
+    imported = await db.scalar(
+        select(Booking.id)
+        .join(InboundEmail, InboundEmail.id == Booking.inbound_email_id)
+        .join(Trip, Trip.id == Booking.trip_id)
+        # only trips the user is still a member of (get_trip_access): nothing leaks about others
+        .join(TripMember, (TripMember.trip_id == Trip.id) & (TripMember.user_id == user.id))
+        .where(*same, Booking.deleted_at.is_(None), Trip.deleted_at.is_(None))
+        .limit(1)
+    )
+    if imported is not None:
+        raise CodedHTTPException(409, "file_already_imported", ALREADY_IMPORTED_MESSAGE)
+    return None
+
+
 async def create_file_import(
     db: AsyncSession,
     user: User,
@@ -339,9 +379,12 @@ async def create_file_import(
     file_name: str | None,
     trip_id: uuid.UUID | None,
     now: datetime,
-) -> InboundEmail:
+    *,
+    again: bool = False,
+) -> tuple[InboundEmail, bool]:
     """Validate and store one uploaded file as a pending `file` row (committed). Nothing is
-    stored when a check fails. Extraction is the caller's next step."""
+    stored when a check fails. Extraction is the caller's next step. Returns the row and whether
+    it is an earlier one that already waits for review (nothing stored, nothing to extract)."""
     if trip_id is not None:
         try:
             await get_trip_access(db, user, trip_id, "editor")
@@ -350,6 +393,17 @@ async def create_file_import(
     content_type = service.sniff(data)
     if content_type is None:
         raise CodedHTTPException(415, "unsupported_file_type", UNSUPPORTED_MESSAGE)
+    content_hash = hashlib.sha256(data).hexdigest()
+    # One upload per user at a time from the duplicate check to the insert, so parallel uploads of
+    # the same file cannot both pass it. Released by the commit (or the rollback on an error).
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"file_import:{user.id}"},
+    )
+    waiting = await _find_duplicate(db, user, content_hash, again=again)
+    if waiting is not None:
+        await db.commit()
+        return waiting, True
     if content_type == "application/pdf" and len(data) > MAX_PDF_BYTES:
         # The reader would fail it later with no retry: refuse it now, store and count nothing.
         raise CodedHTTPException(413, "pdf_too_large", PDF_TOO_LARGE_MESSAGE)
@@ -375,7 +429,7 @@ async def create_file_import(
         id=row_id,
         user_id=user.id,
         message_id=f"file:{row_id}",
-        content_hash=hashlib.sha256(data).hexdigest(),
+        content_hash=content_hash,
         received_at=now,
         subject=name,
         sender="",
@@ -395,4 +449,4 @@ async def create_file_import(
         await db.rollback()
         await _delete_import_blob(storage, key)
         raise
-    return row
+    return row, False

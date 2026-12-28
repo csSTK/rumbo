@@ -30,6 +30,8 @@ interface Props {
   online: boolean
   cardRef: RefObject<HTMLElement | null>
   titleId: string
+  /** What the page has to say about this item, shown under its heading. */
+  notice?: ReactNode
   added: AddedFrom | undefined
   onAdded: (item: Added) => void
 }
@@ -62,7 +64,7 @@ function kindOf(items: { type: string }[]) {
   return first && TRANSPORT_TYPES.includes(first) && items.every((x) => x.type === first) ? (first as 'flight' | 'train' | 'bus' | 'ferry') : null
 }
 
-export function ImportCard({ email, trips, online, cardRef, titleId, added, onAdded }: Props) {
+export function ImportCard({ email, trips, online, cardRef, titleId, notice, added, onAdded }: Props) {
   const { t } = useTranslation(['bookingImport', 'bookings'])
   const { formatDateRange } = useFormatters()
   const client = useQueryClient()
@@ -267,6 +269,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, added, onAd
           {heading ?? name}
         </h2>
         <p className="bookings__meta">{meta}</p>
+        {notice}
       </div>
     </header>
   )
