@@ -11,10 +11,12 @@ from rumbo.integrations.geocoding import (
     GeocodedPlace,
     GeocodingError,
     GeocodingNotConfiguredError,
+    MapTilerGeocoder,
     get_geocoder,
 )
 from rumbo.trips.models import Place
 from tests.auth.conftest import FakeMailer, sign_in
+from tests.integrations.geocoding.recorded import recorded
 
 KEY = "super-secret-maptiler-key"
 
@@ -374,3 +376,39 @@ async def test_search_drops_same_name_within_100_m_keeping_the_best(
         ("Sagrada Familia", 38.80),
         ("Other", 38.7801),
     ]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "q", "near", "address"),
+    [
+        ("beijing_wide", "Beijing", None, "Beijing, China"),
+        ("beijing_wide_near", "Beijing", "116.4,39.9", "Beijing, China"),
+        ("xi_an_wide", "Xi'an", None, "Xi'an, Shaanxi, China"),
+        ("xi_an_wide_near", "Xi'an", "108.9,34.3", "Xi'an, Shaanxi, China"),
+    ],
+)
+async def test_stay_search_ranks_the_city_above_same_named_places(
+    auth_client: AsyncClient,
+    mailer: FakeMailer,
+    db_session: AsyncSession,
+    fixture: str,
+    q: str,
+    near: str | None,
+    address: str,
+) -> None:
+    app = auth_client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[get_geocoder] = lambda: MapTilerGeocoder(
+        KEY, transport=recorded(fixture)
+    )
+    await sign_in(auth_client, mailer)
+    params = {"q": q, "scope": "settlement"} | ({"near": near} if near else {})
+
+    r = await auth_client.get("/api/places/search", params=params)
+
+    assert r.status_code == 200
+    first = r.json()[0]
+    assert (first["name"], first["address"], first["category"]) == (q, address, "city")
+    assert first["bbox"] is not None
+    stored = await db_session.scalar(select(Place).where(Place.address == address))
+    assert stored is not None
+    assert stored.category == "city"

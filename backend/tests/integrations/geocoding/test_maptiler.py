@@ -7,6 +7,7 @@ import pytest
 from rumbo.integrations.geocoding import GeocodingError, MapTilerGeocoder
 from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.geocoding.maptiler import SEARCH_TYPES
+from tests.integrations.geocoding.recorded import recorded
 
 KEY = "super-secret-maptiler-key"
 
@@ -198,6 +199,10 @@ async def test_search_settlement_scope_sends_restricted_types() -> None:
 
     await _geocoder(httpx.MockTransport(handler)).search("lis", scope="settlement")
     assert set(seen[0].url.params["types"].split(",")) == {
+        # Big cities come back as admin areas; the others are filtered out of the answer.
+        "region",
+        "subregion",
+        "county",
         "municipality",
         "municipal_district",
         "locality",
@@ -279,3 +284,73 @@ async def test_search_sends_spanish_and_french_language() -> None:
     await geocoder.search("madrid", lang="es")
     await geocoder.search("lyon", lang="fr")
     assert [r.url.params["language"] for r in seen] == ["es", "fr"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "name", "ref"),
+    [
+        ("beijing_wide", "Beijing", "region.95"),
+        ("beijing_wide_near", "Beijing", "region.95"),
+        ("xi_an_wide", "Xi'an", "subregion.1052"),
+        ("xi_an_wide_near", "Xi'an", "subregion.1052"),
+        ("chengdu_wide", "Chengdu", "subregion.427"),
+        ("zhangjiajie_wide", "Zhangjiajie", "subregion.1002"),
+        ("hamburg_wide", "Hamburg", "region.896"),
+    ],
+)
+async def test_settlement_search_returns_a_city_that_is_an_admin_area(
+    fixture: str, name: str, ref: str
+) -> None:
+    results = await _geocoder(recorded(fixture)).search(name, scope="settlement")
+    city = results[0]
+    assert (city.name, city.external_ref) == (name, f"maptiler:{ref}")
+    assert (city.settlement, city.category) == (True, "city")
+    assert city.bbox is not None
+
+
+@pytest.mark.parametrize(
+    ("fixture", "offered", "not_offered"),
+    [
+        ("shaanxi_wide", "Shaanxijie", {"region.181", "region.187"}),
+        ("bavaria_wide", "Bavaria", {"region.1248", "subregion.634", "subregion.292"}),
+        ("xi_an_wide", "Xianyang", {"region.1881"}),
+    ],
+)
+async def test_settlement_search_does_not_offer_provinces(
+    fixture: str, offered: str, not_offered: set[str]
+) -> None:
+    results = await _geocoder(recorded(fixture)).search("x", scope="settlement")
+    assert offered in [p.name for p in results]
+    assert not {p.external_ref.removeprefix("maptiler:") for p in results} & not_offered
+    assert all(p.settlement for p in results)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "name", "ref", "category"),
+    [
+        ("lisbon_wide", "Lisbon", "municipality.131040", "municipality"),
+        ("monsanto_wide", "Monsanto", "place.135354", "place"),
+    ],
+)
+async def test_settlement_search_still_returns_cities_and_villages(
+    fixture: str, name: str, ref: str, category: str
+) -> None:
+    first = (await _geocoder(recorded(fixture)).search(name, scope="settlement"))[0]
+    assert (first.name, first.external_ref) == (name, f"maptiler:{ref}")
+    assert (first.category, first.settlement) == (category, True)
+    assert first.bbox is not None
+
+
+async def test_unscoped_search_keeps_provinces_and_marks_only_city_areas_as_settlements() -> None:
+    province, *_ = await _geocoder(recorded("shaanxi_wide")).search("shaanxi")
+    assert (province.external_ref, province.settlement, province.category) == (
+        "maptiler:region.181",
+        False,
+        None,
+    )
+    city, *_ = await _geocoder(recorded("beijing_wide")).search("beijing")
+    assert (city.external_ref, city.settlement, city.category) == (
+        "maptiler:region.95",
+        True,
+        "city",
+    )

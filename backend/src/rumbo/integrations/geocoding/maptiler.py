@@ -40,6 +40,9 @@ SETTLEMENT_TYPES = (
     "joint_municipality,joint_submunicipality,municipality,municipal_district,"
     "locality,neighbourhood,place"
 )
+# Big cities come back as administrative areas (Beijing, Hamburg: region; Xi'an: subregion). So do
+# provinces and states; only those the provider designates as a city count as one.
+ADMIN_CITY_TYPES = "region,subregion,county"
 
 
 class MapTilerGeocoder:
@@ -76,7 +79,9 @@ class MapTilerGeocoder:
         params: dict[str, str] = {
             "key": self._api_key,
             "limit": str(MAX_RESULTS),
-            "types": SETTLEMENT_TYPES if scope == "settlement" else SEARCH_TYPES,
+            "types": (
+                f"{ADMIN_CITY_TYPES},{SETTLEMENT_TYPES}" if scope == "settlement" else SEARCH_TYPES
+            ),
         }
         if lang is not None and _LANG_RE.fullmatch(lang):
             params["language"] = lang
@@ -103,10 +108,11 @@ class MapTilerGeocoder:
         except ValueError, KeyError, TypeError:
             raise GeocodingError("Geocoding provider returned an invalid response") from None
         places = (_parse_feature(f) for f in features)
-        return [p for p in places if p is not None]
+        return [p for p in places if p is not None and (scope != "settlement" or p.settlement)]
 
 
 _SETTLEMENT_TYPES = frozenset(SETTLEMENT_TYPES.split(","))
+_ADMIN_CITY_TYPES = frozenset(ADMIN_CITY_TYPES.split(","))
 
 
 def _importance(feature: dict[str, Any]) -> float | None:
@@ -131,8 +137,9 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             return None
         categories = (feature.get("properties") or {}).get("categories")
         category = str(categories[0]) if isinstance(categories, list) and categories else None
-        # A settlement stores its place type (municipality, locality, ...) so consumers can tell
-        # a city from a POI; the provider's POI categories only describe non-settlements.
+        # A settlement stores its place type (municipality, locality, ...; "city" for a city that
+        # is an admin area) so consumers can tell a city from a POI; the provider's POI categories
+        # only describe non-settlements.
         if settlement := _settlement_type(feature):
             category = settlement
         address = feature.get("place_name")
@@ -147,7 +154,7 @@ def _parse_feature(feature: Any) -> GeocodedPlace | None:
             external_ref=f"maptiler:{ref}"[:100],
             bbox=valid_bbox(feature.get("bbox"), allow_crossing=True),
             importance=_importance(feature),
-            settlement=_is_settlement(feature),
+            settlement=settlement is not None,
         )
     except KeyError, IndexError, TypeError, ValueError, AttributeError:
         return None
@@ -157,12 +164,12 @@ def _settlement_type(feature: dict[str, Any]) -> str | None:
     types = feature.get("place_type")
     if not isinstance(types, list):
         return None
-    return next((t for t in types if t in _SETTLEMENT_TYPES), None)
-
-
-def _is_settlement(feature: dict[str, Any]) -> bool:
-    types = feature.get("place_type")
-    return isinstance(types, list) and any(t in _SETTLEMENT_TYPES for t in types)
+    if found := next((t for t in types if t in _SETTLEMENT_TYPES), None):
+        return str(found)
+    designation = (feature.get("properties") or {}).get("place_designation")
+    if designation == "city" and any(t in _ADMIN_CITY_TYPES for t in types):
+        return "city"
+    return None
 
 
 def _country_code(feature: dict[str, Any]) -> str | None:
