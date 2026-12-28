@@ -218,8 +218,8 @@ describe('SyncConflictWarning unlabelled columns', () => {
       key: 'bookings:b1',
       table: 'bookings',
       id: 'b1',
-      data: { confirmation_code: 'AAA' },
-      conflict: { row: { id: 'b1', version: 3, confirmation_code: 'BBB' } },
+      data: { legacy_ref: 'AAA' },
+      conflict: { row: { id: 'b1', version: 3, legacy_ref: 'BBB' } },
     })
     const engine = { resolveConflict: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
     render(<SyncConflictWarning db={db} engine={engine} />)
@@ -227,6 +227,32 @@ describe('SyncConflictWarning unlabelled columns', () => {
     expect(alert).toHaveTextContent(/Another detail: yours “AAA”, newer “BBB”/)
     await new Promise((r) => setTimeout(r, 30))
     expect(engine.resolveConflict).not.toHaveBeenCalled()
+    await db.delete()
+  })
+
+  it('labels stop times by their synced columns and a packing item’s checked time', async () => {
+    const db = new RumboDb('warn-stop-times')
+    await db.outbox.put({
+      ...base,
+      key: 'stops:s1',
+      table: 'stops',
+      id: 's1',
+      data: { planned_arrival: '17:00:00' },
+      conflict: { row: { id: 's1', version: 3, planned_arrival: '18:30:00' } },
+    })
+    await db.outbox.put({
+      ...base,
+      key: 'checklist_items:c1',
+      table: 'checklist_items',
+      id: 'c1',
+      data: { checked_at: '2026-12-21T20:27:00Z' },
+      conflict: { row: { id: 'c1', version: 3, checked_at: null } },
+    })
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine} />)
+    const alert = await screen.findByRole('region', { name: 'Sync problems' })
+    expect(alert).toHaveTextContent('Arrival: yours')
+    expect(alert).toHaveTextContent('Checked: yours')
+    expect(alert.textContent).not.toMatch(/Another detail/)
     await db.delete()
   })
 
@@ -325,7 +351,8 @@ describe('SyncConflictWarning auto-resolve', () => {
     await put(db, { stay_id: '11111111-1111-4111-8111-111111111111', details: { a: 1 } }, { stay_id: null, details: { a: 2 } })
     render(<SyncConflictWarning db={db} engine={mockEngine() as unknown as SyncEngine} />)
     const alert = await screen.findByRole('region', { name: 'Sync problems' })
-    expect(alert).toHaveTextContent('Another detail: changed')
+    expect(alert).toHaveTextContent('Stay: changed')
+    expect(alert).toHaveTextContent('Details: changed')
     expect(alert.textContent).not.toMatch(/1111|stay_id|details|\{/)
     await db.delete()
   })
