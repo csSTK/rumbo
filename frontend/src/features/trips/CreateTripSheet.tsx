@@ -73,12 +73,15 @@ function sameDecimal(next: string | null, stored: string | null | undefined): bo
 /** The edit-trip form (only changed fields are saved). New trips use NewTripSheet. */
 export function CreateTripSheet({
   onClose,
-  trip,
+  trip: liveTrip,
 }: {
   onClose: () => void;
   trip: Trip;
 }) {
   const { t, i18n } = useTranslation("trips");
+  // The trip as it was when the form opened: every default and the changed-fields comparison use it, so a pull that
+  // updates the live prop meanwhile is never written back with the form's stale copy.
+  const [trip] = useState(liveTrip);
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(trip.title ?? "");
   const [start, setStart] = useState(trip.start_date ?? "");
