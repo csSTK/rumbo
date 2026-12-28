@@ -83,9 +83,12 @@ function printedTimes(draft: Draft): { start: boolean; end: boolean } {
   return { start: noted('starts_at'), end: noted('ends_at') }
 }
 
+/** A draft as the review shows it; `unzoned` as in `DraftInput`. */
+type ReviewDraft = Draft & { unzoned?: DraftInput['unzoned'] }
+
 export interface LegState {
   /** The draft with the edits applied, except price and currency: those are only in `values` and the `validate` payload. */
-  draft: Draft & Pick<DraftInput, 'unzoned'>
+  draft: ReviewDraft
   values: BookingValues
   context: BookingContext
   /** The ticket's legs have different prices, so each leg keeps and edits its own. */
@@ -177,7 +180,7 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
     }
   }
 
-  function edited(draft: Draft, edit: BookingValues | null | undefined = edits[draft.index]): LegState['draft'] {
+  function edited(draft: Draft, edit: BookingValues | null | undefined = edits[draft.index]): ReviewDraft {
     const printed = printedTimes(draft)
     // a printed time is no instant yet: it becomes one in the zone that applies, like an edited draft
     const values = edit ?? (printed.start || printed.end ? initialBookingValues(draftInitial(draft)) : undefined)
