@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "region.95", "text": "Beijing", "place_name": "Beijing, China", "place_type": ["region"], "center": [116.39129687100649, 39.905713632694834], "bbox": [115.41684899479151, 39.17070975218865, 117.73712407797576, 41.05921903575694], "relevance": 0.366667, "properties": {"country_code": "cn", "place_designation": "city", "kind": "admin_area"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "region.1807", "text": "Capital Governorate", "place_name": "Capital Governorate, Kuwait", "place_type": ["region"], "center": [47.97341711819172, 29.379653219062376], "bbox": [47.73040261119604, 28.624542092806443, 49.00468088686466, 29.57464066065864], "relevance": 0.366667, "properties": {"country_code": "kw", "kind": "admin_area"}, "context": [{"id": "country.197", "text": "Kuwait", "country_code": "kw"}]},
+    {"id": "region.1406", "text": "Capital Governorate", "place_name": "Capital Governorate, Bahrain", "place_type": ["region"], "center": [50.58224357664585, 26.223504340783162], "bbox": [50.39568956941366, 26.124048563326465, 50.65123971551656, 26.557495613669765], "relevance": 0.366667, "properties": {"country_code": "bh", "kind": "admin_area"}, "context": [{"id": "country.143", "text": "Bahrain", "country_code": "bh"}]},
+    {"id": "county.8896", "text": "Pek District", "place_name": "Pek District, Laos", "place_type": ["county"], "center": [103.3156694099307, 19.580039232126897], "bbox": [103.00890114158393, 19.342243098658955, 103.51940967142582, 19.688121429386953], "relevance": 0.366667, "properties": {"country_code": "la", "place_designation": "village", "kind": "admin_area"}, "context": [{"id": "country.160", "text": "Laos", "country_code": "la"}]}
+  ]
+}

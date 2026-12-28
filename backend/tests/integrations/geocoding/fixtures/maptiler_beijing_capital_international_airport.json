@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "poi.5830275", "text": "Beijing Capital International Airport", "place_name": "Beijing Capital International Airport, Chaoyang District, Beijing, China", "place_type": ["poi"], "center": [116.59388846680645, 40.080232379069294], "bbox": [116.5938884668065, 40.080232379069294, 116.5938884668065, 40.080232379069294], "relevance": 1, "properties": {"country_code": "cn", "categories": ["aerodrome"]}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.11637864", "text": "Airport Expressway", "place_name": "Airport Expressway, Chaoyang District, 100015 Beijing, China", "place_type": ["address"], "center": [116.52213100343943, 40.018242286750194], "bbox": [116.44816204905511, 39.95640978233088, 116.58434752374887, 40.075376908062836], "relevance": 0.582593, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.14759271", "text": "Airport North Expressway", "place_name": "Airport North Expressway, Shunyi District, Beijing, China", "place_type": ["address"], "center": [116.52655027806759, 40.1207423620061], "bbox": [116.46741259843111, 40.1105701705818, 116.58259101212025, 40.122705191858664], "relevance": 0.582593, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.13320886", "text": "Daxing Airport Expressway", "place_name": "Daxing Airport Expressway, Daxing District, Beijing, China", "place_type": ["address"], "center": [116.37597408145666, 39.641795116040726], "bbox": [116.36278431862594, 39.529292758654044, 116.41363698989153, 39.76083961223978], "relevance": 0.464074, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]}
+  ]
+}

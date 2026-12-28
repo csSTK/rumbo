@@ -31,6 +31,7 @@ class FakeGeocoder:
         self.langs: list[str | None] = []
         self.fail = False
         self.zones: dict[str, str | None] = {}  # query text -> zone; others are in Lisbon
+        self.category: str | None = "aerodrome"  # so that flights take the result
 
     async def search(
         self,
@@ -56,7 +57,7 @@ class FakeGeocoder:
                 address=None,
                 country_code="PT",
                 timezone=zone,
-                category=None,
+                category=self.category,
                 external_ref=f"fake:{uuid.uuid4().hex}",
             )
         ]

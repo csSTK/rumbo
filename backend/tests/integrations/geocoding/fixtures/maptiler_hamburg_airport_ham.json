@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "address.14286073", "text": "Airport Road", "place_name": "Airport Road, Hanshan District, Handan, 056000 Hebei, China", "place_type": ["address"], "center": [114.44320376962423, 36.538542777822244], "bbox": [114.43031139671803, 36.52366996667747, 114.44587022066116, 36.56761901246845], "relevance": 0.6, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.6558298", "text": "Airport Highway", "place_name": "Airport Highway, Weicheng District, Xianyang, Shaanxi, China", "place_type": ["address"], "center": [108.8781001791358, 34.45056628306666], "bbox": [108.7949885800481, 34.44048019450659, 108.9601492881775, 34.452471440762864], "relevance": 0.533333, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.7911314", "text": "Airport Expressway", "place_name": "Airport Expressway, Weicheng District, Xianyang, Shaanxi, China", "place_type": ["address"], "center": [108.8726381957531, 34.4499032967953], "bbox": [108.7938218191266, 34.36692437825204, 108.91519915312529, 34.4523351422869], "relevance": 0.533333, "properties": {"country_code": "cn", "kind": "street"}, "context": [{"id": "country.135", "text": "China", "country_code": "cn"}]},
+    {"id": "address.24648902", "text": "Hamburg Street", "place_name": "Hamburg Street, Cincinnati, Ohio 45214, United States", "place_type": ["address"], "center": [-84.52258016914129, 39.12082423628112], "bbox": [-84.52326714992523, 39.119853227893365, -84.52258016914129, 39.12082423628112], "relevance": 0.466667, "properties": {"country_code": "us", "kind": "street"}, "context": [{"id": "country.212", "text": "United States", "country_code": "us"}]}
+  ]
+}

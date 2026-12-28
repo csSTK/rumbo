@@ -7,14 +7,16 @@ job may write is the InboundEmail row (plus the AI usage row and the shared plac
 import json
 import logging
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from rumbo.ai_settings.models import AiUsage, UserAiProviderConfig
 from rumbo.auth.models import User
@@ -23,6 +25,7 @@ from rumbo.bookings.extraction import html_to_text
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage
 from rumbo.config import Settings
+from rumbo.integrations.geocoding.maptiler import MapTilerGeocoder
 from rumbo.integrations.llm.types import (
     DocumentPart,
     LlmAuthError,
@@ -47,6 +50,7 @@ from tests.bookings.extraction_helpers import (
     run,
 )
 from tests.helpers.llm import DraftClient, reply
+from tests.integrations.geocoding.recorded import recorded_queries
 
 pytestmark = pytest.mark.usefixtures("cleanup_trips")
 
@@ -839,3 +843,198 @@ async def test_ignored_and_failed_emails_create_no_notification(
     await put_mail(maker, storage, user, mail(user))
     await run(maker)
     assert await _booking_notes(maker) == []
+
+
+# --- flight places are airports -----------------------------------------------------------
+
+RECORDED = {
+    "Hamburg Airport": "hamburg_airport",
+    "Hamburg Airport (HAM)": "hamburg_airport_ham",
+    "Istanbul Airport": "istanbul_airport",
+    "Istanbul Airport (IST)": "istanbul_airport_ist",
+    "Beijing Capital International Airport": "beijing_capital_international_airport",
+    "Beijing Capital International Airport (PEK)": "beijing_capital_international_airport_pek",
+    "Berlin Hbf (tief)": "berlin_hbf_tief",
+}
+
+
+@pytest.fixture
+async def maptiler(env: Settings, maker: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The real MapTiler adapter over recorded answers; `.queries` lists what was searched."""
+    transport = recorded_queries(RECORDED)
+    queries: list[str] = []
+
+    class Recording(MapTilerGeocoder):
+        async def search(self, query: str, *args: Any, **kwargs: Any) -> Any:
+            queries.append(query)
+            return await super().search(query, *args, **kwargs)
+
+    geocoder = Recording("k", transport=transport)
+    geocoder.queries = queries  # type: ignore[attr-defined]
+    monkeypatch.setattr("rumbo.jobs.booking_extraction.get_geocoder", lambda s: geocoder)
+    yield geocoder
+    async with maker() as s:  # the place cache is committed and shared with other tests
+        await s.execute(delete(Place).where(Place.external_ref.like("maptiler:%")))
+        await s.commit()
+
+
+def flight(start: str | None, end: str | None, **over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "type": "flight",
+        "start_location": start,
+        "end_location": end,
+        "starts_at": "2027-03-01T06:55:00",
+        "ends_at": "2027-03-01T23:30:00",
+        "details": [{"key": "flight_number", "value": "TK1662"}],
+    }
+    base.update(over)
+    return base
+
+
+async def extract_drafts(
+    maker: Any, storage: FileStorage, user: User, llm: DraftClient, *bookings: dict[str, Any]
+) -> list[dict[str, Any]]:
+    llm.script = [answer(*bookings)]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+    return (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+
+
+async def place_of(maker: Any, place_id: str) -> Place:
+    async with maker() as s:
+        place = await s.get(Place, uuid.UUID(place_id))
+        assert place is not None
+        return place
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "country", "zone", "departure_utc"),
+    [
+        ("Hamburg Airport (HAM)", "Hamburg Airport", "DE", "Europe/Berlin", (5, 55)),
+        ("Istanbul Airport (IST)", "Istanbul Airport", "TR", "Europe/Istanbul", (3, 55)),
+        (
+            "Beijing Capital International Airport (PEK)",
+            "Beijing Capital International Airport",
+            "CN",
+            "Asia/Shanghai",
+            (22, 55),
+        ),
+    ],
+)
+async def test_flight_with_an_airport_code_resolves_to_that_airport_and_its_zone(
+    maptiler: Any,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    text: str,
+    name: str,
+    country: str,
+    zone: str,
+    departure_utc: tuple[int, int],
+) -> None:
+    (draft,) = await extract_drafts(maker, storage, user, llm, flight(text, None, ends_at=None))
+
+    place = await place_of(maker, draft["start_place_id"])
+    assert (place.name, place.category) == (name, "aerodrome")
+    assert (place.country_code, place.timezone) == (country, zone)
+    assert draft["start_location"] == text  # the reviewer still sees the code
+    day = 28 if departure_utc[0] > 12 else 1
+    expected = datetime(2027, 2 if day == 28 else 3, day, *departure_utc, tzinfo=UTC)
+    assert datetime.fromisoformat(draft["starts_at"]) == expected
+    local = datetime.fromisoformat(draft["starts_at"]).astimezone(ZoneInfo(zone))
+    assert (local.hour, local.minute) == (6, 55)
+    assert draft["note_codes"] == []
+
+
+@pytest.mark.parametrize("kind", ["train", "bus", "ferry", "accommodation"])
+async def test_other_bookings_search_bracketed_text_as_it_is(
+    maptiler: Any, maker: Any, storage: FileStorage, user: User, llm: DraftClient, kind: str
+) -> None:
+    booking = flight("Berlin Hbf (tief)", "Hamburg Airport (HAM)", type=kind, details=[])
+
+    (draft,) = await extract_drafts(maker, storage, user, llm, booking)
+
+    assert maptiler.queries == ["Berlin Hbf (tief)", "Hamburg Airport (HAM)"]
+    assert (await place_of(maker, draft["start_place_id"])).timezone == "Europe/Berlin"
+    assert draft["end_place_id"] is not None  # whatever comes first, as before
+
+
+async def test_flight_without_an_airport_among_the_results_leaves_the_place_empty(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: FakeGeocoder,
+) -> None:
+    geo.category = "city"
+    booking = flight("Beijing (PEK)", "Hamburg", ends_at=None)
+
+    (draft,) = await extract_drafts(maker, storage, user, llm, booking)
+
+    assert draft["start_place_id"] is None and draft["end_place_id"] is None
+    assert draft["start_location"] == "Beijing (PEK)"
+    assert geo.queries == ["Beijing", "Hamburg"]
+
+
+async def test_flight_takes_an_airport_listed_after_other_results(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: FakeGeocoder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    search = geo.search
+
+    async def road_first(query: str, *args: Any, **kwargs: Any) -> Any:
+        (airport,) = await search(query, *args, **kwargs)
+        ref = f"fake:{uuid.uuid4().hex}"
+        road = replace(airport, name="Airport Road", category=None, external_ref=ref)
+        return [road, airport]
+
+    monkeypatch.setattr(geo, "search", road_first)
+
+    (draft,) = await extract_drafts(maker, storage, user, llm, flight("Faro (FAO)", None))
+
+    assert (await place_of(maker, draft["start_place_id"])).name == "Faro"
+
+
+async def test_flight_time_is_not_read_in_the_other_airports_zone_when_its_own_is_unknown(
+    maptiler: Any, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    booking = flight("Somewhere (XXX)", "Istanbul Airport (IST)")
+
+    (draft,) = await extract_drafts(maker, storage, user, llm, booking)
+
+    assert draft["start_place_id"] is None and draft["end_place_id"] is not None
+    assert draft["starts_at"] == "2027-03-01T06:55:00+00:00"
+    assert draft["note_codes"] == [{"code": "time_assumed_utc", "params": {"field": "starts_at"}}]
+
+
+async def test_flight_and_train_with_the_same_text_are_searched_apart_within_the_limit(
+    env: Settings,
+    maker: Any,
+    storage: FileStorage,
+    user: User,
+    llm: DraftClient,
+    geo: FakeGeocoder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    geo.category = "city"
+    monkeypatch.setattr(extraction, "MAX_GEOCODE_CALLS", 3)
+    train = flight("Faro", None, type="train", details=[])
+    bookings = [
+        flight("Faro", None),
+        train,
+        flight("Faro (FAO)", None),  # same search as the first flight: cached
+        flight("Porto", None),
+        flight("Lisboa", None),  # over the limit
+    ]
+
+    drafts = await extract_drafts(maker, storage, user, llm, *bookings)
+
+    assert geo.queries == ["Faro", "Faro", "Porto"]
+    assert [d["start_place_id"] is not None for d in drafts] == [False, True, False, False, False]

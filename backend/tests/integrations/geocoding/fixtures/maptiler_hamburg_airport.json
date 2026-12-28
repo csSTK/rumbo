@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "poi.4810793", "text": "Hamburg Airport", "place_name": "Hamburg Airport, Fuhlsbüttel, Hamburg, Germany", "place_type": ["poi"], "center": [9.994550037177532, 53.63636220268256], "bbox": [9.994550037177476, 53.63636220268256, 9.994550037177476, 53.63636220268256], "relevance": 1, "properties": {"country_code": "de", "categories": ["aerodrome"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.29409647", "text": "Hamburg Airport (Flughafen)", "place_name": "Hamburg Airport (Flughafen), Flughafenstraße 1-3, 22335 Hamburg, Germany", "place_type": ["poi"], "center": [10.006677769124508, 53.63264679298464], "bbox": [10.006677769124508, 53.63264679298464, 10.006677769124508, 53.63264679298464], "relevance": 1, "properties": {"country_code": "de", "categories": ["railway station", "train station", "station"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.29618249", "text": "Hamburg Airport / Terminal 1", "place_name": "Hamburg Airport / Terminal 1, Flughafenstraße 1-3, 22335 Hamburg, Germany", "place_type": ["poi"], "center": [10.006035044789314, 53.63430539373538], "bbox": [10.006035044789314, 53.63430539373538, 10.006035044789314, 53.63430539373538], "relevance": 1, "properties": {"country_code": "de", "categories": ["bicycle rental"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.58162366", "text": "Hamburg Airport", "place_name": "Hamburg Airport, Lake View, Town of Hamburg, United States", "place_type": ["poi"], "center": [-78.91488507475731, 42.7008262881113], "bbox": [-78.9148850747573, 42.7008262881113, -78.9148850747573, 42.7008262881113], "relevance": 1, "properties": {"country_code": "us", "categories": ["aerodrome"]}, "context": [{"id": "country.212", "text": "United States", "country_code": "us"}]}
+  ]
+}

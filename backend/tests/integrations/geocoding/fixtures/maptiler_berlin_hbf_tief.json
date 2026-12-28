@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "poi.32022357", "text": "Berlin Hauptbahnhof (tief)", "place_name": "Berlin Hauptbahnhof (tief), Washingtonplatz 1, 10557 Berlin, Germany", "place_type": ["poi"], "center": [13.369860760867596, 52.52463620721301], "bbox": [13.369860760867596, 52.52463620721301, 13.369860760867596, 52.52463620721301], "relevance": 1, "properties": {"country_code": "de", "categories": ["railway station", "train station", "station"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.32479379", "text": "Berlin Central Station", "place_name": "Berlin Central Station, Washingtonplatz 1, 10557 Berlin, Germany", "place_type": ["poi"], "center": [13.369661271572113, 52.52494524913213], "bbox": [13.369661271572111, 52.52494524913213, 13.369661271572111, 52.52494524913213], "relevance": 0.574074, "properties": {"country_code": "de", "categories": ["railway station", "train station", "station"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.31959158", "text": "Grillstand HBF", "place_name": "Grillstand HBF, 10557 Berlin, Germany", "place_type": ["poi"], "center": [13.368139453232288, 52.524513813772664], "bbox": [13.36813945323229, 52.524513813772664, 13.36813945323229, 52.524513813772664], "relevance": 0.456667, "properties": {"country_code": "de", "categories": ["fast food"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]},
+    {"id": "poi.40581", "text": "Berlin", "place_name": "Berlin, Charlottenburg, Berlin, Germany", "place_type": ["poi"], "center": [13.338651917874813, 52.503379106431076], "bbox": [13.338651917874813, 52.503379106431076, 13.338651917874813, 52.503379106431076], "relevance": 0.425926, "properties": {"country_code": "de", "categories": ["artwork", "sculpture"]}, "context": [{"id": "country.170", "text": "Germany", "country_code": "de"}]}
+  ]
+}

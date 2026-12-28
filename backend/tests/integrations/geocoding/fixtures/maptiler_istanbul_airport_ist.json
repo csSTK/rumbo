@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"id": "poi.48086584", "text": "Airport", "place_name": "Airport, Maharashtra, India", "place_type": ["poi"], "center": [79.06378827989101, 21.086216257276362], "bbox": [79.06378827989101, 21.086216257276362, 79.06378827989101, 21.086216257276362], "relevance": 0.666667, "properties": {"country_code": "in", "categories": ["railway station", "train station", "station"]}, "context": [{"id": "country.206", "text": "India", "country_code": "in"}]},
+    {"id": "poi.13704186", "text": "Istanbul", "place_name": "Istanbul, 47 John Street, Waterford City Metropolitan District, X91 KN83, Ireland", "place_type": ["poi"], "center": [-7.111475206911564, 52.25745195482076], "bbox": [-7.111475206911564, 52.25745195482076, -7.111475206911564, 52.25745195482076], "relevance": 0.666667, "properties": {"country_code": "ie", "categories": ["fast food"]}, "context": [{"id": "country.140", "text": "Ireland", "country_code": "ie"}]},
+    {"id": "poi.13969403", "text": "Istanbul", "place_name": "Istanbul, 3 Little Ellen Street, The Metropolitan District of Limerick City, V94 D363, Ireland", "place_type": ["poi"], "center": [-8.624592460691929, 52.66408170600821], "bbox": [-8.624592460691929, 52.66408170600821, -8.624592460691929, 52.66408170600821], "relevance": 0.666667, "properties": {"country_code": "ie", "categories": ["fast food"]}, "context": [{"id": "country.140", "text": "Ireland", "country_code": "ie"}]},
+    {"id": "poi.24516454", "text": "Istanbul", "place_name": "Istanbul, 60 Parnell Street, Ennis Municipal District, V95 DC82, Ireland", "place_type": ["poi"], "center": [-8.98566372692585, 52.84377032391712], "bbox": [-8.98566372692585, 52.84377032391712, -8.98566372692585, 52.84377032391712], "relevance": 0.666667, "properties": {"country_code": "ie", "categories": ["fast food"]}, "context": [{"id": "country.140", "text": "Ireland", "country_code": "ie"}]}
+  ]
+}

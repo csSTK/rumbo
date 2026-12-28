@@ -8,8 +8,8 @@ Pipeline, per `pending` InboundEmail (own transaction, see `jobs/booking_extract
 3. one LLM call through the owner's own key (`metered_client`, feature `extraction`, NO tools);
 4. validate what comes back against our schemas: every booking against the typed details
    models, invalid fields dropped, invalid bookings rejected; ids are never taken from the model;
-5. resolve places (geocoder) and match a trip by date range (code, only the user's own
-   owner/editor trips; none or several matches leave the trip unset);
+5. resolve places (geocoder; a flight only gets an airport) and match a trip by date range
+   (code, only the user's own owner/editor trips; none or several matches leave the trip unset);
 6. store the result in `InboundEmail.extracted` with status `needs_review` (or `ignored`).
 
 File rows (`kind` 'file', docs/AI_FLOW.md section 4): .pkpass/.ics go through `file_parsers` (no AI,
@@ -126,6 +126,8 @@ _BOOKING_WORDS = re.compile(
     r"boarding|check-in|check in|billet|réserv|prenota|conferma|flight|vuelo|vol |flug|voyage",
     re.IGNORECASE,
 )
+_IATA_IN_BRACKETS = re.compile(r"\(\s*[A-Z]{3}\s*\)")
+_AIRPORT_CATEGORY = "aerodrome"
 _INT_DETAILS = {"participants"}
 _CURRENCY = TypeAdapter(CurrencyCode)
 
@@ -510,35 +512,48 @@ def validate_result(result: ExtractionResult) -> tuple[list[ExtractedBooking], i
 # --- places and trips ---------------------------------------------------------------------
 
 
+def _airport_query(text: str) -> str:
+    """'Hamburg Airport (HAM)' -> 'Hamburg Airport': with the code the geocoder finds roads and
+    regions elsewhere. A text that is only a bracketed code is searched as that code."""
+    stripped = " ".join(_IATA_IN_BRACKETS.sub(" ", text).split()).strip(" ,-")
+    return stripped or text.strip("() ")
+
+
 async def _resolve_places(
     db: AsyncSession, geocoder: Geocoder, drafts: list[ExtractedBooking], lang: str
 ) -> None:
-    cache: dict[str, uuid.UUID | None] = {}
+    """Set each draft's place ids from its location texts. A flight only gets an airport: with
+    none among the results its place stays empty, for the user to pick in the review."""
+    cache: dict[tuple[str, bool], uuid.UUID | None] = {}  # (query, airport required)
     calls = 0
 
-    async def resolve(query: str | None) -> uuid.UUID | None:
+    async def resolve(text: str | None, airport: bool) -> uuid.UUID | None:
         nonlocal calls
-        if not query:
+        if not text:
             return None
-        if query in cache:
-            return cache[query]
+        key = (_airport_query(text) if airport else text, airport)
+        if key in cache:
+            return cache[key]
         if calls >= MAX_GEOCODE_CALLS:
             return None
         calls += 1
         place_id: uuid.UUID | None = None
         try:
-            results = await geocoder.search(query, None, lang=lang)
+            results = await geocoder.search(key[0], None, lang=lang)
+            if airport:
+                results = [r for r in results if r.category == _AIRPORT_CATEGORY]
             if results:
                 (place,) = await upsert_places(db, results[:1])
                 place_id = place.id
         except GeocodingError:
             pass
-        cache[query] = place_id
+        cache[key] = place_id
         return place_id
 
     for d in drafts:
-        d.start_place_id = await resolve(d.start_location)
-        d.end_place_id = await resolve(d.end_location)
+        flight = d.type == "flight"
+        d.start_place_id = await resolve(d.start_location, flight)
+        d.end_place_id = await resolve(d.end_location, flight)
 
 
 async def _place_zones(
@@ -576,13 +591,21 @@ def _localize(
 
 async def _localize_times(db: AsyncSession, drafts: list[ExtractedBooking]) -> None:
     """Read times without an offset in the resolved place's zone (start for starts_at, end for
-    ends_at, each falling back to the other), then check that the end is not before the start."""
+    ends_at, each falling back to the other), then check that the end is not before the start.
+    A flight does not borrow the other airport's zone for an airport it names but that was not
+    found: the two may be far apart, so UTC is assumed and noted."""
     zones = await _place_zones(db, drafts)
     for d in drafts:
         start_zone = _zone(zones.get(d.start_place_id)) if d.start_place_id else None
         end_zone = _zone(zones.get(d.end_place_id)) if d.end_place_id else None
-        d.starts_at, start_assumed = _localize(d.starts_at, start_zone, end_zone)
-        d.ends_at, end_assumed = _localize(d.ends_at, end_zone, start_zone)
+        borrow_for_start = not (d.type == "flight" and d.start_location)
+        borrow_for_end = not (d.type == "flight" and d.end_location)
+        d.starts_at, start_assumed = _localize(
+            d.starts_at, start_zone, end_zone if borrow_for_start else None
+        )
+        d.ends_at, end_assumed = _localize(
+            d.ends_at, end_zone, start_zone if borrow_for_end else None
+        )
         if start_assumed:
             d.note_codes.append(_note("time_assumed_utc", field="starts_at"))
         if end_assumed:
