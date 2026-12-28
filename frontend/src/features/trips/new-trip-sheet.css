@@ -195,3 +195,16 @@
     transition: none;
   }
 }
+
+/* Locks the form once the trip is written locally; the fieldset adds no box of its own. */
+.new-trip__lock {
+  display: contents;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.new-trip__lock:disabled > * {
+  opacity: var(--opacity-disabled);
+}
