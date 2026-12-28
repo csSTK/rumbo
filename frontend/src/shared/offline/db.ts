@@ -5,6 +5,17 @@ import { DEVICE_META_KEYS, USER_KEY, WIPE_KEY } from './userKey'
 export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'wishlist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
+/** Synced tables without a trip of their own: trips (keyed by id) and the shared places. */
+const UNSCOPED_TABLES: readonly string[] = ['trips', 'places']
+/** Synced tables scoped by `day_id` (their trip is the day's). */
+export const DAY_SCOPED_TABLES: readonly SyncTableName[] = ['stops', 'journal_entries']
+/** Every other synced table is scoped by `trip_id`: a new SYNC_TABLES entry is dropped with its trip by default. */
+export const TRIP_SCOPED_TABLES: readonly SyncTableName[] = SYNC_TABLES.filter(
+  (t) => !UNSCOPED_TABLES.includes(t) && !DAY_SCOPED_TABLES.includes(t),
+)
+export const isTripScoped = (table: string): boolean => (TRIP_SCOPED_TABLES as readonly string[]).includes(table)
+export const isDayScoped = (table: string): boolean => (DAY_SCOPED_TABLES as readonly string[]).includes(table)
+
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
 export interface SyncedRow {
   id: string

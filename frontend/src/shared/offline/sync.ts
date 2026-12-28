@@ -2,7 +2,11 @@ import { deleteTripTiles } from '../../features/map/offlineTiles'
 import { purgeTripPhotoThumbs } from './photoThumbs'
 import { ApiError, apiFetch } from '../api/apiFetch'
 import {
+  DAY_SCOPED_TABLES,
+  isDayScoped,
+  isTripScoped,
   SYNC_TABLES,
+  TRIP_SCOPED_TABLES,
   type Membership,
   type OutboxEntry,
   type RumboDb,
@@ -700,63 +704,27 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const created = (await db.outbox.toArray()).filter((e) => e.base_version === null && !e.refused)
       for (const e of created) {
         if (e.table === 'trips') allowed.add(e.id)
-        else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'lodgings' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'wishlist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
-          allowed.add(e.data.trip_id)
-        else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
+        else if (isTripScoped(e.table) && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
+        else if (isDayScoped(e.table) && typeof e.data.day_id === 'string') {
           const day = await db.days.get(e.data.day_id)
           if (typeof day?.trip_id === 'string') allowed.add(day.trip_id)
         }
       }
       const goneTrips = (await db.trips.toCollection().primaryKeys()).filter((id) => !allowed.has(id))
       if (goneTrips.length > 0) {
-        const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
-        const journalIds = await db.journal_entries.where('day_id').anyOf(dayIds).primaryKeys()
-        const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const wishlistIds = await db.wishlist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const noteIds = await db.private_notes.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const lodgingIds = await db.lodgings.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const absenceIds = await db.day_absences.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
+        // Every synced table is dropped with its trip (TRIP_SCOPED_TABLES / DAY_SCOPED_TABLES in db.ts).
+        const goneIds = new Map<SyncTableName, string[]>([['trips', goneTrips]])
+        for (const table of TRIP_SCOPED_TABLES) {
+          goneIds.set(table, (await db.table(table).where('trip_id').anyOf(goneTrips).primaryKeys()) as string[])
+        }
+        const dayIds = goneIds.get('days') ?? []
+        for (const table of DAY_SCOPED_TABLES) {
+          goneIds.set(table, (await db.table(table).where('day_id').anyOf(dayIds).primaryKeys()) as string[])
+        }
         for (const id of goneTrips) leaving.add(id)
-        await db.trips.bulkDelete(goneTrips)
-        await db.days.bulkDelete(dayIds)
-        await db.stops.bulkDelete(stopIds)
-        await db.journal_entries.bulkDelete(journalIds)
-        await db.route_legs.bulkDelete(legIds)
-        await db.bookings.bulkDelete(bookingIds)
-        await db.expenses.bulkDelete(expenseIds)
-        await db.settlements.bulkDelete(settlementIds)
-        await db.checklist_items.bulkDelete(checklistIds)
-        await db.wishlist_items.bulkDelete(wishlistIds)
-        await db.private_notes.bulkDelete(noteIds)
-        await db.stays.bulkDelete(stayIds)
-        await db.lodgings.bulkDelete(lodgingIds)
-        await db.day_absences.bulkDelete(absenceIds)
+        for (const [table, ids] of goneIds) await db.table(table).bulkDelete(ids)
         await db.meta.bulkDelete(goneTrips.flatMap((id) => [`members:${id}`, `invite-links:${id}`]))
-        await db.transport_status.bulkDelete(statusIds)
-        const gone = new Set<string>([
-          ...goneTrips.map((id) => `trips:${id}`),
-          ...dayIds.map((id) => `days:${id}`),
-          ...stopIds.map((id) => `stops:${id}`),
-          ...journalIds.map((id) => `journal_entries:${id}`),
-          ...legIds.map((id) => `route_legs:${id}`),
-          ...bookingIds.map((id) => `bookings:${id}`),
-          ...expenseIds.map((id) => `expenses:${id}`),
-          ...settlementIds.map((id) => `settlements:${id}`),
-          ...checklistIds.map((id) => `checklist_items:${id}`),
-          ...wishlistIds.map((id) => `wishlist_items:${id}`),
-          ...noteIds.map((id) => `private_notes:${id}`),
-          ...stayIds.map((id) => `stays:${id}`),
-          ...lodgingIds.map((id) => `lodgings:${id}`),
-          ...absenceIds.map((id) => `day_absences:${id}`),
-        ])
+        const gone = new Set<string>([...goneIds].flatMap(([table, ids]) => ids.map((id) => `${table}:${id}`)))
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }
       await db.setMeta(CURSOR_KEY, cursor)

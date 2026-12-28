@@ -95,6 +95,34 @@ describe('pull', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/api/sync?since=2026-11-09T10%3A00%3A00Z')
   })
 
+  it('drops a row of every synced table with a trip I lost access to', async () => {
+    const OTHER = '00000000-0000-4000-8000-000000000009'
+    const ids = new Map<string, string>()
+    await db.trips.put(tripRow())
+    await db.trips.put(tripRow({ id: OTHER }))
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    for (const table of SYNC_TABLES) {
+      if (table === 'trips' || table === 'places') continue
+      const scope = table === 'stops' || table === 'journal_entries' ? { day_id: D1 } : { trip_id: T1 }
+      const id = `row-${table}`
+      ids.set(table, id)
+      await db.table(table).put({ id, version: 1, ...scope })
+      await db.outbox.put({ key: `${table}:${id}`, table, id, base_version: 1, deleted: false, data: {}, rev: 1, quarantined: true })
+    }
+    await db.table('days').put({ id: 'd-other', version: 1, trip_id: OTHER })
+    route({ get: () => Response.json(pullBody({ memberships: [{ trip_id: OTHER, role: 'owner' }] })) })
+
+    await engine.syncNow()
+
+    expect(await db.trips.get(T1)).toBeUndefined()
+    for (const [table, id] of ids) {
+      expect(await db.table(table).get(id), `${table} row`).toBeUndefined()
+      expect(await db.outbox.get(`${table}:${id}`), `${table} outbox`).toBeUndefined()
+    }
+    expect(await db.trips.get(OTHER)).toBeDefined()
+    expect(await db.table('days').get('d-other')).toBeDefined()
+  })
+
   it('asks for trips newly in memberships in full', async () => {
     route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
     await engine.syncNow()
