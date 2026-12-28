@@ -339,13 +339,14 @@ describe("DaySheet add-stop search scope", { timeout: 20000 }, () => {
 });
 
 describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => {
+  // The first search carries the box; with no find in it a second one runs without it.
   it("sends the destination bbox with the search on an empty day", async () => {
     const searches = await setup([day("d1", 0, [])], { lng: -9.14, lat: 38.72 }, "city_trip", null, {
       destinationBbox: LISBON_BOX,
     });
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
-    await vi.waitFor(() => expect(bboxOf(searches[searches.length - 1])).toBe("-9.23,38.69,-9.09,38.8"));
+    await vi.waitFor(() => expect(bboxOf(searches[0])).toBe("-9.23,38.69,-9.09,38.8"));
   });
 
   it("uses the stay bbox, not the destination bbox, in a stay", async () => {
@@ -355,7 +356,7 @@ describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => 
     });
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
-    await vi.waitFor(() => expect(bboxOf(searches[searches.length - 1])).toBe("-8.7,41.1,-8.55,41.19"));
+    await vi.waitFor(() => expect(bboxOf(searches[0])).toBe("-8.7,41.1,-8.55,41.19"));
   });
 
   it("keeps the last stop as the point but takes the stay bbox when the stop has none", async () => {
@@ -369,7 +370,7 @@ describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => 
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
     await vi.waitFor(() => {
-      const u = new URL(searches[searches.length - 1] ?? "", "http://localhost");
+      const u = new URL(searches[0] ?? "", "http://localhost");
       expect(u.searchParams.get("near")).toBe("-9.2,38.69");
       expect(u.searchParams.get("bbox")).toBe("-8.7,41.1,-8.55,41.19");
     });
@@ -385,7 +386,7 @@ describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => 
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
     await vi.waitFor(() => {
-      const u = new URL(searches[searches.length - 1] ?? "", "http://localhost");
+      const u = new URL(searches[0] ?? "", "http://localhost");
       expect(u.searchParams.get("near")).toBe("-8.6,41.15");
       expect(u.searchParams.get("bbox")).toBe("-8.7,41.1,-8.55,41.19");
     });
@@ -399,7 +400,7 @@ describe("DaySheet area bbox for search and Explore", { timeout: 20000 }, () => 
     });
     expect(await screen.findByRole("searchbox", { name: "Search places" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search places" }), "ca");
-    await vi.waitFor(() => expect(bboxOf(searches[searches.length - 1])).toBe("-9.23,38.69,-9.09,38.8"));
+    await vi.waitFor(() => expect(bboxOf(searches[0])).toBe("-9.23,38.69,-9.09,38.8"));
   });
 
   it("sends the anchor bbox with Explore nearby", async () => {
@@ -680,7 +681,7 @@ describe("DaySheet save to wishlist", () => {
       const items = await db.wishlist_items.toArray();
       expect(items.map((i) => [i.trip_id, i.place_id])).toEqual([[TRIP_ID, "poi-1"]]);
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("Gulbenkian saved to the wishlist");
+    expect(await screen.findByText(/Gulbenkian saved to the wishlist/)).toHaveAttribute("role", "status");
     nearbyResults = [];
   });
 

@@ -1619,7 +1619,7 @@ describe('suggest chargers for EV range warnings', () => {
     await openWarning()
     await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
-    expect(await screen.findByRole('status', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Ionity Sintra to the day.')
+    expect(await screen.findByText('Added Ionity Sintra to the day.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveAttribute('role', 'status')
     expect(screen.queryByRole('button', { name: /^.+ from the route$/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
   })

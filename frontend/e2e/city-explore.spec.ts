@@ -75,7 +75,38 @@ test('explore nearby in a city trip and add a museum as a stop', async ({ page, 
   expect(decodeURIComponent(nearbyUrl)).toContain('near=-9.13,38.71')
 
   await sheet.getByRole('button', { name: 'Add Gulbenkian as stop' }).click()
-  await expect(sheet.getByRole('status')).toHaveText('Added Gulbenkian.')
+  await expect(sheet.getByRole('status').filter({ hasText: 'Added' })).toHaveText('Added Gulbenkian.')
   await expect(sheet.getByRole('button', { name: 'Remove Gulbenkian' })).toBeVisible()
   await expect.poll(() => server.liveStops('d1').map((s) => s.kind)).toEqual(['sight', 'sight'])
+})
+
+test('a neighbourhood stay searches the city, and a day-trip sight is found further away', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-stay', 'Alfama', -9.13, 38.712)
+  Object.assign(server.places[0], { bbox: [-9.133, 38.709, -9.127, 38.715] })
+  server.addStay('st1', TRIP_ID, 0, 'p-stay', 1)
+  server.addDay('d1', TRIP_ID, 0, 'st1')
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  const palace = { ...museum, id: 'p-pena', name: 'Pena Palace', address: 'Sintra', longitude: -9.39, latitude: 38.787 }
+  const boxes: (string | null)[] = []
+  await page.route('**/api/places/search*', (route) => {
+    const bbox = new URL(route.request().url()).searchParams.get('bbox')
+    boxes.push(bbox)
+    return route.fulfill({ json: bbox ? [] : [palace] })
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('searchbox', { name: 'Search places' }).fill('Pena Palace')
+
+  await expect(sheet.getByRole('button', { name: 'Add Pena Palace', exact: true })).toContainText('Further away · Sintra')
+  await expect(sheet.getByText('Nothing found in this area. Showing results from further away.')).toBeVisible()
+  const [west, south, east, north] = boxes[0]!.split(',').map(Number)
+  expect(east - west).toBeGreaterThan(0.2)
+  expect(north - south).toBeGreaterThan(0.17)
+  expect(boxes.at(-1)).toBeNull()
 })

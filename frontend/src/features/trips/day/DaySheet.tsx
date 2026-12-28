@@ -38,6 +38,7 @@ import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
 import { type PlanView, usePlanView } from "../itinerary/planView";
 import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
+import { inBbox, searchArea } from "./searchArea";
 import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
 
 const ignoreMarkers = () => {};
@@ -100,14 +101,14 @@ interface Props {
 
 interface Anchor {
   near: [number, number] | null;
-  /** The stay place's box, else the destination's (never a stop's; city trips only). */
+  /** The area of the stay, else of the destination (`searchArea`; never a stop's; city trips only). */
   bbox: Bbox | null;
 }
 
 /**
  * Search anchor: the point is the day's last stop, else the day's stay place, else the trip
- * destination. The area box is the stay place's, else the destination's, never the last stop's: a stop
- * box is a tiny area, so search and Explore stay in the city.
+ * destination. The area box comes from the stay or the destination (`searchArea`), never from the last
+ * stop: a stop box is a tiny area, so search and Explore stay in the city.
  */
 function anchorOf(
   day: Day | null | undefined,
@@ -120,7 +121,7 @@ function anchorOf(
   return {
     near: point ? [point.longitude, point.latitude] : null,
     // Only city trips are bound to an area; a road trip's stops may lie in other towns.
-    bbox: walking ? (stay?.place.bbox ?? destination?.bbox ?? null) : null,
+    bbox: walking ? searchArea(stay?.place, destination) : null,
   };
 }
 
@@ -457,7 +458,8 @@ export function DaySheet({
                 {walking ? (
                   <ExploreSection
                     walking
-                    bbox={bbox}
+                    // A last stop outside the area (a day trip) is explored around itself.
+                    bbox={bbox && near && inBbox(bbox, near) ? bbox : null}
                     key={`explore-${selected.id}`}
                     near={near}
                     canEdit={canEdit}
@@ -666,7 +668,7 @@ export function DaySheet({
             lodging={picker.lodging}
             anchorDayId={anchor.id}
             near={point ? [point.longitude, point.latitude] : null}
-            bbox={walking ? (pickerStay?.place.bbox ?? null) : null}
+            bbox={walking && pickerStay?.place.bbox ? searchArea(pickerStay.place, destination) : null}
             bookings={bookings}
             onAdd={(place, dayIds, bookingId) => void edits.addLodging(place, dayIds, bookingId ? { bookingId } : undefined)}
             onUpdate={(id, edit) => void edits.updateLodging(id, edit)}

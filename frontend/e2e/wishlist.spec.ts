@@ -130,7 +130,7 @@ test('Save to wishlist from Explore nearby stores the place and shows it on the 
   await sheet.getByRole('button', { name: 'Museums' }).click()
   await sheet.getByRole('button', { name: 'More actions for Gulbenkian' }).click()
   await page.getByRole('menuitem', { name: 'Save to wishlist' }).click()
-  await expect(sheet.getByRole('status')).toHaveText('Gulbenkian saved to the wishlist.')
+  await expect(sheet.getByRole('status').filter({ hasText: 'wishlist' })).toHaveText('Gulbenkian saved to the wishlist.')
   await expect.poll(() => server.wishlist_items.filter((i) => i.place_id === 'p-museum' && !i.deleted_at)).toHaveLength(1)
 
   await page.goto(`/trips/${TRIP_ID}/wishlist`)

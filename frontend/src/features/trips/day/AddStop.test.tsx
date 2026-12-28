@@ -91,14 +91,14 @@ describe('AddStop', () => {
 
   it('confirms a saved place and clears the status when the search text changes', async () => {
     await saveVia(() => Promise.resolve('saved'))
-    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa saved to the wishlist.')
+    expect(await screen.findByText('Camping Alfa saved to the wishlist.')).toHaveAttribute('role', 'status')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'x')
     expect(screen.queryByText('Camping Alfa saved to the wishlist.')).not.toBeInTheDocument()
   })
 
   it('says the place is already on the wishlist for a duplicate', async () => {
     await saveVia(() => Promise.resolve('already'))
-    expect(await screen.findByRole('status')).toHaveTextContent('Camping Alfa is already on the wishlist.')
+    expect(await screen.findByText('Camping Alfa is already on the wishlist.')).toHaveAttribute('role', 'status')
     expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
   })
 
@@ -265,5 +265,155 @@ describe('AddStop errors', () => {
     await failWith(Response.json({ code: 'rate_limited', message: 'Too many place searches' }, { status: 429 }), 'de')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Orte suchen' }), 'camp')
     expect(await screen.findByRole('alert')).toHaveTextContent('Zu viele Suchen. Versuch es in einer Minute nochmal.')
+  })
+})
+
+describe('AddStop wider search', () => {
+  const CITY_BOX: [number, number, number, number] = [-9.23, 38.69, -9.09, 38.8]
+  const inside = { ...found, id: 'in', name: 'City Zoo', longitude: -9.17, latitude: 38.74, address: 'Zoo Road' }
+  const far = { ...found, id: 'far', name: 'Pena Palace', longitude: -9.39, latitude: 38.787, address: 'Sintra' }
+
+  function setupArea(bounded: unknown[], wide: unknown[] | 'pending', bbox: typeof CITY_BOX | null = CITY_BOX) {
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('bbox=')) return Promise.resolve(Response.json(bounded))
+      if (wide === 'pending') return new Promise<Response>(() => {})
+      return Promise.resolve(Response.json(wide))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <AddStop near={[-9.14, 38.72]} bbox={bbox} onPick={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    return fetchMock
+  }
+  const search = (text: string) => userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), text)
+  const urls = (mock: ReturnType<typeof setupArea>) => mock.mock.calls.map((c) => String(c[0]))
+  const further = () => screen.queryByRole('button', { name: 'Search further away' })
+
+  it.each([
+    ['wider than 30 km', [-9.6, 38.69, -9.09, 38.8]],
+    ['higher than 30 km', [-9.23, 38.4, -9.09, 38.8]],
+    ['crossing the antimeridian', [179.95, -16.85, -179.95, -16.75]],
+  ] as const)('treats a box %s as none for the wider search, as the server ignores it', async (_, box) => {
+    const fetchMock = setupArea([inside], [far], [...box])
+    await search('zoo')
+    const add = await screen.findByRole('button', { name: 'Add City Zoo' })
+    expect(add).not.toHaveTextContent('Further away')
+    expect(further()).not.toBeInTheDocument()
+    expect(urls(fetchMock)).toHaveLength(1)
+  })
+
+  it('does not search twice for nothing in a box the server ignores', async () => {
+    const fetchMock = setupArea([], [far], [-9.6, 38.69, -9.09, 38.8])
+    await search('qqqq')
+    expect(await screen.findByText('No places found.')).toBeInTheDocument()
+    expect(urls(fetchMock)).toHaveLength(1)
+  })
+
+  it('moves focus to the search field after Search further away', async () => {
+    setupArea([inside], [inside, far])
+    await search('pa')
+    await userEvent.click(await screen.findByRole('button', { name: 'Search further away' }))
+    expect(screen.getByRole('searchbox', { name: 'Search places' })).toHaveFocus()
+  })
+
+  it('keeps the results from the area while the wider search loads', async () => {
+    setupArea([inside], 'pending')
+    await search('pa')
+    await userEvent.click(await screen.findByRole('button', { name: 'Search further away' }))
+    expect(await screen.findByText('Searching further away…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add City Zoo' })).toBeInTheDocument()
+    expect(further()).not.toBeInTheDocument()
+  })
+
+  it('keeps the results from the area when the wider search fails and offers it again', async () => {
+    const fetchMock = setupArea([inside], [inside, far])
+    let limited = true
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((url: string) =>
+      limited && !url.includes('bbox=') ? Promise.resolve(Response.json({ code: 'rate', message: 'no' }, { status: 429 })) : answer(url),
+    )
+    await search('pa')
+    await userEvent.click(await screen.findByRole('button', { name: 'Search further away' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches. Try again in a minute.')
+    expect(screen.getByRole('button', { name: 'Add City Zoo' })).toBeInTheDocument()
+    limited = false
+    await userEvent.click(screen.getByRole('button', { name: 'Search further away' }))
+    expect(await screen.findByRole('button', { name: 'Add Pena Palace' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('offers the wider search again when the automatic one fails', async () => {
+    const fetchMock = setupArea([], [far])
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url.includes('bbox=') ? Response.json([]) : Response.json({ code: 'x', message: 'no' }, { status: 502 })),
+    )
+    await search('pena')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(further()).toBeInTheDocument()
+    expect(screen.queryByText('No places found.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['nothing in the area', [far], 'Nothing found in this area. Showing results from further away.'],
+    ['nothing anywhere', [], 'No places found.'],
+  ])('announces %s in the status that was there from the start', async (_, wide, text) => {
+    setupArea([], wide)
+    const status = screen.getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+    await search('pena')
+    await vi.waitFor(() => expect(status).toHaveTextContent(text))
+    expect(screen.getAllByRole('status')).toEqual([status])
+  })
+
+  it('searches without the box when the bounded search finds nothing and marks those results', async () => {
+    const fetchMock = setupArea([], [far])
+    await search('pena palace')
+    const add = await screen.findByRole('button', { name: 'Add Pena Palace' })
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing found in this area. Showing results from further away.')
+    expect(add).toHaveTextContent('Further away · Sintra')
+    expect(add).toHaveAccessibleDescription('Further away · Sintra')
+    expect(screen.queryByText('No places found.')).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((c) => !String(c[0]).includes('bbox='))).toBe(true)
+  })
+
+  it('offers a wider search below results from the area', async () => {
+    const fetchMock = setupArea([inside], [inside, far])
+    await search('pa')
+    await screen.findByRole('button', { name: 'Add City Zoo' })
+    expect(screen.queryByRole('button', { name: 'Add Pena Palace' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.every((c) => String(c[0]).includes('bbox='))).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Search further away' }))
+    expect(await screen.findByRole('button', { name: 'Add Pena Palace' })).toHaveTextContent('Further away · Sintra')
+    expect(screen.getByRole('button', { name: 'Add City Zoo' })).not.toHaveTextContent('Further away')
+    expect(screen.getByRole('status')).toHaveTextContent('Including places further away.')
+    expect(screen.queryByRole('button', { name: 'Search further away' })).not.toBeInTheDocument()
+    await search('r')
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Search further away' })).toBeInTheDocument())
+  })
+
+  it('says it is searching further away while the wider search loads', async () => {
+    setupArea([], 'pending')
+    await search('pena')
+    expect(await screen.findByText('Searching further away…')).toBeInTheDocument()
+    expect(screen.queryByText('No places found.')).not.toBeInTheDocument()
+  })
+
+  it('says no places found when the wider search is empty too', async () => {
+    setupArea([], [])
+    await search('qqqq')
+    expect(await screen.findByText('No places found.')).toBeInTheDocument()
+    expect(screen.queryByText(/further away/)).not.toBeInTheDocument()
+  })
+
+  it('has no wider search without a box', async () => {
+    const fetchMock = setupArea([], [far], null)
+    await search('pena')
+    await screen.findByRole('button', { name: 'Add Pena Palace' })
+    expect(screen.queryByRole('button', { name: 'Search further away' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/further away/i)).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

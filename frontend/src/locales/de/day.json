@@ -93,7 +93,12 @@
     "addPlace": "{{name}} hinzufügen",
     "addToVote": "Zur Abstimmung",
     "moreActions": "Weitere Aktionen für {{name}}",
-    "added": "{{name}} hinzugefügt"
+    "added": "{{name}} hinzugefügt",
+    "searchWider": "Weiter entfernt suchen",
+    "searchingWider": "Suche weiter entfernt…",
+    "nothingInArea": "In dieser Gegend nichts gefunden. Hier sind Ergebnisse von weiter weg.",
+    "includingWider": "Mit Orten, die weiter weg liegen.",
+    "outside": "Weiter entfernt"
   },
   "warnings": {
     "error": "Fehler",

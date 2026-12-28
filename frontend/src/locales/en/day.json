@@ -93,7 +93,12 @@
     "addPlace": "Add {{name}}",
     "addToVote": "Add to vote",
     "moreActions": "More actions for {{name}}",
-    "added": "Added {{name}}"
+    "added": "Added {{name}}",
+    "searchWider": "Search further away",
+    "searchingWider": "Searching further away…",
+    "nothingInArea": "Nothing found in this area. Showing results from further away.",
+    "includingWider": "Including places further away.",
+    "outside": "Further away"
   },
   "warnings": {
     "error": "Error",
