@@ -326,7 +326,7 @@ describe('draft review', () => {
       }),
     ])
     renderAt('/inbox')
-    expect(await screen.findByText('The start time had no time zone, so UTC was assumed. Check it.')).toBeInTheDocument()
+    expect(await screen.findByText('The start time had no time zone. It is shown as stated in the booking: check the place or time zone.')).toBeInTheDocument()
     expect(screen.getByText('There is a note about this booking that this version cannot show.')).toBeInTheDocument()
     expect(screen.getByText('Bring passport')).toBeInTheDocument()
     expect(screen.queryByText(/brand_new_code|time_assumed_utc/)).toBeNull()
@@ -1338,5 +1338,88 @@ describe('single bookings (rumbo-c33d.5)', () => {
   ])('names the button for a single %s', async (type, label) => {
     await open([hotel({ type, details: {} })])
     expect(await screen.findByRole('button', { name: label })).toBeEnabled()
+  })
+})
+
+describe('draft times without a time zone', () => {
+  const DEVICE = 'Asia/Tokyo'
+  const place = (id: string, name: string, timezone: string) => ({ id, name, timezone })
+  const BERLIN = { ...place('p-ber', 'Berlin Hbf', 'Europe/Berlin'), longitude: 13.37, latitude: 52.52, address: 'Berlin', country_code: 'DE', category: 'station' }
+  const LISBON = { ...place('p-lis', 'Lisboa Oriente', 'Europe/Lisbon'), longitude: -9.1, latitude: 38.76, address: 'Lisboa', country_code: 'PT', category: 'station' }
+  const noted = (...fields: string[]) => fields.map((field) => ({ code: 'time_assumed_utc', params: { field } }))
+
+  async function review(over: Record<string, unknown>) {
+    vi.stubEnv('TZ', DEVICE)
+    const { calls } = await setup([email('e1', { drafts: [draft(0, over)] })], (c) => {
+      if (c.url.startsWith('/api/places/search')) return Response.json(c.url.includes('Ber') ? [BERLIN] : [LISBON])
+      if (c.url === '/api/inbox/emails/e1/drafts/0/confirm') return Response.json({ id: 'b1' }, { status: 201 })
+      return undefined
+    })
+    renderAt('/inbox')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit Train' }))
+    return {
+      pick: async (label: 'From' | 'To', text: string, name: string) => {
+        const change = screen.queryByRole('button', { name: `Change ${label}` })
+        if (change) await user.click(change)
+        await user.type(screen.getByLabelText(label), text)
+        await user.click(await screen.findByRole('button', { name: new RegExp(name) }))
+      },
+      add: async () => {
+        await user.click(screen.getByRole('button', { name: 'Add 1 train' }))
+        await waitFor(() => expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(true))
+        return calls.find((c) => c.url.endsWith('/confirm'))!.body as { booking: Record<string, unknown> }
+      },
+    }
+  }
+
+  const departs = () => screen.getByLabelText('Departs, local time')
+  const arrives = () => screen.getByLabelText('Arrives, local time')
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    ['2026-07-10', '04:55'],
+    ['2026-11-10', '05:55'],
+  ])('shows the printed departure and reads it in the picked airport zone (%s)', async (day, utc) => {
+    const page = await review({ starts_at: `${day}T06:55:00+00:00`, note_codes: noted('starts_at') })
+    expect(departs()).toHaveValue(`${day}T06:55`)
+
+    await page.pick('From', 'Ber', 'Berlin Hbf')
+
+    expect(departs()).toHaveValue(`${day}T06:55`)
+    expect(await page.add()).toMatchObject({ booking: { starts_at: `${day}T${utc}:00.000Z` } })
+  })
+
+  it('reads a printed arrival in the zone of the departure, then in the picked arrival zone', async () => {
+    const page = await review({
+      starts_at: '2026-11-10T06:55:00+01:00',
+      ends_at: '2026-11-10T09:30:00+00:00',
+      start_place_id: 'p-ber',
+      start_place: place('p-ber', 'Berlin Hbf', 'Europe/Berlin'),
+      timezone: 'Europe/Berlin',
+      note_codes: noted('ends_at'),
+    })
+    expect(departs()).toHaveValue('2026-11-10T06:55')
+    expect(arrives()).toHaveValue('2026-11-10T09:30')
+
+    await page.pick('To', 'Lis', 'Lisboa Oriente')
+
+    expect(arrives()).toHaveValue('2026-11-10T09:30')
+    expect(await page.add()).toMatchObject({
+      booking: { starts_at: '2026-11-10T05:55:00.000Z', ends_at: '2026-11-10T09:30:00.000Z' },
+    })
+  })
+
+  it('keeps the instant of a time that has its zone', async () => {
+    const page = await review({ starts_at: '2026-11-10T06:55:00+00:00' })
+    expect(departs()).toHaveValue('2026-11-10T15:55')
+
+    await page.pick('From', 'Ber', 'Berlin Hbf')
+
+    expect(departs()).toHaveValue('2026-11-10T07:55')
+    expect(await page.add()).toMatchObject({ booking: { starts_at: '2026-11-10T06:55:00.000Z' } })
   })
 })

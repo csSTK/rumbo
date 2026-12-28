@@ -70,7 +70,7 @@
     "default": "Diese Datei konnte nicht gelesen werden."
   },
   "note": {
-    "time_assumed_utc": "Bei der {{field}} fehlte die Zeitzone, deshalb wurde UTC angenommen. Prüf sie bitte.",
+    "time_assumed_utc": "Bei der {{field}} fehlte die Zeitzone. Die Uhrzeit steht wie in der Buchung da: Prüf bitte Ort oder Zeitzone.",
     "time_not_understood": "Die {{field}} wurde nicht verstanden und bleibt leer.",
     "time_out_of_range": "Die {{field}} liegt außerhalb des gültigen Bereichs und bleibt leer.",
     "time_zone_unknown": "Die {{field}} hat eine unbekannte Zeitzone; es wurde keine angenommen.",

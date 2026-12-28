@@ -196,7 +196,7 @@ describe('LegRow payload and validation', () => {
 describe('LegRow states', () => {
   it('shows note codes and notes as warnings while collapsed', () => {
     show([draft({ note_codes: [{ code: 'time_assumed_utc', params: { field: 'ends_at' } }], notes: ['Bring passport'] })])
-    expect(screen.getByText('The end time had no time zone, so UTC was assumed. Check it.')).toBeInTheDocument()
+    expect(screen.getByText('The end time had no time zone. It is shown as stated in the booking: check the place or time zone.')).toBeInTheDocument()
     expect(screen.getByText('Bring passport')).toBeInTheDocument()
     expect(edit()).toHaveAttribute('aria-expanded', 'false')
   })

@@ -62,12 +62,14 @@ export interface BookingContext {
   storedEnd: DraftPlace | null
   /** Zone of the linked stop's place. */
   stopZone: string | null
+  /** Import review: the time had no zone, so its stored UTC clock is the printed wall clock, read in whatever zone applies. */
+  printedTimes?: { start: boolean; end: boolean }
 }
 
 const stored = (p: DraftPlace | null): PlaceValue | null => (p ? { id: p.id, name: p.name, timezone: p.timezone, result: null } : null)
 
 /** The places, zones and wall-clock times the values stand for. */
-export function resolveBooking(values: BookingValues, { initial, storedStart, storedEnd, stopZone }: BookingContext) {
+export function resolveBooking(values: BookingValues, { initial, storedStart, storedEnd, stopZone, printedTimes }: BookingContext) {
   const transport = isTransport({ type: values.type })
   const from = transport && values.pickedFrom !== undefined ? values.pickedFrom : stored(storedStart)
   const to = transport && values.pickedTo !== undefined ? values.pickedTo : stored(storedEnd)
@@ -83,8 +85,10 @@ export function resolveBooking(values: BookingValues, { initial, storedStart, st
   const endZone = endPlaceZone ?? startZone
   // untouched times show in the place zones; without a linked place in the stored (else device) zone
   const fallbackZone = knownZone(initial?.timezone) ?? deviceZone() ?? 'UTC'
-  const starts = values.typedStarts ?? isoToZonedLocal(initial?.starts_at ?? null, placeZone ? startZone : fallbackZone)
-  const ends = values.typedEnds ?? isoToZonedLocal(initial?.ends_at ?? null, endPlaceZone ?? (placeZone ? startZone : fallbackZone))
+  const startShownIn = printedTimes?.start ? 'UTC' : placeZone ? startZone : fallbackZone
+  const endShownIn = printedTimes?.end ? 'UTC' : (endPlaceZone ?? (placeZone ? startZone : fallbackZone))
+  const starts = values.typedStarts ?? isoToZonedLocal(initial?.starts_at ?? null, startShownIn)
+  const ends = values.typedEnds ?? isoToZonedLocal(initial?.ends_at ?? null, endShownIn)
   return { from, to, placeZone, startZone, endZone, starts, ends }
 }
 

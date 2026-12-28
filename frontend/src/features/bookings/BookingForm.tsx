@@ -14,6 +14,7 @@ import {
   cachePickedPlace,
   initialBookingValues,
   resolveBooking,
+  type BookingContext,
   type BookingValues,
   type DraftPlace,
 } from './bookingValues'
@@ -45,6 +46,8 @@ interface Props {
   submitDisabled?: boolean
   /** Places the import resolved on the server (not on this device yet): shown and used for the zone until the user picks another. */
   draftPlaces?: { start: DraftPlace | null; end: DraftPlace | null }
+  /** Import review: see `BookingContext.printedTimes`. */
+  printedTimes?: BookingContext['printedTimes']
 }
 
 /** Create or edit a booking; the details fields follow the chosen type. */
@@ -61,6 +64,7 @@ export function BookingForm({
   actions,
   submitDisabled,
   draftPlaces,
+  printedTimes,
 }: Props) {
   const { t } = useTranslation('bookings')
   const days = useDays(tripId)
@@ -92,7 +96,7 @@ export function BookingForm({
   const storedEnd: DraftPlace | null = localEnd ? asDraftPlace(localEnd) : (draftPlaces?.end ?? null)
   const stopPlace = (days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place
   const stopZone = knownZone((days ?? []).flatMap((d) => d.stops).find((s) => s.id === stopId)?.place.timezone)
-  const context = { initial, storedStart: storedPlace, storedEnd, stopZone }
+  const context = { initial, storedStart: storedPlace, storedEnd, stopZone, printedTimes }
   const { from: fromValue, to: toValue, placeZone, startZone, endZone, starts, ends } = resolveBooking(values, context)
   const cachePicked = (v: PlaceValue | null) => {
     if (v?.result) cachePickedPlace(tripId, v.result)

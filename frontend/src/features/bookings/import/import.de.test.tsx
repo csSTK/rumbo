@@ -68,7 +68,7 @@ describe('booking import in German', () => {
     const draft = { index: 0, type: 'train', provider: 'Renfe', confirmation_code: null, starts_at: null, ends_at: null, start_location: null, end_location: null, start_place_id: null, end_place_id: null, price_minor: null, currency: null, details: {}, trip_id: 't1', notes: [], note_codes: [{ code: 'time_assumed_utc', params: { field: 'ends_at' } }], confirmed_booking_id: null, dismissed: false }
     const email = { id: 'm1', subject: 'Zug', sender: 'x@y.z', received_at: '2026-11-11T10:00:00Z', status: 'needs_review', error: null, raw_available: true, drafts: [draft] }
     await renderIn(ImportInboxPage, (url) => Response.json(url.includes('/inbox/emails') ? [email] : []))
-    expect(await screen.findByText('Bei der Endzeit fehlte die Zeitzone, deshalb wurde UTC angenommen. Prüf sie bitte.')).toBeInTheDocument()
+    expect(await screen.findByText('Bei der Endzeit fehlte die Zeitzone. Die Uhrzeit steht wie in der Buchung da: Prüf bitte Ort oder Zeitzone.')).toBeInTheDocument()
   })
 
   it('shows the missing-original notice in German', async () => {

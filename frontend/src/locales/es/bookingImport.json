@@ -70,7 +70,7 @@
     "default": "No se pudo leer este archivo."
   },
   "note": {
-    "time_assumed_utc": "La {{field}} no tenía zona horaria, así que se asumió UTC. Revísala.",
+    "time_assumed_utc": "La {{field}} no tenía zona horaria. Se muestra tal como figura en la reserva: revisa el lugar o la zona horaria.",
     "time_not_understood": "La {{field}} no se entendió y se dejó vacía.",
     "time_out_of_range": "La {{field}} está fuera de rango y se dejó vacía.",
     "time_zone_unknown": "La {{field}} tiene una zona horaria desconocida; no se asumió ninguna.",

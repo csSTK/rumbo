@@ -70,7 +70,7 @@
     "default": "Ce fichier n’a pas pu être lu."
   },
   "note": {
-    "time_assumed_utc": "L’{{field}} n’avait pas de fuseau horaire, donc UTC a été supposé. Vérifie-la.",
+    "time_assumed_utc": "L’{{field}} n’avait pas de fuseau horaire. Elle est affichée telle qu’indiquée dans la réservation : vérifie le lieu ou le fuseau horaire.",
     "time_not_understood": "L’{{field}} n’a pas été comprise et a été laissée vide.",
     "time_out_of_range": "L’{{field}} est hors limites et a été laissée vide.",
     "time_zone_unknown": "L’{{field}} a un fuseau horaire inconnu ; aucun n’a été supposé.",

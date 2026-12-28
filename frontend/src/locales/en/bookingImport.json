@@ -70,7 +70,7 @@
     "default": "This file could not be read."
   },
   "note": {
-    "time_assumed_utc": "The {{field}} had no time zone, so UTC was assumed. Check it.",
+    "time_assumed_utc": "The {{field}} had no time zone. It is shown as stated in the booking: check the place or time zone.",
     "time_not_understood": "The {{field}} was not understood and was left empty.",
     "time_out_of_range": "The {{field}} is out of range and was left empty.",
     "time_zone_unknown": "The {{field}} has an unknown time zone; none was assumed.",

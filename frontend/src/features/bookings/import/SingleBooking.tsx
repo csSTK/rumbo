@@ -182,6 +182,7 @@ export function SingleBooking({ tripId, leg, trip, sole, selected, onSelectedCha
             hideTravellers
             initial={context.initial}
             draftPlaces={{ start: context.storedStart, end: context.storedEnd }}
+            printedTimes={context.printedTimes}
             submitLabel={t('leg.done')}
             state={{
               values,

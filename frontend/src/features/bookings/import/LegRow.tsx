@@ -77,6 +77,12 @@ function draftInitial(draft: Draft): Partial<Booking> {
   }
 }
 
+/** The times the server read as UTC for lack of a zone: their UTC clock is what the booking states. */
+function printedTimes(draft: Draft): { start: boolean; end: boolean } {
+  const noted = (field: string) => (draft.note_codes ?? []).some((n) => n.code === 'time_assumed_utc' && n.params?.field === field)
+  return { start: noted('starts_at'), end: noted('ends_at') }
+}
+
 export interface LegState {
   /** The draft with the edits applied, except price and currency: those are only in `values` and the `validate` payload. */
   draft: Draft
@@ -142,6 +148,7 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
     storedStart: storedPlace(draft.start_place_id, draft.start_place),
     storedEnd: storedPlace(draft.end_place_id, draft.end_place),
     stopZone: null,
+    printedTimes: printedTimes(draft),
   })
   const valuesOf = (draft: Draft): BookingValues => {
     const values = edits[draft.index] ?? initialBookingValues(draftInitial(draft))
@@ -169,7 +176,9 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
   }
 
   function edited(draft: Draft): Draft {
-    const values = edits[draft.index]
+    const printed = printedTimes(draft)
+    // a printed time is no instant yet: it becomes one in the zone that applies, like an edited draft
+    const values = edits[draft.index] ?? (printed.start || printed.end ? initialBookingValues(draftInitial(draft)) : undefined)
     if (!values) return draft
     const { from, to, starts, ends, startZone, endZone } = resolveBooking(values, contextOf(draft))
     const place = (v: PlaceValue | null) => (v ? { id: v.id, name: v.name, timezone: v.timezone } : null)
