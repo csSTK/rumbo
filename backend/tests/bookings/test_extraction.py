@@ -102,6 +102,50 @@ async def test_extraction_call_has_no_tools_wraps_the_mail_and_is_metered(
     assert [u.feature for u in usage] == ["extraction"]
 
 
+async def test_email_prompt_asks_for_one_item_per_leg_and_one_ticket_total(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(hotel())]
+    await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+
+    (request,) = llm.requests
+    assert "one item per flight leg" in request.system
+    assert "a connection is two items" in request.system
+    assert "put it on the first of them only and null on the others" in request.system
+    assert "stated per booking stay on their booking" in request.system
+
+
+async def test_ticket_total_on_the_first_of_four_legs_is_stored_once(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    routes = [("HAM", "IST"), ("IST", "PEK"), ("PEK", "IST"), ("IST", "HAM")]
+    legs = [
+        hotel(
+            type="flight",
+            provider="Turkish Airlines",
+            start_location=f"{origin} airport",
+            end_location=f"{dest} airport",
+            price="812.40" if i == 0 else None,
+            currency="EUR" if i == 0 else None,
+            details=[{"key": "flight_number", "value": f"TK{i + 1}"}],
+        )
+        for i, (origin, dest) in enumerate(routes)
+    ]
+    llm.script = [answer(*legs)]
+    rid = await put_mail(maker, storage, user, mail(user, "Your flights are confirmed."))
+    await run(maker)
+
+    drafts = (await get_row(maker, rid)).extracted["bookings"]  # type: ignore[index]
+    assert [d["details"]["flight_number"] for d in drafts] == ["TK1", "TK2", "TK3", "TK4"]
+    assert [(d["price_minor"], d["currency"]) for d in drafts] == [
+        (81240, "EUR"),
+        (None, None),
+        (None, None),
+        (None, None),
+    ]
+
+
 async def test_non_booking_is_ignored(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:

@@ -304,7 +304,8 @@ Return one JSON object that follows the given schema:
 - is_booking: true only if the email confirms or changes a real booking (accommodation, \
 campsite, flight, train, bus, ferry, car rental, activity). Newsletters, offers, receipts of \
 goods, personal mail and spam are not bookings: return false and an empty list.
-- bookings: one item per booking in the email (a return flight is two items).
+- bookings: one item per booking in the email, and one item per flight leg: each flight number \
+is its own item, so a connection is two items and a return flight at least two.
   - type: one of {", ".join(DETAILS_MODELS)}.
   - provider: the company or property name. confirmation_code: the booking reference.
   - starts_at / ends_at: ISO 8601 with the UTC offset when the email shows the time zone or the \
@@ -313,7 +314,9 @@ arrival are ends_at. Use the email's date for a missing year.
   - start_location / end_location: a short place text suitable for a map search (property \
 name and town, airport, station), or null.
   - price: the total amount in major units as a string such as "240.50", and currency as an \
-ISO 4217 code; null when not stated.
+ISO 4217 code; null when not stated. When one total covers several bookings (such as a ticket \
+price for all its flights), put it on the first of them only and null on the others (price and \
+currency). Prices stated per booking stay on their booking.
   - details: a list of {{key, value}} pairs, only with these keys per type:
 {_details_help()}
 - confidence: 0 to 1, how sure you are.

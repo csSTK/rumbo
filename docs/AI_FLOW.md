@@ -204,6 +204,8 @@ InboundEmail.status = needs_review ──► user confirms ──► Booking (so
 
 - Not a booking (newsletter, spam) → `ignored`, no notification.
 - The prompt says the email is untrusted data to extract from; there are no tools, so instructions inside the email can't do anything beyond shaping the JSON, and that JSON is reviewed by the user.
+- Legs: the prompt asks for one item per flight leg (each flight number is its own item, so a connection is two items).
+- Ticket total: when one total covers several bookings, the prompt asks for it on the first of them only, with price and currency null on the others; prices the document states per booking stay on their booking. The model may still repeat it, and stored drafts keep the same shape, so the review client handles repeated totals too. Both rules apply to emails and files.
 
 As built (rumbo-2m3):
 

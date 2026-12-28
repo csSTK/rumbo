@@ -114,6 +114,8 @@ async def test_pdf_reaches_the_llm_as_one_document_and_becomes_drafts(
     assert docs[0].data == PDF
     texts = [p.text for p in content if isinstance(p, TextPart)]
     assert "untrusted" in " ".join(texts).lower()
+    assert "one item per flight leg" in request.system
+    assert "put it on the first of them only and null on the others" in request.system
     assert request.tools == []
     row = await get_row(maker, rid)
     assert row.status == "needs_review"
