@@ -63,17 +63,17 @@ const stayRow = (id: string, place_id: string, position: number, nights: number)
 });
 
 /** Lisbon (d1, d2; d2 has a stop) then Porto (d3), and a detached d4. */
-async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean; photos?: Record<string, number>; view?: PlanView | null; issues?: Issue[]; oneStay?: boolean; noStays?: boolean } = {}) {
+async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { selectedId?: string | null; hidePortoPlace?: boolean; style?: "city_trip" | "road_trip" | "backpacking"; origin?: boolean; titled?: boolean; photos?: Record<string, number>; view?: PlanView | null; issues?: Issue[]; oneStay?: boolean; noStays?: boolean; bare?: boolean; undated?: boolean; onQuickSetup?: () => void } = {}) {
   const style = opts.style ?? "city_trip";
   // The stay groups below are written for the day-by-day list; the Cities view has its own tests.
   const view = opts.view === undefined ? "days" : opts.view;
   if (view) writePlanView(T, view);
-  await seedItinerary({ ...trip, travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
+  await seedItinerary({ ...trip, ...(opts.undated ? { start_date: null, end_date: null } : {}), travel_style: style, ...(opts.origin ? { origin_place_id: "p-ham" } : {}) }, role, [
     day("d1", 0, "A"),
     day("d2", 1, "A", [stop("s2", 0)]),
     day("d3", 2, opts.oneStay ? "A" : "B", [], opts.titled ? "Port cellars" : null),
     day("d4", 3, null),
-  ].map((d) => (opts.noStays ? { ...d, stay_id: null } : d)));
+  ].map((d) => (opts.noStays ? { ...d, stay_id: null } : d)).map((d) => (opts.bare ? { ...d, title: null, stops: [] } : d)));
   await db.places.bulkPut([...(opts.origin ? [place("p-ham", "Hamburg")] : []), place("p-lisbon", "Lisbon"), ...(opts.hidePortoPlace ? [] : [place("p-porto", "Porto")])] as never[]);
   if (!opts.noStays) await db.stays.bulkPut((opts.oneStay ? [stayRow("A", "p-lisbon", 0, 3)] : [stayRow("A", "p-lisbon", 0, 2), stayRow("B", "p-porto", 1, 1)]) as never[]);
   vi.stubGlobal(
@@ -108,6 +108,7 @@ async function setup(role: "owner" | "editor" | "viewer" = "owner", opts: { sele
       onPoiMarkers={vi.fn()}
       onChargerMarkers={vi.fn()}
       onPollMarkers={vi.fn()}
+      onQuickSetup={opts.onQuickSetup}
     />
   );
   // The days follow the local store, as in the trip page, so rows appear and go with the nights.
@@ -797,5 +798,75 @@ describe("trip origin in the itinerary", () => {
     await setup("owner");
     expect(await screen.findByRole("group", { name: "Günstiger Transport von Lisbon nach Porto" })).toBeInTheDocument();
     expect(screen.getByText("Günstigen Transport finden")).toBeInTheDocument();
+  });
+});
+
+describe("a planned trip without stays", () => {
+  const hint = () => screen.findByRole("region", { name: "See your plan by city" }, { timeout: LOCAL_WRITE_TIMEOUT });
+  const noHint = () => expect(screen.queryByRole("region", { name: "See your plan by city" })).not.toBeInTheDocument();
+
+  it("tells an editor how to get the city view, with one button that opens Quick setup", async () => {
+    const onQuickSetup = vi.fn();
+    await setup("editor", { view: null, noStays: true, onQuickSetup });
+    const card = await hint();
+    expect(card).toHaveTextContent("Your days are kept and filled in order.");
+    // The card replaces the readiness line's own entry.
+    expect(screen.queryByRole("button", { name: "Set up your route" })).not.toBeInTheDocument();
+    expect(onQuickSetup).not.toHaveBeenCalled();
+    await userEvent.click(within(card).getByRole("button", { name: "Add cities and nights" }));
+    expect(onQuickSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("sits above the days", async () => {
+    await setup("owner", { view: null, noStays: true, onQuickSetup: vi.fn() });
+    const card = await hint();
+    const first = screen.getByRole("button", { name: /^Day 1/ });
+    expect(card.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows for days that only have a title", async () => {
+    await setup("owner", { view: null, noStays: true, bare: false, titled: true, onQuickSetup: vi.fn() });
+    expect(await hint()).toBeInTheDocument();
+  });
+
+  it("does not promise to fill the days of a trip without a start date", async () => {
+    await setup("owner", { view: null, noStays: true, undated: true, onQuickSetup: vi.fn() });
+    const card = await hint();
+    expect(card).toHaveTextContent("Set a start date first");
+    expect(card).not.toHaveTextContent("filled in order");
+  });
+
+  it("keeps the readiness line while the days are still empty", async () => {
+    await setup("owner", { view: null, noStays: true, bare: true, onQuickSetup: vi.fn() });
+    expect(await screen.findByRole("button", { name: "Set up your route" })).toBeInTheDocument();
+    noHint();
+  });
+
+  it("shows nothing on a trip that has stays", async () => {
+    await setup("owner", { view: "days", onQuickSetup: vi.fn() });
+    await header("Lisbon");
+    noHint();
+  });
+
+  it("gives a viewer no card and no control", async () => {
+    await setup("viewer", { view: null, noStays: true, onQuickSetup: vi.fn() });
+    expect(await screen.findByText("No route yet")).toBeInTheDocument();
+    noHint();
+    expect(screen.queryByRole("button", { name: /Add cities and nights|Set up your route/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["de", "Plan nach Städten ansehen", "Städte und Nächte hinzufügen"],
+    ["es", "Ve tu plan por ciudades", "Añadir ciudades y noches"],
+    ["fr", "Voir ton programme par ville", "Ajouter villes et nuits"],
+  ])("is worded in %s", async (language, title, action) => {
+    await i18n.changeLanguage(language);
+    try {
+      await setup("owner", { view: null, noStays: true, onQuickSetup: vi.fn() });
+      const card = await screen.findByRole("region", { name: title }, { timeout: LOCAL_WRITE_TIMEOUT });
+      expect(within(card).getByRole("button", { name: action })).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("en");
+    }
   });
 });

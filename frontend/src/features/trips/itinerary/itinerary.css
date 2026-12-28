@@ -431,3 +431,32 @@
     transform: none;
   }
 }
+
+/* A planned trip without stays: how to get the city view. */
+.route-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-7);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+}
+
+.route-hint__title,
+.route-hint__text {
+  margin: 0;
+}
+
+.route-hint__title {
+  color: var(--color-ink);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+
+.route-hint__text {
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+}

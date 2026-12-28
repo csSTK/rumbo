@@ -200,6 +200,15 @@ export function TripPage({
     fromMenu.current = false;
     document.querySelector<HTMLElement>(".trip-page .trip-overflow__trigger")?.focus();
   }, [menuSheetOpen]);
+  // The route hint's button goes with the first added place: Quick setup then has no opener to return focus to.
+  const hintOpener = useRef<Element | null>(null);
+  useEffect(() => {
+    if (quickOpen) return;
+    const opener = hintOpener.current;
+    hintOpener.current = null;
+    if (!opener || opener.isConnected) return;
+    document.querySelector<HTMLElement>('.trip-page .itinerary__switch [aria-pressed="true"]')?.focus();
+  }, [quickOpen]);
   const navigate = useNavigate();
   const [inset, setInset] = useState<MapInset>({ bottom: 0, left: 0 });
   const [proposed, setProposed] = useState<MapMarker[]>([]);
@@ -532,7 +541,10 @@ export function TripPage({
           onOpenStay={onOpenStay}
           revealStay={revealStay}
           onRevealHandled={clearRevealStay}
-          onQuickSetup={canEditTrip(data) ? () => setQuickOpen(true) : undefined}
+          onQuickSetup={canEditTrip(data) ? () => {
+            hintOpener.current = document.activeElement?.closest(".route-hint") ? document.activeElement : null;
+            setQuickOpen(true);
+          } : undefined}
           expanded={panelExpanded}
           aboveBar
         />

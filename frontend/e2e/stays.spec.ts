@@ -155,3 +155,39 @@ test('fewer nights can keep the day without a stay, with its stops', async ({ pa
   expect(server.days.filter((d) => !d.deleted_at)).toHaveLength(3)
   await expect.poll(() => server.stays.find((s) => s.id === 'A')?.nights).toBe(2)
 })
+
+test('a planned trip without stays: the route hint opens Quick setup and a city fills the days', async ({ page, api }) => {
+  api.signedIn()
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addPlace('p-s1', 'Sintra Palace', -9.39, 38.79)
+  server.addDay('d1', TRIP_ID, 0)
+  server.addDay('d2', TRIP_ID, 1)
+  server.addStop('s1', 'd1', 0, 'p-s1')
+  serveSync(api, server)
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', '/api/places/search', {
+    body: [{ id: 'p-lisbon', name: 'Lisbon', longitude: -9.14, latitude: 38.72, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'city' }],
+  })
+  await blockTiles(page)
+  await serveNoMedia(page, TRIP_ID)
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  const hint = sheet.getByRole('region', { name: 'See your plan by city' })
+  await hint.getByRole('button', { name: 'Add cities and nights' }).click()
+  const setup = page.getByRole('dialog', { name: 'Quick setup' })
+  await expect(setup).toBeVisible()
+  expect(server.pushes).toHaveLength(0)
+
+  await setup.getByRole('searchbox').fill('Lisbon')
+  await setup.getByRole('spinbutton').fill('2')
+  await setup.getByRole('button', { name: /Lisbon/ }).click()
+  await setup.getByRole('button', { name: 'Done' }).click()
+
+  await expect(hint).toHaveCount(0)
+  await expect(sheet.getByRole('group', { name: 'Stay Lisbon' })).toBeVisible()
+  // The days that existed were taken over, not added next to new ones.
+  await expect
+    .poll(() => server.pushes.flat().filter((c) => c.table === 'days').map((c) => c.id).sort())
+    .toEqual(['d1', 'd2'])
+})

@@ -72,9 +72,9 @@ test('cold start offline: the trip opens from Dexie, is edited, and the edit syn
   await expect(page.getByText("You're offline")).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Portugal' })).toBeVisible()
   const sheet = page.getByRole('region', { name: 'Day plan' })
-  // The itinerary list renders from Dexie with the network cut: readiness line and the day rows.
+  // The itinerary list renders from Dexie with the network cut: route hint and the day rows.
   await expect(sheet.getByRole('button', { name: 'Day 1', exact: true })).toHaveAttribute('aria-expanded', 'false')
-  await expect(sheet.getByText('Set up your route')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Add cities and nights' })).toBeVisible()
   await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
   await expect(sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')).toHaveCount(2)
   await expect(page.getByRole('img', { name: 'Sintra' })).toBeVisible()

@@ -15,6 +15,7 @@ import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
 import { type PlanView, usePlanView } from "./planView";
 import { PlanViewSwitch } from "./PlanViewSwitch";
+import { RouteHint } from "./RouteHint";
 import { AddStay, DeleteStayDialog, useFewerNights } from "./stayDialogs";
 import { StaySection } from "./StaySection";
 import { TransferBar, transferItems } from "./TransferBar";
@@ -69,7 +70,7 @@ interface Props {
 }
 
 /**
- * The whole trip as one list: the readiness line, then each stay as a section with its day rows, travel days,
+ * The whole trip as one list: the readiness line (or the route hint of a planned trip without stays), then each stay as a section with its day rows, travel days,
  * days without a stay and the origin rows. Exactly one day is open; it shows its content in place.
  */
 export function ItineraryList({ stays, days, startDate, canEdit, edits, near, travelStyle, selectedId, onSelect, issues, renderOpenDay, lodgings = [], transport, onLodging, onAddTransport, origin = null, originLegs, onStayInView, onQuickSetup, openStayId, onOpenStay, planView, onPlanViewChange, revealStay, onRevealHandled }: Props) {
@@ -119,6 +120,11 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
       const next = stays.filter((s) => s.days.length > 0 && firstPosition(s) > d.position).sort((a, b) => firstPosition(a) - firstPosition(b))[0];
       return (next ?? null) === stay;
     });
+
+  // A trip with a plan but no stays has no city view: editors are told how to get one. Days still pointing at a stay
+  // (not on this device yet) are no such trip.
+  const routeHint = canEdit && !!onQuickSetup && stays.length === 0
+    && days.every((d) => !d.stay_id) && days.some((d) => d.stops.length > 0 || !!d.title?.trim());
 
   const row = (d: Day, noStay = false) => {
     // Without any stay a day is just "Day N"; "no stay" only tells days apart from the stays' days.
@@ -247,21 +253,25 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
 
   return (
     <div className="itinerary" ref={root}>
-      <ReadinessLine
-        readiness={readiness}
-        canEdit={canEdit}
-        onAddLodging={onLodging ? (nights) => {
-          const stay = stayOfDay(nights.first);
-          if (stay) onLodging({ mode: "add", stay });
-          else {
-            // The first open night is a travel day or lies before the first stay: anchor the picker on that day.
-            const day = days.find((d) => d.id === nights.first);
-            if (day) onLodging({ mode: "add", day });
-          }
-        } : undefined}
-        onAddTransport={onAddTransport}
-        onSetUp={canEdit ? onQuickSetup : undefined}
-      />
+      {routeHint ? (
+        <RouteHint dated={startDate !== null} onSetUp={onQuickSetup} />
+      ) : (
+        <ReadinessLine
+          readiness={readiness}
+          canEdit={canEdit}
+          onAddLodging={onLodging ? (nights) => {
+            const stay = stayOfDay(nights.first);
+            if (stay) onLodging({ mode: "add", stay });
+            else {
+              // The first open night is a travel day or lies before the first stay: anchor the picker on that day.
+              const day = days.find((d) => d.id === nights.first);
+              if (day) onLodging({ mode: "add", day });
+            }
+          } : undefined}
+          onAddTransport={onAddTransport}
+          onSetUp={canEdit ? onQuickSetup : undefined}
+        />
+      )}
       {stays.length > 0 && <PlanViewSwitch view={view} onChange={onPlanViewChange ?? setStoredView} />}
       {originRow("start")}
       {stays.map((stay, i) => (

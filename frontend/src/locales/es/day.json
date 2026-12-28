@@ -163,6 +163,12 @@
     "start": "Inicio: {{place}}",
     "end": "Vuelta a {{place}}"
   },
+  "routeHint": {
+    "title": "Ve tu plan por ciudades",
+    "text": "Añade tus ciudades y noches para agrupar el plan por ciudades. Tus días se conservan y se rellenan en orden.",
+    "textUndated": "Añade tus ciudades y noches para agrupar el plan por ciudades. Tus días se conservan. Pon primero una fecha de inicio para rellenarlos; sin ella, cada ciudad recibe días nuevos.",
+    "action": "Añadir ciudades y noches"
+  },
   "stay": {
     "nights_one": "{{count}} noche",
     "nights_many": "{{count}} noches",

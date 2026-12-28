@@ -160,6 +160,12 @@
     "start": "Start: {{place}}",
     "end": "Zurück nach {{place}}"
   },
+  "routeHint": {
+    "title": "Plan nach Städten ansehen",
+    "text": "Füge deine Städte und Nächte hinzu, um den Plan nach Städten zu gruppieren. Deine Tage bleiben erhalten und werden der Reihe nach gefüllt.",
+    "textUndated": "Füge deine Städte und Nächte hinzu, um den Plan nach Städten zu gruppieren. Deine Tage bleiben erhalten. Lege zuerst ein Startdatum fest, damit sie gefüllt werden; ohne Datum bekommt jede Stadt neue Tage.",
+    "action": "Städte und Nächte hinzufügen"
+  },
   "stay": {
     "nights_one": "{{count}} Nacht",
     "nights_other": "{{count}} Nächte",
