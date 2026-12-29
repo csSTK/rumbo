@@ -475,7 +475,7 @@ export function ChatSheet({
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
-        if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
+        if (event.type === 'done') setAnnounce(markdownToSpeech(reply.trim() || summary))
         // A reply without text or proposal would leave the question unanswered on screen.
         if (
           event.type === 'done' &&
@@ -544,7 +544,7 @@ export function ChatSheet({
         }
       }
     } finally {
-      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal || i.places || i.travel || i.cutOff))
+      setItems((all) => all.filter((i) => i.key !== draftKey || i.text.trim() || i.proposal || i.places || i.travel || i.cutOff))
       if (turn.current === myTurn) {
         setTool(null)
         setWaiting(false)

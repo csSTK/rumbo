@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatSheet } from './ChatSheet'
@@ -79,6 +79,20 @@ describe('ChatSheet replies without text', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The assistant sent no reply. Try again or rephrase.')
     expect(screen.queryByRole('button', { name: 'Copy reply' })).not.toBeInTheDocument()
     expect(document.querySelector('.chat__bubble--md')).toBeNull()
+    // Only the question is left: an empty assistant item would be announced by screen readers.
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Conversation' })).getAllByRole('listitem')).toHaveLength(1))
+  })
+
+  it('announces the proposal summary when only whitespace came before the proposal', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('add sintra')
+    live.push('text', { delta: ' \n\n ' })
+    live.push('proposal', { message_id: 'a1', summary: 'Add a stop in Sintra', ops: [{ op: 'add_stop', label: 'Add Sintra' }], status: 'pending' })
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: false })
+    live.close()
+    await waitFor(() => expect(document.querySelector('.visually-hidden[aria-live]')).toHaveTextContent('Add a stop in Sintra'))
   })
 
   it('shows no error when the reply has only travel results', async () => {
