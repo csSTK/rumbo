@@ -579,7 +579,12 @@ class _AccountPush:
                 rejected += 1  # kept in the map: the next run tries again
                 continue
             await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == row.id))
-        if rejected:
+        if rejected and link.updated_at < self.now - DISCONNECT_GRACE:
+            # `updated_at` dates the switch to removing (failures keep it): give up on the
+            # remote events so the user can sync the trip again.
+            log.warning("calendar push: link %s: giving up %d deletions", link.id, rejected)
+            await self._write(delete(CalendarEventMap).where(CalendarEventMap.link_id == link.id))
+        elif rejected:
             log.warning("calendar push: link %s: %d deletions rejected", link.id, rejected)
             await record_link_failure(self.sessionmaker, link.id, "provider_error", self.now)
             return

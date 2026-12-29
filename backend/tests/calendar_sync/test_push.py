@@ -768,6 +768,27 @@ async def test_one_event_the_provider_keeps_rejecting_does_not_stop_the_others(
     assert len(await world.rows()) == 3
 
 
+class DeleteRejecting(FakeCalendarProvider):
+    async def delete_event(self, *args: Any, **kwargs: Any) -> Any:
+        raise CalendarError("refused")
+
+
+async def test_a_removing_link_whose_deletes_keep_failing_is_dropped_after_a_day(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    await world.push()
+    world.providers.calendar = DeleteRejecting(world.cal.calendars, flavor=world.flavor)
+    async with world.maker() as s:
+        await links.disable(s, world.trip_id, world.user_id)
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.status == "removing" and link.error_code == "provider_error"
+    assert len(await world.rows()) == 3
+    await world.edit(TripCalendarLink, world.link_id, updated_at=world.now - timedelta(hours=25))
+    await push_bounded(world, world.now + timedelta(days=1))
+    assert await world.link() is None and await world.rows() == []
+
+
 async def test_confirming_the_same_calendar_again_lifts_the_back_off(
     world: World, trip: tuple[Day, Day, Stop]
 ) -> None:
