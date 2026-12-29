@@ -1,8 +1,21 @@
 """Photos and tracks of a soft-deleted day are not readable or writable."""
 
+import asyncio
 import uuid
+from collections.abc import AsyncIterator
 
+import pytest
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from rumbo.auth.models import User
 from rumbo.common.storage import FileStorage
+from rumbo.journal import photos, tracks
+from rumbo.journal.models import JournalPhoto, TripTrack
+from rumbo.trips import itinerary_service
+from rumbo.trips.access import TripAccess
+from rumbo.trips.models import Day, Trip, TripMember
 from tests.journal.conftest import make_image, setup, stored_files, upload
 from tests.journal.test_tracks import TURNS, gpx, put
 
@@ -139,3 +152,122 @@ async def test_track_upload_refused_when_day_deleted_after_the_check(  # type: i
     r = await put(a, t, d, gpx(TURNS))
     assert r.status_code == 404, r.text
     assert await _counts(db_session, d) == (0, 0)
+
+
+# The tests above run in one shared transaction, so a row lock never blocks there. The tests below
+# commit real rows and use separate sessions to show that a day delete and an upload serialise on
+# the day row lock: the delete started after the upload's lock must wait for its commit.
+
+
+@pytest.fixture
+async def committed_day(
+    database_url: str,
+) -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], uuid.UUID, uuid.UUID, uuid.UUID]]:
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    user_id, trip_id, day_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with maker() as s:
+        s.add(User(id=user_id, email=f"{user_id}@example.com"))
+        await s.flush()
+        s.add(Trip(id=trip_id, title="T", travel_style="road_trip"))
+        await s.flush()
+        s.add_all(
+            [
+                TripMember(trip_id=trip_id, user_id=user_id, role="owner"),
+                Day(id=day_id, trip_id=trip_id, position=0),
+            ]
+        )
+        await s.commit()
+    try:
+        yield maker, user_id, trip_id, day_id
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Trip).where(Trip.id == trip_id))
+            await s.execute(delete(User).where(User.id == user_id))
+            await s.commit()
+        await engine.dispose()
+
+
+async def _delete_day(maker, user_id, trip_id, day_id) -> None:  # type: ignore[no-untyped-def]
+    async with maker() as s:
+        trip = await s.get(Trip, trip_id)
+        user = await s.get(User, user_id)
+        assert trip is not None and user is not None
+        await itinerary_service.delete_day(
+            s, TripAccess(trip=trip, user=user, role="owner"), None, day_id, commit=False
+        )
+        await s.commit()
+
+
+async def _media_counts(maker, day_id) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+    async with maker() as s:
+        photos = await s.scalar(
+            select(func.count()).select_from(JournalPhoto).where(JournalPhoto.day_id == day_id)
+        )
+        tracks = await s.scalar(
+            select(func.count()).select_from(TripTrack).where(TripTrack.day_id == day_id)
+        )
+    return photos or 0, tracks or 0
+
+
+async def test_day_delete_waits_for_a_photo_insert_holding_the_day_lock(  # type: ignore[no-untyped-def]
+    committed_day,
+) -> None:
+    maker, user_id, trip_id, day_id = committed_day
+    async with maker() as upload:
+        # The upload's transaction after lock_live_day and before its commit.
+        await photos.lock_live_day(upload, trip_id, day_id)
+        upload.add(
+            JournalPhoto(
+                day_id=day_id,
+                uploader_user_id=user_id,
+                storage_key=f"k-{uuid.uuid4()}",
+                thumb_key=f"t-{uuid.uuid4()}",
+                width=1,
+                height=1,
+                content_type="image/jpeg",
+            )
+        )
+        delete_task = asyncio.create_task(_delete_day(maker, user_id, trip_id, day_id))
+        done, _ = await asyncio.wait({delete_task}, timeout=1.5)
+        assert not done, "the day delete finished while the upload held the day row lock"
+        await upload.commit()
+        await asyncio.wait_for(delete_task, timeout=10)
+    # The delete ran after the insert committed, so it purged the new photo too.
+    assert await _media_counts(maker, day_id) == (0, 0)
+
+
+async def test_day_delete_waits_for_a_track_upload_holding_the_day_lock(  # type: ignore[no-untyped-def]
+    committed_day, monkeypatch
+) -> None:
+    maker, user_id, trip_id, day_id = committed_day
+    real = tracks.lock_live_day
+    locked, release = asyncio.Event(), asyncio.Event()
+
+    async def lock_then_hold(*args, **kwargs):  # type: ignore[no-untyped-def]
+        await real(*args, **kwargs)
+        locked.set()
+        await release.wait()
+
+    monkeypatch.setattr(tracks, "lock_live_day", lock_then_hold)
+
+    async def upload_track() -> None:
+        async with maker() as s:
+            trip = await s.get(Trip, trip_id)
+            user = await s.get(User, user_id)
+            assert trip is not None and user is not None
+            await tracks.save_track(
+                s, TripAccess(trip=trip, user=user, role="owner"), day_id, gpx(TURNS)
+            )
+
+    upload_task = asyncio.create_task(upload_track())
+    try:
+        await asyncio.wait_for(locked.wait(), timeout=10)
+        delete_task = asyncio.create_task(_delete_day(maker, user_id, trip_id, day_id))
+        done, _ = await asyncio.wait({delete_task}, timeout=1.5)
+        assert not done, "the day delete finished while the upload held the day row lock"
+    finally:
+        release.set()
+    await asyncio.wait_for(upload_task, timeout=10)
+    await asyncio.wait_for(delete_task, timeout=10)
+    assert await _media_counts(maker, day_id) == (0, 0)
