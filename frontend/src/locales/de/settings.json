@@ -83,6 +83,7 @@
     "calls": "Aufrufe",
     "input": "Eingabe",
     "output": "Ausgabe",
+    "webSearches": "Websuchen",
     "total": "Gesamt",
     "tokensNote": "Tokens werden pro Anfrage an deinen Anbieter gezählt.",
     "webSearch": {

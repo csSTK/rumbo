@@ -89,6 +89,7 @@
     "calls": "Appels",
     "input": "Entrée",
     "output": "Sortie",
+    "webSearches": "Recherches web",
     "total": "Total",
     "tokensNote": "Les jetons sont comptés par requête envoyée à ton fournisseur.",
     "webSearch": {
