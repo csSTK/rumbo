@@ -19,6 +19,7 @@ from rumbo.trips.access import get_trip_access
 
 MAX_CONTENT_BYTES = 200 * 1024
 _RESOLVED = ("confirmed", "rejected")
+MAX_AUTO_TITLE_CHARS = 60
 
 
 class InvalidMessage(ValueError):
@@ -139,6 +140,20 @@ async def get_own_session(db: AsyncSession, user: User, session_id: uuid.UUID) -
     return session
 
 
+async def rename_session(db: AsyncSession, session: ChatSession, title: str) -> None:
+    session.title = title  # `last_message_at` is left alone, so the list order stays
+    await db.commit()
+
+
+def _auto_title(content: list[dict[str, Any]]) -> str | None:
+    """A chat title from a message's text: whitespace collapsed, cut at a word where possible."""
+    text = " ".join(" ".join(b.get("text", "") for b in content if b.get("type") == "text").split())
+    if len(text) > MAX_AUTO_TITLE_CHARS:
+        head = text[: MAX_AUTO_TITLE_CHARS + 1]  # one more: a word may end right at the limit
+        text = head.rsplit(" ", 1)[0] if " " in head else text[:MAX_AUTO_TITLE_CHARS]
+    return text or None
+
+
 async def delete_session(db: AsyncSession, session: ChatSession) -> None:
     await db.delete(session)  # messages go with it (FK cascade)
     await db.commit()
@@ -182,7 +197,8 @@ async def append_message(
     proposal: dict[str, Any] | None = None,
 ) -> ChatMessage:
     """Add a message to the end of the session and bump `last_message_at`. Flushes, doesn't
-    commit. A `proposal` starts as `pending`."""
+    commit. A `proposal` starts as `pending`. A first message from the user titles an untitled
+    session."""
     if role not in MESSAGE_ROLES:
         raise InvalidMessage(f"unknown role {role!r}")
     _validate_blocks(content)
@@ -204,7 +220,15 @@ async def append_message(
     db.add(message)
     session.last_message_at = func.clock_timestamp()
     await db.flush()
-    await db.refresh(session, ["last_message_at"])
+    if role == "user" and message.position == 1:
+        # Conditional in SQL: a rename that happened since `session` was loaded must win.
+        await db.execute(
+            update(ChatSession)
+            .where(ChatSession.id == session.id, ChatSession.title.is_(None))
+            .values(title=_auto_title(content))
+            .execution_options(synchronize_session=False)
+        )
+    await db.refresh(session, ["last_message_at", "title"])
     return message
 
 

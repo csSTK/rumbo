@@ -11,6 +11,18 @@ class ChatSessionCreate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
 
 
+class ChatSessionRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # No NUL: the database cannot store it.
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]*$"
+        ),
+    ]
+
+
 class ChatSessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

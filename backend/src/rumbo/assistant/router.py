@@ -21,6 +21,7 @@ from rumbo.assistant.schemas import (
     ChatMessageOut,
     ChatSessionCreate,
     ChatSessionOut,
+    ChatSessionRename,
     ConfirmIn,
     ConfirmOut,
     PreviewOut,
@@ -71,6 +72,15 @@ async def create_session(
     trip_id: uuid.UUID, body: ChatSessionCreate, user: CurrentUser, db: Db
 ) -> ChatSessionOut:
     session = await service.create_session(db, user, trip_id, body.title)
+    return _session_out(session)
+
+
+@router.patch("/chat-sessions/{session_id}")
+async def rename_session(
+    session_id: uuid.UUID, body: ChatSessionRename, user: CurrentUser, db: Db
+) -> ChatSessionOut:
+    session = await service.get_own_session(db, user, session_id)
+    await service.rename_session(db, session, body.title)
     return _session_out(session)
 
 
