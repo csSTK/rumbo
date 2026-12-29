@@ -395,7 +395,8 @@ def replay(stored: list[ChatMessage]) -> tuple[list[Message], list[ContentPart]]
     Opaque provider parts (thinking blocks, thought signatures) of earlier turns are dropped:
     they are bound to the exact request prefix they were made in (the live first user message
     also carried the context part, which is not stored), so replaying them is rejected.
-    Within the live tool loop they are still passed back unchanged.
+    Within the live tool loop they are passed back unchanged until a request is trimmed
+    (see `run_turn`).
 
     Each proposal gets its outcome: on the result of the tool call that made it, else (a
     proposal made without a tool call) as a note at the start of the next user turn. Notes
@@ -439,6 +440,8 @@ def _chars(m: Message) -> int:
             total += len(p.content)
         elif isinstance(p, ToolUsePart):
             total += len(json.dumps(p.input)) + len(p.name)
+        elif isinstance(p, OpaquePart):  # thinking blocks and signatures are sent too
+            total += len(json.dumps(p.data, ensure_ascii=False))
     return total
 
 
@@ -461,12 +464,41 @@ def _is_turn_start(m: Message) -> bool:
     )
 
 
+_FRAME_OPEN, _FRAME_CLOSE = "<tool_data>", "</tool_data>"  # as written by `tool_data`
+
+
+def _split_outcome(content: str) -> tuple[str, str]:
+    """A result and the `<proposal_outcome>` the app put behind its frame ("" without one). Only
+    a mark after a whole frame counts: tool output is escaped, so it cannot pose as one."""
+    body, mark, rest = content.partition(_OUTCOME_OPEN)
+    if mark and body.startswith(_FRAME_OPEN) and body.endswith(_FRAME_CLOSE):
+        return body, mark + rest
+    return content, ""
+
+
+def _proposal_results(before: Message, results: Message) -> set[int]:
+    """Indexes in `results.content` of the successful proposal calls made in `before` (results
+    are in call order)."""
+    if isinstance(before.content, str) or isinstance(results.content, str):
+        return set()
+    names = [p.name for p in before.content if isinstance(p, ToolUsePart)]
+    answers = [
+        (i, p.is_error) for i, p in enumerate(results.content) if isinstance(p, ToolResultPart)
+    ]
+    return {
+        i
+        for name, (i, failed) in zip(names, answers, strict=False)
+        if name in PROPOSAL_TOOL_NAMES and not failed
+    }
+
+
 def _fit_replay(
     messages: list[Message], budget: int = MAX_REPLAY_CHARS, *, keep_last: bool = False
 ) -> list[Message]:
     """Keep the replay within `budget` characters: the oldest tool results become a short note
     first (the call stays paired with its result), then whole old turns go, never the newest.
-    With `keep_last` the last message keeps its results too (the live tool loop shortens those)."""
+    With `keep_last` the last message keeps its results too (the live tool loop shortens those).
+    Returns `messages` itself when nothing had to be trimmed."""
     total = sum(_chars(m) for m in messages)
     if total <= budget:
         return messages
@@ -476,15 +508,16 @@ def _fit_replay(
             break
         if isinstance(m.content, str) or not any(isinstance(p, ToolResultPart) for p in m.content):
             continue
+        proposals = _proposal_results(out[i - 1], m) if i else set()
         parts: list[ContentPart] = []
-        for p in m.content:
+        for k, p in enumerate(m.content):
             if isinstance(p, ToolResultPart):
-                body, mark, outcome = p.content.partition(_OUTCOME_OPEN)
+                body, outcome = _split_outcome(p.content)
                 # A proposal result must not ask the model to call the tool again.
-                short = _PROPOSED_RESULT if mark else _DROPPED_RESULT
+                short = _PROPOSED_RESULT if k in proposals else _DROPPED_RESULT
                 if len(body) > len(short):
                     total -= len(body) - len(short)
-                    p = p.model_copy(update={"content": short + mark + outcome})
+                    p = p.model_copy(update={"content": short + outcome})
             parts.append(p)
         out[i] = Message(role=m.role, content=parts)
     starts = [i for i, m in enumerate(out) if _is_turn_start(m)]
@@ -507,22 +540,44 @@ def _fit_request(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> lis
     `messages` is untouched, so the stored turn and the next request start from full results."""
     out = _fit_replay(messages, budget, keep_last=True)
     last = out[-1]
-    if sum(_chars(m) for m in out) <= budget or isinstance(last.content, str):
+    total = sum(_chars(m) for m in out)
+    if total <= budget or isinstance(last.content, str):
         return out
-    results = [p for p in last.content if isinstance(p, ToolResultPart)]
-    if not results:
+    bodies = {
+        i: _split_outcome(p.content)
+        for i, p in enumerate(last.content)
+        if isinstance(p, ToolResultPart)
+    }
+    if not bodies:
         return out
-    rest = sum(_chars(m) for m in out[:-1]) + sum(
-        len(p.text) for p in last.content if isinstance(p, TextPart)
-    )
-    share = max((budget - rest) // len(results), 0)
-    parts: list[ContentPart] = [
-        p.model_copy(update={"content": _shorten_wrapped(p.content, share)})
-        if isinstance(p, ToolResultPart) and len(p.content) > share
-        else p
-        for p in last.content
-    ]
+    rest = total - sum(len(body) for body, _ in bodies.values())
+    share = max((budget - rest) // len(bodies), 0)
+    proposals = _proposal_results(out[-2], last) if len(out) > 1 else set()
+    parts: list[ContentPart] = []
+    for i, p in enumerate(last.content):
+        if isinstance(p, ToolResultPart) and len(bodies[i][0]) > share:
+            body, outcome = bodies[i]
+            short = _PROPOSED_RESULT if i in proposals else _shorten_wrapped(body, max_chars=share)
+            if len(short) < len(body):
+                p = p.model_copy(update={"content": short + outcome})
+        parts.append(p)
     return [*out[:-1], Message(role=last.role, content=parts)]
+
+
+def _without_thinking(messages: list[Message]) -> list[Message]:
+    """`messages` without the opaque parts that belong to no tool call (thinking blocks). Those
+    bound to a call (`tool_use_id`, thought signatures) stay with it."""
+    return [
+        m
+        if isinstance(m.content, str)
+        else Message(
+            role=m.role,
+            content=[
+                p for p in m.content if not isinstance(p, OpaquePart) or "tool_use_id" in p.data
+            ],
+        )
+        for m in messages
+    ]
 
 
 def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
@@ -634,23 +689,25 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
     return result
 
 
-def _shorten(content: str, max_bytes: int | None = None) -> str:
+def _shorten(content: str, max_bytes: int | None = None, *, max_chars: int | None = None) -> str:
     """An oversized tool result as valid JSON: the start of the text inside a wrapper that says
     it was cut (a plain slice would hand the model broken JSON). With `max_bytes` the result
-    also fits that many bytes as stored. Emitted as UTF-8 (`ensure_ascii=False`), so non-ASCII
+    also fits that many bytes as stored, with `max_chars` that many characters; a limit below the
+    wrapper gives the wrapper with no data. Emitted as UTF-8 (`ensure_ascii=False`), so non-ASCII
     text does not inflate into \\uXXXX runs."""
     note = "The result was too long and is cut here; ask for less (a narrower query or one day)."
+    limit = MAX_TOOL_RESULT_CHARS if max_chars is None else min(max_chars, MAX_TOOL_RESULT_CHARS)
     room = MAX_TOOL_RESULT_CHARS - len(note) - 80  # wrapper and escaping headroom
     while True:
         out = json.dumps(
             {"truncated": True, "note": note, "start": content[:room]}, ensure_ascii=False
         )
-        over = len(out) - MAX_TOOL_RESULT_CHARS
+        over = len(out) - limit
         if max_bytes is not None:
             over = max(over, service._size([{"c": out}]) - max_bytes)
-        if over <= 0 or room <= 0:
+        if over <= 0 or room == 0:
             return out
-        room -= max(1, over // 7)
+        room = max(room - max(1, over // 7), 0)
 
 
 def _fit_results(results: list[ToolResultPart]) -> list[ToolResultPart]:
@@ -667,13 +724,21 @@ def _fit_results(results: list[ToolResultPart]) -> list[ToolResultPart]:
     ]
 
 
-def _shorten_wrapped(content: str, max_bytes: int) -> str:
-    """Shorten a `tool_data(...)` result inside its wrapper, so it stays framed as untrusted."""
-    open_tag, close_tag = tool_data("").split("</", 1)[0], "</tool_data>"
-    if content.startswith(open_tag) and content.endswith(close_tag):
-        inner = content[len(open_tag) : len(content) - len(close_tag)]
-        return tool_data(_shorten(inner, max_bytes - len(open_tag) - len(close_tag)))
-    return tool_data(_shorten(content, max_bytes - len(open_tag) - len(close_tag)))
+def _shorten_wrapped(
+    content: str, max_bytes: int | None = None, *, max_chars: int | None = None
+) -> str:
+    """Shorten a `tool_data(...)` result inside its wrapper, so it stays framed as untrusted; an
+    outcome behind the frame is kept as it is. The limits are those of `_shorten`, for the frame."""
+    body, outcome = _split_outcome(content)
+    if body.startswith(_FRAME_OPEN) and body.endswith(_FRAME_CLOSE):
+        body = body[len(_FRAME_OPEN) : -len(_FRAME_CLOSE)]
+    frame = len(_FRAME_OPEN) + len(_FRAME_CLOSE)
+    short = _shorten(
+        body,
+        None if max_bytes is None else max_bytes - frame,
+        max_chars=None if max_chars is None else max_chars - frame,
+    )
+    return tool_data(short) + outcome
 
 
 def _block(part: ContentPart) -> dict[str, Any]:
@@ -749,10 +814,17 @@ async def run_turn(
         for p in m.content
         if isinstance(p, ToolUsePart)
     }
+    # A thinking block is rejected once anything before it changed, and leaving out only some of
+    # them is not allowed either: from the first trimmed request of the turn on, none is sent.
+    trimmed = False
     for iteration in range(MAX_ITERATIONS):
+        sent = messages if trimmed else _fit_request(messages)
+        if trimmed or sent is not messages:
+            trimmed = True
+            sent = _fit_request(_without_thinking(messages))
         request = LlmRequest(
             system=with_language(SYSTEM_PROMPT, locale),
-            messages=_fit_request(messages),
+            messages=sent,
             tools=tools,
             max_tokens=MAX_OUTPUT_TOKENS,
             effort="low",
