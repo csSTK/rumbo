@@ -142,12 +142,16 @@ export function ProposalCard({
   // From the device (kept by the trip shell), so the names also resolve offline.
   const members = useStoredMembers(tripId ?? '')
   const meId = useMyId()
-  /** A person by user id from the trip members (also offline), else the name stored with the proposal (older ones), else 'Someone'. */
-  const person = (id: unknown, stored: unknown) => {
+  /**
+   * A person by user id from the trip members (also offline), else the name stored with the proposal (older ones), else 'Someone'.
+   * `payer`: the name goes inside "paid by ...", where me and an unknown person need their own word forms.
+   */
+  const person = (id: unknown, stored: unknown, role: 'share' | 'payer' = 'share') => {
+    if (role === 'payer' && meId && id === meId) return t('proposal.detail.payerYou')
     const resolved = typeof id === 'string' ? memberNameById(members, id, meId) : null
     // Older proposals stored the English word 'Member' for people without a display name.
     const kept = typeof stored === 'string' && stored && stored !== 'Member' ? stored : null
-    return resolved ?? kept ?? t('proposal.detail.someone')
+    return resolved ?? kept ?? t(role === 'payer' ? 'proposal.detail.payerSomeone' : 'proposal.detail.someone')
   }
   const root = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined') // without observer support (tests) every card counts as in view
@@ -277,7 +281,7 @@ export function ProposalCard({
       // Plural by nights; the card wording for days appended is a separate hint.
       params.count = Number(params.nights)
     } else if (code === 'add_expense' || code === 'add_expense_split') {
-      params.payer = person(params.payer_id, params.payer)
+      params.payer = person(params.payer_id, params.payer, 'payer')
     } else if (code === 'add_transport') {
       const depart = String(params.departs ?? '')
       const arrive = String(params.arrives ?? '')

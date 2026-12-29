@@ -54,6 +54,8 @@
       "note": "Note: {{note}}",
       "sharesLabel": "Shared with",
       "someone": "Someone",
+      "payerYou": "you",
+      "payerSomeone": "someone",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: weight {{weight}}",
       "shareEqual": "{{name}}",
@@ -167,7 +169,7 @@
     "disabledLink": "Open AI settings",
     "unsupported": "Your AI provider has no web search, so you only get search links.",
     "search_failed": "The search did not work this time. Use the links below instead.",
-    "siteNotApplied": "Could not limit the search to {{site}}, so results may come from other sites.",
+    "siteNotApplied": "Could not limit the search to {{site}}. Only results from that site are shown, so there may be few or none.",
     "search_limit": "That is the most travel searches for one message. Use the search links for the other places, or ask again in a new message.",
     "afterBooking": "After you book, import the confirmation in Bookings, or tell the assistant which one you booked so it can propose it for your plan."
   },

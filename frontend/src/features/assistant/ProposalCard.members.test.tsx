@@ -25,7 +25,7 @@ const expense = (params: Record<string, unknown>): ProposalOp => ({
   params: { amount: '40.00', currency: 'EUR', category: 'food', date: '2026-11-10', split: 'exact', ...params },
 })
 
-const view = async (op: ProposalOp, language: 'en' | 'de' = 'en') =>
+const view = async (op: ProposalOp, language: 'en' | 'de' | 'es' | 'fr' = 'en') =>
   await renderWithI18n(
     <ProposalCard summary="x" ops={[op]} tripId={TRIP} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
     { language },
@@ -55,15 +55,34 @@ describe('ProposalCard people on expenses', () => {
     expect(screen.getByText('ana.k: €10.00')).toBeInTheDocument()
   })
 
-  it('says Du for the current user in German', async () => {
+  it('uses the in-sentence form for me as payer and the standalone form in share lines', async () => {
     await view(expense({ payer_id: ME, shares: [{ user_id: BO, weight: 2 }, { user_id: ME, weight: 1 }] }), 'de')
-    expect(await screen.findByText(/bezahlt von Du;/)).toBeInTheDocument()
+    expect(await screen.findByText(/bezahlt von dir;/)).toBeInTheDocument()
     expect(screen.getByText('Bo: Gewicht 2')).toBeInTheDocument()
+    expect(screen.getByText('Du: Gewicht 1')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['en', /paid by you;/, /paid by someone;/],
+    ['de', /bezahlt von dir;/, /bezahlt von jemandem;/],
+    ['es', /pagado por ti;/, /pagado por alguien;/],
+    ['fr', /payée par toi ;/, /payée par quelqu’un ;/],
+  ] as const)('words me and an unknown payer inside the sentence (%s)', async (language, mine, unknown) => {
+    const first = await view(expense({ payer_id: ME }), language)
+    expect(await screen.findByText(mine)).toBeInTheDocument()
+    first.unmount()
+    await view(expense({ payer_id: 'u-gone' }), language)
+    expect(await screen.findByText(unknown)).toBeInTheDocument()
+  })
+
+  it('names another member as payer by their name', async () => {
+    await view(expense({ payer_id: BO }), 'de')
+    expect(await screen.findByText(/bezahlt von Bo;/)).toBeInTheDocument()
   })
 
   it('shows older proposals that carry only names without the stored English Member', async () => {
     await view(expense({ payer: 'Member', shares: [{ user_id: 'u-gone', name: 'Member', amount: '5.00' }, { user_id: 'u-old', name: 'Cleo', amount: '1.00' }] }))
-    expect(await screen.findByText(/paid by Someone;/)).toBeInTheDocument()
+    expect(await screen.findByText(/paid by someone;/)).toBeInTheDocument()
     expect(screen.getByText('Someone: €5.00')).toBeInTheDocument()
     expect(screen.getByText('Cleo: €1.00')).toBeInTheDocument()
     expect(screen.queryByText(/Member/)).not.toBeInTheDocument()

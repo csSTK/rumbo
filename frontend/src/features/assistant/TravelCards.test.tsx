@@ -257,11 +257,16 @@ describe('TravelCards', () => {
 
   it('says when the named site could not be filtered', async () => {
     await show([search({ site: 'trip.com', site_filter_applied: false })])
-    expect(screen.getByText('Could not limit the search to trip.com, so results may come from other sites.')).toBeInTheDocument()
+    expect(screen.getByText('Could not limit the search to trip.com. Only results from that site are shown, so there may be few or none.')).toBeInTheDocument()
   })
 
   it('shows no site hint when the search failed', async () => {
     await show([search({ mode: 'links', error: 'search_failed', site: 'trip.com', site_filter_applied: null })])
+    expect(screen.queryByText(/Could not limit/)).toBeNull()
+  })
+
+  it('shows no site hint on a failed search stored with site_filter_applied false', async () => {
+    await show([search({ mode: 'links', error: 'search_failed', site: 'trip.com', site_filter_applied: false })])
     expect(screen.queryByText(/Could not limit/)).toBeNull()
   })
 

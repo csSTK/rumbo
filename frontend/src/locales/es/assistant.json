@@ -54,6 +54,8 @@
       "note": "Nota: {{note}}",
       "sharesLabel": "Compartido con",
       "someone": "Alguien",
+      "payerYou": "ti",
+      "payerSomeone": "alguien",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: peso {{weight}}",
       "shareEqual": "{{name}}",
@@ -175,7 +177,7 @@
     "disabledLink": "Abrir ajustes de IA",
     "unsupported": "Tu proveedor de IA no tiene búsqueda web, así que solo verás enlaces de búsqueda.",
     "search_failed": "La búsqueda no funcionó esta vez. Usa los enlaces de abajo.",
-    "siteNotApplied": "No se pudo limitar la búsqueda a {{site}}, así que los resultados pueden venir de otros sitios.",
+    "siteNotApplied": "No se pudo limitar la búsqueda a {{site}}. Solo se muestran resultados de ese sitio, así que puede haber pocos o ninguno.",
     "search_limit": "Es el máximo de búsquedas de viaje para un mensaje. Usa los enlaces de búsqueda para los demás lugares o vuelve a preguntar en un mensaje nuevo.",
     "afterBooking": "Después de reservar, importa la confirmación en Reservas o dile al asistente cuál reservaste para que la proponga en tu plan."
   },
