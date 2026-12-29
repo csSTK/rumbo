@@ -380,12 +380,27 @@ async def _apply_undo(
         raise SyncRejected(409, "undo_has_content", "Content was added; the undo was not applied")
 
     if live:
+        # The deletes of other undos in this push (a second stay's appended days) are renumbered by
+        # this one: nobody else changed them, so their base versions move along too.
+        pending = []
+        for c in changes:
+            if not _is_undo_delete(c) or _key(c) in keys or c.base_version is None:
+                continue
+            row = await _find(ctx, TABLES[c.table], c.id)
+            if (
+                row is not None
+                and await TABLES[c.table].trip_id_of(ctx, row) == trip_id  # type: ignore[misc]
+                and await _version(db, c) == c.base_version
+            ):
+                pending.append(c)
         for _, change in live:
             delete = itinerary.delete_day if change.table == "days" else itinerary.delete_stop
             await delete(db, access, ctx.routing, change.id, commit=False, keep_private_notes=True)
         for change in unchanged:
             change.base_version = await _version(db, change)
         await itinerary.finish(db, access, ctx.routing, before)
+        for change in pending:
+            change.base_version = await _version(db, change)
     for index, change in deletes:
         table = TABLES[change.table]
         results[index] = _result(table, await _load(db, table, change.id), "applied")

@@ -541,6 +541,19 @@ describe('SyncConflictWarning names the item', () => {
     await db.delete()
   })
 
+  it('says on the discard confirm of a held undo entry that the whole undo and the edits made on it go', async () => {
+    const db = new RumboDb('warn-held-undo')
+    await db.places.put(louvre)
+    await db.stops.put(stop)
+    await db.outbox.put({ ...held, undo: { group: 'm1', wrote: { position: 0 }, deleted: false } })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard change' }))
+    const text = screen.getByRole('region', { name: 'Sync problems' }).textContent ?? ''
+    expect(text).toContain('The whole undo goes with it, and so does every edit you made on it.')
+    expect(text).not.toContain('You lose your edit')
+    await db.delete()
+  })
+
   it('names a held lodging and a held wishlist item through their place', async () => {
     const db = new RumboDb('warn-held-lodging-wish')
     await db.places.put(louvre)

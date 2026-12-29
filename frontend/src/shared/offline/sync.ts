@@ -351,6 +351,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const mine = Object.fromEntries(
         Object.entries(entry.data).filter(([k, v]) => k !== 'undo_with' && !(k in wrote && JSON.stringify(wrote[k]) === JSON.stringify(v))),
       )
+      // A position the user set on the day the undo moved the stop to means nothing on the day it returns to.
+      if ('day_id' in wrote && !('day_id' in mine)) delete mine.position
       const userDeleted = entry.deleted && !deleted
       const edited = userDeleted || Object.keys(mine).length > 0
       const rows = db.table<SyncedRow, string>(entry.table)

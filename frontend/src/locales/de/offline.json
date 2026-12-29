@@ -62,6 +62,7 @@
   "discard": "Verwerfen",
   "cancel": "Abbrechen",
   "discardConfirm": "Diese Änderung ({{label}}) verwerfen? Du verlierst deine Bearbeitung und alles, was davon abhängt. Das lässt sich nicht rückgängig machen.",
+  "discardUndoConfirm": "Diese Änderung ({{label}}) verwerfen? Das ganze Rückgängigmachen geht damit verloren, ebenso alle Bearbeitungen, die du daran vorgenommen hast. Das lässt sich nicht rückgängig machen.",
   "dismiss": "Schließen",
   "entity": "{{label}} „{{name}}“",
   "dayName": "Tag {{n}}",

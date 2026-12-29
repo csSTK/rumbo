@@ -3041,6 +3041,18 @@ describe('the entries of one undo', () => {
     expect(getSyncErrors().filter((e) => e.code === 'undo_edit_lost')).toEqual([{ table: 'stops', id: 'fresh', code: 'undo_edit_lost' }])
   })
 
+  it('do not reorder the original day with a position the user set on the day the undo moved a stop to', async () => {
+    await shrink()
+    await db.stops.put({ id: 'o', day_id: 'd9', version: 1, position: 0, place_id: 'p', deleted_at: null } as never)
+    await db.stops.put({ id: 'mv', day_id: 'd9', version: 1, position: 1, place_id: 'p', deleted_at: null } as never)
+    await enqueueChange(db, 'stops', 'mv', { day_id: D1, position: 0 }, { undo })
+    await enqueueChange(db, 'stops', 'mv', { position: 2 }) // reordered on that day before the refusal
+    const posts = await refusedThenAccepted()
+    expect(posts.slice(1).flat().filter((c) => c.table === 'stops')).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.stops.get('mv')).toMatchObject({ day_id: 'd9', position: 1 })
+  })
+
   it('drop a held-back follow-up of the refused undo with it', async () => {
     await shrink()
     await db.days.put({ id: D1, trip_id: T1, version: 1, position: 0, overnight_stop_id: null, deleted_at: null } as never)

@@ -63,6 +63,7 @@
   "discard": "Descartar",
   "cancel": "Cancelar",
   "discardConfirm": "¿Descartar este cambio de {{label}}? Pierdes tu edición y todo lo que depende de ella. No se puede deshacer.",
+  "discardUndoConfirm": "¿Descartar este cambio de {{label}}? Se descarta todo el deshacer y también todas las ediciones que hiciste sobre él. No se puede deshacer.",
   "dismiss": "Cerrar",
   "entity": "{{label}} «{{name}}»",
   "dayName": "Día {{n}}",

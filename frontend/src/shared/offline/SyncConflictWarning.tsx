@@ -502,7 +502,7 @@ export function SyncConflictWarning({
           <li key={`quarantined:${entry.key}`} data-row={`quarantined:${entry.key}`} className="sync-warning__row">
             <p id={textId(`q:${entry.key}`)} role="alert" className="sync-warning__text">
               {confirming === entry.key
-                ? t(entry.refused ? 'discardKeptConfirm' : 'discardConfirm', { label })
+                ? t(entry.refused ? 'discardKeptConfirm' : entry.undo ? 'discardUndoConfirm' : 'discardConfirm', { label })
                 : entry.refused
                   ? `${t('notSaved', { label, reason: keptReason(entry.refused.code, t) })} ${t('keptNotice')}`
                   : t(isHeldDeletion(entry) ? 'heldDeletion' : 'held', { label })}

@@ -62,6 +62,7 @@
   "discard": "Discard",
   "cancel": "Cancel",
   "discardConfirm": "Discard this change ({{label}})? You lose your edit and anything that depends on it. This can't be undone.",
+  "discardUndoConfirm": "Discard this change ({{label}})? The whole undo goes with it, and so does every edit you made on it. This can't be undone.",
   "dismiss": "Dismiss",
   "entity": "{{label}} “{{name}}”",
   "dayName": "Day {{n}}",
