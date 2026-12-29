@@ -270,9 +270,15 @@ async def update_stay(
             await _move(db, trip_id, stay, position)
         await _sync_end_date(db, access)
     elif position is not None:
-        order = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
+        current = await live_stays(db, trip_id)
+        order = [s for s in current if s.id != stay.id]
         insert_at(order, stay, position)
         await resequence_stays(db, order)
+        if [s.id for s in order] != [s.id for s in current]:
+            # A real reorder (not a shift by an insert or delete): its days move with it in one
+            # step. The client's per-day position writes then ask for what already holds; applied
+            # one by one they would split a multi-night lodging and be refused.
+            await _move(db, trip_id, stay, position)
     await finish(db, access, routing, before, commit=commit)
     await db.refresh(stay)
     return _out(stay)

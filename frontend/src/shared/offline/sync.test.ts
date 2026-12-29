@@ -527,28 +527,49 @@ describe('pull', () => {
     void created
     let order: string[] = []
     let pushedDays: { deleted: boolean; position?: number }[] = []
+    const perPush: number[][] = []
     route({
       get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
       post: (body) => {
-        order = body.changes.map((c) => `${c.table}${c.deleted ? '-' : ''}`)
-        pushedDays = body.changes.filter((c) => c.table === 'days').map((c) => ({ deleted: c.deleted as boolean, position: (c.data as { position?: number }).position }))
+        perPush.push(body.changes.filter((c) => c.table === 'days' && !c.deleted && typeof (c.data as { position?: number }).position === 'number').map((c) => (c.data as { position: number }).position))
+        // Day moves wait for their stay's push, so the engine sends more than one push: judge them in sequence.
+        order.push(...body.changes.map((c) => `${c.table}${c.deleted ? '-' : ''}`))
+        pushedDays.push(...body.changes.filter((c) => c.table === 'days').map((c) => ({ deleted: c.deleted as boolean, position: (c.data as { position?: number }).position })))
         return server.post(body)
       },
     })
     await engine.syncNow()
     expect(order.indexOf('stays')).toBeLessThan(order.indexOf('days'))
     expect(order.indexOf('stays-')).toBeGreaterThan(order.lastIndexOf('days-'))
-    expect(order.indexOf('stays-')).toBeGreaterThan(order.lastIndexOf('days'))
     const dayChanges = pushedDays
     const firstLive = dayChanges.findIndex((c) => !c.deleted)
     expect(dayChanges.slice(0, firstLive).every((c) => c.deleted)).toBe(true)
     expect(dayChanges.slice(firstLive).some((c) => c.deleted)).toBe(false)
-    const positions = dayChanges.filter((c) => !c.deleted && typeof c.position === 'number').map((c) => c.position as number)
-    expect(positions).toEqual([...positions].sort((x, y) => x - y))
+    for (const positions of perPush) expect(positions).toEqual([...positions].sort((x, y) => x - y))
     const local = (await readDays(db, T1)).map((d) => d.id)
     expect(server.days.map((d) => d.id)).toEqual(local)
     expect(await db.outbox.count()).toBe(0)
     expect((await readStays(db, T1)).map((s) => s.position)).toEqual([0, 1])
+  })
+
+  it('a refused stay move holds the day moves behind it: no day is pushed without its stay', async () => {
+    await seedTwoStays()
+    await writeMoveStay(db, 'B', 0)
+    const posted: string[] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => {
+        posted.push(...body.changes.map((c) => `${c.table}:${c.id}`))
+        return Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code: 'forbidden' })),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(posted.filter((k) => k.startsWith('days:'))).toEqual([])
+    const days = (await db.outbox.toArray()).filter((e) => e.table === 'days')
+    expect(days.length).toBeGreaterThan(0)
+    expect(days.every((e) => e.quarantined)).toBe(true)
   })
 
   it('pushes a settlement create after the expenses', async () => {
