@@ -283,7 +283,7 @@ def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
         if (
             m.role == "assistant"
             and m.proposal is None
-            and not any(b.get("type") == "text" and b.get("text") for b in m.content)
+            and not any(b.get("type") == "text" and b.get("text", "").strip() for b in m.content)
         ):
             continue
         return None
@@ -621,7 +621,10 @@ def _block(part: ContentPart) -> dict[str, Any]:
 
 
 def _assistant_blocks(response: LlmResponse) -> list[dict[str, Any]]:
-    blocks = [_block(p) for p in response.content]
+    # A whitespace-only text part shows as a blank bubble: it counts as no content.
+    blocks = [
+        _block(p) for p in response.content if not (isinstance(p, TextPart) and not p.text.strip())
+    ]
     return blocks or [{"type": "text", "text": FAILED_NOTICE}]
 
 

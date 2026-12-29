@@ -70,7 +70,7 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
   for (const m of messages) {
     if (m.role === 'tool') continue
     const text = m.content
-      .filter((b) => b.type === 'text' && b.text)
+      .filter((b) => b.type === 'text' && b.text?.trim())
       .map((b) => b.text)
       .join('\n')
     const proposal =
