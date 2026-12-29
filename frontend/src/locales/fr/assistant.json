@@ -217,6 +217,8 @@
   "retry": "Réessayer",
   "continue": "Continuer",
   "continuePrompt": "Continue, s’il te plaît.",
+  "tooLong": "Ce message est trop long pour être envoyé. Raccourcis-le à {{max}} caractères.",
+  "newChat": "Nouveau chat",
   "clear": {
     "open": "Effacer le chat",
     "title": "Supprimer cette conversation ?",

@@ -209,6 +209,8 @@
   "retry": "Try again",
   "continue": "Continue",
   "continuePrompt": "Please continue.",
+  "tooLong": "This message is too long to send. Shorten it to {{max}} characters.",
+  "newChat": "New chat",
   "clear": {
     "open": "Clear chat",
     "title": "Delete this conversation?",

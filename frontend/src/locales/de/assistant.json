@@ -209,6 +209,8 @@
   "retry": "Nochmal versuchen",
   "continue": "Weiter",
   "continuePrompt": "Bitte mach weiter.",
+  "tooLong": "Die Nachricht ist zu lang zum Senden. Kürze sie auf {{max}} Zeichen.",
+  "newChat": "Neuer Chat",
   "clear": {
     "open": "Chat leeren",
     "title": "Dieses Gespräch löschen?",

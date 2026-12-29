@@ -74,6 +74,9 @@
 .chat__title {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
   font-size: var(--text-title-size);
   font-weight: var(--text-title-weight);
