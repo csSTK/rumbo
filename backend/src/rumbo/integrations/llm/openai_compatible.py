@@ -31,6 +31,7 @@ from pydantic import ValidationError
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
     MALFORMED_ANSWER,
+    UNEXPECTED_ANSWER,
     AnswerBudget,
     LlmClient,
     add_citation,
@@ -214,6 +215,10 @@ class OpenAICompatibleClient(LlmClient):
                                     budget.add(tc.function.arguments)
                                     slot.args.append(tc.function.arguments)
                         finish = choice.finish_reason or finish
+            if finish is None and not calls:  # empty, or cut off before its last chunk
+                raise LlmProviderError(
+                    UNEXPECTED_ANSWER, usage=_partial_usage(usage) if usage is not None else None
+                )
             content: list[ContentPart] = []
             if text:
                 content.append(TextPart(text="".join(text)))
@@ -229,11 +234,15 @@ class OpenAICompatibleClient(LlmClient):
             )
         except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request
             error = unexpected_answer(PROVIDER, exc)
         if error is not None:
+            if error.usage is None and usage is not None:  # the usage chunk came before it failed
+                error.usage = _partial_usage(usage)
             # Raised outside the except block: the SDK error (request with the API key header)
             # must not be __context__.
             raise error
@@ -435,6 +444,14 @@ def _stop_reason(finish: str | None, refusal: bool, has_tool_calls: bool) -> Sto
     if has_tool_calls and finish in (None, "", "stop"):
         return "tool_use"
     return _FINISH_REASONS.get(finish or "", "other")
+
+
+def _partial_usage(usage: Any) -> Usage | None:
+    """Usage of a stream that failed; a malformed count (hostile server) means no usage."""
+    try:
+        return _usage(usage)
+    except MALFORMED_ANSWER:
+        return None
 
 
 def _usage(usage: Any) -> Usage:

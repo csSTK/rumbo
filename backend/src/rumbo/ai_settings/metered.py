@@ -63,17 +63,17 @@ class MeteredClient(LlmClient):
         )
 
     def _on_error(self, exc: LlmError, request: LlmRequest) -> None:
-        """Count what a failed call still billed: only errors raised after the provider answered
-        (refusal, truncation, invalid output) carry usage; without a count a web-search request
+        """Count what a failed call still billed: an error carries the usage the provider had
+        already reported (the whole answer for refusal, truncation or invalid output; the partial
+        counts of a stream that broke off). Without a count only an answered web-search request
         is assumed to have used its whole search budget. Rejected requests and connection or
-        rate-limit errors never ran, so they add nothing."""
+        rate-limit errors that received nothing add nothing."""
         if isinstance(exc, LlmAuthError):
             self.auth_failed = True
-        elif isinstance(exc, _ANSWERED_ERRORS):
-            if exc.usage is not None:
-                self._add(exc.usage)
-            elif request.web_search:
-                self._add(Usage(web_searches=request.web_search_max_uses or 1))
+        elif exc.usage is not None:
+            self._add(exc.usage)
+        elif isinstance(exc, _ANSWERED_ERRORS) and request.web_search:
+            self._add(Usage(web_searches=request.web_search_max_uses or 1))
 
     @property
     def supports_web_search(self) -> bool:

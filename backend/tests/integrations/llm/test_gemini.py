@@ -16,6 +16,8 @@ from rumbo.integrations.llm.types import (
     ImagePart,
     LlmAuthError,
     LlmConnectionError,
+    LlmError,
+    LlmProviderError,
     LlmQuotaError,
     LlmRateLimitError,
     LlmRequest,
@@ -88,6 +90,7 @@ def _sse(bodies: list[dict[str, Any]]) -> httpx.Response:
 class GeminiHarness(AdapterHarness):
     expected_host = "generativelanguage.googleapis.com"
     filters_search_domains = False
+    final_events = 1
 
     def expected_usage(self, usage: Usage) -> Usage:
         return usage.model_copy(update={"cache_write_tokens": 0})  # Gemini reports no writes
@@ -109,6 +112,10 @@ class GeminiHarness(AdapterHarness):
 
     def refusal(self) -> httpx.Response:
         return _reply([], "SAFETY")
+
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        usage = Usage(input_tokens=4, output_tokens=2)
+        return _sse([_body_of([{"text": text}], None, usage)]), usage
 
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
         bodies = [_body_of([{"text": c}], None, None) for c in chunks]
@@ -432,3 +439,46 @@ async def test_two_step_loop_without_ids_pairs_each_response_with_its_own_call()
         p["functionResponse"]["name"] for c in sent for p in c["parts"] if "functionResponse" in p
     ]
     assert responses == ["get_trip", "get_day"]
+
+
+def _searching_chunk(usage: dict[str, Any] | None = None) -> dict[str, Any]:
+    chunk = _body_of([{"text": "Hi"}], None, Usage(input_tokens=4, output_tokens=2))
+    queries = ["rome hotels", "rome hotels", "rome hostels", "rome camping"]
+    chunk["candidates"][0]["groundingMetadata"] = {"webSearchQueries": queries}
+    if usage is not None:
+        chunk["usageMetadata"] = usage
+    return chunk
+
+
+async def test_stream_cut_off_after_a_usage_chunk_carries_that_usage() -> None:
+    client = GeminiHarness().client(lambda _r: _sse([_searching_chunk()]))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain(web_search=True))]
+    # three distinct queries, the duplicate counts once
+    assert info.value.usage == Usage(input_tokens=4, output_tokens=2, web_searches=3)
+
+
+async def test_failed_stream_counts_at_most_the_search_budget() -> None:
+    client = GeminiHarness().client(lambda _r: _sse([_searching_chunk()]))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain(web_search=True, web_search_max_uses=2))]
+    assert info.value.usage is not None
+    assert info.value.usage.web_searches == 2
+
+
+async def test_malformed_usage_before_a_broken_stream_stays_an_llm_error() -> None:
+    bad = {"promptTokenCount": "many", "candidatesTokenCount": {"x": 1}}
+    client = GeminiHarness().client(lambda _r: _sse([_searching_chunk(bad)]))
+    with pytest.raises(LlmError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+    assert SECRET not in str(info.value)
+    assert "many" not in str(info.value)
+
+
+async def test_stream_failing_before_any_chunk_carries_no_usage() -> None:
+    client = GeminiHarness().client(lambda _r: _sse([]))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage is None

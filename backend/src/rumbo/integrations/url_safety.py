@@ -45,6 +45,9 @@ MAX_STREAM_BYTES = 16 * 1024 * 1024
 # whole call, so a server that drips one byte at a time cannot hold it open.
 TOTAL_TIMEOUT_SECONDS = 300.0
 STREAM_TOTAL_TIMEOUT_SECONDS = 900.0
+# A non-streamed generation (a web search call) sends nothing until it is finished, so its
+# per-read bound is longer than the 30 s idle bound; the total time still ends it.
+ANSWER_READ_TIMEOUT_SECONDS = 120.0
 # Limits inside a streamed answer, which the SDKs parse on the event loop. A real event is a few
 # lines (``event:``, ``data:``, blank), but one line can be several 100 KB (a web search result
 # block, the final "completed" event). The Anthropic SDK copies the whole event once per line,
@@ -405,7 +408,9 @@ class SafeAsyncTransport(httpx.AsyncBaseTransport):
         inner: httpx.AsyncBaseTransport | None = None,
         max_response_bytes: int | None = None,
         total_timeout: float | None = None,
+        answer_read_timeout: float | None = None,
     ) -> None:
+        self._answer_read_timeout = answer_read_timeout
         self.max_response_bytes = max_response_bytes or MAX_RESPONSE_BYTES
         self._total_timeout = total_timeout or TOTAL_TIMEOUT_SECONDS
         self._allow_private = allow_private
@@ -416,6 +421,12 @@ class SafeAsyncTransport(httpx.AsyncBaseTransport):
         streaming = _is_streaming(request)
         total = STREAM_TOTAL_TIMEOUT_SECONDS if streaming else self._total_timeout
         deadline = asyncio.get_running_loop().time() + total
+        if not streaming and self._answer_read_timeout:
+            timeouts = dict(request.extensions.get("timeout") or {})
+            read = timeouts.get("read")
+            if read is not None and read < self._answer_read_timeout:
+                timeouts["read"] = min(self._answer_read_timeout, total)
+                request.extensions = {**request.extensions, "timeout": timeouts}
         try:
             async with asyncio.timeout_at(deadline):  # connecting and response headers
                 response = await self._send_pinned(request)
@@ -479,11 +490,16 @@ def create_safe_client(
     inner: httpx.AsyncBaseTransport | None = None,
     max_response_bytes: int | None = None,
     total_timeout: float | None = None,
+    answer_read_timeout: float | None = None,
     **kwargs: Any,
 ) -> httpx.AsyncClient:
     """httpx client for calling user-supplied provider URLs (no redirects, IP pinned,
-    bounded answers; the two limits apply to non-streaming calls)."""
+    bounded answers; the two limits apply to non-streaming calls). A client that keeps the
+    default 30 s timeout lets a non-streamed answer stay silent up to
+    ``ANSWER_READ_TIMEOUT_SECONDS`` (``answer_read_timeout``), still inside the total time."""
     kwargs.setdefault("follow_redirects", False)
+    if answer_read_timeout is None and "timeout" not in kwargs:
+        answer_read_timeout = ANSWER_READ_TIMEOUT_SECONDS
     kwargs.setdefault("timeout", 30.0)
     transport = SafeAsyncTransport(
         allow_private=allow_private,
@@ -491,5 +507,6 @@ def create_safe_client(
         inner=inner,
         max_response_bytes=max_response_bytes,
         total_timeout=total_timeout,
+        answer_read_timeout=answer_read_timeout,
     )
     return httpx.AsyncClient(transport=transport, **kwargs)
