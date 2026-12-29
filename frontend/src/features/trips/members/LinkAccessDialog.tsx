@@ -160,7 +160,13 @@ export function LinkAccessDialog({ tripId, title, message, confirmLabel, newRole
           <button ref={cancelRef} type="button" className="sheet__button sheet__button--quiet" onClick={onCancel}>
             {t("linkAccess.cancel")}
           </button>
-          <button type="button" className="sheet__button sheet__button--danger" onClick={onConfirm}>
+          <button
+            type="button"
+            className="sheet__button sheet__button--danger"
+            // A demotion waits until we know whether a live link would let the person back in.
+            disabled={newRole !== undefined && online && links.isPending}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </button>
         </div>
