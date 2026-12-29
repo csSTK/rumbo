@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from rumbo.planner.opening_hours import DayHours, day_hours, is_open, next_change, week_hours
+from rumbo.planner.opening_hours import (
+    DayHours,
+    day_hours,
+    is_open,
+    next_change,
+    opening_state,
+    week_hours,
+)
 
 _FIXTURE = json.loads((Path(__file__).parent / "opening_hours_reference.json").read_text())
 CASES = _FIXTURE["cases"]
@@ -47,3 +54,21 @@ def test_next_change_gives_the_closing_time() -> None:
         2026, 12, 14, 17, 0
     )
     assert next_change("24/7", datetime(2026, 12, 14, 10, 0)) is None
+
+
+_SPILL_RULES = ["Su off; Fr,Sa 17:00-02:00", "Su-Th 17:00-24:00; Fr,Sa 17:00-02:00"]
+
+
+@pytest.mark.parametrize("rule", _SPILL_RULES)
+def test_opening_state_keeps_the_spill_of_a_later_rule(rule: str) -> None:
+    sunday = date(2026, 12, 13)
+    assert day_hours(rule, sunday).kind == "open"
+    assert opening_state(rule, sunday) == "open"
+
+
+@pytest.mark.parametrize("rule", _SPILL_RULES)
+def test_next_change_follows_the_spill_of_a_later_rule(rule: str) -> None:
+    assert is_open(rule, datetime(2026, 12, 13, 0, 30)) is True
+    assert next_change(rule, datetime(2026, 12, 13, 0, 30)) == datetime(2026, 12, 13, 2, 0)
+    # Saturday evening: still open past midnight, closes at 02:00 on Sunday
+    assert next_change(rule, datetime(2026, 12, 12, 20, 0)) == datetime(2026, 12, 13, 2, 0)
