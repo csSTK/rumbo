@@ -46,7 +46,9 @@
     "dayOffset": "+{{n}}",
     "nextDay_one": "am nächsten Tag",
     "nextDay_other": "{{count}} Tage später",
-    "importFile": "Aus Datei importieren"
+    "importFile": "Aus Datei importieren",
+    "inbox_one": "{{count}} Buchung wartet auf deine Prüfung",
+    "inbox_other": "{{count}} Buchungen warten auf deine Prüfung"
   },
   "new": {
     "back": "Alle Buchungen",

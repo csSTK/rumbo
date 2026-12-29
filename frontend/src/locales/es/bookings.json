@@ -47,7 +47,10 @@
     "nextDay_one": "al día siguiente",
     "nextDay_many": "{{count}} días después",
     "nextDay_other": "{{count}} días después",
-    "importFile": "Importar desde archivo"
+    "importFile": "Importar desde archivo",
+    "inbox_one": "{{count}} reserva pendiente de revisar",
+    "inbox_many": "{{count}} reservas pendientes de revisar",
+    "inbox_other": "{{count}} reservas pendientes de revisar"
   },
   "new": {
     "back": "Todas las reservas",

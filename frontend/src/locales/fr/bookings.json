@@ -47,7 +47,10 @@
     "nextDay_one": "le lendemain",
     "nextDay_many": "{{count}} jours plus tard",
     "nextDay_other": "{{count}} jours plus tard",
-    "importFile": "Importer depuis un fichier"
+    "importFile": "Importer depuis un fichier",
+    "inbox_one": "{{count}} réservation à vérifier",
+    "inbox_many": "{{count}} réservations à vérifier",
+    "inbox_other": "{{count}} réservations à vérifier"
   },
   "new": {
     "back": "Toutes les réservations",

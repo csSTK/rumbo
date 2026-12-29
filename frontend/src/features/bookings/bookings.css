@@ -272,6 +272,7 @@
 }
 
 .bookings__back:focus-visible,
+.bookings__inbox:focus-visible,
 .bookings__card:focus-visible,
 .bookings__file input:focus-visible,
 .booking-form__field input:focus-visible,
@@ -439,4 +440,15 @@
 .booking-form__place-result:focus-visible {
   outline: none;
   box-shadow: var(--shadow-focus);
+}
+
+.bookings__inbox {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-decoration: none;
 }

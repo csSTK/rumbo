@@ -665,3 +665,32 @@ describe('ticket files', () => {
     expect(link).toHaveAttribute('href', 'blob:pass')
   })
 })
+
+describe('link to the import inbox', () => {
+  // No AI key and no inbox address are mocked: only the inbox list is read.
+  async function arrange(items: { id: string; status: string }[]) {
+    await setup('editor', [booking('b1')])
+    const inner = vi.mocked(fetch).getMockImplementation()!
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/inbox/emails') return Promise.resolve(Response.json(items.map((i) => ({ ...i, drafts: [], kind: 'file', file_name: 'a.ics' }))))
+      return inner(url, init)
+    }))
+  }
+
+  it('links to the review screen with the trip as return target when items wait', async () => {
+    await arrange([{ id: 'f1', status: 'needs_review' }, { id: 'f2', status: 'parsed' }, { id: 'f3', status: 'ignored' }])
+    const router = renderAt(`/trips/${TRIP}/bookings`)
+    const link = await screen.findByRole('link', { name: '2 bookings waiting for review' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    await userEvent.click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+    expect(await screen.findByRole('link', { name: 'Back to bookings' }, { timeout: LAZY_CHUNK_TIMEOUT })).toHaveAttribute('href', `/trips/${TRIP}/bookings`)
+  })
+
+  it('shows no link when nothing is waiting', async () => {
+    await arrange([{ id: 'f3', status: 'ignored' }])
+    renderAt(`/trips/${TRIP}/bookings`)
+    await screen.findByText('Renfe', undefined, { timeout: LAZY_CHUNK_TIMEOUT })
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => u === '/api/inbox/emails')).toBe(true))
+    expect(screen.queryByRole('link', { name: /waiting for review/ })).toBeNull()
+  })
+})

@@ -46,7 +46,9 @@
     "dayOffset": "+{{n}}",
     "nextDay_one": "next day",
     "nextDay_other": "{{count}} days later",
-    "importFile": "Import from file"
+    "importFile": "Import from file",
+    "inbox_one": "{{count}} booking waiting for review",
+    "inbox_other": "{{count}} bookings waiting for review"
   },
   "new": {
     "back": "All bookings",

@@ -22,6 +22,7 @@ import { useTransportStatuses } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
 import { TripBackBar } from '../trips/TripBackBar'
+import { InboxLink } from './InboxLink'
 
 export function timeRange(b: Booking, placeZones?: PlaceZones): string | null {
   return bookingTimeRange(b, placeZones)
@@ -67,6 +68,7 @@ export function BookingsPage({ tripId }: { tripId: string }) {
           </Link>
         </ImportFromFile>
       )}
+      <InboxLink tripId={tripId} />
       {bookings && bookings.length > 0 && <ScopeToggle mine={mine} onChange={setMine} />}
       {(bookings === undefined || !scopeReady) && !trip.missing && <div aria-busy="true" />}
       {bookings?.length === 0 && <p className="bookings__empty">{t('list.empty')}</p>}
