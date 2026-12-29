@@ -21,7 +21,7 @@ class DraftPlaceOut(BaseModel):
 
 
 class DraftOut(ExtractedBooking):
-    """A proposed booking plus its review state. `index` addresses it in the confirm/dismiss
+    """A proposed booking plus its review state. `index` addresses it in the confirm
     calls."""
 
     index: int

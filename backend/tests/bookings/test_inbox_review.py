@@ -1,4 +1,4 @@
-"""Import review API (rumbo-2m3.4): list, confirm a draft into a Booking, dismiss, ignore, retry.
+"""Import review API (rumbo-2m3.4): list, confirm a draft into a Booking, ignore, retry.
 
 The extracted drafts are untrusted proposals; only a user's explicit confirm creates a Booking,
 with the fields the client sends (validated like the bookings API), at most once per draft.
@@ -95,7 +95,6 @@ async def test_foreign_email_is_404_everywhere(make_actor, db_session) -> None: 
     trip = await new_trip(b)
     assert (await b.get(f"{BASE}/{eid}")).status_code == 404
     assert (await b.post(confirm_url(eid), body(trip))).status_code == 404
-    assert (await b.post(f"{BASE}/{eid}/drafts/0/dismiss")).status_code == 404
     assert (await b.post(f"{BASE}/{eid}/ignore")).status_code == 404
     assert (await b.post(f"{BASE}/{eid}/retry")).status_code == 404
     assert (await b.get(BASE)).json() == []
@@ -234,18 +233,26 @@ async def test_confirm_bad_index_and_wrong_status(make_actor, db_session) -> Non
 # --- dismiss / ignore --------------------------------------------------------------------
 
 
-async def test_dismiss_all_drafts_marks_parsed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_drafts_dismissed_earlier_stay_handled(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     trip = await new_trip(a)
-    eid = await make_email(db_session, a, drafts=[draft(), draft()])
-    r = await a.post(f"{BASE}/{eid}/drafts/0/dismiss")
-    assert r.status_code == 200 and r.json()["status"] == "needs_review"
-    assert r.json()["drafts"][0]["dismissed"] is True
+    eid = await make_email(db_session, a, drafts=[draft(dismissed=True), draft()])
+    shown = (await a.get(f"{BASE}/{eid}")).json()
+    assert shown["status"] == "needs_review"
+    assert [d["dismissed"] for d in shown["drafts"]] == [True, False]
     # a dismissed draft cannot be confirmed
     assert (await a.post(confirm_url(eid, 0), body(trip))).status_code == 409
-    r = await a.post(f"{BASE}/{eid}/drafts/1/dismiss")
-    assert r.json()["status"] == "parsed"
-    assert await bookings_of(db_session, trip) == []
+    # the other draft closes the item
+    assert (await a.post(confirm_url(eid, 1), body(trip))).status_code == 201
+    assert (await a.get(f"{BASE}/{eid}")).json()["status"] == "parsed"
+    assert len(await bookings_of(db_session, trip)) == 1
+
+
+async def test_dismiss_endpoint_is_gone(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    eid = await make_email(db_session, a)
+    r = await a.post(f"{BASE}/{eid}/drafts/0/dismiss")
+    assert r.status_code in (404, 405)
 
 
 async def test_ignore(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

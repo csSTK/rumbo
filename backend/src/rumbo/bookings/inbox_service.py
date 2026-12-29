@@ -3,7 +3,8 @@
 Everything is scoped to the current user's own emails (others are 404). Drafts are untrusted
 proposals: a Booking only comes from `confirm_draft`, with the fields the client sends,
 validated by the bookings service, in a trip where the user is editor. Draft state lives in
-`extracted.bookings[i]` (`confirmed_booking_id`, `dismissed`) and changes under a row lock,
+`extracted.bookings[i]` (`confirmed_booking_id`; `dismissed` only on rows of an earlier version)
+and changes under a row lock,
 together with the Booking insert, so a draft yields at most one booking.
 File imports (rumbo-3br) are rows with `kind` "file": the upload stores the file encrypted,
 confirming a draft attaches a copy of it to the new booking and the file is deleted once all
@@ -277,19 +278,6 @@ async def confirm_draft(
 async def _discard_attached(storage: FileStorage, key: str | None) -> None:
     if key is not None:
         await service.discard_blob(storage, key)
-
-
-async def dismiss_draft(
-    db: AsyncSession, user: User, email_id: uuid.UUID, index: int, inbound: FileStorage
-) -> InboundEmailOut:
-    row = await _get(db, user, email_id, lock=True)
-    _open_draft(row, index)
-    drafts = copy.deepcopy(_drafts(row))
-    drafts[index]["dismissed"] = True
-    stale_key = _store(row, drafts)
-    await db.commit()
-    await _delete_import_blob(inbound, stale_key)
-    return await to_out(db, row)
 
 
 async def ignore_email(

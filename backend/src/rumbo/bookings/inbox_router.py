@@ -126,17 +126,6 @@ async def confirm_draft(
     )
 
 
-@router.post("/emails/{email_id}/drafts/{index}/dismiss")
-async def dismiss_draft(
-    email_id: uuid.UUID,
-    index: int,
-    user: CurrentUser,
-    db: Db,
-    inbound: Annotated[FileStorage, Depends(get_inbound_storage)],
-) -> InboundEmailOut:
-    return await inbox_service.dismiss_draft(db, user, email_id, index, inbound)
-
-
 @router.post("/emails/{email_id}/ignore")
 async def ignore_email(
     email_id: uuid.UUID,
