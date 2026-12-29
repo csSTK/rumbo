@@ -5,7 +5,9 @@ import uuid
 
 from sqlalchemy import select
 
+from rumbo.ai_settings.models import AiUsage
 from rumbo.assistant.models import ChatMessage
+from rumbo.integrations.llm.types import Usage
 from tests.helpers.assistant import send_message, setup_chat
 from tests.helpers.llm import reply
 
@@ -22,19 +24,27 @@ async def test_refusal_without_tool_calls_ends_with_ai_refused(  # type: ignore[
     make_actor, db_session, llm
 ) -> None:
     a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
-    llm.script = [reply(stop="refusal")]
+    llm.script = [reply(stop="refusal", usage=Usage(input_tokens=321, output_tokens=7))]
     events = _events(await send_message(a, sid))
     assert events[-1][0] == "error" and events[-1][1]["code"] == "AI_REFUSED"
     assert "done" not in [n for n, _ in events]
+    # the refused call was billed: its tokens are on the usage row even though no reply was stored
+    rows = (await db_session.scalars(select(AiUsage))).all()
+    assert len(rows) == 1
+    assert (rows[0].feature, rows[0].input_tokens, rows[0].output_tokens) == ("chat", 321, 7)
 
 
 async def test_max_tokens_without_text_ends_with_ai_output_truncated(  # type: ignore[no-untyped-def]
     make_actor, db_session, llm
 ) -> None:
     a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
-    llm.script = [reply(stop="max_tokens")]
+    llm.script = [reply(stop="max_tokens", usage=Usage(input_tokens=654, output_tokens=4096))]
     events = _events(await send_message(a, sid))
     assert events[-1][0] == "error" and events[-1][1]["code"] == "AI_OUTPUT_TRUNCATED"
+    # the truncated call was billed: its tokens are on the usage row even though no reply was stored
+    rows = (await db_session.scalars(select(AiUsage))).all()
+    assert len(rows) == 1
+    assert (rows[0].feature, rows[0].input_tokens, rows[0].output_tokens) == ("chat", 654, 4096)
 
 
 async def test_max_tokens_with_text_keeps_the_text_and_marks_it_cut_off_in_storage(  # type: ignore[no-untyped-def]
