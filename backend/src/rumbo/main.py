@@ -22,6 +22,7 @@ from rumbo.checklist.router import router as checklist_router
 from rumbo.common.db import dispose_engine, get_session
 from rumbo.common.errors import register_error_handlers
 from rumbo.common.log_redaction import install_access_log_redaction
+from rumbo.common.nul_text import UnstorableTextMiddleware
 from rumbo.common.security_headers import ReferrerPolicyMiddleware, with_referrer_policy
 from rumbo.config import check_startup, get_settings, log_missing_secret_key
 from rumbo.documents.router import router as documents_router
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
 
     # Share tokens live in URLs; never leak them via Referer. Unhandled 500s are built
     # outside user middleware, so their handler gets the header too.
+    app.add_middleware(UnstorableTextMiddleware)
     app.add_middleware(ReferrerPolicyMiddleware)
     app.add_exception_handler(Exception, with_referrer_policy(app.exception_handlers[Exception]))
 

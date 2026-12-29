@@ -72,6 +72,7 @@ from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
 from rumbo.common.image_slots import run_bounded
 from rumbo.common.storage import FileStorage, InvalidStorageKey
+from rumbo.common.text import strip_unstorable_text
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
@@ -456,6 +457,8 @@ def _text_or_none(value: str | None, limit: int) -> str | None:
 
 def validate_draft(draft: BookingDraft) -> ExtractedBooking:
     """One model booking -> a validated draft without ids. Raises `_Reject`."""
+    # U+0000 and lone surrogates cannot be stored (text, jsonb): drop them from all model output.
+    draft = BookingDraft.model_validate(strip_unstorable_text(draft.model_dump()))
     booking_type = draft.type.strip().lower()
     if booking_type not in DETAILS_MODELS:
         raise _Reject

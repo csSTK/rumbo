@@ -10,11 +10,13 @@ from pydantic import (
     Field,
     StringConstraints,
     computed_field,
+    field_validator,
 )
 
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import BookingOut
 from rumbo.budget.schemas import ShareOut
+from rumbo.common.text import strip_unstorable_text
 from rumbo.wishlist.schemas import clean_name
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
@@ -400,6 +402,12 @@ class SyncChange(BaseModel):
     base_version: Annotated[int, Field(ge=1)] | None = None
     deleted: bool = False
     data: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("data", mode="before")
+    @classmethod
+    def _clean_data(cls, value: Any) -> Any:
+        # U+0000 and lone surrogates cannot be stored: clean this change, never fail the push.
+        return strip_unstorable_text(value)
 
 
 class UndoDelete(BaseModel):
