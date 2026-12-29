@@ -191,3 +191,25 @@ describe('dismissing a queued upload', () => {
     expect(sent()).toEqual(['1.jpg', '3.jpg'])
   })
 })
+
+describe('the user an upload belongs to', () => {
+  it('is sent with every file, as the user the local data belongs to', async () => {
+    uploadPhoto.mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(2))
+    expect(uploadPhoto.mock.calls.map((c) => c[4])).toEqual(['u1', 'u1'])
+  })
+
+  it('drops the whole batch when the server says the session belongs to somebody else', async () => {
+    uploadPhoto.mockRejectedValue(new UploadError(409, null, 'upload_user_mismatch'))
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(uploadPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a file listed as failed for any other 409', async () => {
+    uploadPhoto.mockRejectedValue(new UploadError(409, null, 'something_else'))
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg'))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1')[0]?.failure?.status).toBe(409))
+  })
+})

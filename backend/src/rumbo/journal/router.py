@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rumbo.common.db import get_session
+from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.common.storage import FileStorage
 from rumbo.common.uploads import declared_length
@@ -31,6 +32,7 @@ AnyMember = Annotated[TripAccess, Depends(require_trip_role("viewer"))]
 Editor = Annotated[TripAccess, Depends(require_trip_role("editor"))]
 _CHUNK = 64 * 1024
 _MULTIPART_SLACK = 64 * 1024
+USER_HEADER = "X-Rumbo-User"
 _UPLOAD_LIMIT = 30
 _UPLOAD_WINDOW_SECONDS = 60.0
 _UPLOAD_BODY: dict[str, object] = {
@@ -66,6 +68,27 @@ def _rate_limit(request: Request, user_id: uuid.UUID, name: str = "photo_upload_
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many uploads, try again later",
             headers={"Retry-After": str(int(_UPLOAD_WINDOW_SECONDS))},
+        )
+
+
+def _require_upload_user(request: Request, user_id: uuid.UUID) -> None:
+    """Refuses an upload queued for another user than the session's (409 `upload_user_mismatch`).
+
+    The client names its user in `X-Rumbo-User`: another tab may have signed in as somebody else
+    while a queued file was still waiting, and the file must not go out under that session.
+    A missing header (older clients) is accepted. Runs before the body is read."""
+    named = request.headers.get(USER_HEADER)
+    if named is None:
+        return
+    try:
+        same = uuid.UUID(named.strip()) == user_id
+    except ValueError:
+        same = False
+    if not same:
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT,
+            "upload_user_mismatch",
+            "The upload was queued for another user",
         )
 
 
@@ -157,6 +180,7 @@ async def upload_photo(
 ) -> PhotoOut:
     # Membership, role and the day are checked before any of the body is read, and the body is
     # counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
+    _require_upload_user(request, access.user.id)
     _rate_limit(request, access.user.id)
     await service.get_day(db, access.trip.id, day_id)
     await quota.ensure_room(db, access.user.id, settings.user_storage_quota_bytes)
@@ -251,6 +275,7 @@ async def upload_track(
 ) -> TrackOut:
     """Import a GPX file as the day's track (201), or replace the existing one (200)."""
     # Same order as the photo upload: role and day first, then a body counted as it streams.
+    _require_upload_user(request, access.user.id)
     _rate_limit(request, access.user.id, "track_upload_limiter")
     await service.get_day(db, access.trip.id, day_id)
     await db.commit()
