@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES, type OutboxEntry } from './db'
-import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
+import { enqueueChange, forgottenKey, isHeldDeletion, undoRefusedKey } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -3037,6 +3037,90 @@ describe('two tabs on one database', () => {
     await drain([engine.syncNow()])
     expect(deletes()).toEqual([])
     expect(server.get(KEY)).toMatchObject({ note: 'again', deleted_at: null })
+  })
+
+  it('keeps a trip another tab acknowledged between a pull request and its apply, with its queued changes', async () => {
+    const answers: (() => void)[] = []
+    let gets = 0
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') {
+        gets += 1
+        if (gets === 1) {
+          // The request goes out before the trip exists on the server; its answer arrives late.
+          return new Promise<Response>((resolve) => answers.push(() => resolve(Response.json(pullBody({ memberships: [] })))))
+        }
+        return Promise.resolve(Response.json(pullBody()))
+      }
+      const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+      const results = changes.map(apply)
+      return new Promise<Response>((resolve) => {
+        posts.push({ changes, answer: () => resolve(Response.json({ results })) })
+      })
+    })
+    await db.expenses.put({ id: E1, version: 1, trip_id: T1, note: 'old', deleted_at: null } as never)
+    const slowPull = tabs[1].syncNow()
+    await vi.waitFor(() => expect(answers.length).toBe(1))
+    await enqueueChange(db, 'trips', T1, { title: 'Coast' })
+    const push = tabs[0].syncNow()
+    await posted(1)
+    posts[0].answer()
+    await push
+    expect(await db.outbox.count()).toBe(0)
+    await enqueueChange(db, 'expenses', E1, { note: 'edited' })
+    answers[0]()
+    await slowPull
+    expect(await db.trips.get(T1)).toBeTruthy()
+    expect((await db.expenses.get(E1))?.note).toBe('edited')
+    expect(await db.outbox.get(KEY)).toBeTruthy()
+  })
+
+  it('keeps a trip whose create was queued at the request and acknowledged before the apply', async () => {
+    let release: () => void = () => undefined
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => (release = () => resolve(Response.json(pullBody({ memberships: [] }))))),
+    )
+    await enqueueChange(db, 'trips', T1, { title: 'Coast' })
+    await db.outbox.update(`trips:${T1}`, { quarantined: true }) // not pushed by this run
+    const slowPull = tabs[1].syncNow()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await db.outbox.delete(`trips:${T1}`) // another tab got the acknowledgement
+    release()
+    await slowPull
+    expect(await db.trips.get(T1)).toBeTruthy()
+  })
+
+  it('still removes a trip that left the memberships when nothing was acknowledged meanwhile', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.expenses.put({ id: E1, version: 1, trip_id: T1, note: 'old', deleted_at: null } as never)
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json(pullBody({ memberships: [] }))))
+    await tabs[1].syncNow()
+    expect(await db.trips.get(T1)).toBeUndefined()
+    expect(await db.expenses.get(E1)).toBeUndefined()
+  })
+
+  it('discarding a never-confirmed create sets the forgotten marker for a tab that has it in flight', async () => {
+    await createExpense()
+    const entry = (await db.outbox.get(KEY))!
+    await db.outbox.update(KEY, { quarantined: true })
+    await tabs[0].discardChange(KEY)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+    expect(await db.getMeta(forgottenKey(entry))).toBe(true)
+  })
+
+  it('removes the forgotten markers after a run that leaves nothing pending', async () => {
+    await db.setMeta('forgotten:abc', true)
+    await db.setMeta('keep-me', 1)
+    await drain([tabs[0].syncNow()])
+    expect(await db.getMeta('forgotten:abc')).toBeUndefined()
+    expect(await db.getMeta('keep-me')).toBe(1)
+  })
+
+  it('keeps the forgotten markers while a change is still pending', async () => {
+    await db.setMeta('forgotten:abc', true)
+    await createExpense()
+    await db.outbox.update(KEY, { quarantined: true })
+    await drain([tabs[0].syncNow()])
+    expect(await db.getMeta('forgotten:abc')).toBe(true)
   })
 
   describe('with Web Locks', () => {
