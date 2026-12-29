@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from rumbo.assistant.models import ChatMessage
+from rumbo.assistant.prompts import FAILED_NOTICE
 from tests.helpers.assistant import send_message, setup_chat
 from tests.helpers.llm import reply
 
@@ -67,3 +68,20 @@ async def test_complete_reply_is_not_marked_cut_off(  # type: ignore[no-untyped-
     llm.script = [reply("Done.")]
     events = _events(await send_message(a, sid))
     assert events[-1][1]["cut_off"] is False
+
+
+async def test_whitespace_only_reply_is_stored_as_the_failed_notice(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply("  \n\t ")]
+    events = _events(await send_message(a, sid))
+    assert events[-1][0] == "done"
+    rows = list(
+        await db_session.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == uuid.UUID(sid))
+            .order_by(ChatMessage.position)
+        )
+    )
+    assert rows[-1].content == [{"type": "text", "text": FAILED_NOTICE}]
