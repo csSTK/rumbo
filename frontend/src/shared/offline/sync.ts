@@ -596,7 +596,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             if (before) {
               await rows.put(before)
               await queueRefetch(db, await tripOfEntry(db, entry))
-            } else await rows.delete(entry.id)
+            } else {
+              await rows.delete(entry.id)
+              // A row the server has (a refused delete or update without a stored copy) comes back from a fetch.
+              if (entry.base_version !== null) await queueRefetch(db, await tripOfEntry(db, entry))
+            }
           }
           const refusedTrip = entry.data.trip_id
           if (entry.table === 'expenses' && result.code === 'booking_expense_exists' && typeof refusedTrip === 'string') {
@@ -718,6 +722,19 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     return query ? `/sync?${query}` : '/sync'
   }
 
+  /**
+   * A private note hidden here only because its day or stop was deleted (a local tombstone on the
+   * server's version, no outbox entry) while the server still has it live: when that day or stop is
+   * live again here (Keep theirs, a refused delete, a discard), the server's note replaces the hidden one.
+   */
+  async function hiddenWithItsTarget(table: SyncTableName, existing: SyncedRow, row: SyncedRow): Promise<boolean> {
+    if (table !== 'private_notes' || !existing.deleted_at || row.deleted_at || existing.version !== row.version) return false
+    const dayId = existing.day_id as string | null | undefined
+    const stopId = existing.stop_id as string | null | undefined
+    const target = dayId ? await db.days.get(dayId) : stopId ? await db.stops.get(stopId) : undefined
+    return !!target && !target.deleted_at
+  }
+
   async function applyPull(responses: PullResponse[], cursor: string): Promise<void> {
     const memberships = responses[responses.length - 1].memberships
     const leaving = new Set<string>()
@@ -730,7 +747,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           for (const row of response[table] ?? []) {
             if (pending.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
             const existing = await rows.get(row.id)
-            if (existing && existing.version >= row.version) continue
+            if (existing && existing.version >= row.version && !(await hiddenWithItsTarget(table, existing, row))) continue
             await rows.put(row)
           }
         }

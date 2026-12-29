@@ -13,6 +13,7 @@ import {
   readTrip,
   writeCreateStay,
   writeCreateTripWithDestination,
+  writeDeleteDay,
   writeDeleteStay,
   writeMoveDay,
   writeMoveStay,
@@ -1180,6 +1181,90 @@ describe('conflicts', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(await db.trips.get(T1)).toMatchObject({ version: 2, title: 'Theirs' })
     expect(posts).toHaveLength(1)
+  })
+
+  describe('private notes hidden with a deleted day', () => {
+    const N1 = '00000000-0000-4000-8000-0000000000a1'
+    const dayRow = { id: D1, version: 2, trip_id: T1, position: 0, deleted_at: null }
+    const noteRow = { id: N1, version: 1, trip_id: T1, day_id: D1, stop_id: null, text: 'mine', deleted_at: null }
+
+    async function deleteDayWithNote(result: 'conflict' | 'rejected') {
+      await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+      await db.trips.put(tripRow() as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.days.put({ ...dayRow, version: 1 } as never)
+      await db.private_notes.put(noteRow as never)
+      await writeDeleteDay(db, D1)
+      expect((await db.private_notes.get(N1))?.deleted_at).toBeTruthy()
+      route({
+        get: () => {
+          const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+          return Response.json(pullBody({ trips: [tripRow()], days: whole ? [dayRow] : [], private_notes: whole ? [noteRow] : [] }))
+        },
+        post: () =>
+          Response.json({
+            results: [
+              result === 'conflict'
+                ? { table: 'days', id: D1, status: 'conflict', row: dayRow }
+                : { table: 'days', id: D1, status: 'rejected', code: 'forbidden' },
+            ],
+          }),
+      })
+    }
+
+    it('brings the notes back after Keep theirs on a day delete', async () => {
+      await deleteDayWithNote('conflict')
+      await engine.syncNow()
+      await engine.resolveConflict('days:' + D1, 'theirs')
+      await engine.syncNow()
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.private_notes.get(N1))?.deleted_at ?? null).toBeNull()
+    })
+
+    it('brings the notes back when the day delete is rejected', async () => {
+      await deleteDayWithNote('rejected')
+      await engine.syncNow()
+      await engine.syncNow()
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.private_notes.get(N1))?.deleted_at ?? null).toBeNull()
+    })
+
+    async function refuseWithoutBefore(base_version: number | null) {
+      await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+      await db.trips.put(tripRow() as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.days.put({ ...dayRow, deleted_at: NOW } as never)
+      await db.outbox.put({ key: `days:${D1}`, table: 'days', id: D1, base_version, deleted: true, data: { trip_id: T1 }, rev: 1 })
+      route({
+        get: () => {
+          const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+          return Response.json(pullBody({ trips: [tripRow()], days: whole ? [{ ...dayRow, version: 3 }] : [] }))
+        },
+        post: () => Response.json({ results: [{ table: 'days', id: D1, status: 'rejected', code: 'forbidden' }] }),
+      })
+    }
+
+    it('refetches the trip when a refused delete had no stored copy, so the row comes back', async () => {
+      await refuseWithoutBefore(2)
+      await engine.syncNow()
+      expect(await db.days.get(D1)).toMatchObject({ version: 3 })
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.getMeta<string[]>('refetch_trips')) ?? []).toEqual([])
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes(`full_trips=${T1}`))).toBe(true)
+    })
+
+    it('queues no refetch for a refused create', async () => {
+      await refuseWithoutBefore(null)
+      await engine.syncNow()
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('full_trips'))).toBe(false)
+    })
+
+    it('keeps a note hidden while its day is still deleted here', async () => {
+      await deleteDayWithNote('conflict')
+      await db.setMeta('refetch_trips', [T1])
+      await engine.syncNow()
+      expect((await db.private_notes.get(N1))?.deleted_at).toBeTruthy()
+    })
   })
 
   it('keep theirs ends with a version the server delivered while the conflict was open', async () => {
