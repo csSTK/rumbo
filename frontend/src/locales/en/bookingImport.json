@@ -17,6 +17,11 @@
   "trip": "Add to trip",
   "chooseTrip": "Choose a trip",
   "chooseTripFirst": "Choose a trip first.",
+  "noTrip": {
+    "text": "You have no trip you can edit yet.",
+    "hint": "Create one, then come back to Booking import: this booking waits here until you add it.",
+    "create": "Create a trip"
+  },
   "failure": {
     "handled": "This has already been handled. Reload the list.",
     "forbidden": "You can only add bookings to trips you can edit.",

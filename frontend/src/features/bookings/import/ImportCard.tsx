@@ -6,6 +6,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, TriangleAlert } from 'lucide-react'
 import { Component, Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../../shared/i18n'
 import { db } from '../../../shared/offline/db'
@@ -92,6 +93,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
   const statusBox = useRef<HTMLDivElement>(null)
   const tripErrorId = useId()
   const picker = useRef<HTMLSelectElement>(null)
+  const createLink = useRef<HTMLAnchorElement>(null)
   const running = useRef(false)
   const [tripId, setTripId] = useState(() => {
     const matched = [...new Set(email.drafts.map((d) => d.trip_id))].filter((id) => trips.some((x) => x.id === id))
@@ -148,7 +150,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
 
   const needTrip = () => {
     setTripError(true)
-    picker.current?.focus()
+    ;(picker.current ?? createLink.current)?.focus()
   }
 
   const record = (index: number, sent: ConfirmBooking, booking: ConfirmedBooking, withTotal: boolean) => {
@@ -299,6 +301,15 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
 
   const tripBlock = (
     <div key="trip" className="importcard__trip">
+      {trips.length === 0 ? (
+        <div className="importcard__notrip">
+          <p>{t('noTrip.text')}</p>
+          <p className="importcard__notrip-hint">{t('noTrip.hint')}</p>
+          <Link ref={createLink} to="/" search={{ new: true }} className="importcard__notrip-link">
+            {t('noTrip.create')}
+          </Link>
+        </div>
+      ) : (
       <label className="booking-form__field">
         <span>{t('trip')}</span>
         <select
@@ -320,7 +331,8 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
           ))}
         </select>
       </label>
-      {tripError && (
+      )}
+      {tripError && trips.length > 0 && (
         <p id={tripErrorId} role="alert" className="bookings__notice">
           {t('chooseTripFirst')}
         </p>

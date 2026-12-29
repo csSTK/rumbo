@@ -17,6 +17,11 @@
   "trip": "Ajouter au voyage",
   "chooseTrip": "Choisis un voyage",
   "chooseTripFirst": "Choisis d’abord un voyage.",
+  "noTrip": {
+    "text": "Tu n’as pas encore de voyage que tu peux modifier.",
+    "hint": "Crées-en un, puis reviens à l’import de réservations : cette réservation attend ici jusqu’à ce que tu l’ajoutes.",
+    "create": "Créer un voyage"
+  },
   "failure": {
     "handled": "C’est déjà traité. Recharge la liste.",
     "forbidden": "Tu ne peux ajouter des réservations qu’aux voyages que tu peux modifier.",

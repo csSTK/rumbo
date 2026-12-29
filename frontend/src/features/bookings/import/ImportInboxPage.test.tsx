@@ -1546,3 +1546,18 @@ describe('one-step add and summaries with printed times', () => {
     expect(screen.queryByText(/total/)).toBeNull()
   })
 })
+
+describe('no editable trip', () => {
+  it('says so, links to creating a trip and keeps the import', async () => {
+    await setup([email('e1')])
+    await db.memberships.clear()
+    await db.memberships.bulkPut([{ trip_id: TRIP_V, role: 'viewer' }])
+    renderAt('/inbox')
+    expect(await screen.findByText('You have no trip you can edit yet.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Add to trip')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveAttribute('href', '/?new=true')
+    expect(screen.getByText(/Mail e1/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+    expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveFocus()
+  })
+})

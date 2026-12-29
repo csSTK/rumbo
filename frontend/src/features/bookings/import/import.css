@@ -555,3 +555,32 @@
 .legrow__summary--line .legrow__meta {
   grid-column: 1 / -1;
 }
+
+/* No trip to add to: say so and link to creating one (the import stays in the inbox). */
+.importcard__notrip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  font-size: var(--text-label-size);
+}
+
+.importcard__notrip p {
+  margin: 0;
+}
+
+.importcard__notrip-hint {
+  color: var(--color-ink-muted);
+}
+
+.importcard__notrip-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  color: var(--color-accent);
+  font-weight: var(--text-title-weight);
+  text-decoration: none;
+}
