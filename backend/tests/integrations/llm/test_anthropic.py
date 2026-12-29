@@ -706,3 +706,35 @@ async def test_in_stream_invalid_request_with_credit_balance_text_is_a_quota_err
             pass
     with pytest.raises(LlmQuotaError):
         await client.complete(_plain(max_tokens=32_000))
+
+
+async def test_stream_dropped_after_message_start_carries_the_reported_usage() -> None:
+    client = AnthropicHarness().client(_dropped)
+    with pytest.raises(LlmConnectionError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage == Usage(input_tokens=1, output_tokens=1)
+    with pytest.raises(LlmConnectionError) as info2:
+        await client.complete(_plain(max_tokens=32_000))
+    assert info2.value.usage == Usage(input_tokens=1, output_tokens=1)
+
+
+async def test_in_stream_error_after_message_delta_carries_the_latest_totals() -> None:
+    events = [
+        _message_start(),
+        ("message_delta", {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 9}}),
+        ("error", {"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+    ]
+    client = AnthropicHarness().client(lambda _r: _sse(events))
+    with pytest.raises(LlmProviderError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage == Usage(input_tokens=5, output_tokens=9)
+
+
+async def test_failure_before_any_event_carries_no_usage() -> None:
+    client = AnthropicHarness().client(lambda _r: _stream_error("overloaded_error"))
+    with pytest.raises(LlmProviderError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage is None

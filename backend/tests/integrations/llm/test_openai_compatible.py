@@ -16,6 +16,7 @@ from rumbo.integrations.llm.types import (
     ImagePart,
     LlmConnectionError,
     LlmOutputError,
+    LlmProviderError,
     LlmQuotaError,
     LlmRateLimitError,
     LlmRequest,
@@ -713,3 +714,57 @@ async def test_completion_invalid_tool_arguments_keep_output_error_with_usage() 
         await OpenAIHarness().client(lambda _r: reply).complete(_plain())
     assert not isinstance(info.value, LlmTruncatedError)
     assert info.value.usage == usage
+
+
+async def test_stream_cut_off_after_the_usage_chunk_carries_that_usage() -> None:
+    chunks = [
+        _chunk([{"index": 0, "delta": {"content": "Hi"}}]),
+        _chunk([], {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}),
+    ]
+    client = OpenAIHarness().client(lambda _r: _sse(chunks))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage == Usage(input_tokens=7, output_tokens=3)
+
+
+async def test_stream_cut_off_without_a_usage_chunk_carries_none() -> None:
+    chunks = [_chunk([{"index": 0, "delta": {"content": "Hi"}}])]
+    client = OpenAIHarness().client(lambda _r: _sse(chunks))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage is None
+
+
+class _MalformedUsageThenDrop(httpx.AsyncByteStream):
+    """A stream whose usage chunk holds a string count, then the connection drops."""
+
+    async def __aiter__(self) -> Any:
+        yield _chunk([], {"prompt_tokens": "many", "completion_tokens": 3}).encode()
+        raise httpx.ReadError("connection reset")
+
+
+async def test_malformed_usage_before_a_dropped_stream_stays_a_connection_error() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=_MalformedUsageThenDrop(), headers={"content-type": "text/event-stream"}
+        )
+
+    client = OpenAIHarness().client(handler)
+    with pytest.raises(LlmConnectionError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage is None
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+    assert SECRET not in str(info.value)
+    assert "many" not in str(info.value)
+
+
+async def test_malformed_usage_before_a_cut_off_stream_stays_a_provider_error() -> None:
+    chunks = [_chunk([], {"prompt_tokens": "many", "completion_tokens": 3})]
+    client = OpenAIHarness().client(lambda _r: _sse(chunks))
+    with pytest.raises(LlmProviderError) as info:
+        [e async for e in client.stream(_plain())]
+    assert info.value.usage is None
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+    assert "many" not in str(info.value)
