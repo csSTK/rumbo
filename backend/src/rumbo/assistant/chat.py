@@ -326,12 +326,21 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
     and on its result.
 
     Older chats hold ids that repeat across steps (Gemini numbered calls per response), are empty
-    or carry characters a provider rejects. A bad id gets a fresh one; the results of the next
-    user message take the new ids in call order. Valid, unseen ids stay unchanged."""
+    or carry characters a provider rejects. A bad id gets a replacement derived from its message
+    index and old id (the same stored history always gives the same ids, so the provider prompt
+    cache keeps working); the results of the next user message take the new ids in call order.
+    Opaque parts are already dropped on replay. Valid, unseen ids stay unchanged."""
+    reserved = {
+        p.id
+        for m in messages
+        if not isinstance(m.content, str)
+        for p in m.content
+        if isinstance(p, ToolUsePart) and _VALID_TOOL_ID.fullmatch(p.id)
+    }
     seen: set[str] = set()
     pending: dict[str, list[str]] = {}
     out: list[Message] = []
-    for m in messages:
+    for index, m in enumerate(messages):
         if isinstance(m.content, str):
             out.append(m)
             pending = {}
@@ -343,7 +352,7 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
                 if isinstance(p, ToolUsePart):
                     new = p.id
                     if not _VALID_TOOL_ID.fullmatch(new) or new in seen:
-                        new = f"call_{uuid.uuid4().hex[:24]}"
+                        new = _replay_tool_id(index, p.id, seen | reserved)
                     seen.add(new)
                     pending.setdefault(p.id, []).append(new)
                     p = p.model_copy(update={"id": new})
@@ -356,6 +365,16 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
             pending = {}
         out.append(Message(role=m.role, content=parts))
     return out
+
+
+def _replay_tool_id(index: int, old: str, taken: set[str]) -> str:
+    """A replacement id for a replayed call, stable for the same message index and old id."""
+    n = 0
+    while True:
+        new = f"call_{uuid.uuid5(uuid.NAMESPACE_OID, f'{index}:{n}:{old}').hex[:24]}"
+        if new not in taken:
+            return new
+        n += 1
 
 
 def _fresh_tool_ids(response: LlmResponse, used: set[str]) -> LlmResponse:
