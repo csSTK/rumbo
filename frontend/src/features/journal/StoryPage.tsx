@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import { Printer } from 'lucide-react'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, type QueryObserverResult } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateRange, type Day, type Leg, type Stay } from '../trips/api'
 import { useDays, useLegs, useStays, useTrip } from '../trips/hooks'
-import { fetchPhotos, photosKey, photoUrl } from './api'
+import { fetchPhotos, photosKey, photoUrl, type JournalPhoto } from './api'
 import { useDayPhotos, useDayTrack, useDayTracks, useJournalEntries } from './hooks'
 import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
@@ -177,6 +177,15 @@ function useStoryPrintRules() {
   }, [])
 }
 
+/** The first landscape photo of the trip in story order (the cover's hero). A module-level `combine` keeps its identity stable across renders. */
+function heroOf(results: QueryObserverResult<JournalPhoto[], Error>[]): JournalPhoto | undefined {
+  const all = results.flatMap((q) => {
+    const photos = q.data
+    return photos ? layoutDay(photos).flatMap((p) => p.slots.map((s) => photos.find((photo) => photo.id === s.photoId))) : []
+  })
+  return all.find((p) => p !== undefined && orientationOf(p) === 'landscape')
+}
+
 /** The trip as a printable photobook: cover (title, dates, hero photo, overview map), then pages per day with something to show. */
 export function StoryPage({ tripId }: { tripId: string }) {
   const { t } = useTranslation('journal')
@@ -226,14 +235,11 @@ export function StoryPage({ tripId }: { tripId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ordered, legs, tracksKey, tracksPending],
   )
-  const dayPhotos = useQueries({
+  // The cover's hero, derived inside `combine` so it is only recomputed when a day's photos change (the results array is new on every render).
+  const hero = useQueries({
     queries: ordered.map((d) => ({ queryKey: photosKey(tripId, d.id), queryFn: () => fetchPhotos(tripId, d.id) })),
+    combine: heroOf,
   })
-  // The cover's hero: the first landscape photo of the trip, in story order.
-  const hero = useMemo(() => {
-    const all = dayPhotos.flatMap((q) => (q.data ? layoutDay(q.data).flatMap((p) => p.slots.map((s) => s.photoId)) : []).map((id) => q.data?.find((p) => p.id === id)))
-    return all.find((p) => p !== undefined && orientationOf(p) === 'landscape')
-  }, [dayPhotos])
 
   if (trip.missing) return <p className="story__status" role="alert">{t('story.notFound')}</p>
   if (!trip.data || days === undefined) return <p className="story__status" role="status">{t('story.loading')}</p>

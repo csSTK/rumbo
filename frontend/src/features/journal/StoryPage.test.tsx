@@ -8,11 +8,16 @@ import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { seedItinerary, type SeedDay, type SeedStop } from '../trips/testSeed'
 import { StoryPage } from './StoryPage'
 import { snapshotRoute } from './routeSnapshot'
+import { layoutDay } from './photobookLayout'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
 vi.mock('./routeSnapshot', () => ({ snapshotRoute: vi.fn(() => Promise.resolve('data:image/png;base64,AAAA')) }))
+vi.mock('./photobookLayout', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./photobookLayout')>()
+  return { ...actual, layoutDay: vi.fn(actual.layoutDay) }
+})
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const trip = {
@@ -299,5 +304,26 @@ describe('StoryPage print rules', () => {
     expect(printStyles()).toHaveLength(0)
     await renderStory(days)
     expect(printStyles()).toHaveLength(1)
+  })
+
+  it('does not lay out the photos again on an unrelated re-render', async () => {
+    const days = [day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)]), day('d2', 1, [stop('s2', 0, 'Porto', -8.6, 41.1)])]
+    const backend = { photos: { d1: [photo('p1', 'd1', null, 2, 1)], d2: [photo('p2', 'd2', null, 1, 1)] } }
+    await seedItinerary(trip, 'owner', days, [])
+    stubFetch(backend)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = () => (
+      <QueryClientProvider client={client}>
+        <StoryPage tripId={TRIP} />
+      </QueryClientProvider>
+    )
+    const view = await renderWithI18n(ui(), { language: 'en' })
+    await waitFor(() => expect(document.querySelector('.story__hero')).not.toBeNull())
+    // Overview plus one map per day: the snapshots have resolved, so no later state change comes from them.
+    await waitFor(() => expect(document.querySelectorAll('img.story__map')).toHaveLength(3))
+    const before = vi.mocked(layoutDay).mock.calls.length
+    expect(before).toBeGreaterThan(0)
+    view.rerender(ui())
+    expect(vi.mocked(layoutDay).mock.calls.length).toBe(before)
   })
 })
