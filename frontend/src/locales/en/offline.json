@@ -187,7 +187,8 @@
     "meeting_point": "Meeting point"
   },
   "keptRefusals": {
-    "not_found": "the day or item it belongs to was deleted"
+    "not_found": "the day or item it belongs to was deleted",
+    "note_exists": "you already have a note here from another device"
   },
   "collapse": "Hide",
   "unsavedTexts_one": "{{count}} unsaved text",

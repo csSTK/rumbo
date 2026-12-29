@@ -188,7 +188,8 @@
     "meeting_point": "Punto de encuentro"
   },
   "keptRefusals": {
-    "not_found": "se ha eliminado el día o el elemento al que pertenece"
+    "not_found": "se ha eliminado el día o el elemento al que pertenece",
+    "note_exists": "ya tienes una nota aquí desde otro dispositivo"
   },
   "collapse": "Ocultar",
   "unsavedTexts_one": "{{count}} texto sin guardar",

@@ -187,7 +187,8 @@
     "meeting_point": "Treffpunkt"
   },
   "keptRefusals": {
-    "not_found": "Der zugehörige Tag oder das zugehörige Element wurde gelöscht"
+    "not_found": "Der zugehörige Tag oder das zugehörige Element wurde gelöscht",
+    "note_exists": "Du hast hier schon eine Notiz von einem anderen Gerät"
   },
   "collapse": "Einklappen",
   "unsavedTexts_one": "{{count}} nicht gespeicherter Text",

@@ -512,7 +512,13 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           // without a warning. A live row the server returned (another member edited it) is deleted by a follow-up.
           await db.outbox.delete(entry.key)
           const server = result.row
-          if (server && !server.deleted_at) {
+          if (server && server.id !== entry.id) {
+            // The answer is the author's other live note of the same target (see clashesWithOwnNote), not our create:
+            // it stays as the server has it, and nothing is deleted under the id the user already deleted.
+            if (!(await db.outbox.get(outboxKey(entry.table, server.id)))) await rows.put(server)
+            await rows.delete(entry.id)
+            await holdAfterDependents(db, entry.key)
+          } else if (server && !server.deleted_at) {
             await rows.put({ ...server, deleted_at: new Date().toISOString() })
             await db.outbox.put({ key: entry.key, uid: newEntryUid(), seq: nextSeq(), table: entry.table, id: entry.id, base_version: server.version, deleted: true, data: {}, rev: 1, before: null })
             followUps = true
@@ -629,7 +635,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             const existing = result.row!
             if (await db.outbox.get(outboxKey('private_notes', existing.id))) {
               // The existing note has pending edits of its own: keep the typed text to read, copy or discard.
-              await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: 'invalid' } })
+              await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: 'note_exists' } })
             } else {
               await db.outbox.delete(entry.key)
               await db.outbox.put({

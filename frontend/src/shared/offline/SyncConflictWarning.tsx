@@ -114,7 +114,8 @@ function focusPage() {
 }
 
 /** Why a kept create was refused; "it no longer exists" would contradict "it is kept". */
-const keptReason = (code: string, t: T) => (code === 'not_found' ? t('keptRefusals.not_found') : refusalReason(code, t))
+const KEPT_REASONS = ['not_found', 'note_exists']
+const keptReason = (code: string, t: T) => (KEPT_REASONS.includes(code) ? t(`keptRefusals.${code}`) : refusalReason(code, t))
 
 /** Vertical margins of the panel (its box height excludes them). */
 const panelMargins = (el: HTMLElement) => {
@@ -291,15 +292,18 @@ export function SyncConflictWarning({
   const retryRefs = useRef(new Map<string, HTMLButtonElement | null>())
   /** Kept changes whose Try again button takes the focus back once it is enabled again (a disabled button cannot be focused). */
   const refocus = useRef(new Set<string>())
+  /** Where focus was parked while a retried row was out of the list (the row is gone for a moment, so its button cannot keep it). */
+  const parked = useRef<Element | null>(null)
   useEffect(() => {
     const active = document.activeElement
     // Only where focus was left by the disabled button: nowhere, the panel itself or this row; never over the user's own move.
-    const free = (row: Element | null) => !active || active === document.body || active === panelRef.current || (!!row && row.contains(active))
+    const free = (row: Element | null) => !active || active === document.body || active === panelRef.current || active === parked.current || (!!row && row.contains(active))
     for (const key of [...refocus.current]) {
       if (retrying.has(key)) continue
       refocus.current.delete(key)
       const button = retryRefs.current.get(key)
       if (button && free(button.closest('[data-row]'))) button.focus()
+      parked.current = null
     }
   }, [retrying])
   const retry = async (key: string) => {
@@ -482,6 +486,7 @@ export function SyncConflictWarning({
     const target = next?.querySelector<HTMLElement>('button') ?? panelRef.current
     if (target) target.focus()
     else focusPage()
+    if (retrying.size > 0) parked.current = document.activeElement
   })
 
   if (!visible) return null

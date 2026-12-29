@@ -188,7 +188,8 @@
     "meeting_point": "Point de rendez-vous"
   },
   "keptRefusals": {
-    "not_found": "le jour ou l’élément auquel elle appartient a été supprimé"
+    "not_found": "le jour ou l’élément auquel elle appartient a été supprimé",
+    "note_exists": "tu as déjà une note ici depuis un autre appareil"
   },
   "collapse": "Masquer",
   "unsavedTexts_one": "{{count}} texte non enregistré",

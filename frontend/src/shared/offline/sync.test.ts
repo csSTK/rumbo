@@ -1228,6 +1228,28 @@ describe('conflicts', () => {
       expect(await db.private_notes.toArray()).toEqual([expect.objectContaining({ id: 'n-old', text: 'From the phone' })])
     })
 
+    it('leaves the existing note alone when the user deleted the sent create before the clash was answered', async () => {
+      await db.trips.put(tripRow() as never)
+      const { writeSaveNote } = await import('../../features/notes/local')
+      const id = (await writeSaveNote(db, T1, { kind: 'day', id: D1 }, 'From the laptop'))!
+      // The first answer was lost: the create counts as sent, then the user deletes the note.
+      await db.outbox.put({ ...(await db.outbox.get(`private_notes:${id}`))!, sent: true })
+      await enqueueChange(db, 'private_notes', id, {}, { deleted: true })
+      expect(await db.outbox.get(`private_notes:${id}`)).toMatchObject({ deleteOnArrival: true })
+      const posts: { changes: Record<string, unknown>[] }[] = []
+      route({
+        get: () => Response.json(pullBody({ trips: [tripRow()], private_notes: [existing] })),
+        post: (body) => {
+          posts.push(body)
+          return Response.json({ results: [{ table: 'private_notes', id, status: 'conflict', row: existing }] }, { status: 409 })
+        },
+      })
+      await engine.syncNow()
+      expect(posts).toHaveLength(1)
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.private_notes.toArray()).toEqual([expect.objectContaining({ id: 'n-old', text: 'From the phone', deleted_at: null })])
+    })
+
     it('keeps the typed text to copy or discard when the existing note has queued edits of its own', async () => {
       await db.trips.put(tripRow() as never)
       // The existing note's row is not stored here yet, but an edit of it waits in the outbox (held by its own conflict, so it is not pushed).
@@ -1242,7 +1264,7 @@ describe('conflicts', () => {
       })
       await engine.syncNow()
       const kept = await db.outbox.get(`private_notes:${id}`)
-      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'invalid' }, data: { text: 'From the laptop' } })
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'note_exists' }, data: { text: 'From the laptop' } })
       expect(await db.outbox.get('private_notes:n-old')).toMatchObject({ data: { text: 'Edited on the phone' } })
       expect(await db.private_notes.get(id)).toBeUndefined()
       await engine.discardChange(`private_notes:${id}`)

@@ -1085,6 +1085,26 @@ describe('SyncConflictWarning kept creates: reasons, collapsing and focus', () =
     expect(catalog.keptRefusals.not_found).toBe(reason)
   })
 
+  it.each([
+    ['en', 'you already have a note here from another device'],
+    ['de', 'Du hast hier schon eine Notiz von einem anderen Gerät'],
+    ['es', 'ya tienes una nota aquí desde otro dispositivo'],
+    ['fr', 'tu as déjà une note ici depuis un autre appareil'],
+  ])('gives a kept note that clashed with the own note its reason in %s', (locale, reason) => {
+    const catalog = JSON.parse(readFileSync(`src/locales/${locale}/offline.json`, 'utf8')) as {
+      keptRefusals: { note_exists: string }
+    }
+    expect(catalog.keptRefusals.note_exists).toBe(reason)
+  })
+
+  it('names the own-note clash as the reason of a kept note, with no Try again', async () => {
+    const db = new RumboDb('warn-kept-note-exists')
+    await db.outbox.put(note('n1', { table: 'private_notes', key: 'private_notes:n1', refused: { code: 'note_exists' } }))
+    render(<SyncConflictWarning db={db} engine={removing(db)} />)
+    expect(await screen.findByText(/you already have a note here from another device/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull()
+  })
+
   it('collapses a kept text into a labelled button that opens it again', async () => {
     const db = new RumboDb('warn-kept-collapse')
     await db.outbox.put(note('j1'))
