@@ -3,7 +3,9 @@ dist
 *.tsbuildinfo
 test-results
 playwright-report
-e2e
+# Specs stay out; unit tests (src/shared/offline/syncReorder.test.ts) import the fake sync server from the fixtures.
+e2e/*
+!e2e/fixtures
 .git
 Dockerfile
 .dockerignore
