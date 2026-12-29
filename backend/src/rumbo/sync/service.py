@@ -51,6 +51,7 @@ from rumbo.auth.models import User
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
+from rumbo.notes.service import NoteExists
 from rumbo.sync.schemas import (
     Bump,
     ChangeResult,
@@ -634,6 +635,10 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
                 await handler(ctx, change.id, data)  # type: ignore[call-arg,arg-type]
                 if scope:
                     await _record_bumps(ctx, change, scope, before)
+            except NoteExists as clash:
+                # The author's own live note for this target: a conflict carrying that row, so
+                # the client can offer keep mine (an update of it) or keep theirs.
+                return _result(table, clash.note, "conflict")
             except HTTPException as error:
                 if error.status_code != 409:
                     raise

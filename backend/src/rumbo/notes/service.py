@@ -20,6 +20,15 @@ from rumbo.trips.models import Day, Stop, TripMember
 from rumbo.trips.ordering import invalid
 
 
+class NoteExists(HTTPException):
+    """The author already has a live note for the target; `note` is that existing row (the
+    author's own, so nothing of another member is revealed). Sync answers it as a conflict."""
+
+    def __init__(self, note: PrivateNote) -> None:
+        super().__init__(status.HTTP_422_UNPROCESSABLE_CONTENT, "You already have a note here")
+        self.note = note
+
+
 async def _live_note(db: AsyncSession, note_id: uuid.UUID, author: uuid.UUID) -> PrivateNote:
     note = await db.get(PrivateNote, note_id, populate_existing=True)
     if note is None or note.author_user_id != author or note.deleted_at is not None:
@@ -64,15 +73,16 @@ async def create_note(
     await _lock_and_check_author(db, access)
     await _check_target(db, access, day_id, stop_id)
     author = access.user.id
-    existing = select(PrivateNote.id).where(
+    existing = select(PrivateNote).where(
         PrivateNote.author_user_id == author,
         PrivateNote.trip_id == access.trip.id,
         PrivateNote.deleted_at.is_(None),
         PrivateNote.day_id.is_(None) if day_id is None else PrivateNote.day_id == day_id,
         PrivateNote.stop_id.is_(None) if stop_id is None else PrivateNote.stop_id == stop_id,
     )
-    if await db.scalar(existing) is not None:
-        raise invalid("You already have a note here")
+    found = await db.scalar(existing.execution_options(populate_existing=True))
+    if found is not None:
+        raise NoteExists(found)
     note = PrivateNote(
         id=note_id,
         trip_id=access.trip.id,

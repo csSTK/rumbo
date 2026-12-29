@@ -1183,6 +1183,75 @@ describe('conflicts', () => {
     expect(posts).toHaveLength(1)
   })
 
+  describe('a private note created for a target that already has the author\'s own note', () => {
+    const existing = { id: 'n-old', version: 4, deleted_at: null, trip_id: T1, day_id: D1, stop_id: null, author_user_id: 'u1', text: 'From the phone' }
+    async function clash() {
+      await db.trips.put(tripRow() as never)
+      const { writeSaveNote } = await import('../../features/notes/local')
+      const id = (await writeSaveNote(db, T1, { kind: 'day', id: D1 }, 'From the laptop'))!
+      const posts: { changes: Record<string, unknown>[] }[] = []
+      route({
+        get: () => Response.json(pullBody({ trips: [tripRow()], private_notes: [] })),
+        post: (body) => {
+          posts.push(body)
+          if (posts.length === 1) return Response.json({ results: [{ table: 'private_notes', id, status: 'conflict', row: existing }] }, { status: 409 })
+          return Response.json({ results: [{ table: 'private_notes', id: existing.id, status: 'applied', row: { ...existing, version: 5, text: 'From the laptop' } }] })
+        },
+      })
+      await engine.syncNow()
+      return { id, posts }
+    }
+
+    it('ends as a conflict on the existing row and leaves no row under the new id', async () => {
+      const { id } = await clash()
+      expect(await db.private_notes.get(id)).toBeUndefined()
+      expect(await db.outbox.get(`private_notes:${id}`)).toBeUndefined()
+      expect(await db.private_notes.get('n-old')).toMatchObject({ text: 'From the phone' })
+      const entry = await db.outbox.get('private_notes:n-old')
+      expect(entry).toMatchObject({ id: 'n-old', base_version: 4, data: { text: 'From the laptop' } })
+      expect(entry?.conflict?.row).toMatchObject({ text: 'From the phone' })
+    })
+
+    it('keep mine updates the existing note on its version', async () => {
+      const { posts } = await clash()
+      await engine.resolveConflict('private_notes:n-old', 'mine')
+      expect(posts[1].changes[0]).toMatchObject({ table: 'private_notes', id: 'n-old', base_version: 4, data: { text: 'From the laptop' } })
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.private_notes.get('n-old')).toMatchObject({ version: 5, text: 'From the laptop' })
+    })
+
+    it('keep theirs keeps the existing note and the device ends with that one note', async () => {
+      const { posts } = await clash()
+      await engine.resolveConflict('private_notes:n-old', 'theirs')
+      expect(posts).toHaveLength(1)
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.private_notes.toArray()).toEqual([expect.objectContaining({ id: 'n-old', text: 'From the phone' })])
+    })
+
+    it('keeps the typed text to copy or discard when the existing note has queued edits of its own', async () => {
+      await db.trips.put(tripRow() as never)
+      // The existing note's row is not stored here yet, but an edit of it waits in the outbox (held by its own conflict, so it is not pushed).
+      await db.outbox.put({ key: 'private_notes:n-old', uid: 'u-old', seq: 1, table: 'private_notes', id: 'n-old', base_version: 4, deleted: false, data: { text: 'Edited on the phone' }, rev: 1, conflict: { row: existing } } as never)
+      const { writeSaveNote } = await import('../../features/notes/local')
+      const id = (await writeSaveNote(db, T1, { kind: 'day', id: D1 }, 'From the laptop'))!
+      route({
+        get: () => Response.json(pullBody({ trips: [tripRow()], private_notes: [] })),
+        post: () => {
+          return Response.json({ results: [{ table: 'private_notes', id, status: 'conflict', row: existing }] }, { status: 409 })
+        },
+      })
+      await engine.syncNow()
+      const kept = await db.outbox.get(`private_notes:${id}`)
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'invalid' }, data: { text: 'From the laptop' } })
+      expect(await db.outbox.get('private_notes:n-old')).toMatchObject({ data: { text: 'Edited on the phone' } })
+      expect(await db.private_notes.get(id)).toBeUndefined()
+      await engine.discardChange(`private_notes:${id}`)
+      expect(await db.outbox.get(`private_notes:${id}`)).toBeUndefined()
+      expect(await db.private_notes.get(id)).toBeUndefined()
+      expect(await db.outbox.get('private_notes:n-old')).toBeTruthy()
+    })
+  })
+
   describe('private notes hidden with a deleted day', () => {
     const N1 = '00000000-0000-4000-8000-0000000000a1'
     const dayRow = { id: D1, version: 2, trip_id: T1, position: 0, deleted_at: null }

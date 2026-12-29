@@ -178,6 +178,10 @@ const keepsNoteOfDeletedRow = (entry: OutboxEntry, current: OutboxEntry, row: Sy
   (entry.table === 'journal_entries' || entry.table === 'private_notes') &&
   !!row?.deleted_at && !entry.deleted && !entry.undo && entry.base_version !== null && hasWritten(current)
 
+/** A private note create the server answered with the author's own live note of the same target (one per author and target). */
+const clashesWithOwnNote = (entry: OutboxEntry, row: SyncedRow | null | undefined) =>
+  entry.table === 'private_notes' && entry.base_version === null && !entry.deleted && !entry.undo && !!row && row.id !== entry.id && !row.deleted_at
+
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
 async function postChanges(
   entries: OutboxEntry[],
@@ -618,6 +622,32 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await db.outbox.put({ ...current, undo: undefined, quarantined: true, heldByRefusal: false, refused: { code: 'not_found' } })
             if (current.before) await rows.put(current.before)
             await queueRefetch(db, await tripOfEntry(db, entry))
+          } else followUps = true
+        } else if (result.status === 'conflict' && clashesWithOwnNote(entry, result.row)) {
+          // The text moves onto the existing note as a conflict (keep mine = an edit of it, keep theirs = it stays); nothing stays under the new id.
+          if (unchanged) {
+            const existing = result.row!
+            if (await db.outbox.get(outboxKey('private_notes', existing.id))) {
+              // The existing note has pending edits of its own: keep the typed text to read, copy or discard.
+              await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: 'invalid' } })
+            } else {
+              await db.outbox.delete(entry.key)
+              await db.outbox.put({
+                key: outboxKey('private_notes', existing.id),
+                uid: newEntryUid(),
+                seq: nextSeq(),
+                table: 'private_notes',
+                id: existing.id,
+                base_version: existing.version,
+                deleted: false,
+                data: { text: current.data.text },
+                rev: 1,
+                before: existing,
+                conflict: { row: existing },
+              })
+              await rows.put(existing)
+            }
+            await rows.delete(entry.id)
           } else followUps = true
         } else if (result.status === 'conflict') {
           if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row, entry.data)) {
