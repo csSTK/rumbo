@@ -349,3 +349,30 @@ async def test_non_dict_stored_op_is_409_on_preview_and_stays_pending(  # type: 
     assert confirm.status_code == 409  # same status as confirm
     ok = await store_proposal(db_session, sid, ops)
     assert (await a.get(url(ok, "0"))).status_code == 200  # the valid op alone still previews
+
+
+async def test_preview_of_a_shrink_with_moves_simulates_the_moves(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other, router = await setup(make_actor, db_session)
+    other.external_ref = "osm:preview-stay"
+    await db_session.commit()
+    r = await a.post(f"/api/trips/{tid}/stays", {"place_id": str(other.id), "nights": 2})
+    assert r.status_code == 201, r.text
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    r = await a.post(f"/api/trips/{tid}/days/{days[3]['id']}/stops", {"place_id": str(place.id)})
+    stop = r.json()
+    ops = [
+        {"op": "set_stay_nights", "stay_id": days[3]["stay_id"], "nights": 1},
+        {"op": "move_stop", "stop_id": stop["id"], "day_id": days[2]["id"]},
+    ]
+    display = [
+        {"code": "set_stay_nights_shrinks", "params": {"old": 2, "listed_stops": [stop["id"]]}},
+        {"code": "move_stop", "params": {"day": 3, "from_day": 4, "shrink_op": 0}},
+    ]
+    mid = await store_proposal(db_session, sid, ops, display)
+    body = (await a.get(url(mid))).json()
+    assert body["unsimulated_op_indexes"] == [0]
+    assert [m["stop_id"] for m in body["moved_stops"]] == [stop["id"]]
+    assert (await a.get(url(mid, "0"))).status_code == 200
+    assert (await a.get(url(mid, "1"))).status_code == 422

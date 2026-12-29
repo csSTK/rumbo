@@ -45,3 +45,10 @@ def test_prompt_treats_stored_holidays_as_authoritative_and_mentions_closures() 
     assert "Public holiday lines in the trip context are authoritative" in text
     assert "likely closures" in text
     assert "no such line does not mean there is no holiday" in text
+
+
+def test_stay_changes_go_into_one_propose_changes_call() -> None:
+    text = " ".join(SYSTEM_PROMPT.split())
+    assert "all stay changes in one propose_changes call" in text
+    assert "one propose_changes call" in _description("set_stay_nights")
+    assert "set_stay_nights" in _description("propose_changes")

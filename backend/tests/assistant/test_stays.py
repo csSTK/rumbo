@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from rumbo.auth.models import User
 from rumbo.integrations.geocoding import GeocodedPlace, get_geocoder
-from rumbo.trips.models import TripMember
+from rumbo.trips.models import Day, Stay, TripMember
 from tests.helpers.ai import KEY
 from tests.helpers.assistant import send_message, setup_chat
 from tests.helpers.llm import reply, tool
@@ -179,47 +179,165 @@ async def test_viewer_has_no_set_stay_nights_tool(make_actor, db_session, llm) -
     assert "set_stay_nights" not in {s.name for s in specs_for_role("viewer")}
 
 
-async def test_shrink_combined_with_ops_on_removed_days_is_refused(  # type: ignore[no-untyped-def]
+async def test_shrink_refuses_ops_that_target_removed_days_but_allows_leaving_them(  # type: ignore[no-untyped-def]
     make_actor, db_session, llm
 ) -> None:
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
     stay = await _stay(a, tid, other, 3)  # days 3-5 belong to the stay
     days = (await a.get(f"/api/trips/{tid}/days")).json()
     last = days[-1]
-    llm.script = [
-        reply(
-            tool(
-                "propose_changes",
-                "c1",
-                summary="Shrink and rename",
-                ops=[
-                    {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1},
-                    {"op": "rename_day", "day_id": last["id"], "title": "Gone"},
-                ],
-            )
-        ),
-        reply("ok"),
+    doomed_stop = (
+        await a.post(f"/api/trips/{tid}/days/{last['id']}/stops", {"place_id": str(place.id)})
+    ).json()
+    shrink = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
+    targets = [
+        {"op": "rename_day", "day_id": last["id"], "title": "Gone"},
+        {"op": "add_stop", "day_id": last["id"], "place_id": str(place.id)},
+        {"op": "move_stop", "stop_id": s1["id"], "day_id": last["id"]},
+        {"op": "move_stop", "stop_id": doomed_stop["id"], "position": 0},  # stays there
     ]
-    events = _events(await send_message(a, sid, "shrink"))
-    assert not any(n == "proposal" for n, _ in events)
+    for op in targets:
+        card, result = await _propose_ops(a, llm, sid, [shrink, op])
+        assert card is None, op
+        assert "removes day 5" in result and "day 3" in result, result
     assert await _nights(a, tid) == [(3, stay["id"])]
-    # an op on a surviving day alongside the shrink is fine
-    llm.script = [
-        reply(
-            tool(
-                "propose_changes",
-                "c2",
-                summary="Shrink and rename",
-                ops=[
-                    {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1},
-                    {"op": "rename_day", "day_id": d1["id"], "title": "Kept"},
-                ],
-            )
-        ),
-        reply("ok"),
+    # leaving a removed day is fine, and so is an op on a day that stays
+    for op in (
+        {"op": "remove_stop", "stop_id": doomed_stop["id"]},
+        {"op": "move_stop", "stop_id": doomed_stop["id"], "day_id": d1["id"]},
+        {"op": "rename_day", "day_id": d1["id"], "title": "Kept"},
+    ):
+        card, result = await _propose_ops(a, llm, sid, [shrink, op])
+        assert card is not None, result
+
+
+async def _two_stays_with_stops(make_actor, db_session):  # type: ignore[no-untyped-def]
+    """Days 1-2 stay-less (d1 holds s1), days 3-5 a stay in Sintra with stops on days 4 and
+    5, days 6-7 a stay in Cabo."""
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    first = await _stay(a, tid, other, 3)
+    second = await _stay(a, tid, place, 2)
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    stops = []
+    for i, (day, note, minutes) in enumerate(
+        [(days[3], "bring water", 45), (days[4], "book ahead", 90), (days[4], None, 30)]
+    ):
+        body = {"place_id": str(place.id), "duration_minutes": minutes, "notes": note}
+        r = await a.post(f"/api/trips/{tid}/days/{day['id']}/stops", body)
+        assert r.status_code == 201, (i, r.text)
+        stops.append(r.json())
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    return a, tid, sid, first, second, days, stops, s1
+
+
+def _nights_op(stay, nights):  # type: ignore[no-untyped-def]
+    return {"op": "set_stay_nights", "stay_id": stay["id"], "nights": nights}
+
+
+async def test_one_card_shrinks_extends_and_moves_and_one_confirm_applies_all(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, first, second, days, stops, s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    ops = [
+        _nights_op(first, 1),
+        _nights_op(second, 3),
+        {"op": "move_stop", "stop_id": s1["id"], "day_id": days[1]["id"]},
     ]
-    events = _events(await send_message(a, sid, "again"))
-    assert any(n == "proposal" for n, _ in events)
+    card, _ = await _propose_ops(a, llm, sid, ops)
+    assert card is not None
+    assert [o["op"] for o in card["ops"]] == [
+        "set_stay_nights",
+        "set_stay_nights",
+        "move_stop",
+        "move_stop",
+        "move_stop",
+        "move_stop",
+    ]
+    moves = [o["params"] for o in card["ops"][3:]]
+    assert [(p["from_day"], p["day"], p["shrink_op"]) for p in moves] == [
+        (4, 3, 0),
+        (5, 3, 0),
+        (5, 3, 0),
+    ]
+    assert all(p["name"] == "Cabo" for p in moves)
+    assert card["ops"][0]["params"]["listed_stops"] == [s["id"] for s in stops]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    assert await _nights(a, tid) == [(1, first["id"]), (3, second["id"])]
+    after = (await a.get(f"/api/trips/{tid}/days")).json()
+    assert len(after) == 6
+    assert after[1]["stops"][-1]["id"] == s1["id"]
+    moved = after[2]["stops"]
+    assert after[2]["id"] == days[2]["id"]
+    assert [(s["id"], s["notes"], s["duration_minutes"]) for s in moved] == [
+        (stops[0]["id"], "bring water", 45),
+        (stops[1]["id"], "book ahead", 90),
+        (stops[2]["id"], None, 30),
+    ]
+
+
+async def test_move_chosen_by_the_model_replaces_the_server_move(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, first, second, days, stops, s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    ops = [
+        {"op": "move_stop", "stop_id": stops[0]["id"], "day_id": days[0]["id"]},
+        {"op": "remove_stop", "stop_id": stops[1]["id"]},
+        _nights_op(first, 1),
+    ]
+    card, _ = await _propose_ops(a, llm, sid, ops)
+    assert card is not None
+    params = [o["params"] for o in card["ops"]]
+    assert [o["op"] for o in card["ops"]][3:] == ["move_stop"]  # only the unaddressed stop
+    assert (params[0]["from_day"], params[0]["day"], params[0]["shrink_op"]) == (4, 1, 2)
+    assert (params[1]["from_day"], params[1]["shrink_op"]) == (5, 2)
+    assert (params[3]["from_day"], params[3]["day"], params[3]["shrink_op"]) == (5, 3, 2)
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    after = (await a.get(f"/api/trips/{tid}/days")).json()
+    ids = [[s["id"] for s in d["stops"]] for d in after]
+    assert ids[0] == [s1["id"], stops[0]["id"]] and ids[2] == [stops[2]["id"]]
+
+
+async def test_stay_change_tool_result_names_nights_dates_and_end_date(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, first, second, days, stops, s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-01", "end_date": "2027-05-07"})
+    assert r.status_code == 200, r.text
+    card, result = await _propose_ops(a, llm, sid, [_nights_op(first, 1), _nights_op(second, 3)])
+    assert card is not None
+    data = json.loads(result.removeprefix("<tool_data>").removesuffix("</tool_data>"))
+    assert data["stays"] == [
+        {
+            "name": "Sintra",
+            "nights": 1,
+            "first_day": 3,
+            "last_day": 3,
+            "arrive": "2027-05-03",
+            "leave": "2027-05-04",
+        },
+        {
+            "name": "Cabo",
+            "nights": 3,
+            "first_day": 4,
+            "last_day": 6,
+            "arrive": "2027-05-04",
+            "leave": "2027-05-07",
+        },
+    ]
+    assert data["trip_end_date"] == "2027-05-06"
+    assert data["affected_stops"] == [
+        {"name": "Cabo", "from_day": 4, "to_day": 3},
+        {"name": "Cabo", "from_day": 5, "to_day": 3},
+        {"name": "Cabo", "from_day": 5, "to_day": 3},
+    ]
 
 
 async def test_stale_proposal_is_rejected_when_renamed_day_becomes_removed_by_shrink(  # type: ignore[no-untyped-def]
@@ -264,6 +382,117 @@ async def test_stale_proposal_is_rejected_when_renamed_day_becomes_removed_by_sh
     titles_after = sorted(d["title"] or "" for d in (await a.get(f"/api/trips/{tid}/days")).json())
     assert titles_after == titles_before
     assert "Kept" not in titles_after
+
+
+def _result(content):  # type: ignore[no-untyped-def]
+    return json.loads(content.removeprefix("<tool_data>").removesuffix("</tool_data>"))
+
+
+async def test_tool_result_matches_the_trip_when_a_stay_without_days_grows(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-01", "end_date": "2027-05-02"})
+    assert r.status_code == 200, r.text
+    later = await _stay(a, tid, other, 2)  # takes the two stay-less days
+    # a stay row without days (as sync can store it), ordered before the one above
+    bare = Stay(trip_id=uuid.UUID(tid), place_id=place.id, nights=1, position=1)
+    row = await db_session.get(Stay, uuid.UUID(later["id"]))
+    assert row is not None
+    row.position = 1
+    bare.position = 0
+    await db_session.flush()
+    db_session.add(bare)
+    await db_session.commit()
+    card, result = await _propose_ops(a, llm, sid, [_nights_op({"id": str(bare.id)}, 3)])
+    assert card is not None, result
+    data = _result(result)
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    real = []
+    for stay in (await a.get(f"/api/trips/{tid}/stays")).json():
+        numbers = [i + 1 for i, d in enumerate(days) if d["stay_id"] == stay["id"]]
+        real.append(
+            {
+                "name": {str(place.id): "Cabo", str(other.id): "Sintra"}[stay["place_id"]],
+                "nights": stay["nights"],
+                "first_day": numbers[0],
+                "last_day": numbers[-1],
+                "arrive": f"2027-05-{numbers[0]:02d}",
+                "leave": f"2027-05-{numbers[-1] + 1:02d}",
+            }
+        )
+    assert [(s["first_day"], s["last_day"]) for s in real] == [(1, 3), (4, 5)]
+    assert data["stays"] == real
+    assert data["trip_end_date"] == (await a.get(f"/api/trips/{tid}")).json()["end_date"]
+
+
+async def _stay_with_more_days_than_nights(make_actor, db_session):  # type: ignore[no-untyped-def]
+    """A stay on days 3-5 whose row says 1 night (sync can store the row alone), with a stop
+    on day 5."""
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 3)
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    r = await a.post(f"/api/trips/{tid}/days/{days[4]['id']}/stops", {"place_id": str(place.id)})
+    assert r.status_code == 201, r.text
+    row = await db_session.get(Stay, uuid.UUID(stay["id"]))
+    assert row is not None
+    row.nights = 1
+    await db_session.commit()
+    return a, tid, sid, stay, days, r.json(), place
+
+
+async def test_growth_of_nights_that_removes_live_days_is_shown_as_a_removal(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, stay, days, stop, place = await _stay_with_more_days_than_nights(
+        make_actor, db_session
+    )
+    card, result = await _propose_ops(a, llm, sid, [_nights_op(stay, 2)])  # 1 -> 2, 3 days
+    assert card is not None, result
+    assert card["ops"][0]["code"] == "set_stay_nights_shrinks"
+    assert "removed" in card["ops"][0]["label"]
+    assert card["ops"][0]["params"]["listed_stops"] == [stop["id"]]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    assert r.json()["proposal_applied"]["undo"] is None  # a removed day cannot come back
+    after = (await a.get(f"/api/trips/{tid}/days")).json()
+    assert len(after) == 4 and [s["id"] for s in after[3]["stops"]] == [stop["id"]]
+
+
+async def test_unlisted_stop_on_a_live_day_beyond_the_new_nights_is_stale(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, stay, days, stop, place = await _stay_with_more_days_than_nights(
+        make_actor, db_session
+    )
+    card, result = await _propose_ops(a, llm, sid, [_nights_op(stay, 2)])
+    assert card is not None, result
+    r = await a.post(f"/api/trips/{tid}/days/{days[4]['id']}/stops", {"place_id": str(place.id)})
+    assert r.status_code == 201, r.text
+    # the shrink alone, so only the list of stops on the removed days can catch it
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm", {"op_indexes": [0]})
+    assert r.status_code == 409, r.text
+    assert len((await a.get(f"/api/trips/{tid}/days")).json()) == 5
+
+
+async def test_card_that_removed_nothing_is_stale_once_it_would_remove_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 2)
+    _, card = await _propose(a, llm, sid, stay["id"], 3)
+    assert card is not None
+    # two more days join the stay without its nights changing
+    for day in (d1, d2):
+        row = await db_session.get(Day, uuid.UUID(day["id"]))
+        assert row is not None
+        row.stay_id = uuid.UUID(stay["id"])
+    await db_session.commit()
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 409, r.text
+    assert len((await a.get(f"/api/trips/{tid}/days")).json()) == 4
 
 
 # add_stay: the assistant builds the stays of a trip

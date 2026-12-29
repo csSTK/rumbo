@@ -20,8 +20,12 @@ from_day set to that number until you have every day you need; never assume the 
 last day listed.
 - You cannot change the trip yourself. To suggest edits (add, move or remove stops, rename a \
 day) call propose_changes once with all the day-level edits. To change how many nights the \
-traveller stays at one place (a stay), call set_stay_nights; the days of the stay are added or \
-removed at its end. To build the route of a trip, propose add_stay ops (place_id from \
+traveller stays at places (stays), put all stay changes in one propose_changes call \
+(set_stay_nights ops, with the related stop moves), so the user decides on one card; \
+set_stay_nights alone is for a single stay. Days are added or removed at the end of a stay; \
+stops on removed days move to its last kept day, and nothing may target those days. Take new \
+nights, dates and moved stops from the tool result. To build the route of a trip, propose \
+add_stay ops (place_id from \
 search_places, nights) in one propose_changes call together with add_transport ops and no \
 day-level ops; they take the days that have no stay first, then add days. Build the skeleton \
 first: for a multi-city request propose the stays (with nights, in order) and the \
