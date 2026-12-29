@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rumbo.notes.models import PrivateNote
+from rumbo.notes.models import NOTE_TEXT_MAX, PrivateNote
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stop, TripMember
@@ -134,5 +134,46 @@ async def tombstone_for_targets(
     )
     now = datetime.now(UTC)
     for note in notes:
+        note.deleted_at = now
+        note.text = ""
+
+
+async def move_to_trip_notes(
+    db: AsyncSession, day_ids: Collection[uuid.UUID], stop_ids: Collection[uuid.UUID]
+) -> None:
+    """Days or stops are soft-deleted but the notes on them must survive (undo deletes): each
+    note becomes its author's trip note, so the author still reads it and nobody else learns it
+    existed. An author who already has a trip note gets the text appended and the moved note is
+    tombstoned. Text beyond `NOTE_TEXT_MAX` is cut. The caller commits."""
+    if not day_ids and not stop_ids:
+        return
+    notes = (
+        await db.scalars(
+            select(PrivateNote)
+            .where(
+                PrivateNote.deleted_at.is_(None),
+                or_(PrivateNote.day_id.in_(day_ids), PrivateNote.stop_id.in_(stop_ids)),
+            )
+            .order_by(PrivateNote.created_at, PrivateNote.id)
+        )
+    ).all()
+    now = datetime.now(UTC)
+    for note in notes:
+        trip_note = await db.scalar(
+            select(PrivateNote).where(
+                PrivateNote.author_user_id == note.author_user_id,
+                PrivateNote.trip_id == note.trip_id,
+                PrivateNote.day_id.is_(None),
+                PrivateNote.stop_id.is_(None),
+                PrivateNote.deleted_at.is_(None),
+            )
+        )
+        if trip_note is None:
+            note.day_id = None
+            note.stop_id = None
+            await db.flush()
+            continue
+        joined = f"{trip_note.text}\n\n{note.text}" if trip_note.text else note.text
+        trip_note.text = joined[:NOTE_TEXT_MAX]
         note.deleted_at = now
         note.text = ""

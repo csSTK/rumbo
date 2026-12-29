@@ -105,6 +105,8 @@
     "undoCant": "Ya no se puede deshacer.",
     "undoFailed": "No se pudo deshacer.",
     "undoRefused": "No se ha deshecho. Desde entonces se ha añadido o cambiado algo.",
+    "undoRefusedForbidden": "No se ha deshecho. Ya no puedes editar este viaje. No se ha eliminado nada.",
+    "undoRefusedNotFound": "No se ha deshecho. Una parte de este cambio ya no existe.",
     "notApplied": "No aplicado"
   },
   "preview": {

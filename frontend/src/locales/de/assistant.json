@@ -100,6 +100,8 @@
     "undoCant": "Das lässt sich nicht mehr rückgängig machen.",
     "undoFailed": "Das ließ sich nicht rückgängig machen.",
     "undoRefused": "Nicht rückgängig gemacht. Seitdem wurde etwas hinzugefügt oder geändert.",
+    "undoRefusedForbidden": "Nicht rückgängig gemacht. Du kannst diese Reise nicht mehr bearbeiten. Es wurde nichts entfernt.",
+    "undoRefusedNotFound": "Nicht rückgängig gemacht. Ein Teil dieser Änderung existiert nicht mehr.",
     "notApplied": "Nicht angewendet"
   },
   "preview": {
