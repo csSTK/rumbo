@@ -113,6 +113,14 @@ class AnthropicHarness(AdapterHarness):
     def refusal(self) -> httpx.Response:
         return _message([], "refusal", None)
 
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        block = {"type": "text", "text": ""}
+        events = [
+            _message_start(),
+            *_deltas(block, [{"type": "text_delta", "text": text}], 0),
+        ]
+        return _sse(events), Usage(input_tokens=5, output_tokens=1)
+
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
         events: list[tuple[str, dict[str, object]]] = [
             (

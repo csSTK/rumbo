@@ -250,6 +250,8 @@ class AnthropicClient(LlmClient):
             response = _to_response(message, request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request
@@ -276,6 +278,8 @@ class AnthropicClient(LlmClient):
             response = _to_response(collected.finish(), request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request

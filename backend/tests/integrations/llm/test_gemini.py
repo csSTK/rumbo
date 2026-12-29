@@ -113,6 +113,10 @@ class GeminiHarness(AdapterHarness):
     def refusal(self) -> httpx.Response:
         return _reply([], "SAFETY")
 
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        usage = Usage(input_tokens=4, output_tokens=2)
+        return _sse([_body_of([{"text": text}], None, usage)]), usage
+
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
         bodies = [_body_of([{"text": c}], None, None) for c in chunks]
         bodies.append(_body_of([], "STOP", usage))

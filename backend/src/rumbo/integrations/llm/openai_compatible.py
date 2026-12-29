@@ -234,6 +234,8 @@ class OpenAICompatibleClient(LlmClient):
             )
         except (openai.OpenAIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request

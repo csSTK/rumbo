@@ -142,6 +142,11 @@ class OpenAIHarness(AdapterHarness):
     def refusal(self) -> httpx.Response:
         return _completion({"content": None}, "content_filter", None)
 
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        usage = {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+        chunk = _chunk([{"index": 0, "delta": {"content": text}}], usage)
+        return _sse([chunk]), Usage(input_tokens=4, output_tokens=2)
+
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
         events = [
             _chunk([{"index": 0, "delta": {"role": "assistant", "content": c}}]) for c in chunks

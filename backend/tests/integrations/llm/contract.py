@@ -19,6 +19,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
+from rumbo.integrations.llm import base
 from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import (
     Completed,
@@ -82,6 +83,11 @@ class AdapterHarness(abc.ABC):
 
     @abc.abstractmethod
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response: ...
+
+    @abc.abstractmethod
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        """A 200 stream that reports its usage, sends ``text`` and then ends without its final
+        event; returns the response and the usage the client has seen by then."""
 
     # Wire events at the end of ``stream_text`` that carry the final state (stop, usage, done).
     final_events: int = 1
@@ -335,6 +341,31 @@ class LlmClientContract:
         assert harness.secret not in text
         assert "not json" not in str(info.value)
         assert "Hel" not in str(info.value)
+
+    @pytest.mark.parametrize("cause", ["no_final_event", "answer_too_large"])
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_stream_that_fails_after_reporting_usage_carries_that_usage(
+        self,
+        harness: AdapterHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        cause: str,
+        streaming: bool,
+    ) -> None:
+        if not streaming and not harness.complete_streams:
+            pytest.skip("complete() does not read a stream")
+        text = "Hi"
+        if cause == "answer_too_large":
+            monkeypatch.setattr(base, "LLM_MAX_COLLECTED_CHARS", 1000)
+            text = "x" * 3000
+        response, usage = harness.partial_stream(text)
+        client = harness.client(lambda _r: response)
+        request = _request(max_tokens=20_000)  # Anthropic complete() streams above 16k
+        with pytest.raises(LlmError) as info:
+            if streaming:
+                _ = [e async for e in client.stream(request)]
+            else:
+                await client.complete(request)
+        assert info.value.usage == usage
 
     async def test_stream_errors_map_to_neutral_errors(self, harness: AdapterHarness) -> None:
         client = harness.client(lambda _r: harness.error("auth"))
