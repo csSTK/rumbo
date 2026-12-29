@@ -328,6 +328,50 @@ test('assistant: unticking an op narrows the preview and the confirm to the rest
   expect(confirmBody).toEqual({ op_indexes: [0] })
 })
 
+test('assistant: a shrink card lists its moves and an unticked one is left out of the confirm', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  const move = (stop: string, name: string) => ({
+    op: 'move_stop', label: `Move ${name} to day 2`, stop_id: stop, day_id: 'd2',
+  })
+  const shown = (name: string) => ({ code: 'move_stop', params: { name, day: 2, from_day: 3, shrink_op: 0 } })
+  const proposal = {
+    summary: 'Shorter Lisbon',
+    ops: [{ op: 'set_stay_nights', label: 'Change Lisbon from 3 to 2 nights', stay_id: 'stay-1', nights: 2 }, move('st1', 'Belem Tower'), move('st2', 'Time Out Market')],
+    display: [
+      { code: 'set_stay_nights_shrinks', params: { name: 'Lisbon', old: 3, new: 2, listed_stops: ['st1', 'st2'] } },
+      shown('Belem Tower'),
+      shown('Time Out Market'),
+    ],
+  }
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [{ id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Here you go' }], proposal, proposal_status: 'pending', created_at: NOW }],
+  })
+  api.mock('GET', '/api/chat-messages/m1/preview', {
+    respond: (request) => emptyPreview((new URL(request.url()).searchParams.get('ops') ?? '').split(',').map(Number)),
+  })
+  let confirmBody: unknown = null
+  api.mock('POST', '/api/chat-messages/m1/confirm', {
+    respond: (request) => {
+      confirmBody = request.postDataJSON()
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', created_at: NOW }, applied: 2 }
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
+  const moves = card.getByRole('list', { name: 'Stops on the removed days' })
+  await expect(moves.getByRole('checkbox')).toHaveCount(2)
+  await moves.getByRole('checkbox', { name: 'Move Time Out Market to day 2' }).uncheck()
+  await expect(moves.getByText('This stop will be removed with its day.')).toBeVisible()
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await expect(card.getByText('Applied')).toBeVisible()
+  expect(confirmBody).toEqual({ op_indexes: [0, 1] })
+})
+
 test('assistant: Undo after a confirm pushes the undo changes', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)

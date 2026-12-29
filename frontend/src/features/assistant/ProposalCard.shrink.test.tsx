@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
@@ -58,6 +58,8 @@ describe('ProposalCard stay shrink', () => {
   it('names the journal note and photos of the removed day before Confirm', async () => {
     await renderShrink({ note: true, photos: { d2: 2 } })
     await waitFor(() => expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent('This also removes 1 journal note and 2 photos.'))
+    // Stored before moves existed: the old wording stays true.
+    expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent('(the last days and their stops are removed)')
   })
 
   it('ignores content of the days that stay', async () => {
@@ -86,5 +88,134 @@ describe('ProposalCard stay shrink', () => {
     await waitFor(() => expect(screen.getByRole('group', { name: 'Proposed changes' })).toHaveTextContent('1 journal note'))
     await userEvent.click(screen.getByRole('checkbox'))
     expect(screen.getByRole('group', { name: 'Proposed changes' })).not.toHaveTextContent('journal note')
+  })
+})
+
+const move = (stopId: string, name: string) => ({
+  op: 'move_stop',
+  label: `Move ${name} to day 2`,
+  code: 'move_stop',
+  stop_id: stopId,
+  params: { name, day: 2, from_day: 3, shrink_op: 0 },
+})
+
+const seedStop = (id: string, position: number) => ({
+  id, position, place_id: `p-${id}`, place: { id: `p-${id}`, name: id, longitude: -9, latitude: 38, country_code: 'PT' },
+  kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual', version: 1,
+})
+
+/** A stay of three nights shrunk to `nights`: the day-3 stops st1 and st2 are moved by ops 1 and 2; op 3 is unrelated. */
+async function renderMoves(o: { photos?: Record<string, number>; canConfirm?: boolean; nights?: number; old?: number } = {}) {
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(mediaResponse(url, o.photos) ?? Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
+  await seedItinerary(
+    { id: TRIP, title: 'T', start_date: '2027-05-01' },
+    'editor',
+    [0, 1, 2].map((i) => ({
+      id: `d${i}`, trip_id: TRIP, position: i, title: null, notes: null, overnight_stop_id: null, stay_id: 's1', lodging_id: null, version: 1,
+      stops: i === 2 ? [seedStop('st1', 0), seedStop('st2', 1)] : [],
+    })) as never,
+  )
+  await db.places.put({ id: 'p1', version: 1, deleted_at: null, name: 'Lisbon', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: 'city' } as never)
+  await db.stays.put({ id: 's1', version: 1, trip_id: TRIP, place_id: 'p1', position: 0, nights: 3, notes: null, deleted_at: null } as never)
+  await db.private_notes.put({ id: 'n1', version: 1, deleted_at: null, trip_id: TRIP, day_id: null, stop_id: 'st1', text: 'ask for a table' } as never)
+  const onConfirm = vi.fn()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  await renderWithI18n(
+    <QueryClientProvider client={client}>
+      <ProposalCard
+        summary="Shorter Lisbon"
+        ops={[
+          {
+            op: 'set_stay_nights',
+            label: 'Change Lisbon nights',
+            code: 'set_stay_nights_shrinks',
+            params: { name: 'Lisbon', old: o.old ?? 3, new: o.nights ?? 2, listed_stops: ['st1', 'st2'] },
+            stay_id: 's1',
+          },
+          move('st1', 'Belem Tower'),
+          move('st2', 'Time Out Market'),
+          { op: 'add_stop', label: 'Add Porto' },
+        ]}
+        tripId={TRIP}
+        state="pending"
+        canConfirm={o.canConfirm ?? true}
+        busy={false}
+        error={null}
+        onConfirm={onConfirm}
+        onReject={vi.fn()}
+      />
+    </QueryClientProvider>,
+  )
+  return { onConfirm }
+}
+
+const card = () => screen.getByRole('group', { name: 'Proposed changes' })
+const box = (name: RegExp) => screen.getByRole('checkbox', { name })
+
+describe('ProposalCard stay shrink with moved stops', () => {
+  it('lists the moves with their target day under the stay change, ticked', async () => {
+    await renderMoves()
+    const list = await screen.findByRole('list', { name: 'Stops on the removed days' })
+    const boxes = within(list).getAllByRole('checkbox')
+    expect(boxes).toHaveLength(2)
+    boxes.forEach((b) => expect(b).toBeChecked())
+    expect(list).toHaveTextContent('Move Belem Tower to day 2')
+    expect(card()).toHaveTextContent('Change Lisbon from 3 to 2 nights (the last days are removed; their stops are listed below)')
+    expect(card()).not.toHaveTextContent('and their stops are removed')
+  })
+
+  it('does not count moved stops or their private notes as lost', async () => {
+    await renderMoves()
+    await waitFor(() => expect(card()).toHaveTextContent('Nothing else is removed with this day.'))
+    expect(card()).not.toHaveTextContent(/\d stops?\b/)
+    expect(card()).not.toHaveTextContent('private note')
+  })
+
+  it('keeps naming other content of the removed day', async () => {
+    await renderMoves({ photos: { d2: 2 } })
+    await waitFor(() => expect(card()).toHaveTextContent('This also removes 2 photos.'))
+  })
+
+  it('says an unticked move removes the stop, counts it as lost and leaves it out of the confirm', async () => {
+    const { onConfirm } = await renderMoves()
+    await userEvent.click(box(/Belem Tower/))
+    expect(box(/Belem Tower/)).toHaveAccessibleDescription('This stop will be removed with its day.')
+    await waitFor(() => expect(card()).toHaveTextContent('This also removes 1 stop and 1 private note of yours.'))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith([0, 2, 3])
+  })
+
+  it('unticks and disables the moves with the stay change and never confirms them without it', async () => {
+    const { onConfirm } = await renderMoves()
+    await userEvent.click(box(/Change Lisbon/))
+    for (const name of [/Belem Tower/, /Time Out Market/]) {
+      expect(box(name)).toBeDisabled()
+      expect(box(name)).not.toBeChecked()
+    }
+    expect(card()).not.toHaveTextContent('will be removed')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith([3])
+  })
+
+  it('restores the earlier ticks when the stay change is ticked again', async () => {
+    await renderMoves()
+    await userEvent.click(box(/Belem Tower/))
+    await userEvent.click(box(/Change Lisbon/))
+    await userEvent.click(box(/Change Lisbon/))
+    expect(box(/Belem Tower/)).not.toBeChecked()
+    expect(box(/Time Out Market/)).toBeChecked()
+    expect(box(/Time Out Market/)).toBeEnabled()
+  })
+
+  it('names the removed day even when the nights count goes up', async () => {
+    await renderMoves({ old: 1, nights: 2, photos: { d2: 1 } })
+    await waitFor(() => expect(card()).toHaveTextContent('This also removes 1 photo.'))
+  })
+
+  it('shows viewers the moves without checkboxes', async () => {
+    await renderMoves({ canConfirm: false })
+    expect(await screen.findByRole('list', { name: 'Stops on the removed days' })).toHaveTextContent('Move Time Out Market to day 2')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   })
 })

@@ -68,6 +68,7 @@
     "op": {
       "set_stay_nights": "Change {{name}} from {{old}} to {{new}} nights",
       "set_stay_nights_shrinks": "Change {{name}} from {{old}} to {{new}} nights (the last days and their stops are removed)",
+      "set_stay_nights_shrinks_moves": "Change {{name}} from {{old}} to {{new}} nights (the last days are removed; their stops are listed below)",
       "add_stop": "Add {{name}} to day {{day}}",
       "move_stop": "Move {{name}} to day {{day}}",
       "remove_stop": "Remove {{name}}",
@@ -100,6 +101,12 @@
     "undoCant": "This can't be undone any more.",
     "undoFailed": "Could not undo this.",
     "undoRefused": "Not undone. Something was added or changed since.",
+    "moves": {
+      "label": "Stops on the removed days",
+      "removed": "This stop will be removed with its day.",
+      "nothingElse_one": "Nothing else is removed with this day.",
+      "nothingElse_other": "Nothing else is removed with these days."
+    },
     "notApplied": "Not applied"
   },
   "preview": {

@@ -1,13 +1,14 @@
 import type { TFunction } from 'i18next'
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { useIssueText } from '../trips/day/issueText'
 import { formatDuration } from '../trips/day/stats'
 import { db } from '../../shared/offline/db'
+import { useLive } from '../../shared/offline/useLive'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { syncEngine } from '../../shared/offline/instance'
-import { describeLoss, UNKNOWN_CONTENT, useDayContent } from '../trips/day/dayContent'
+import { describeLoss, isEmptyDay, UNKNOWN_CONTENT, useDayContent } from '../trips/day/dayContent'
 import { useDays, useStays, useTrip } from '../trips/hooks'
 import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
 import { runUndo, useUndoState } from './undo'
@@ -41,15 +42,38 @@ export function proposalTitle(
   return p.summary || (p.summaryCode ? t(`proposal.summary.${p.summaryCode}`, { ...p.summaryParams }) : '')
 }
 
-/** What the last days of a shrinking stay take with them (notes, photos, tracks...), like the Fewer nights dialog. */
-function ShrinkLoss({ tripId, stayId, old, next }: { tripId: string; stayId: string; old: number; next: number }) {
+/** The shrink op a move or removal belongs to (`params.shrink_op`), if that op is on the card. */
+function shrinkOf(ops: ProposalOp[], op: ProposalOp): number | undefined {
+  const i = op.params?.shrink_op
+  return typeof i === 'number' && ops[i]?.code === 'set_stay_nights_shrinks' ? i : undefined
+}
+
+/** How much of the removed days' content leaves with the moved stops: the stops and my private notes on them. */
+async function readMoved(tripId: string, dayIds: string[], stopIds: string[]) {
+  const gone = new Set(dayIds)
+  const stops = (await db.stops.bulkGet(stopIds)).filter((s) => s && !s.deleted_at && gone.has(s.day_id as string))
+  const ids = new Set(stops.map((s) => s!.id))
+  const notes = await db.private_notes.where('trip_id').equals(tripId).toArray()
+  return { stops: ids.size, privateNotes: notes.filter((n) => !n.deleted_at && ids.has(n.stop_id as string)).length }
+}
+
+/**
+ * What the last days of a shrinking stay take with them (notes, photos, tracks...), like the Fewer nights dialog.
+ * `movedIds` are the stops the card moves off those days: they are not lost.
+ */
+function ShrinkLoss({ tripId, stayId, old, next, movedIds }: { tripId: string; stayId: string; old: number; next: number; movedIds: string[] }) {
   const { t } = useTranslation('day')
+  const { t: tAssistant } = useTranslation('assistant')
   const { formatList } = useFormatters()
   const stays = useStays(tripId)
   const stay = stays?.find((s) => s.id === stayId)
-  // The stay as shown: its last (old - new) days go.
-  const gone = stay ? stay.days.slice(Math.max(0, stay.days.length - (old - next))) : []
-  const content = useDayContent(tripId, gone.map((d) => d.id))
+  // Like the server: the live days beyond the new nights go (also when the nights count goes up).
+  const gone = stay ? stay.days.slice(next) : []
+  const goneIds = gone.map((d) => d.id)
+  const all = useDayContent(tripId, goneIds)
+  const moved = useLive(() => readMoved(tripId, goneIds, movedIds), [tripId, goneIds.join(), movedIds.join()])
+  const content = all &&
+    moved && { ...all, stops: Math.max(0, all.stops - moved.stops), privateNotes: Math.max(0, all.privateNotes - moved.privateNotes) }
   // Not resolved yet: "checking"; stay row unknown locally: "can't be checked" (never "empty").
   const count = Math.max(1, old - next)
   const checking = { ...UNKNOWN_CONTENT, complete: undefined }
@@ -58,7 +82,9 @@ function ShrinkLoss({ tripId, stayId, old, next }: { tripId: string; stayId: str
     ? describeLoss(t, formatList, checking, count)
     : !stay
       ? describeLoss(t, formatList, UNKNOWN_CONTENT, count)
-      : describeLoss(t, formatList, content ?? checking, gone.length)
+      : content && movedIds.length > 0 && content.complete && isEmptyDay(content)
+        ? tAssistant('proposal.moves.nothingElse', { count: gone.length })
+        : describeLoss(t, formatList, content ?? checking, gone.length)
   return (
     <span className="proposal__hint" role="status">
       {text}
@@ -113,7 +139,13 @@ export function ProposalCard({
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined') // without observer support (tests) every card counts as in view
   const [off, setOff] = useState<ReadonlySet<number>>(new Set())
   const editable = state === 'pending' && canConfirm
-  const selected = ops.map((_, i) => i).filter((i) => !off.has(i))
+  // An unticked stay change takes its moves along: the server refuses a move without its shrink.
+  const ticked = (i: number) => {
+    const parent = shrinkOf(ops, ops[i])
+    return !off.has(i) && (parent === undefined || !off.has(parent))
+  }
+  const selected = ops.map((_, i) => i).filter(ticked)
+  const movesOf = (i: number) => ops.map((_, j) => j).filter((j) => shrinkOf(ops, ops[j]) === i)
   const hintId = useId()
   const online = useOnlineStatus()
   const undo = useUndoState(state === 'confirmed' ? messageId : undefined, applied)
@@ -219,7 +251,9 @@ export function ProposalCard({
     if (!op.code) return op.label
     const params = { ...op.params }
     if (typeof params.date === 'string') params.date = formatDate(params.date)
-    const code = op.code
+    let code = op.code
+    // Moves listed below the stay change: "their stops are removed" would not be true.
+    if (code === 'set_stay_nights_shrinks' && movesOf(ops.indexOf(op)).length > 0) code = 'set_stay_nights_shrinks_moves'
     if (code === 'add_stay') {
       // Plural by nights; the card wording for days appended is a separate hint.
       params.count = Number(params.nights)
@@ -295,41 +329,73 @@ export function ProposalCard({
     )
   }
   const estimated = (op: ProposalOp) => op.code === 'add_transport' && op.params?.estimated === true
+  const item = (op: ProposalOp, i: number): ReactNode => {
+    const parent = shrinkOf(ops, op)
+    const locked = parent !== undefined && off.has(parent)
+    // Unticked under a ticked stay change: the stop goes with its day.
+    const dropped = editable && parent !== undefined && !locked && off.has(i)
+    const moves = movesOf(i)
+    const droppedId = `${hintId}-${i}`
+    return (
+      <li key={i}>
+        {editable ? (
+          <label className="proposal__op">
+            <input
+              type="checkbox"
+              className="proposal__check"
+              checked={ticked(i)}
+              disabled={busy || locked}
+              aria-describedby={dropped ? droppedId : undefined}
+              onChange={() => toggle(i)}
+            />
+            <span>{text(op)}</span>
+          </label>
+        ) : (
+          text(op)
+        )}
+        {dropped && (
+          <span id={droppedId} className="proposal__hint">
+            {t('proposal.moves.removed')}
+          </span>
+        )}
+        {details(op)}
+        {moves.length > 0 && (
+          <ul className="proposal__moves" role="list" aria-label={t('proposal.moves.label')}>
+            {moves.map((j) => item(ops[j], j))}
+          </ul>
+        )}
+        {state === 'pending' && ticked(i) && tripId && op.code === 'set_stay_nights_shrinks' && typeof op.stay_id === 'string' && (
+          <ShrinkLoss
+            tripId={tripId}
+            stayId={op.stay_id}
+            old={Number(op.params?.old)}
+            next={Number(op.params?.new)}
+            movedIds={moves.filter((j) => ops[j].op === 'move_stop' && ticked(j)).flatMap((j) => ops[j].stop_id ?? [])}
+          />
+        )}
+        {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
+        {notApplied(i) && (
+          <>
+            {' '}
+            <span className="proposal__badge">{t('proposal.notApplied')}</span>
+          </>
+        )}
+        {estimated(op) && (
+          <>
+            {' '}
+            <span className="proposal__badge">{t('proposal.estimated')}</span>
+          </>
+        )}
+      </li>
+    )
+  }
   return (
     <div ref={root} role="group" aria-label={t('proposal.label')} className="proposal">
       <p className="proposal__summary">
         {proposalTitle(t, { summary, summaryCode, summaryParams })}
       </p>
       <ul className="proposal__ops" role="list">
-        {ops.map((op, i) => (
-          <li key={i}>
-            {editable ? (
-              <label className="proposal__op">
-                <input type="checkbox" className="proposal__check" checked={!off.has(i)} disabled={busy} onChange={() => toggle(i)} />
-                <span>{text(op)}</span>
-              </label>
-            ) : (
-              text(op)
-            )}
-            {details(op)}
-            {state === 'pending' && !off.has(i) && tripId && op.code === 'set_stay_nights_shrinks' && typeof op.stay_id === 'string' && (
-              <ShrinkLoss tripId={tripId} stayId={op.stay_id} old={Number(op.params?.old)} next={Number(op.params?.new)} />
-            )}
-            {hint(op, i) && <span className="proposal__hint">{hint(op, i)}</span>}
-            {notApplied(i) && (
-              <>
-                {' '}
-                <span className="proposal__badge">{t('proposal.notApplied')}</span>
-              </>
-            )}
-            {estimated(op) && (
-              <>
-                {' '}
-                <span className="proposal__badge">{t('proposal.estimated')}</span>
-              </>
-            )}
-          </li>
-        ))}
+        {ops.map((op, i) => (shrinkOf(ops, op) === undefined ? item(op, i) : null))}
       </ul>
       {/* Mounted empty as soon as the card can preview, so screen readers announce what gets filled in. */}
       {state === 'pending' && messageId && visible && summaryBlock(preview)}

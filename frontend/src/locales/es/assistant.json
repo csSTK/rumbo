@@ -69,6 +69,7 @@
     "op": {
       "set_stay_nights": "Cambiar {{name}} de {{old}} a {{new}} noches",
       "set_stay_nights_shrinks": "Cambiar {{name}} de {{old}} a {{new}} noches (se eliminan los últimos días y sus paradas)",
+      "set_stay_nights_shrinks_moves": "Cambiar {{name}} de {{old}} a {{new}} noches (se eliminan los últimos días; sus paradas aparecen abajo)",
       "add_stop": "Añadir {{name}} al día {{day}}",
       "move_stop": "Mover {{name}} al día {{day}}",
       "remove_stop": "Quitar {{name}}",
@@ -105,6 +106,13 @@
     "undoCant": "Ya no se puede deshacer.",
     "undoFailed": "No se pudo deshacer.",
     "undoRefused": "No se ha deshecho. Desde entonces se ha añadido o cambiado algo.",
+    "moves": {
+      "label": "Paradas de los días eliminados",
+      "removed": "Esta parada se eliminará con su día.",
+      "nothingElse_one": "No se elimina nada más con este día.",
+      "nothingElse_many": "No se elimina nada más con estos días.",
+      "nothingElse_other": "No se elimina nada más con estos días."
+    },
     "notApplied": "No aplicado"
   },
   "preview": {

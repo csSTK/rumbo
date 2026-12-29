@@ -20,6 +20,8 @@ export interface ProposalOp {
   params?: Record<string, string | number | boolean | object>
   /** Set on stay ops (set_stay_nights). */
   stay_id?: string
+  /** Set on stop ops (move_stop, remove_stop). */
+  stop_id?: string
 }
 
 /** A place the assistant named in a reply (from the turn's tool results). */

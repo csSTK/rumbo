@@ -69,6 +69,7 @@
     "op": {
       "set_stay_nights": "Passer {{name}} de {{old}} à {{new}} nuits",
       "set_stay_nights_shrinks": "Passer {{name}} de {{old}} à {{new}} nuits (les derniers jours et leurs étapes sont supprimés)",
+      "set_stay_nights_shrinks_moves": "Passer {{name}} de {{old}} à {{new}} nuits (les derniers jours sont supprimés ; leurs étapes figurent ci-dessous)",
       "add_stop": "Ajouter {{name}} au jour {{day}}",
       "move_stop": "Déplacer {{name}} au jour {{day}}",
       "remove_stop": "Supprimer {{name}}",
@@ -105,6 +106,13 @@
     "undoCant": "Cette action ne peut plus être annulée.",
     "undoFailed": "Impossible d’annuler.",
     "undoRefused": "Annulation impossible. Quelque chose a été ajouté ou modifié depuis.",
+    "moves": {
+      "label": "Étapes des jours supprimés",
+      "removed": "Cette étape sera supprimée avec son jour.",
+      "nothingElse_one": "Rien d’autre n’est supprimé avec ce jour.",
+      "nothingElse_many": "Rien d’autre n’est supprimé avec ces jours.",
+      "nothingElse_other": "Rien d’autre n’est supprimé avec ces jours."
+    },
     "notApplied": "Non appliqué"
   },
   "preview": {
