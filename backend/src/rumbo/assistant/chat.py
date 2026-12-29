@@ -454,15 +454,18 @@ def _is_turn_start(m: Message) -> bool:
     )
 
 
-def _fit_replay(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list[Message]:
+def _fit_replay(
+    messages: list[Message], budget: int = MAX_REPLAY_CHARS, *, keep_last: bool = False
+) -> list[Message]:
     """Keep the replay within `budget` characters: the oldest tool results become a short note
-    first (the call stays paired with its result), then whole old turns go, never the newest."""
+    first (the call stays paired with its result), then whole old turns go, never the newest.
+    With `keep_last` the last message keeps its results too (the live tool loop shortens those)."""
     total = sum(_chars(m) for m in messages)
     if total <= budget:
         return messages
     out = list(messages)
     for i, m in enumerate(out):
-        if total <= budget:
+        if total <= budget or (keep_last and i == len(out) - 1):
             break
         if isinstance(m.content, str) or not any(isinstance(p, ToolResultPart) for p in m.content):
             continue
@@ -485,6 +488,34 @@ def _fit_replay(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list
         total -= sum(_chars(m) for m in out[cut:nxt])
         cut = nxt
     return out[cut:]
+
+
+def _fit_request(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list[Message]:
+    """The messages of one model request within `budget` characters (counted like `_fit_replay`,
+    characters not tokens). Older results, also those of this turn's earlier steps, become a
+    short note first (call and result stay paired); the newest step's results are never blanked:
+    if they still overflow they are shortened evenly inside their `tool_data` frame, down to the
+    bare frame (a note and no data) when little room is left. Only when the text outside the
+    newest results (question, context, notes) alone fills the budget can a request stay over it.
+    `messages` is untouched, so the stored turn and the next request start from full results."""
+    out = _fit_replay(messages, budget, keep_last=True)
+    last = out[-1]
+    if sum(_chars(m) for m in out) <= budget or isinstance(last.content, str):
+        return out
+    results = [p for p in last.content if isinstance(p, ToolResultPart)]
+    if not results:
+        return out
+    rest = sum(_chars(m) for m in out[:-1]) + sum(
+        len(p.text) for p in last.content if isinstance(p, TextPart)
+    )
+    share = max((budget - rest) // len(results), 0)
+    parts: list[ContentPart] = [
+        p.model_copy(update={"content": _shorten_wrapped(p.content, share)})
+        if isinstance(p, ToolResultPart) and len(p.content) > share
+        else p
+        for p in last.content
+    ]
+    return [*out[:-1], Message(role=last.role, content=parts)]
 
 
 def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
@@ -710,7 +741,7 @@ async def run_turn(
     for iteration in range(MAX_ITERATIONS):
         request = LlmRequest(
             system=with_language(SYSTEM_PROMPT, locale),
-            messages=messages,
+            messages=_fit_request(messages),
             tools=tools,
             max_tokens=MAX_OUTPUT_TOKENS,
             effort="low",

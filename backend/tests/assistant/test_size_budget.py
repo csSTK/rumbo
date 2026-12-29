@@ -210,3 +210,86 @@ def test_fit_replay_keeps_dropped_and_kept_results_inside_one_tool_data_frame(
     assert any(p.content == chat._DROPPED_RESULT for p in results)  # the drop path ran
     for part in results:
         _assert_framed(part.content)
+
+
+async def test_every_request_of_a_long_turn_stays_within_the_replay_budget(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, monkeypatch
+) -> None:
+    async def big(ctx, name, args):  # type: ignore[no-untyped-def]
+        return ToolResult("ก" * 29_000)
+
+    monkeypatch.setattr(chat, "run_tool", big)
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    per_step = chat.MAX_TOOL_CALLS // (chat.MAX_ITERATIONS - 1)
+    llm.script = [
+        *[
+            reply(*[tool("get_trip", f"call_{s}_{i}") for i in range(per_step)], stop="tool_use")
+            for s in range(chat.MAX_ITERATIONS - 1)
+        ],
+        reply("Done."),
+    ]
+    r = await send_message(a, sid)
+    assert r.status_code == 200 and "event: error" not in r.text and "Done." in r.text
+    assert len(llm.requests) == chat.MAX_ITERATIONS
+    for req in llm.requests:
+        assert sum(chat._chars(m) for m in req.messages) <= chat.MAX_REPLAY_CHARS
+        calls = [p.id for m in req.messages for p in m.content if isinstance(p, ToolUsePart)]
+        results = [
+            p.tool_use_id for m in req.messages for p in m.content if isinstance(p, ToolResultPart)
+        ]
+        assert calls == results
+        for m in req.messages:
+            for p in m.content:
+                if isinstance(p, ToolResultPart):
+                    _assert_framed(p.content)
+
+
+def test_request_fit_shortens_the_newest_results_inside_their_frame_and_keeps_input() -> None:
+    big = chat.tool_data(json.dumps({"d": "ก" * 29_000}, ensure_ascii=False))
+    results = [ToolResultPart(tool_use_id=f"c{i}", content=big) for i in range(12)]
+    calls = [ToolUsePart(id=f"c{i}", name="get_trip", input={}) for i in range(12)]
+    messages = [
+        chat.Message(role="user", content="q"),
+        chat.Message(role="assistant", content=calls),
+        chat.Message(role="user", content=results),
+    ]
+    out = chat._fit_request(messages)
+    assert sum(chat._chars(m) for m in out) <= chat.MAX_REPLAY_CHARS
+    assert messages[2].content == results  # the stored turn keeps the full results
+    for p in out[2].content:
+        _assert_framed(p.content)
+        assert "ก" in p.content  # shortened, not blanked: the start of the data is still there
+
+
+def _step(n: int, size: int, prefix: str = "c") -> list[chat.Message]:
+    big = chat.tool_data(json.dumps({"d": "ก" * size}, ensure_ascii=False))
+    return [
+        chat.Message(
+            role="assistant",
+            content=[ToolUsePart(id=f"{prefix}{i}", name="get_trip", input={}) for i in range(n)],
+        ),
+        chat.Message(
+            role="user",
+            content=[ToolResultPart(tool_use_id=f"{prefix}{i}", content=big) for i in range(n)],
+        ),
+    ]
+
+
+def test_request_fit_keeps_data_of_the_newest_step_when_older_results_are_not_enough() -> None:
+    messages = [chat.Message(role="user", content="q" * 30_000), *_step(1, 60_000)]
+    newest = _step(2, 90_000, "n")
+    out = chat._fit_request([*messages, *newest])
+    assert sum(chat._chars(m) for m in out) <= chat.MAX_REPLAY_CHARS
+    for p in out[-1].content:
+        _assert_framed(p.content)
+        assert json.loads(p.content[len("<tool_data>") : -len("</tool_data>")])["start"]
+
+
+def test_request_fit_stays_within_budget_when_other_text_leaves_little_room() -> None:
+    # 195,000 characters outside the 12 newest results: the floor is the bare frame, not 2,000
+    messages = [chat.Message(role="user", content="q" * 195_000), *_step(12, 29_000)]
+    out = chat._fit_request(messages)
+    assert sum(chat._chars(m) for m in out) <= chat.MAX_REPLAY_CHARS
+    for p in out[-1].content:
+        _assert_framed(p.content)
+        assert json.loads(p.content[len("<tool_data>") : -len("</tool_data>")])["truncated"]
