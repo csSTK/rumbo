@@ -60,6 +60,7 @@ from rumbo.ai_settings.metered import MeteredClient, metered_client
 from rumbo.auth.models import User
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.extraction_schemas import (
+    MAX_BOOKINGS,
     BookingDraft,
     ExtractedBooking,
     ExtractionResult,
@@ -496,10 +497,11 @@ def validate_draft(draft: BookingDraft) -> ExtractedBooking:
 
 
 def validate_result(result: ExtractionResult) -> tuple[list[ExtractedBooking], int]:
-    """Valid drafts and the number of rejected ones."""
+    """Valid drafts and the number of rejected ones. Only the first `MAX_BOOKINGS` items are
+    read; the rest counts as dropped, so a long itinerary yields drafts instead of failing."""
     good: list[ExtractedBooking] = []
-    dropped = 0
-    for draft in result.bookings:
+    dropped = max(0, len(result.bookings) - MAX_BOOKINGS)
+    for draft in result.bookings[:MAX_BOOKINGS]:
         try:
             good.append(validate_draft(draft))
         except _Reject:

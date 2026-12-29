@@ -299,6 +299,36 @@ async def test_invalid_fields_are_dropped_and_invalid_bookings_rejected(
     assert row.extracted["dropped"] == 2  # type: ignore[index]
 
 
+async def test_more_than_ten_bookings_yield_drafts_not_a_failed_import(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    llm.script = [answer(*[hotel(provider=f"Hotel {i}") for i in range(12)])]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+
+    row = await get_row(maker, rid)
+    assert row.status == "needs_review"
+    drafts = row.extracted["bookings"]  # type: ignore[index]
+    assert [d["provider"] for d in drafts] == [f"Hotel {i}" for i in range(12)]
+    assert row.extracted["dropped"] == 0  # type: ignore[index]
+
+
+async def test_an_absurdly_long_list_is_cut_at_the_cap_and_counted_as_dropped(
+    env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
+) -> None:
+    total = extraction.MAX_BOOKINGS + 25
+    llm.script = [answer(*[hotel(provider=f"Hotel {i}") for i in range(total)])]
+    rid = await put_mail(maker, storage, user, mail(user))
+    await run(maker)
+
+    row = await get_row(maker, rid)
+    assert row.status == "needs_review"
+    drafts = row.extracted["bookings"]  # type: ignore[index]
+    assert len(drafts) == extraction.MAX_BOOKINGS
+    assert drafts[0]["provider"] == "Hotel 0"
+    assert row.extracted["dropped"] == 25  # type: ignore[index]
+
+
 async def test_all_bookings_invalid_fails_with_a_safe_error(
     env: Settings, maker: Any, storage: FileStorage, user: User, llm: DraftClient
 ) -> None:
