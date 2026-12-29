@@ -68,6 +68,19 @@ describe('ChatSheet replies without text', () => {
     },
   ]
 
+  it('treats a whitespace-only streamed reply like an empty one: no bubble and no Copy', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('hello there')
+    live.push('text', { delta: ' \n ' })
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: false })
+    live.close()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The assistant sent no reply. Try again or rephrase.')
+    expect(screen.queryByRole('button', { name: 'Copy reply' })).not.toBeInTheDocument()
+    expect(document.querySelector('.chat__bubble--md')).toBeNull()
+  })
+
   it('shows no error when the reply has only travel results', async () => {
     const live = liveStream()
     stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
@@ -135,5 +148,28 @@ describe('ChatSheet replies without text', () => {
     renderSheet()
     expect(await screen.findByText('Cut here')).toBeInTheDocument()
     expect(screen.getByText('This answer was cut off. Ask it to continue.')).toBeInTheDocument()
+  })
+
+  it('shows the empty-reply message when the streamed reply is only whitespace', async () => {
+    const live = liveStream()
+    stubApi({ ...base(), 'POST /api/chat-sessions/s1/messages': () => live.response })
+    renderSheet()
+    await send('hello there')
+    live.push('text', { delta: ' \n ' })
+    live.push('done', { message_id: 'a1', limit_reached: false, cut_off: false })
+    live.close()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The assistant sent no reply. Try again or rephrase.')
+  })
+
+  it('treats a stored whitespace-only reply as no reply after a reload', async () => {
+    stubApi(
+      base([
+        msg({ id: 'u', role: 'user', content: [{ type: 'text', text: 'hello there' }] }),
+        msg({ id: 'a', content: [{ type: 'text', text: '  \n ' }] }),
+      ]),
+    )
+    renderSheet()
+    // the question is the last visible item, so it is given back like any interrupted turn
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('hello there'))
   })
 })
