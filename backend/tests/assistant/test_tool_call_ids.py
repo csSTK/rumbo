@@ -191,3 +191,24 @@ def test_replay_replaces_an_id_with_a_trailing_newline() -> None:
     messages = to_messages(stored)
     assert _calls(messages)[0].id != "abc\n"
     assert _calls(messages)[0].id == _results(messages)[0].tool_use_id
+
+
+def test_replay_of_the_same_history_gives_identical_ids() -> None:
+    first = _calls(to_messages(_legacy_history()))
+    second = _calls(to_messages(_legacy_history()))
+    assert [c.id for c in first] == [c.id for c in second]
+    assert len({c.id for c in first}) == 2
+
+
+def test_replay_replacement_never_collides_with_a_valid_id_elsewhere_in_the_history() -> None:
+    probe = _calls(to_messages(_legacy_history()))[1].id  # the id a repeated call_0 gets
+    stored = [
+        _msg(0, "user", [{"type": "text", "text": "go"}]),
+        _msg(1, "assistant", [_use("call_0", "a")]),
+        _msg(2, "tool", [_result("call_0", "A")]),
+        _msg(3, "assistant", [_use("call_0", "b"), _use(probe, "c")]),
+        _msg(4, "tool", [_result("call_0", "B"), _result(probe, "C")]),
+    ]
+    calls = _calls(to_messages(stored))
+    assert len({c.id for c in calls}) == 3
+    assert calls[2].id == probe
