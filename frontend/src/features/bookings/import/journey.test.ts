@@ -212,6 +212,29 @@ describe('buildImportModel price', () => {
   })
 })
 
+describe('buildImportModel saved bookings', () => {
+  const eur = (minor: number) => ({ price_minor: minor, currency: 'EUR' })
+  const saved = (code: string | null, minor: number | null) => ({ b1: { confirmation_code: code, price_minor: minor, currency: minor === null ? null : 'EUR' } })
+  const ticket = (s: Record<string, { confirmation_code: string | null; price_minor: number | null; currency: string | null }>) =>
+    buildImportModel([hamIst(0, { ...eur(100), confirmed_booking_id: 'b1' }), istPek(1, eur(100))], s).tickets[0]
+
+  it('reads the saved code and total back from the saved booking', () => {
+    expect(ticket(saved('NEW1', 5000)).saved).toEqual({ code: 'NEW1', price: { minor: 5000, currency: 'EUR' } })
+  })
+
+  it('reads a cleared total and code back as none', () => {
+    expect(ticket(saved(null, null)).saved).toEqual({ code: null, price: null })
+  })
+
+  it('knows nothing while the saved booking is not on the device', () => {
+    expect(ticket({}).saved).toBeNull()
+  })
+
+  it('has no saved values without a confirmed leg', () => {
+    expect(buildImportModel([hamIst(0), istPek(1)], saved('X', 1)).tickets[0].saved).toBeNull()
+  })
+})
+
 describe('tripFit', () => {
   const trip = { start_date: '2027-04-02', end_date: '2027-04-17' }
   const fit = (starts: string | null, ends: string | null, t: { start_date: string | null; end_date: string | null } = trip) =>

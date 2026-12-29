@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
@@ -826,6 +826,38 @@ describe('import card (one ticket with four legs)', () => {
     await userEvent.click(await add('Add 3 flights'))
     await waitFor(() => expect(sent()).toHaveLength(3))
     expect(prices()).toEqual([null, null, null])
+  })
+
+  it('shows the saved code and total after a reload and saves the remaining legs with that code', async () => {
+    const { sent, prices } = await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    const code = screen.getByLabelText('Booking code')
+    await userEvent.clear(code)
+    await userEvent.type(code, 'NEW123')
+    const price = screen.getByLabelText('Total price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '999.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await userEvent.click(pick('TK 89'))
+    await userEvent.click(pick('TK 1663'))
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(prices()).toEqual([99950, null])
+    // the sync brings the saved bookings to the device; the page is opened again
+    await db.bookings.bulkPut(
+      sent().map((s) => ({ id: `b${s.index}`, version: 1, deleted_at: null, trip_id: TRIP_A, type: 'flight', confirmation_code: s.booking.confirmation_code, price_minor: s.booking.price_minor, currency: s.booking.currency })) as never,
+    )
+    cleanup()
+    renderAt('/inbox')
+    expect(await screen.findByText('NEW123')).toBeInTheDocument()
+    expect(screen.getByText('€999.50')).toBeInTheDocument()
+    expect(screen.queryByText('T7QK2M')).toBeNull()
+    expect(screen.getByText('Saved with a booking added earlier.')).toBeInTheDocument()
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(sent().slice(2).map((s) => s.booking.confirmation_code)).toEqual(['NEW123', 'NEW123'])
+    expect(prices().slice(2)).toEqual([null, null])
   })
 
   it('keeps different prices on their legs', async () => {

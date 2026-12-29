@@ -75,12 +75,24 @@ export interface Journey<D extends DraftInput = Draft> extends Span {
   changes: number
 }
 
+/** What a saved booking of this import carries (the part the import review reads back). */
+export interface SavedBooking {
+  confirmation_code: string | null
+  price_minor: number | null
+  currency: string | null
+}
+
 export interface Ticket<D extends DraftInput = Draft> {
   /** The confirmation code as first written (trimmed); null for the legs without a shared code. */
   code: string | null
   /** A leg of this ticket is already a booking: later adds send no ticket total. */
   alreadyConfirmed: boolean
   price: TicketPrice
+  /**
+   * The code and total the ticket's already saved bookings carry, which may be edited ones; null while none is known
+   * (nothing saved, or not on this device yet). Later legs are saved with this code.
+   */
+  saved: { code: string | null; price: Money | null } | null
   journeys: Journey<D>[]
   /** The open legs in departure order. */
   legs: Leg<D>[]
@@ -123,7 +135,7 @@ function millisBetween(from: Moment, to: Moment): number {
 }
 
 const minutesBetween = (from: Moment, to: Moment) => Math.round(millisBetween(from, to) / 60_000)
-const priceOf = (d: DraftInput): Money | null =>
+const priceOf = (d: Pick<DraftInput, 'price_minor' | 'currency'>): Money | null =>
   d.price_minor != null && d.currency ? { minor: d.price_minor, currency: d.currency } : null
 
 function span(
@@ -252,7 +264,16 @@ function ticketPrice(drafts: DraftInput[], shared: boolean): TicketPrice {
   return shared && equal ? { kind: 'total', ...first } : { kind: 'per_leg' }
 }
 
-export function buildImportModel<D extends DraftInput>(drafts: D[]): ImportModel<D> {
+/** The saved bookings of a ticket's confirmed drafts, read back; the first code and the first total win. */
+function savedOf(all: DraftInput[], saved: Record<string, SavedBooking>): Ticket['saved'] {
+  const rows = all.flatMap((d) => (d.confirmed_booking_id && saved[d.confirmed_booking_id] ? [saved[d.confirmed_booking_id]] : []))
+  if (!rows.length) return null
+  const priced = rows.find((r) => priceOf(r))
+  return { code: rows.map((r) => r.confirmation_code?.trim()).find(Boolean) ?? null, price: priced ? priceOf(priced) : null }
+}
+
+/** `saved`: the bookings already saved from these drafts, by booking id. */
+export function buildImportModel<D extends DraftInput>(drafts: D[], saved: Record<string, SavedBooking> = {}): ImportModel<D> {
   const transport = drafts.filter(isTransport)
   const codes = [...new Set(transport.map(codeKey).filter(Boolean))]
   const onlyCode = codes.length === 1 ? codes[0] : ''
@@ -270,6 +291,7 @@ export function buildImportModel<D extends DraftInput>(drafts: D[]): ImportModel
         code: key ? (written ?? null) : null,
         alreadyConfirmed: all.some((d) => !!d.confirmed_booking_id),
         price: ticketPrice(all, !!key),
+        saved: savedOf(all, saved),
         journeys: journeysOf(legs),
         legs,
       },

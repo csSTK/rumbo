@@ -42,6 +42,8 @@ export function withTicketValues(indexes: number[], bookings: ConfirmBooking[], 
     const { ticket, amount, code } = input
     // a leg without its own code joined the ticket, so it gets the ticket's
     if (code !== undefined) booking = { ...booking, confirmation_code: code.trim() || null }
+    // the code the earlier legs were saved with (maybe edited) goes on the later ones
+    else if (ticket.saved && ticket.code !== null) booking = { ...booking, confirmation_code: ticket.saved.code }
     else if (!booking.confirmation_code) booking = { ...booking, confirmation_code: ticket.code }
     if (ticket.price.kind !== 'per_leg') {
       const carries = !ticket.alreadyConfirmed && !priced.has(input) && amount !== null
