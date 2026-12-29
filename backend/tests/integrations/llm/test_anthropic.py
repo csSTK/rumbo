@@ -14,11 +14,14 @@ from rumbo.integrations.llm.types import (
     Completed,
     DocumentPart,
     ImagePart,
+    LlmAuthError,
     LlmConnectionError,
     LlmError,
     LlmProviderError,
+    LlmQuotaError,
     LlmRateLimitError,
     LlmRequest,
+    LlmRequestError,
     Message,
     OpaquePart,
     TextPart,
@@ -640,10 +643,8 @@ def _dropped(_: httpx.Request) -> httpx.Response:
     )
 
 
-def _stream_error(error_type: str) -> httpx.Response:
-    return _sse(
-        [("error", {"type": "error", "error": {"type": error_type, "message": "secret detail"}})]
-    )
+def _stream_error(error_type: str, message: str = "secret detail") -> httpx.Response:
+    return _sse([("error", {"type": "error", "error": {"type": error_type, "message": message}})])
 
 
 def _assert_clean(error: BaseException) -> None:
@@ -673,6 +674,10 @@ async def test_large_complete_dropped_mid_reply_is_a_connection_error() -> None:
         ("overloaded_error", LlmProviderError),
         ("api_error", LlmProviderError),
         ("rate_limit_error", LlmRateLimitError),
+        ("authentication_error", LlmAuthError),
+        ("permission_error", LlmAuthError),
+        ("billing_error", LlmQuotaError),
+        ("invalid_request_error", LlmRequestError),
     ],
 )
 async def test_in_stream_error_event_maps_by_type(
@@ -688,3 +693,16 @@ async def test_in_stream_error_event_maps_by_type(
         await client.complete(_plain(max_tokens=32_000))
     assert type(info2.value) is expected
     _assert_clean(info2.value)
+    assert "HTTP 200" not in str(info.value)
+    assert "HTTP 200" not in str(info2.value)
+
+
+async def test_in_stream_invalid_request_with_credit_balance_text_is_a_quota_error() -> None:
+    client = AnthropicHarness().client(
+        lambda _r: _stream_error("invalid_request_error", "Your credit balance is too low")
+    )
+    with pytest.raises(LlmQuotaError):
+        async for _ in client.stream(_plain()):
+            pass
+    with pytest.raises(LlmQuotaError):
+        await client.complete(_plain(max_tokens=32_000))

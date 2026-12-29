@@ -445,6 +445,10 @@ def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequ
             return LlmProviderError("The AI provider failed.")
         if stream_error == "rate_limit_error":
             return LlmRateLimitError("The AI provider rate limit was reached.")
+        if stream_error in ("authentication_error", "permission_error"):
+            return LlmAuthError("The AI provider rejected the API key.")
+        if stream_error == "billing_error":
+            return LlmQuotaError("The AI account is out of credit.")
         if rejects_image_input(request, status, str(exc)):
             return LlmUnsupportedInputError("The AI model cannot read image input.")
         if status == 401:
@@ -455,5 +459,7 @@ def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequ
             return LlmQuotaError("The AI account is out of credit.")
         if status >= 500:
             return LlmProviderError(f"The AI provider failed (HTTP {status}).")
+        if stream_error == "invalid_request_error":
+            return LlmRequestError("The AI provider rejected the request.")
         return LlmRequestError(f"The AI provider rejected the request (HTTP {status}).")
     return LlmProviderError("Unexpected AI provider error.")
