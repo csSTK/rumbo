@@ -107,7 +107,14 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
   const scope = scopeOf(tripId, dayId)
   const mine = epoch
   const batch = new Set<number>()
-  const drop = () => set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => !batch.has(i.key)))
+  const drop = () => {
+    // Also ends a 429 wait in progress, so the global chain moves on.
+    batch.forEach((key) => {
+      fileOf.delete(key)
+      cancels.get(key)?.()
+    })
+    set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => !batch.has(i.key)))
+  }
   // The store as it is now: a wipe or user switch, also in another tab, ends this batch.
   const wipeAtQueue = db.seenWipe
   let unwatch: (() => void) | undefined

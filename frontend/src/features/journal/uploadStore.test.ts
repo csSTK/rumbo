@@ -153,6 +153,19 @@ describe('a rate-limited upload', () => {
   })
 })
 
+describe('a batch dropped by a wipe during a 429 wait', () => {
+  it('ends the wait so a later upload starts at once', async () => {
+    uploadPhoto.mockRejectedValueOnce(new UploadError(429, 60)).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg'))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1')[0]?.waiting).toBe(true))
+    await other.clearAll()
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    await other.setMeta(USER_KEY, 'u1') // signed in again
+    enqueueUploads(client, 't1', 'd1', 'photo', files('c.jpg'))
+    await vi.waitFor(() => expect(sent()).toEqual(['a.jpg', 'c.jpg']))
+  })
+})
+
 describe('retry', () => {
   it('uploads the same file again after a network error', async () => {
     uploadPhoto.mockRejectedValueOnce(new UploadError(0)).mockResolvedValue(undefined)
