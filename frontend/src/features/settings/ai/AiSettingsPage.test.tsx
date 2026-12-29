@@ -323,6 +323,26 @@ describe('AiSettingsPage', () => {
     expect(within(section).getAllByText('1,200')).toHaveLength(2)
   })
 
+  it('shows the web search count per feature and in total when searches ran', async () => {
+    const t = { calls: 4, input_tokens: 10, output_tokens: 10, cache_read_tokens: 0, web_searches: 3 }
+    stubApi({
+      usage: { days: 30, by_feature: [{ feature: 'chat', ...t }], totals: t },
+    })
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    expect(await within(section).findByRole('columnheader', { name: 'Web searches' })).toBeInTheDocument()
+    const rows = within(section).getAllByRole('row')
+    expect(rows.slice(1).map((r) => within(r).getAllByRole('cell').at(-1)?.textContent)).toEqual(['3', '3'])
+  })
+
+  it('hides the web search column when no search ran', async () => {
+    stubApi()
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    await within(section).findByText('Itinerary drafts')
+    expect(within(section).queryByRole('columnheader', { name: 'Web searches' })).not.toBeInTheDocument()
+  })
+
   it('labels every stored feature in the usage table', async () => {
     const row = (feature: string) => ({ feature, calls: 1, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0 })
     stubApi({

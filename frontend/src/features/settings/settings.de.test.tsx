@@ -17,8 +17,8 @@ describe('AiSettingsPage (de)', () => {
           url === '/api/ai-settings/usage'
             ? Response.json({
                 days: 30,
-                by_feature: [{ feature: 'draft', calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0 }],
-                totals: { calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0 },
+                by_feature: [{ feature: 'draft', calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0, web_searches: 7 }],
+                totals: { calls: 1200, input_tokens: 1, output_tokens: 2, cache_read_tokens: 0, web_searches: 7 },
               })
             : Response.json({
                 active_provider: null,
@@ -47,6 +47,8 @@ describe('AiSettingsPage (de)', () => {
     expect(screen.getByRole('button', { name: 'Speichern und prüfen' })).toBeInTheDocument()
     expect(await screen.findByText('Reiseentwürfe')).toBeInTheDocument()
     expect(screen.getAllByText('1.200').length).toBeGreaterThan(0)
+    expect(screen.getByRole('columnheader', { name: 'Websuchen' })).toBeInTheDocument()
+    expect(screen.getAllByText('7')).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Zurück' })).toHaveAttribute('href', '/settings')
   })
 })

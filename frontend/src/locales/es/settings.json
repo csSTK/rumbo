@@ -89,6 +89,7 @@
     "calls": "Llamadas",
     "input": "Entrada",
     "output": "Salida",
+    "webSearches": "Búsquedas web",
     "total": "Total",
     "tokensNote": "Los tokens se cuentan por solicitud a tu proveedor.",
     "webSearch": {
