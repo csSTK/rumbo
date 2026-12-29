@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import select
+
 from rumbo.assistant.chat import to_messages
 from rumbo.assistant.models import ChatMessage
 from rumbo.integrations.llm.anthropic import _message as anthropic_message
@@ -15,6 +17,8 @@ from rumbo.integrations.llm.types import (
     ToolResultPart,
     ToolUsePart,
 )
+from tests.helpers.assistant import send_message, setup_chat
+from tests.helpers.llm import reply, tool
 
 
 def _msg(position: int, role: str, content: list[dict[str, Any]]) -> ChatMessage:
@@ -137,3 +141,53 @@ def test_gemini_results_take_the_name_of_the_call_before_them_even_with_repeated
         if p.function_response is not None
     ]
     assert names == ["get_trip", "get_day"]
+
+
+async def _stored_tool_ids(db_session, sid):  # type: ignore[no-untyped-def]
+    rows = (
+        await db_session.scalars(
+            select(ChatMessage).where(ChatMessage.session_id == sid).order_by(ChatMessage.position)
+        )
+    ).all()
+    uses = [b["id"] for m in rows for b in m.content if b["type"] == "tool_use"]
+    results = [b["tool_use_id"] for m in rows for b in m.content if b["type"] == "tool_result"]
+    return uses, results
+
+
+async def test_live_turn_replaces_an_id_reused_from_an_earlier_turn(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply(tool("get_trip", "call_0")), reply("one")]
+    await send_message(a, sid, "first")
+    llm.script = [reply(tool("get_trip", "call_0")), reply("two")]
+    await send_message(a, sid, "second")
+
+    uses, results = await _stored_tool_ids(db_session, sid)
+    assert len(uses) == 2 and len(set(uses)) == 2
+    assert uses == results
+    # the next replay keeps the stored ids as they are
+    assert [c.id for c in _calls(llm.requests[-1].messages)] == [uses[0], uses[1]]
+
+
+async def test_live_turn_replaces_an_id_with_a_trailing_newline(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.script = [reply(tool("get_trip", "abc\n")), reply("done")]
+    await send_message(a, sid, "go")
+
+    uses, results = await _stored_tool_ids(db_session, sid)
+    assert len(uses) == 1 and uses == results
+    assert uses[0] != "abc\n" and "\n" not in uses[0]
+
+
+def test_replay_replaces_an_id_with_a_trailing_newline() -> None:
+    stored = [
+        _msg(0, "user", [{"type": "text", "text": "go"}]),
+        _msg(1, "assistant", [_use("abc\n", "a")]),
+        _msg(2, "tool", [_result("abc\n", "A")]),
+    ]
+    messages = to_messages(stored)
+    assert _calls(messages)[0].id != "abc\n"
+    assert _calls(messages)[0].id == _results(messages)[0].tool_use_id
