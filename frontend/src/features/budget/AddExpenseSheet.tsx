@@ -15,6 +15,7 @@ import {
   CATEGORIES,
   categoryLabel,
   isCategory,
+  MAX_MINOR,
   sharesToInput,
   type Category,
   type Expense,
@@ -168,6 +169,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
     if (!/^[A-Z]{3}$/.test(code)) return setProblem(t('sheet.errors.currency'))
     const total = parsePrice(amount, code)
     if (total === null || total <= 0) return setProblem(t('sheet.errors.amount'))
+    if (total > MAX_MINOR) return setProblem(t('sheet.errors.amountTooLarge', { max: formatPrice(MAX_MINOR, code) }))
     if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return setProblem(t('sheet.errors.date'))
     const moneyChanged = !expense || total !== expense.amount_minor || code !== expense.currency
     // An exact split whose shares the server has not computed yet cannot be prefilled; as long as the

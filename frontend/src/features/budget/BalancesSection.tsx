@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
@@ -7,7 +7,7 @@ import { formatPrice } from '../bookings/api'
 import { meQuery } from '../auth/api'
 import { membersQuery } from '../trips/members/api'
 import { memberName } from '../trips/members/memberName'
-import type { Expense } from './api'
+import { MAX_MINOR, type Expense } from './api'
 import { computeBalances, flowsFromExpenses, suggestTransfers } from './balances'
 import { useSettlements } from './hooks'
 import { writeCreateSettlement, writeDeleteSettlement } from './settlements'
@@ -34,6 +34,7 @@ export function BalancesSection({
   const { formatDateRange, language } = useFormatters()
   const members = useQuery(membersQuery(tripId)).data
   const settlements = useSettlements(tripId, currency)
+  const [tooLarge, setTooLarge] = useState(false)
 
   const meId = useQuery(meQuery).data?.id
   const names = useMemo(() => new Map((members ?? []).map((m) => [m.user_id, memberName(m, meId)])), [members, meId])
@@ -110,14 +111,16 @@ export function BalancesSection({
                       type="button"
                       className="budget__button budget__button--quiet budget__row-action"
                       aria-label={t('balances.markSettledLabel', { label })}
-                      onClick={() =>
+                      onClick={() => {
+                        if (tr.amount > MAX_MINOR) return setTooLarge(true)
+                        setTooLarge(false)
                         void writeCreateSettlement(db, tripId, {
                           from_user_id: tr.from,
                           to_user_id: tr.to,
                           amount_minor: tr.amount,
                           settled_on: today,
                         })
-                      }
+                      }}
                     >
                       {t('balances.markSettled')}
                     </button>
@@ -126,6 +129,11 @@ export function BalancesSection({
               )
             })}
           </ul>
+        )}
+        {tooLarge && (
+          <p role="alert" className="budget__notice">
+            {t('balances.settleTooLarge', { max: formatPrice(MAX_MINOR, currency) })}
+          </p>
         )}
       </section>
 

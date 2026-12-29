@@ -1,6 +1,7 @@
 """Cleaning of user-visible free text shared by imports, schemas and sync."""
 
 import re
+from typing import Any
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 # Invisible format characters (category Cf) that carry no meaning in a name or
@@ -24,3 +25,32 @@ def clean_text(value: str, *, keep_newlines: bool = False) -> str:
     if not keep_newlines:
         value = value.replace("\n", " ").replace("\t", " ")
     return _INVISIBLE_CHARS.sub("", _CONTROL_CHARS.sub("", value)).strip()
+
+
+# U+0000 cannot be stored by PostgreSQL (text and jsonb) and a lone surrogate cannot be encoded
+# as UTF-8, so either one ends in a database error. One rule for all of them: API requests with
+# one are refused (`UnstorableTextMiddleware`), sync pushes and AI output are cleaned.
+_UNSTORABLE_CHARS = re.compile("[\x00\ud800-\udfff]")
+
+
+def has_unstorable_text(value: object) -> bool:
+    """True when a string (or any string key or value nested in a dict or list) holds U+0000 or a
+    lone surrogate."""
+    if isinstance(value, str):
+        return _UNSTORABLE_CHARS.search(value) is not None
+    if isinstance(value, dict):
+        return any(has_unstorable_text(k) or has_unstorable_text(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(has_unstorable_text(v) for v in value)
+    return False
+
+
+def strip_unstorable_text(value: Any) -> Any:
+    """The same value without U+0000 and lone surrogates in any nested string or key."""
+    if isinstance(value, str):
+        return _UNSTORABLE_CHARS.sub("", value)
+    if isinstance(value, dict):
+        return {strip_unstorable_text(k): strip_unstorable_text(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [strip_unstorable_text(v) for v in value]
+    return value

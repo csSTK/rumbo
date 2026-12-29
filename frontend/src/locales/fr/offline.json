@@ -38,6 +38,7 @@
     "fuel_price_missing": "une devise du prix du carburant demande un prix",
     "UNKNOWN_CURRENCY": "la devise n’est pas prise en charge",
     "FX_RATE_UNAVAILABLE": "aucun taux de change n’est encore disponible, réessaie plus tard",
+    "AMOUNT_TOO_LARGE": "le montant est trop élevé une fois converti dans la devise du voyage",
     "unknown": "motif inconnu ({{code}})"
   },
   "notAvailable": "indisponible",

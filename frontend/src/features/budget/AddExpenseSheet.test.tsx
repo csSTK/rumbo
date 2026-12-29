@@ -209,6 +209,23 @@ describe('editing sends only changed fields', () => {
     await waitFor(async () => expect(await queued()).toEqual({ note: 'lunch' }))
   })
 
+  it('refuses an amount over the server limit with a message and queues nothing', async () => {
+    await open(base)
+    await userEvent.clear(screen.getByLabelText('Amount'))
+    await userEvent.type(screen.getByLabelText('Amount'), '20000000.01')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That amount is too large. The most you can enter is')
+    expect(await queued()).toBeUndefined()
+  })
+
+  it('accepts the largest amount the server takes', async () => {
+    await open(base)
+    await userEvent.clear(screen.getByLabelText('Amount'))
+    await userEvent.type(screen.getByLabelText('Amount'), '20000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect(await queued()).toMatchObject({ amount_minor: 2_000_000_000 }))
+  })
+
   it('sends the split with the amount when the amount changes', async () => {
     await open(base)
     await userEvent.clear(screen.getByLabelText('Amount'))

@@ -118,6 +118,17 @@ async def _check_booking_free(
         )
 
 
+INT4_MAX = 2_147_483_647  # amount_trip_minor and share_minor are 32-bit columns
+
+
+def _check_fits(total: int, shares: dict[uuid.UUID, tuple[int, int | None]] | None = None) -> None:
+    """422 AMOUNT_TOO_LARGE when the converted total or a share would overflow its column."""
+    if total > INT4_MAX or any(v > INT4_MAX for v, _ in (shares or {}).values()):
+        raise CodedHTTPException(
+            422, "AMOUNT_TOO_LARGE", "The amount in the trip currency is too large"
+        )
+
+
 async def _split(
     *,
     method: str,
@@ -227,6 +238,7 @@ async def create_expense(
         body.spent_on,
         source=source,
     )
+    _check_fits(conversion.amount_minor)
     shares = await _split(
         method=body.split_method,
         total=conversion.amount_minor,
@@ -235,6 +247,7 @@ async def create_expense(
         shares_in=body.shares,
         members=members,
     )
+    _check_fits(conversion.amount_minor, shares)
     expense = Expense(
         trip_id=trip.id,
         day_id=body.day_id,
@@ -397,6 +410,7 @@ async def update_expense(
         conversion = await convert(
             db, amount, currency, await trip_currency(db, trip), spent_on, source=source
         )
+        _check_fits(conversion.amount_minor)
         stored = {s.user_id: s.weight for s in sorted(expense.shares, key=lambda s: str(s.user_id))}
         proportional = False
         if "shares" in sent and body.shares is not None:
@@ -423,6 +437,7 @@ async def update_expense(
             members=await _member_ids(db, trip.id),
             proportional=proportional,
         )
+        _check_fits(conversion.amount_minor, shares)
         expense.amount_minor = amount
         expense.currency = currency
         expense.spent_on = spent_on

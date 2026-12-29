@@ -10,11 +10,13 @@ from pydantic import (
     Field,
     StringConstraints,
     computed_field,
+    field_validator,
 )
 
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import BookingOut
 from rumbo.budget.schemas import ShareOut
+from rumbo.common.text import strip_unstorable_text
 from rumbo.wishlist.schemas import clean_name
 
 # One name per synced table; the registry in `tables.py` has one entry for each.
@@ -401,6 +403,12 @@ class SyncChange(BaseModel):
     deleted: bool = False
     data: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("data", mode="before")
+    @classmethod
+    def _clean_data(cls, value: Any) -> Any:
+        # U+0000 and lone surrogates cannot be stored: clean this change, never fail the push.
+        return strip_unstorable_text(value)
+
 
 class UndoDelete(BaseModel):
     """`data` of a day or stop delete that undoes something: `undo_with` names the other changes
@@ -425,11 +433,14 @@ class ChangeResult(BaseModel):
     """`applied`: stored (or already identical); `row` is the server row.
     `conflict`: stale `base_version` or the id exists with other content; `row` is the current
     server row. `rejected`: not allowed or invalid; see `code` (forbidden, not_found, read_only,
-    invalid, id_taken)."""
+    invalid, id_taken). `retry`: a temporary state of the server (a 429 or 5xx inside the change,
+    e.g. FX_RATE_UNAVAILABLE); nothing was stored, `code` says why. The client keeps the change,
+    holds what depends on it and sends it again later, without counting a failure. Clients that
+    do not know `retry` treat it like `rejected`."""
 
     table: TableName
     id: uuid.UUID
-    status: Literal["applied", "conflict", "rejected"]
+    status: Literal["applied", "conflict", "rejected", "retry"]
     row: AnyRow | None = None
     code: str | None = None
     message: str | None = None

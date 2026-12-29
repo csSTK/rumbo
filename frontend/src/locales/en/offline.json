@@ -38,6 +38,7 @@
     "fuel_price_missing": "a fuel price currency needs a fuel price",
     "UNKNOWN_CURRENCY": "the currency isn't supported",
     "FX_RATE_UNAVAILABLE": "no exchange rate is available yet, try again later",
+    "AMOUNT_TOO_LARGE": "the amount is too large once converted to the trip currency",
     "unknown": "unknown reason ({{code}})"
   },
   "notAvailable": "not available",

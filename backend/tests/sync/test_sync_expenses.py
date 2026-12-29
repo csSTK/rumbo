@@ -2,7 +2,7 @@ import uuid
 
 from rumbo.budget.fx import get_rate_source
 from tests.helpers.budget import OfflineSource
-from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change
+from tests.helpers.sync import _id, _two_user_trip, change, invite, pull, push, trip_change
 from tests.helpers.sync import ids as row_ids
 
 
@@ -374,3 +374,74 @@ async def test_coded_409_with_a_concurrent_create_of_the_same_id_is_judged_as_ex
     res = (await push(a, expense_change(e, t, uid))).json()["results"][0]
     # The same user's identical create: a no-op retry, not the handler's code.
     assert res["status"] == "applied", res
+
+
+async def _idr_trip(make_actor, db_session):  # type: ignore[no-untyped-def]
+    from datetime import date
+    from decimal import Decimal
+
+    from rumbo.budget.models import FxRate
+
+    db_session.add(FxRate(rate_date=date(2026, 11, 6), currency="IDR", rate=Decimal("19000")))
+    await db_session.flush()
+    a = await make_actor("a@example.com")
+    await make_actor("b@example.com")
+    t = _id()
+    r = await push(a, trip_change(t, currency="IDR"))
+    assert r.status_code == 200, r.text
+    from sqlalchemy import select
+
+    from rumbo.auth.models import User
+
+    uid = {
+        k: str(await db_session.scalar(select(User.id).where(User.email == f"{k}@example.com")))
+        for k in "ab"
+    }
+    await invite(a, t, "b@example.com", "editor")
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    return a, t, uid
+
+
+async def test_converted_amount_over_int4_is_rejected_with_its_code_and_other_changes_apply(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, uid = await _idr_trip(make_actor, db_session)
+    big, ok = _id(), _id()
+    # EUR 1,200 * 19,000 IDR/EUR = 2.28e9 minor units, over 2,147,483,647.
+    r = await push(
+        a,
+        expense_change(big, t, uid, amount_minor=120_000, currency="EUR"),
+        expense_change(ok, t, uid, amount_minor=100_000, currency="EUR"),
+    )
+    assert r.status_code == 200, r.text
+    first, second = r.json()["results"]
+    assert first["status"] == "rejected" and first["code"] == "AMOUNT_TOO_LARGE", first
+    assert second["status"] == "applied", second
+    assert row_ids((await pull(a))["expenses"]) == {ok}
+
+
+async def test_share_amounts_and_total_at_the_int4_edge(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, uid = await _idr_trip(make_actor, db_session)
+    # 2,147,483,647 / 19,000 is 113,025 EUR cents: 113,025 * 19,000 = 2,147,475,000 fits.
+    fits, over = _id(), _id()
+    r = await push(
+        a,
+        expense_change(fits, t, uid, amount_minor=113_025, currency="EUR"),
+        expense_change(over, t, uid, amount_minor=113_026, currency="EUR"),
+    )
+    first, second = r.json()["results"]
+    assert first["status"] == "applied", first
+    assert second["status"] == "rejected" and second["code"] == "AMOUNT_TOO_LARGE", second
+
+
+async def test_native_amount_of_25_million_idr_is_refused_not_500(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, uid = await _idr_trip(make_actor, db_session)
+    r = await push(
+        a,
+        expense_change(_id(), t, uid, amount_minor=2_500_000_000, currency="IDR"),
+        expense_change(_id(), t, uid, amount_minor=2_000_000_000, currency="IDR"),
+    )
+    assert r.status_code == 200, r.text
+    first, second = r.json()["results"]
+    assert first["status"] == "rejected", first
+    assert second["status"] == "applied", second

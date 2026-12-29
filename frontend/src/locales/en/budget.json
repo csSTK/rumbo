@@ -59,6 +59,7 @@
       "exactSum": "The exact amounts must add up to the expense amount.",
       "currency": "Currency must be a 3-letter code such as EUR.",
       "amount": "Enter an amount such as 12.50.",
+      "amountTooLarge": "That amount is too large. The most you can enter is {{max}}.",
       "date": "Pick the date of the expense.",
       "payer": "Who paid is still loading. Try again in a moment."
     },
@@ -77,6 +78,7 @@
     "averageDaily": "Average per day"
   },
   "balances": {
+    "settleTooLarge": "This amount is too large to settle in one payment. The most is {{max}}.",
     "someone": "Someone",
     "title": "Balances",
     "getsBack": "gets back {{amount}}",

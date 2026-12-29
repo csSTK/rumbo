@@ -496,6 +496,14 @@ describe('balances and settle up', () => {
     expect(within(suggestions).getByText(formatPrice(500, 'EUR'))).toBeInTheDocument()
   }, LAZY_CHUNK_TIMEOUT * 2)
 
+  it('refuses a settlement above the server limit with a message and queues nothing', async () => {
+    await setup('owner', [split('e1', { amount_minor: 4_200_000_000, amount_trip_minor: 4_200_000_000, shares: [{ user_id: 'u1', share_minor: 2_100_000_000, weight: null }, { user_id: 'u2', share_minor: 2_100_000_000, weight: null }] })])
+    renderAt(PATH)
+    await userEvent.click(await screen.findByRole('button', { name: /^Mark as settled: Bo pays you$/ }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('too large to settle in one payment')
+    expect(await db.outbox.toArray()).toEqual([])
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
   it('says everyone is settled when there is nothing to pay', async () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1', { amount_minor: 500 }) as never)

@@ -359,3 +359,53 @@ async def test_message_id_of_only_control_characters_falls_back_to_the_mail_hash
     await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
     (row,) = await rows(maker, user)
     assert row.message_id == "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+@pytest.mark.parametrize("charset", ["utf-7", "raw-unicode-escape"])
+async def test_mail_with_a_surrogate_in_a_header_is_stored(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage, charset: str
+) -> None:
+    user = await make_inbox_user(maker)
+    bad = "+2AA-" if charset == "utf-7" else "\\ud800"
+    raw = (
+        f"To: trips+{user.inbox_token}@example.com\n"
+        f"Subject: =?{charset}?q?{bad}?=\n"
+        f"From: =?{charset}?q?{bad}?= <a@hotel.example>\n"
+        f"Message-ID: =?{charset}?q?{bad}?=\n"
+        "\nReservation\n"
+    ).encode()
+    outcome = await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
+    assert outcome is IngestOutcome.STORED
+    (row,) = await rows(maker, user)
+    assert row.subject == ""
+    assert row.message_id.startswith("sha256:")
+
+
+def broken_to_mail(token: str | None, *, cc: str | None = None) -> bytes:
+    lines = ["To: =?utf-7?q?+2AA-?= <a@b.example>"]
+    if cc:
+        lines.append(f"Cc: trips+{cc}@example.com")
+    lines += ["Message-ID: <bt@x>", "", "Reservation", ""]
+    return "\n".join(lines).encode()
+
+
+async def test_broken_to_header_still_routes_through_cc(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    user = await make_inbox_user(maker)
+    raw = broken_to_mail(None, cc=user.inbox_token)
+    outcome = await ingest_raw_email(maker, storage, raw, imap_address=ADDRESS, now=NOW)
+    assert outcome is IngestOutcome.STORED
+    assert len(await rows(maker, user)) == 1
+
+
+async def test_broken_to_header_without_other_token_is_unknown(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    await make_inbox_user(maker)
+    outcome = await ingest_raw_email(
+        maker, storage, broken_to_mail(None), imap_address=ADDRESS, now=NOW
+    )
+    assert outcome is IngestOutcome.UNKNOWN_TOKEN
+    assert await total(maker) == 0
+    assert stored_files(storage) == []

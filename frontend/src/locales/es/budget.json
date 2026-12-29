@@ -59,6 +59,7 @@
       "exactSum": "Los importes exactos deben sumar el importe del gasto.",
       "currency": "La moneda debe ser un código de 3 letras, como EUR.",
       "amount": "Introduce un importe, como 12.50.",
+      "amountTooLarge": "Ese importe es demasiado grande. Lo máximo que puedes introducir es {{max}}.",
       "date": "Elige la fecha del gasto.",
       "payer": "Aún se está cargando quién pagó. Inténtalo de nuevo en un momento."
     },
@@ -77,6 +78,7 @@
     "averageDaily": "Media por día"
   },
   "balances": {
+    "settleTooLarge": "Este importe es demasiado grande para un solo pago. Lo máximo es {{max}}.",
     "someone": "Alguien",
     "title": "Saldos",
     "getsBack": "recibe {{amount}}",

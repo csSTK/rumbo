@@ -1,5 +1,8 @@
 import { i18n } from '../../shared/i18n'
 
+/** The server's input cap in minor units (below the 32-bit limit of what it stores): larger amounts are refused. */
+export const MAX_MINOR = 2_000_000_000
+
 export const CATEGORIES = ['accommodation', 'transport', 'fuel', 'food', 'activities', 'tolls', 'other'] as const
 export type Category = (typeof CATEGORIES)[number]
 

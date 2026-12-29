@@ -76,6 +76,8 @@ from rumbo.trips.locks import lock_trip
 from rumbo.trips.models import Day, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
+
+INTERNAL_ERROR = "internal_error"
 OVERLAP = PULL_OVERLAP
 _next_foreign_role_check = 0.0
 FOREIGN_ROLE_CHECK_INTERVAL = 600.0
@@ -239,11 +241,19 @@ async def push(
             db.expire_all()
         except (HTTPException, ValidationError) as error:
             await db.rollback()
-            results[index] = _rejected(change, error)
+            results[index] = _refused(change, error)
         except IntegrityError:
             # Lost a race on a unique key (same id or position created concurrently).
             await db.rollback()
             results[index] = await _race_conflict(ctx, change)
+        except Exception as error:
+            # Any other failure (DBAPI error, bug) stays with this change; the push goes on.
+            # Only the exception type is logged, never its text (it can quote user content).
+            await db.rollback()
+            logger.error(
+                "sync change failed: table=%s error=%s", change.table, type(error).__name__
+            )
+            results[index] = _failed(change)
     return SyncPushResponse(results=[results[i] for i in range(len(body.changes))])
 
 
@@ -420,6 +430,27 @@ def _rejected(change: SyncChange, error: HTTPException | ValidationError) -> Cha
         message = str(error.detail)
     return ChangeResult(
         table=change.table, id=change.id, status="rejected", code=code, message=message
+    )
+
+
+def _refused(change: SyncChange, error: HTTPException | ValidationError) -> ChangeResult:
+    """A refusal, or `retry` when the error is a temporary state (429, 5xx) that a later push can
+    get past (a missing exchange rate, unavailable storage)."""
+    result = _rejected(change, error)
+    if isinstance(error, HTTPException) and (error.status_code == 429 or error.status_code >= 500):
+        result.status = "retry"
+    return result
+
+
+def _failed(change: SyncChange) -> ChangeResult:
+    """An unexpected server error on one change. Shaped like any refusal so a later `retryable`
+    status can replace it for the failures that are worth repeating."""
+    return ChangeResult(
+        table=change.table,
+        id=change.id,
+        status="rejected",
+        code=INTERNAL_ERROR,
+        message="The server could not process this change",
     )
 
 

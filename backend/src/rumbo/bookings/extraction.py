@@ -37,10 +37,12 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from email import policy
+from email.header import decode_header, make_header
 from email.message import Message
 from email.parser import BytesParser
 from html.parser import HTMLParser
@@ -72,6 +74,7 @@ from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
 from rumbo.common.image_slots import run_bounded
 from rumbo.common.storage import FileStorage, InvalidStorageKey
+from rumbo.common.text import strip_unstorable_text
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
 from rumbo.integrations.llm.types import (
@@ -198,11 +201,28 @@ class ParsedMail:
     truncated: bool = False
 
 
+def _safe[T](read: Callable[[], T], default: T) -> T:
+    """A header or part parameter that raises while decoding (an encoded word that decodes to a
+    lone surrogate) reads as `default`, so one bad header never makes the mail unreadable."""
+    try:
+        return read()
+    except Exception:
+        return default
+
+
+def _header_text(msg: Message, name: str) -> str:
+    value = _safe(lambda: msg.get(name), None)
+    text = _safe(lambda: str(value or ""), "")
+    if "=?" in text:  # the compat32 fallback leaves encoded words undecoded
+        text = _safe(lambda: str(make_header(decode_header(text))), "")
+    return "".join(c for c in text if not 0xD800 <= ord(c) <= 0xDFFF)
+
+
 def _part_text(part: Message) -> str:
     payload = part.get_payload(decode=True)
     if not isinstance(payload, bytes):
         return ""
-    charset = part.get_content_charset() or "utf-8"
+    charset = _safe(part.get_content_charset, None) or "utf-8"
     try:
         return payload.decode(charset, "replace")
     except LookupError:
@@ -214,7 +234,11 @@ def _clean_line(value: object, limit: int) -> str:
 
 
 def parse_mail(raw: bytes, received_at: datetime, sender: str, subject: str) -> ParsedMail:
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    msg: Message
+    try:
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+    except UnicodeError:  # a Content-Type parameter that decodes to a lone surrogate
+        msg = BytesParser(policy=policy.compat32).parsebytes(raw)
     plain: list[str] = []
     html: list[str] = []
     calendars: list[str] = []
@@ -226,9 +250,9 @@ def parse_mail(raw: bytes, received_at: datetime, sender: str, subject: str) -> 
             break
         if part.is_multipart():
             continue
-        ctype = part.get_content_type()
-        attached = part.get_content_disposition() == "attachment"
-        name = part.get_filename() or ""
+        ctype = _safe(part.get_content_type, "text/plain")
+        attached = _safe(part.get_content_disposition, None) == "attachment"
+        name = _safe(part.get_filename, None) or ""
         if ctype == "application/pdf" or name.lower().endswith(".pdf"):
             if len(pdfs) < MAX_PDF_NAMES:
                 pdfs.append(_clean_line(name or "attachment.pdf", 100))
@@ -254,10 +278,10 @@ def parse_mail(raw: bytes, received_at: datetime, sender: str, subject: str) -> 
     if not text:
         text = html_to_text("\n".join(html))
     truncated = len(text) > MAX_BODY_CHARS
-    precedence = _clean_line(msg.get("Precedence"), 20).lower()
-    auto = _clean_line(msg.get("Auto-Submitted"), 40).lower()
+    precedence = _clean_line(_header_text(msg, "Precedence"), 20).lower()
+    auto = _clean_line(_header_text(msg, "Auto-Submitted"), 40).lower()
     bulk = bool(
-        msg.get("List-Unsubscribe")
+        _header_text(msg, "List-Unsubscribe")
         or precedence in {"bulk", "list", "junk"}
         or auto not in {"", "no"}
     )
@@ -456,6 +480,8 @@ def _text_or_none(value: str | None, limit: int) -> str | None:
 
 def validate_draft(draft: BookingDraft) -> ExtractedBooking:
     """One model booking -> a validated draft without ids. Raises `_Reject`."""
+    # U+0000 and lone surrogates cannot be stored (text, jsonb): drop them from all model output.
+    draft = BookingDraft.model_validate(strip_unstorable_text(draft.model_dump()))
     booking_type = draft.type.strip().lower()
     if booking_type not in DETAILS_MODELS:
         raise _Reject

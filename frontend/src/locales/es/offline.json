@@ -38,6 +38,7 @@
     "fuel_price_missing": "una moneda del precio del combustible necesita un precio",
     "UNKNOWN_CURRENCY": "la moneda no es compatible",
     "FX_RATE_UNAVAILABLE": "todavía no hay tipo de cambio, inténtalo más tarde",
+    "AMOUNT_TOO_LARGE": "el importe es demasiado grande al convertirlo a la moneda del viaje",
     "unknown": "motivo desconocido ({{code}})"
   },
   "notAvailable": "no disponible",
