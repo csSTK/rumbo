@@ -68,9 +68,9 @@ from rumbo.bookings.extraction_schemas import (
 from rumbo.bookings.inbound import read_stored_blob
 from rumbo.bookings.models import InboundEmail
 from rumbo.bookings.schemas import DETAILS_MODELS, BookingCreate, validate_details
-from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
 from rumbo.common.image_slots import run_bounded
+from rumbo.common.money import currency_exponent
 from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
@@ -406,9 +406,7 @@ def _price_minor(
         amount = Decimal(str(price).strip())
         if not amount.is_finite() or amount < 0:
             raise ValueError
-        minor = int(
-            (amount.scaleb(MINOR_UNIT_EXPONENTS.get(code, 2))).to_integral_value(ROUND_HALF_UP)
-        )
+        minor = int(amount.scaleb(currency_exponent(code)).to_integral_value(ROUND_HALF_UP))
         if minor > 2_000_000_000:
             raise ValueError
     except ValidationError, InvalidOperation, ValueError:

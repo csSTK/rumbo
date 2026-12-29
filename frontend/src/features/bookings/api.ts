@@ -1,5 +1,6 @@
 import { apiErrorFromResponse, apiFetch } from '../../shared/api/apiFetch'
 import { currentFormatters, i18n } from '../../shared/i18n'
+import { currencyExponent, fromMinor, toMinor } from '../../shared/money'
 
 export const BOOKING_TYPES = [
   'accommodation',
@@ -107,19 +108,11 @@ export function typeLabel(type: string): string {
   return isBookingType(type) ? i18n.t(`bookings:type.${type}`) : type
 }
 
-function fractionDigits(currency: string): number {
-  try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
-  } catch {
-    return 2
-  }
-}
-
 /** Price in the app language. Not reactive on its own: the calling component must use `useTranslation`/`useFormatters`. */
 export function formatPrice(minor: number, currency: string): string {
-  const digits = fractionDigits(currency)
+  const digits = currencyExponent(currency)
   try {
-    return currentFormatters().formatCurrency(minor / 10 ** digits, currency)
+    return currentFormatters().formatCurrency(fromMinor(minor, currency), currency, { maximumFractionDigits: digits })
   } catch {
     return `${(minor / 10 ** digits).toFixed(digits)} ${currency}`
   }
@@ -129,11 +122,11 @@ export function formatPrice(minor: number, currency: string): string {
 export function parsePrice(value: string, currency: string): number | null {
   const normalized = value.trim().replace(',', '.')
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null
-  return Math.round(Number(normalized) * 10 ** fractionDigits(currency))
+  return toMinor(Number(normalized), currency)
 }
 
 export function priceInputValue(minor: number, currency: string): string {
-  return (minor / 10 ** fractionDigits(currency)).toFixed(fractionDigits(currency))
+  return fromMinor(minor, currency).toFixed(currencyExponent(currency))
 }
 
 // ---- attachment (online only) ---------------------------------------------------------------

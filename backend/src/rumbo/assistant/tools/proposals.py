@@ -32,6 +32,7 @@ from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, automatic_context, main_place, normalize
+from rumbo.common.money import currency_exponent
 from rumbo.trips import itinerary_service, lodgings_service, stays_service
 from rumbo.trips import places as places_service
 from rumbo.trips.access import TripAccess
@@ -457,7 +458,7 @@ async def expense_problem(
 
 
 def format_amount(amount_minor: int, currency: str) -> str:
-    exponent = MINOR_UNIT_EXPONENTS.get(currency, 2)
+    exponent = currency_exponent(currency)
     if exponent == 0:
         return str(amount_minor)
     whole, frac = divmod(amount_minor, 10**exponent)

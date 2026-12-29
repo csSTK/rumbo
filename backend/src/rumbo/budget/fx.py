@@ -40,8 +40,9 @@ RETRY_HOURS = 6  # a failed or pre-publication fetch is retried after this many 
 
 # ISO 4217 minor-unit exponents: EUR, every currency the ECB publishes, and a few 3-digit ones.
 # BGN left the active list when Bulgaria adopted the euro (2026-01-01). The entry stays so that
-# exponent lookups still work for historic rows: the conversion allow-list in `convert` and
-# bookings/extraction.py read this table. New expense and trip input is validated by CurrencyCode,
+# exponent lookups still work for historic rows: the conversion allow-list in `convert` reads
+# this table (price scaling uses common/money.py). New expense and trip input is validated by
+# CurrencyCode,
 # which rejects BGN, and the ECB no longer publishes its rate.
 MINOR_UNIT_EXPONENTS: dict[str, int] = {
     "EUR": 2,
