@@ -47,6 +47,10 @@ export interface OutboxEntry {
   rev: number
   /** Identity of this queue entry, kept while edits coalesce into it: `rev` starts at 1 again for the next entry of the row. Missing on entries queued before it existed. */
   uid?: string
+  /** A create that was posted at least once: the server may have it although no answer came. Set by the sync engine before the post. */
+  sent?: boolean
+  /** The user deleted this sent create before an answer came: when the resend is answered, the row is deleted on the server too. */
+  deleteOnArrival?: boolean
   /** The local row before the first edit (null = none), restored if the server refuses the change. */
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */

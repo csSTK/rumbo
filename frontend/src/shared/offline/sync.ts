@@ -495,6 +495,22 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           continue
         }
 
+        if (current.deleteOnArrival && unchanged && entry.base_version === null && !entry.deleted && !(result.status === 'applied' && result.row && !result.row.deleted_at)) {
+          // The user deleted this create after it was sent once. The resend was not simply applied: end the entry
+          // without a warning. A live row the server returned (another member edited it) is deleted by a follow-up.
+          await db.outbox.delete(entry.key)
+          const server = result.row
+          if (server && !server.deleted_at) {
+            await rows.put({ ...server, deleted_at: new Date().toISOString() })
+            await db.outbox.put({ key: entry.key, uid: newEntryUid(), seq: nextSeq(), table: entry.table, id: entry.id, base_version: server.version, deleted: true, data: {}, rev: 1, before: null })
+            followUps = true
+          } else {
+            if (server) await rows.put(server)
+            else await rows.delete(entry.id)
+            await holdAfterDependents(db, entry.key)
+          }
+          continue
+        }
         if (result.status === 'applied' && result.row) {
           const server = result.row
           if (!unchanged) {
@@ -508,7 +524,23 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
           await db.outbox.delete(entry.key)
           const wanted = entry.data.overnight_stop_id
-          if (deferredRelease.has(entry.key)) {
+          if (current.deleteOnArrival && entry.base_version === null && !entry.deleted) {
+            // Deleted by the user after this create was sent once without an answer: delete it on the server now.
+            await rows.put({ ...server, deleted_at: server.deleted_at ?? new Date().toISOString() })
+            await db.outbox.put({
+              key: entry.key,
+              uid: newEntryUid(),
+              seq: nextSeq(),
+              table: entry.table,
+              id: entry.id,
+              base_version: server.version,
+              deleted: true,
+              data: {},
+              rev: 1,
+              before: null,
+            })
+            followUps = true
+          } else if (deferredRelease.has(entry.key)) {
             // Only the lodging went out (see deferredReleaseKeys): queue the rest. Our inserts may move the day first.
             const { lodging_id: _sent, ...rest } = entry.data
             await rows.put({ ...server, ...rest })
@@ -585,7 +617,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           const before = current.before
           // What the user wrote in a create the server refused stays on the device until they discard it.
           // Not an undo's rows, nor a second expense for a booking (made from the booking, which keeps its own).
-          if (entry.base_version === null && !entry.deleted && !entry.undo && result.code !== 'booking_expense_exists' && hasWritten(current)) {
+          if (entry.base_version === null && !entry.deleted && !entry.undo && !current.deleteOnArrival && result.code !== 'booking_expense_exists' && hasWritten(current)) {
             if (unchanged) {
               await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: result.code ?? 'rejected' } })
               await rows.delete(entry.id)
@@ -668,6 +700,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         .flat()
       if (chunk.length === 0) continue
       await assertFresh()
+      await markSent(chunk)
       try {
         const answer = await postChanges(chunk, deferred, overnight, release)
         followUps = (await applyResults(chunk, answer, overnight, release)) || followUps
@@ -698,6 +731,18 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     // Entries that failed but are not quarantined yet: retry with backoff so they can be counted.
     if (failure) throw failure
     return followUps
+  }
+
+  /** Notes on the queued creates that they are about to be posted: a lost answer must not make a later delete forget them. */
+  async function markSent(chunk: OutboxEntry[]): Promise<void> {
+    const creates = chunk.filter((e) => e.base_version === null && !e.deleted && !e.sent)
+    if (creates.length === 0) return
+    await db.transaction('rw', db.outbox, async () => {
+      for (const e of creates) {
+        const current = await db.outbox.get(e.key)
+        if (current && isSameEntry(current, e) && !current.sent) await db.outbox.put({ ...current, sent: true })
+      }
+    })
   }
 
   /** Counts a 4xx against one entry; the 3rd quarantines it (the warning reads it from the outbox, so it survives a reload). */

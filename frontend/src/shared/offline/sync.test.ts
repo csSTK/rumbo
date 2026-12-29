@@ -2995,6 +2995,37 @@ describe('two tabs on one database', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
+  it('deletes on the server a create whose answer was lost and that the user then deleted', async () => {
+    await createExpense()
+    let lost = true
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && lost) {
+        lost = false
+        const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+        changes.map(apply) // the server applied it, the answer never arrives
+        return Promise.reject(new TypeError('network'))
+      }
+      return original(url, init)
+    })
+    await tabs[0].syncNow().catch(() => undefined)
+    expect(server.get(KEY)!.deleted_at).toBeNull()
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await drain([tabs[0].syncNow()])
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.expenses.get(E1))?.deleted_at).toBeTruthy()
+  })
+
+  it('simply forgets a create that was never sent when the user deletes it', async () => {
+    await createExpense()
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+    await drain([tabs[0].syncNow()])
+    expect(posts).toEqual([])
+    expect(await db.expenses.get(E1)).toBeUndefined()
+  })
+
   it('still deletes on the server when the user deletes while both creates are in flight', async () => {
     await createExpense()
     const runs = tabs.map((t) => t.syncNow())
