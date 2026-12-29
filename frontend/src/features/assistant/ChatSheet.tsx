@@ -65,12 +65,20 @@ function withDisplay(p: NonNullable<ChatMessage['proposal']>) {
   return p.ops.map((op, i) => ({ ...op, ...p.display?.[i] }))
 }
 
+/**
+ * Which stored messages are shown. THE visibility rule, mirrored by `_is_visible` in
+ * backend/src/rumbo/assistant/chat.py (the server reuses a question nothing visible follows, see
+ * `_dangling_question`; change both together, ChatSheet.visibility.test.tsx and
+ * tests/assistant/test_dangling_question.py pin the same cases): a message is shown when it is not
+ * a tool message and has non-whitespace text or a proposal. Places and travel results never make
+ * a message visible alone; they are computed for a reply that has text.
+ */
 function toItems(messages: ChatMessage[]): ChatItem[] {
   const items: ChatItem[] = []
   for (const m of messages) {
     if (m.role === 'tool') continue
     const text = m.content
-      .filter((b) => b.type === 'text' && b.text)
+      .filter((b) => b.type === 'text' && b.text?.trim())
       .map((b) => b.text)
       .join('\n')
     const proposal =
@@ -91,7 +99,7 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
     const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
     const cutOff = m.role === 'assistant' && m.content.some((b) => b.type === 'cut_off')
-    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
+    if (shown || proposal) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
   }
   return items
 }
@@ -652,8 +660,9 @@ export function ChatSheet({
   }
 
   const lastUserText = [...items].reverse().find((i) => i.role === 'user' && i.text)?.text
+  // Chosen by the load state, not by the error text: another error or a language change keeps the reload Retry.
   const reloadRetry =
-    loadFailed && !loading && online && error === t('loadFailed')
+    loadFailed && !loading && online
       ? () => {
           focusComposer() // the button unmounts with the error row
           reloadHistory()

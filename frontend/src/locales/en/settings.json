@@ -83,6 +83,7 @@
     "calls": "Calls",
     "input": "Input",
     "output": "Output",
+    "webSearches": "Web searches",
     "total": "Total",
     "tokensNote": "Tokens are counted per request to your provider.",
     "webSearch": {

@@ -149,20 +149,22 @@ async def search_travel(ctx: ToolContext, args: SearchTravelArgs) -> Output:
             site=site,
         )
         ctx.web_searches_used += max(1, min(outcome.searches, budget)) - budget
-        filter_applied = outcome.filter_applied
         if outcome.error is not None:
             logger.info("chat travel search failed: %s", outcome.error)
             out = _out(query, mode="links", error=ERR_SEARCH_FAILED)
         else:
             kept = [r for r in (_result_out(i) for i in outcome.results) if r is not None]
+            filter_applied = outcome.filter_applied
             out = _out(query, mode="web", results=kept)
-    data = out.model_dump(mode="json", by_alias=True)
-    # Model-facing only (the app's TravelSearchOut ignores these keys).
-    data["searches_left"] = max(0, MAX_WEB_SEARCHES - ctx.web_searches_used)
     if site is not None:
-        data["site"] = site
-        if filter_applied is not None:  # only when the sub-call ran
-            data["site_filter_applied"] = filter_applied
+        out.site = site
+        out.site_filter_applied = filter_applied
+    data = out.model_dump(mode="json", by_alias=True)
+    if site is None:
+        del data["site"], data["site_filter_applied"]
+    elif filter_applied is None:  # no sub-call ran: no claim either way
+        del data["site_filter_applied"]
+    data["searches_left"] = max(0, MAX_WEB_SEARCHES - ctx.web_searches_used)
     if out.error == ERR_SEARCH_LIMIT:
         data["note"] = "Search limit for this message reached; the app shows links instead."
     return Output(data)

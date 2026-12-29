@@ -394,6 +394,7 @@ function UsageSection() {
   const { t } = useTranslation('settings')
   const { formatNumber } = useFormatters()
   const { data, isError } = useQuery(aiUsageQuery)
+  const showSearches = (data?.totals.web_searches ?? 0) > 0
   return (
     <section className="ai-settings__card" aria-labelledby="ai-usage-title">
       <h2 id="ai-usage-title" className="ai-settings__heading">
@@ -413,6 +414,7 @@ function UsageSection() {
               <th scope="col">{t('ai.calls')}</th>
               <th scope="col">{t('ai.input')}</th>
               <th scope="col">{t('ai.output')}</th>
+              {showSearches ? <th scope="col">{t('ai.webSearches')}</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -422,6 +424,7 @@ function UsageSection() {
                 <td>{formatNumber(f.calls)}</td>
                 <td>{formatNumber(f.input_tokens)}</td>
                 <td>{formatNumber(f.output_tokens)}</td>
+                {showSearches ? <td>{formatNumber(f.web_searches)}</td> : null}
               </tr>
             ))}
           </tbody>
@@ -431,6 +434,7 @@ function UsageSection() {
               <td>{formatNumber(data.totals.calls)}</td>
               <td>{formatNumber(data.totals.input_tokens)}</td>
               <td>{formatNumber(data.totals.output_tokens)}</td>
+              {showSearches ? <td>{formatNumber(data.totals.web_searches)}</td> : null}
             </tr>
           </tfoot>
         </table>
