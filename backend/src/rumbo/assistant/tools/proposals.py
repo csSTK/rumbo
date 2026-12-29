@@ -849,16 +849,22 @@ class ProposeChecklistItemsArgs(Args):
     )
 
 
-def dedupe_items(items: Iterable[SuggestionItem], existing: Iterable[str]) -> list[SuggestionItem]:
-    """Drops titles the list already has or that repeat inside `items`."""
+def dedupe_items(
+    items: Iterable[SuggestionItem], existing: Iterable[str]
+) -> tuple[list[SuggestionItem], list[str]]:
+    """Splits `items` into those to add and the titles of those the list already has or that
+    repeat inside `items`."""
     seen = {normalize(t) for t in existing}
     out: list[SuggestionItem] = []
+    skipped: list[str] = []
     for item in items:
         key = normalize(item.title)
-        if key not in seen:
+        if key in seen:
+            skipped.append(item.title)
+        else:
             seen.add(key)
             out.append(item)
-    return out
+    return out, skipped
 
 
 async def live_titles(db: Any, trip_id: uuid.UUID, user_id: uuid.UUID) -> list[str]:
@@ -874,9 +880,11 @@ async def live_titles(db: Any, trip_id: uuid.UUID, user_id: uuid.UUID) -> list[s
 
 
 async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsArgs) -> Output:
-    items = dedupe_items(args.items, await live_titles(ctx.db, ctx.trip.id, ctx.access.user.id))
+    items, skipped = dedupe_items(
+        args.items, await live_titles(ctx.db, ctx.trip.id, ctx.access.user.id)
+    )
     if not items:
-        raise ToolError("All of these items are already on the packing list.")
+        raise ToolError(f"All of these items are already on the packing list: {', '.join(skipped)}")
     op = AddChecklistItems(op="add_checklist_items", items=items)
     item = op.model_dump(mode="json", exclude_none=True)
     names = ", ".join(i.title for i in items[:5]) + (", ..." if len(items) > 5 else "")
@@ -892,7 +900,8 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
             "status": "proposal_created",
             "message": "The proposal is shown to the user as a card. Nothing is added until "
             "the user confirms; tell them what you propose and ask them to confirm.",
-            "items": len(items),
+            "added": [i.title for i in items],
+            "skipped": skipped,
             "trip_context": await automatic_context(
                 ctx.db, ctx.trip, await main_place(ctx.db, ctx.trip)
             ),
@@ -1035,8 +1044,9 @@ PROPOSAL_TOOLS = [
     Tool(
         "propose_checklist_items",
         "Propose items for the shared packing list (title, optional category and quantity). "
-        "Titles already on the list are skipped. This saves nothing; the user must confirm "
-        "first. Items are added unchecked and unassigned at the end of the list.",
+        "Titles already on the list or repeated in the call are skipped; the result lists the "
+        "added and the skipped titles. This saves nothing; the user must confirm first. Items "
+        "are added unchecked and unassigned at the end of the list.",
         ProposeChecklistItemsArgs,
         propose_checklist_items,
         "editor",

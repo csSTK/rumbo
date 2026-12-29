@@ -368,7 +368,7 @@ async def _apply_ops(
                 )
                 created.add(index, expense.id)
             case AddChecklistItems():
-                fresh = dedupe_items(
+                fresh, _ = dedupe_items(
                     op.items, await live_titles(db, access.trip.id, access.user.id)
                 )
                 for item in fresh:
