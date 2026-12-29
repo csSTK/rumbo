@@ -1,7 +1,7 @@
 """Hourly: fill missing opening hours of the places on current and upcoming trips from
-OpenStreetMap (see `rumbo.pois.hours_fill`). At most `OPENING_HOURS_FILL_BATCH` places per run
-and `OPENING_HOURS_DAILY_CAP` Overpass calls per 24 h. The work runs in its own short
-transactions; the runner session only holds the advisory lock."""
+OpenStreetMap and refresh stored ones every 30 days (see `rumbo.pois.hours_fill`). At most
+`OPENING_HOURS_FILL_BATCH` places per run and `OPENING_HOURS_DAILY_CAP` Overpass calls per 24 h.
+The work runs in its own short transactions; the runner session only holds the advisory lock."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
