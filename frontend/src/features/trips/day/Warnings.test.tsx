@@ -183,6 +183,23 @@ describe('Warnings', () => {
       expect(screen.getByRole('button', { name: 'Warning: Other closed.' })).toBeInTheDocument()
     })
 
+    it('shows an error line without expanding even when it comes last', () => {
+      const issues: Issue[] = [
+        ...(['closed', 'budget', 'ev_range', 'weather', 'day_overfull'] as const).map(
+          (code, n): Issue => ({ severity: 'warning', day_id: `w${n}`, stop_id: null, code, message: `Other ${code}.` }),
+        ),
+        { severity: 'error', day_id: 'e1', stop_id: null, code: 'drive_time_exceeded', message: 'Day 9 drives too long.' },
+      ]
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <Warnings issues={issues} />
+        </QueryClientProvider>,
+      )
+      expect(screen.getByRole('button', { name: 'Error: Day 9 drives too long.' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
+    })
+
     it('renders a lone warning of a kind as before', () => {
       setup({}, undefined)
       expect(screen.getByRole('button', { name: 'Warning: Heavy rain expected in Porto.' })).toBeInTheDocument()

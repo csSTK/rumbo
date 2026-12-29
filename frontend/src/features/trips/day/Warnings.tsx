@@ -62,6 +62,10 @@ export function Warnings({
       entries.push({ group: i.code, members });
     }
   });
+  // Errors come first (the sort is stable), so the cap below never hides the most serious problem.
+  const rank = (e: (typeof entries)[number]) =>
+    ("single" in e ? [e.single] : e.members).some((n) => issues[n].severity === "error") ? 0 : 1;
+  entries.sort((a, b) => rank(a) - rank(b));
   // A long list of kinds shows its first few lines; the rest waits behind one button so the itinerary stays in reach.
   const collapsed = entries.length > VISIBLE_ENTRIES + 1 && !showAll;
   const chip = (n: number) => (
