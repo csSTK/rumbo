@@ -219,12 +219,30 @@
   "continuePrompt": "Por favor, continúa.",
   "tooLong": "El mensaje es demasiado largo para enviarlo. Acórtalo a {{max}} caracteres.",
   "newChat": "Nuevo chat",
-  "clear": {
-    "open": "Borrar chat",
-    "title": "¿Eliminar esta conversación?",
-    "confirm": "Eliminar conversación",
+  "list": {
+    "open": "Tus chats",
+    "title": "Chats",
+    "back": {
+      "label": "Volver al chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat del {{date}}",
+    "current": "Abierto",
+    "opened": "Chat {{title}} abierto",
+    "menu": "Más sobre {{title}}",
+    "rename": "Cambiar nombre",
+    "delete": "Eliminar",
+    "nameLabel": "Nombre del chat",
+    "save": "Guardar",
     "cancel": "Cancelar",
-    "failed": "No se pudo eliminar la conversación."
+    "confirmTitle": "¿Eliminar «{{title}}»?",
+    "confirm": "Eliminar chat",
+    "renameFailed": "No se pudo cambiar el nombre del chat.",
+    "deleteFailed": "No se pudo eliminar el chat.",
+    "loading": "Cargando tus chats…",
+    "loadFailed": "No se pudieron cargar tus chats.",
+    "empty": "Todavía no hay chats.",
+    "offline": "Para cambiar el nombre, eliminar o cambiar de chat necesitas conexión."
   },
   "status": {
     "label": "Lo que aún falta",

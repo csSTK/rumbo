@@ -50,6 +50,18 @@
   height: 100%;
 }
 
+.chat__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.chat__body[hidden] {
+  display: none;
+}
+
 /* Messages scroll here; the context chip and composer sit below as normal rows, so the last card
    (and its Confirm / Reject buttons) can never end up underneath the composer. */
 .chat__scroll {
@@ -252,6 +264,11 @@
 .chat__button--primary {
   background: var(--color-accent);
   color: var(--color-on-accent);
+}
+
+.chat__button--danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-ink);
 }
 
 .chat__button:disabled,
@@ -557,20 +574,133 @@
   cursor: default;
 }
 
+.chat-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-list__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-glass-soft);
+  /* Not `both`: a filled transform would make each row a stacking context and trap the row menu under the next row. */
+  animation: chat-in var(--duration-base) var(--ease-out) backwards;
+}
+
+.chat-list__item--open {
+  border-color: var(--color-accent);
+  background: var(--color-surface-tint);
+}
+
+.chat-list__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.chat-list__main:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.chat-list__main:focus-visible,
+.chat-list__input:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.chat-list__main:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.chat-list__name {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.chat-list__meta {
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+}
+
+.chat-list__edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chat-list__input {
+  min-width: 0;
+  min-height: var(--size-touch);
+  padding: 0 var(--space-6);
+  border: thin solid var(--color-glass-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-tint);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body-size);
+}
+
+.chat-list__confirm {
+  flex-basis: 100%;
+}
+
+.chat-list__item .chat__error {
+  flex-basis: 100%;
+}
+
 .chat__confirm {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-6);
-  border: thin solid var(--color-glass-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-glass-soft);
+  padding: var(--space-3);
 }
 
 .chat__confirm-text {
   margin: 0;
   font-size: var(--text-body-size);
   font-weight: var(--text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-list__item {
+    animation: none;
+  }
 }
 
 .chat__actions {

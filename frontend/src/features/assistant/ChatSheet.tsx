@@ -19,9 +19,9 @@ import { GlassSheet } from '../trips/day/GlassSheet'
 import {
   addPlaces,
   type ChatMessage,
+  type ChatSession,
   confirmProposal,
   createSession,
-  deleteSession,
   listMessages,
   listSessions,
   rejectProposal,
@@ -29,8 +29,9 @@ import {
   type StreamEvent,
   type ViewContext,
 } from './api'
+import { ChatList, chatTitle } from './ChatList'
 import { ContextChip } from './ContextChip'
-import { NewChatIcon, SendIcon, TrashIcon } from './icons'
+import { ChatsIcon, NewChatIcon, SendIcon } from './icons'
 import { BackChevron } from '../../shared/ui/BackControl'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
@@ -148,7 +149,7 @@ export function ChatSheet({
   backTo?: 'plan' | 'map' | 'trip'
 }) {
   const { t } = useTranslation('assistant')
-  const { formatNumber } = useFormatters()
+  const { formatNumber, formatDateTime } = useFormatters()
   const client = useQueryClient()
   const online = useOnlineStatus()
   const [items, setItems] = useState<ChatItem[]>([])
@@ -163,7 +164,8 @@ export function ChatSheet({
   const [announce, setAnnounce] = useState('')
   const [limitReached, setLimitReached] = useState(false) // the last reply hit the tool-call limit
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [confirmClear, setConfirmClear] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
+  const [opened, setOpened] = useState('') // announces the chat picked from the list
   const [restored, setRestored] = useState(false) // the failed message went back into the composer
   const [focusRequest, setFocusRequest] = useState(0) // counts stops and switches, to put focus back in the input
   const [chatKey, setChatKey] = useState(0) // counts switches: loads the history of the chat now shown
@@ -181,7 +183,9 @@ export function ChatSheet({
   // Cached warnings only: the sheet never fetches them itself.
   const issues = useQuery({ ...feasibilityQuery(tripId), enabled: false }).data
   const chatRef = useRef<Chat>({ sessionId: null, fresh: false })
-  const streams = useRef(new Set<{ chat: Chat; controller: AbortController; key: string }>())
+  const streams = useRef(
+    new Set<{ chat: Chat; controller: AbortController; key: string; message: string; giveBack: () => void }>(),
+  )
   const loadOk = useRef(false) // the sessions and the latest session's messages were loaded
   const loadingRef = useRef(false) // a history load is running: sends wait for it
   const [loading, setLoading] = useState(false)
@@ -192,9 +196,9 @@ export function ChatSheet({
   const input = useRef<HTMLInputElement>(null)
   const afterTool = useRef(false)
   const refocus = useRef(false)
-  const clearButton = useRef<HTMLButtonElement>(null)
+  const listButton = useRef<HTMLButtonElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
-  const confirmRef = useRef(false)
+  const listOpenRef = useRef(false)
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   const canSendRef = useRef(false)
@@ -211,7 +215,7 @@ export function ChatSheet({
   streamingRef.current = streaming
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
-  confirmRef.current = confirmClear
+  listOpenRef.current = listOpen
   const busyRef = useRef(onBusyChange)
   busyRef.current = onBusyChange
   const busy = streaming || sends > 0
@@ -231,10 +235,33 @@ export function ChatSheet({
     if (field && !field.disabled) field.focus()
     else backButton.current?.focus()
   }
-  const closeConfirm = () => {
-    setConfirmClear(false)
-    clearButton.current?.focus() // the focused confirm button unmounts
+  // The list owns a history entry above the chat's, so browser back closes it first.
+  const openList = () => {
+    window.history.pushState({ ...(window.history.state as object | null), rumboChat: true, rumboChatList: true }, '')
+    setListOpen(true)
+    setOpened('')
   }
+  /** Hides the list and drops its history entry; the caller places focus. */
+  const hideList = () => {
+    setListOpen(false)
+    if ((window.history.state as { rumboChatList?: boolean } | null)?.rumboChatList) window.history.back()
+  }
+  const closeList = () => {
+    hideList()
+    listButton.current?.focus()
+  }
+  const closeListRef = useRef(closeList)
+  closeListRef.current = closeList
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!listOpenRef.current) return
+      if ((window.history.state as { rumboChatList?: boolean } | null)?.rumboChatList) return
+      closeListRef.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   // Markers set by a place-card tap belong to the open chat.
   useEffect(
@@ -276,7 +303,7 @@ export function ChatSheet({
     if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (confirmRef.current) closeConfirm() // Escape backs out of the confirm first
+      if (listOpenRef.current) closeListRef.current() // Escape closes the list first
       else onCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
@@ -444,7 +471,7 @@ export function ChatSheet({
     setLimitReached(false)
     setBusyId(null)
     setCopiedKey(null)
-    setConfirmClear(false)
+    setOpened('')
     setPlaceMarkers(null)
     setPreview(null)
     setFocusRequest((n) => n + 1)
@@ -555,7 +582,7 @@ export function ChatSheet({
     setError(null)
     setAnnounce('')
     setLimitReached(false)
-    setConfirmClear(false)
+    setOpened('')
     setRestored(false)
     const chat = chatRef.current
     const mine = () => chatRef.current === chat
@@ -576,9 +603,6 @@ export function ChatSheet({
     ])
     const controller = new AbortController()
     abort.current = controller
-    const stream = { chat, controller, key: questionKey }
-    streams.current.add(stream)
-    setSends((n) => n + 1)
     let reply = ''
     let received = false
     let accepted = false // the server answered the POST, so it stored the question
@@ -590,6 +614,13 @@ export function ChatSheet({
       accepted = true
       storedKeys.current.add(questionKey)
     }
+    // The chat is no longer shown: only a message the server never took comes back, after any draft.
+    const giveBack = () => {
+      if (!onServer()) setText((current) => (current ? `${current} ${message}` : message))
+    }
+    const stream = { chat, controller, key: questionKey, message, giveBack }
+    streams.current.add(stream)
+    setSends((n) => n + 1)
     let summary = ''
     const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
@@ -615,10 +646,6 @@ export function ChatSheet({
           setError(t('emptyReply'))
       }
     } catch (err) {
-      // The chat is no longer shown: only a message the server never took comes back, after any draft.
-      const giveBack = () => {
-        if (!onServer()) setText((current) => (current ? `${current} ${message}` : message))
-      }
       if (!controller.signal.aborted && !mine()) giveBack()
       else if (!controller.signal.aborted) {
         const busy = err instanceof ApiError && err.status === 409 // another turn is running in this chat
@@ -691,6 +718,21 @@ export function ChatSheet({
     }
   }
 
+  /**
+   * Aborts every reply being read for a chat. One started before the chat was left has no bubble in the
+   * reloaded history, so a text the server never accepted goes back to the composer (unless the history holds it).
+   */
+  function abortStreams(sessionId: string) {
+    const last = itemsRef.current[itemsRef.current.length - 1]
+    streams.current.forEach((s) => {
+      if (s.chat.sessionId !== sessionId || s.controller.signal.aborted) return
+      s.controller.abort()
+      if (s.chat === chatRef.current) return // its bubble is on screen: switchChat keeps the text
+      if (chatRef.current.sessionId === sessionId && last?.role === 'user' && last.messageId && last.text === s.message) return
+      s.giveBack()
+    })
+  }
+
   /** Stops the running reply (or the wait for one): the stream is aborted, what arrived stays, input returns. */
   function stop() {
     turn.current += 1
@@ -698,9 +740,7 @@ export function ChatSheet({
     abort.current = null
     // Also a reply of this chat that was started before switching away and back.
     const id = chatRef.current.sessionId
-    streams.current.forEach((s) => {
-      if (id && s.chat.sessionId === id) s.controller.abort()
-    })
+    if (id) abortStreams(id)
     setTool(null)
     setWaiting(false)
     setRecovering(false)
@@ -719,36 +759,22 @@ export function ChatSheet({
     setTimeout(() => setAnnounce(t('copied')), 50)
   }
 
-  async function clearChat() {
-    const chat = chatRef.current
-    setConfirmClear(false)
-    clearButton.current?.focus()
-    const ids = new Set<string>()
-    try {
-      // Every session of this trip goes, so no older conversation comes back on the next open.
-      for (const s of await listSessions(tripId)) ids.add(s.id)
-      if (chat.sessionId) ids.add(chat.sessionId)
-      for (const id of ids) {
-        try {
-          await deleteSession(id)
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err
-        }
-      }
-    } catch {
-      if (chatRef.current !== chat) return
-      setError(t('clear.failed'))
-      clearButton.current?.focus()
-      return
-    }
-    // A reply still being written in a deleted chat has nowhere to go.
-    streams.current.forEach((s) => {
-      if (s.chat.sessionId && ids.has(s.chat.sessionId)) s.controller.abort()
-    })
-    // The deleted chat cannot restore its question again, so the composer keeps it.
-    restoredQuestion.current = null
-    const now = chatRef.current
-    if (now === chat || (now.sessionId && ids.has(now.sessionId))) switchChat(null)
+  /** A chat was picked in the list: show it, say which, and keep focus somewhere until the composer is ready. */
+  function pickChat(session: ChatSession) {
+    hideList()
+    listButton.current?.focus() // the composer is disabled while the chat loads; it takes focus once ready
+    if (session.id !== chatRef.current.sessionId) switchChat(session.id)
+    else setFocusRequest((n) => n + 1)
+    setOpened(t('list.opened', { title: chatTitle(t, formatDateTime, session) }))
+  }
+
+  /** A chat was deleted. Its replies have nowhere to go; the open one hands over to the next most recent. */
+  function chatDeleted(id: string, next: ChatSession | undefined) {
+    abortStreams(id)
+    if (!next) backButton.current?.focus() // no row is left to take the focus
+    if (chatRef.current.sessionId !== id) return
+    switchChat(next?.id ?? null)
+    if (next) setOpened(t('list.opened', { title: chatTitle(t, formatDateTime, next) }))
   }
 
   async function currentStatus(chat: Chat, messageId: string) {
@@ -838,181 +864,190 @@ export function ChatSheet({
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
-          <button type="button" ref={backButton} className="back-control back-control--chat" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+          <button
+            type="button"
+            ref={backButton}
+            className="back-control back-control--chat"
+            aria-label={listOpen ? t('list.back.label') : t(`back.${backTo}.label`)}
+            onClick={listOpen ? closeList : onClose}
+          >
             <BackChevron />
-            <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
+            <span aria-hidden="true">{listOpen ? t('list.back.text') : t(`back.${backTo}.text`)}</span>
           </button>
-          <h2 className="chat__title">{t('title')}</h2>
+          <h2 className="chat__title">{listOpen ? t('list.title') : t('title')}</h2>
           <div className="chat__header-actions">
+            <button
+              type="button"
+              className="chat__icon-button"
+              ref={listButton}
+              aria-label={t('list.open')}
+              aria-expanded={listOpen}
+              onClick={listOpen ? closeList : openList}
+            >
+              <ChatsIcon />
+            </button>
             <button
               type="button"
               className="chat__icon-button"
               aria-label={t('newChat')}
               disabled={!online}
-              onClick={() => switchChat(null)}
+              onClick={() => {
+                if (listOpen) hideList()
+                switchChat(null)
+              }}
             >
               <NewChatIcon />
             </button>
-            {(items.length > 0 || chatRef.current.sessionId) && (
-              <button
-                type="button"
-                className="chat__icon-button"
-                ref={clearButton}
-                aria-label={t('clear.open')}
-                disabled={streaming || !online}
-                onClick={() => setConfirmClear(true)}
-              >
-                <TrashIcon />
+          </div>
+        </div>
+        {listOpen && (
+          <ChatList
+            tripId={tripId}
+            openId={chatRef.current.sessionId}
+            online={online}
+            onPick={pickChat}
+            onDeleted={chatDeleted}
+          />
+        )}
+        <div className="chat__body" hidden={listOpen}>
+          <div className="chat__scroll" aria-busy={loading}>
+            <MessageList
+              key={chatKey}
+              items={items}
+              tool={tool}
+              working={waiting}
+              workingLabel={recovering ? t('recovering') : undefined}
+              canConfirm={canConfirm}
+              busyId={busyId}
+              onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
+              onReject={(id) => void answer(id, 'reject')}
+              tripId={tripId}
+              onOpenDay={onOpenDay}
+              openDayId={view?.day_id}
+              onAddPlaces={addPlacesToDay}
+              onCopy={(key, reply) => void copyReply(key, reply)}
+              copiedKey={copiedKey}
+              onRetry={error ? undefined : retry}
+              retryDisabled={!online}
+            />
+            {streaming && (
+              <button type="button" className="chat__button chat__stop" onClick={stop}>
+                {t('stop')}
               </button>
             )}
-          </div>
-        </div>
-        {confirmClear && (
-          <div role="group" aria-label={t('clear.title')} className="chat__confirm">
-            <p className="chat__confirm-text">{t('clear.title')}</p>
-            <div className="proposal__actions">
-              <button type="button" className="chat__button" autoFocus onClick={closeConfirm}>
-                {t('clear.cancel')}
+            {limitReached && !streaming && (
+              <button
+                type="button"
+                disabled={!online}
+                className="chat__button chat__button--primary chat__continue"
+                onClick={() => void send(t('continuePrompt'))}
+              >
+                {t('continue')}
               </button>
-              <button type="button" className="chat__button chat__button--primary" onClick={() => void clearChat()}>
-                {t('clear.confirm')}
-              </button>
+            )}
+            {items.length === 0 && ready && trip && days && stays && (
+              <TripStatusCard
+                days={days}
+                stays={stays}
+                transport={transport}
+                origin={trip.origin}
+                startDate={trip.start_date}
+                holidays={holidays ?? EMPTY_DAYS}
+                canEdit={canConfirm}
+                disabled={streaming || recovering || !online}
+                onOpenDay={onOpenDay}
+                onSend={(message) => {
+                  focusComposer()
+                  void send(message)
+                }}
+              />
+            )}
+            {items.length === 0 && ready && trip && (
+              <Starters
+                starters={pickStarters({
+                  style: trip.travel_style,
+                  issues: issues ?? [],
+                  openDay: openDay && { id: openDay.id, number: openDay.number },
+                  days: dayInfo,
+                  budgetSet: trip.daily_budget_minor != null,
+                  bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
+                })}
+                disabled={streaming || recovering || !online}
+                onPick={(message) => {
+                  focusComposer() // the tapped starter unmounts
+                  void send(message)
+                }}
+              />
+            )}
+            {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
+            <div role="status" aria-live="polite" className="visually-hidden">
+              {announce}
             </div>
+            {loading && (
+              <p role="status" className="chat__hint">
+                {t('loadingHistory')}
+              </p>
+            )}
+            {error && (
+              <div className="chat__error-row">
+                <p role="alert" className="chat__error">
+                  {error}
+                </p>
+                {(reloadRetry ?? retry) && (
+                  <button type="button" className="chat__button" disabled={!online} onClick={reloadRetry ?? retry}>
+                    {t('retry')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        )}
-        <div className="chat__scroll" aria-busy={loading}>
-          <MessageList
-            key={chatKey}
-            items={items}
-            tool={tool}
-            working={waiting}
-            workingLabel={recovering ? t('recovering') : undefined}
-            canConfirm={canConfirm}
-            busyId={busyId}
-            onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
-            onReject={(id) => void answer(id, 'reject')}
-            tripId={tripId}
-            onOpenDay={onOpenDay}
-            openDayId={view?.day_id}
-            onAddPlaces={addPlacesToDay}
-            onCopy={(key, reply) => void copyReply(key, reply)}
-            copiedKey={copiedKey}
-            onRetry={error ? undefined : retry}
-            retryDisabled={!online}
-          />
-          {streaming && (
-            <button type="button" className="chat__button chat__stop" onClick={stop}>
-              {t('stop')}
-            </button>
-          )}
-          {limitReached && !streaming && (
+          {chipName && <ContextChip name={chipName} onRemove={() => {
+              setRemovedKey(viewKey)
+              focusComposer() // the focused remove button unmounts
+            }} />}
+          <form className="chat__composer" onSubmit={submit}>
+            <input
+              ref={input}
+              className="chat__input"
+              aria-label={t('messageLabel')}
+              placeholder={t('placeholder')}
+              value={text}
+              disabled={!ready || recovering}
+              onChange={(e) => {
+                restoredQuestion.current = null // edited: now the user's own draft
+                setText(e.target.value)
+              }}
+            />
             <button
-              type="button"
-              disabled={!online}
-              className="chat__button chat__button--primary chat__continue"
-              onClick={() => void send(t('continuePrompt'))}
+              type="submit"
+              className="chat__send"
+              aria-label={t('send')}
+              disabled={!ready || loading || streaming || !online || text.trim() === '' || tooLong}
             >
-              {t('continue')}
+              <SendIcon />
             </button>
-          )}
-          {items.length === 0 && ready && trip && days && stays && (
-            <TripStatusCard
-              days={days}
-              stays={stays}
-              transport={transport}
-              origin={trip.origin}
-              startDate={trip.start_date}
-              holidays={holidays ?? EMPTY_DAYS}
-              canEdit={canConfirm}
-              disabled={streaming || recovering || !online}
-              onOpenDay={onOpenDay}
-              onSend={(message) => {
-                focusComposer()
-                void send(message)
-              }}
-            />
-          )}
-          {items.length === 0 && ready && trip && (
-            <Starters
-              starters={pickStarters({
-                style: trip.travel_style,
-                issues: issues ?? [],
-                openDay: openDay && { id: openDay.id, number: openDay.number },
-                days: dayInfo,
-                budgetSet: trip.daily_budget_minor != null,
-                bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
-              })}
-              disabled={streaming || recovering || !online}
-              onPick={(message) => {
-                focusComposer() // the tapped starter unmounts
-                void send(message)
-              }}
-            />
-          )}
-          {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
-          <div role="status" aria-live="polite" className="visually-hidden">
-            {announce}
-          </div>
-          {loading && (
-            <p role="status" className="chat__hint">
-              {t('loadingHistory')}
+          </form>
+          {tooLong && (
+            <p role="status" className="chat__offline">
+              {t('tooLong', { max: formatNumber(MAX_MESSAGE) })}
             </p>
           )}
-          {error && (
-            <div className="chat__error-row">
-              <p role="alert" className="chat__error">
-                {error}
-              </p>
-              {(reloadRetry ?? retry) && (
-                <button type="button" className="chat__button" disabled={!online} onClick={reloadRetry ?? retry}>
-                  {t('retry')}
-                </button>
-              )}
-            </div>
+          {!online && (
+            <p role="status" className="chat__offline">
+              {t('offline')}
+            </p>
           )}
         </div>
-        {chipName && <ContextChip name={chipName} onRemove={() => {
-            setRemovedKey(viewKey)
-            focusComposer() // the focused remove button unmounts
-          }} />}
-        <form className="chat__composer" onSubmit={submit}>
-          <input
-            ref={input}
-            className="chat__input"
-            aria-label={t('messageLabel')}
-            placeholder={t('placeholder')}
-            value={text}
-            disabled={!ready || recovering}
-            onChange={(e) => {
-              restoredQuestion.current = null // edited: now the user's own draft
-              setText(e.target.value)
-            }}
-          />
-          <button
-            type="submit"
-            className="chat__send"
-            aria-label={t('send')}
-            disabled={!ready || loading || streaming || !online || text.trim() === '' || tooLong}
-          >
-            <SendIcon />
-          </button>
-        </form>
-        {tooLong && (
-          <p role="status" className="chat__offline">
-            {t('tooLong', { max: formatNumber(MAX_MESSAGE) })}
-          </p>
-        )}
-        {!online && (
-          <p role="status" className="chat__offline">
-            {t('offline')}
-          </p>
-        )}
+        {/* Outside the body above, which is hidden while the list is open: a region that just reappeared is not read. */}
+        <div aria-live="polite" className="visually-hidden" data-announce="chat">
+          {opened}
+        </div>
       </div>
     </GlassSheet>
   )
   return (
     <div className="chat-host" hidden={hidden}>
-      <PreviewGate.Provider value={!hidden}>{sheet}</PreviewGate.Provider>
+      <PreviewGate.Provider value={!hidden && !listOpen}>{sheet}</PreviewGate.Provider>
     </div>
   )
 }

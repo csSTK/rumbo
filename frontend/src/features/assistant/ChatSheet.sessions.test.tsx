@@ -226,8 +226,6 @@ describe('ChatSheet chats', () => {
     live.close()
     await settle()
     expect(screen.queryByText(/LATE|for the new chat/)).not.toBeInTheDocument()
-    // The late id is not the open chat's: there is nothing to clear here.
-    expect(screen.queryByRole('button', { name: 'Clear chat' })).not.toBeInTheDocument()
   })
 
   it('a slow history load of the previous chat does not overwrite the new one', async () => {
