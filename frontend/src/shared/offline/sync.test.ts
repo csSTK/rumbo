@@ -3017,6 +3017,100 @@ describe('two tabs on one database', () => {
     expect((await db.expenses.get(E1))?.deleted_at).toBeTruthy()
   })
 
+  /** The first push is applied by the server but its answer never arrives; `resend` answers the next one (once; default and later pushes: the small server). */
+  function loseFirstPost(resend?: (changes: Change[]) => Response) {
+    let lost = true
+    let resent = false
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+        if (lost) {
+          lost = false
+          changes.map(apply)
+          return Promise.reject(new TypeError('network'))
+        }
+        if (resend && !resent) {
+          resent = true
+          return Promise.resolve(resend(changes))
+        }
+      }
+      return original(url, init)
+    })
+  }
+  const answer = (changes: Change[], status: string, row: unknown, code?: string) =>
+    Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status, code, row })) })
+
+  it('keeps the row when it is written again after the delete of a sent create, before the answer', async () => {
+    await createExpense()
+    loseFirstPost()
+    await tabs[0].syncNow().catch(() => undefined)
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await enqueueChange(db, 'expenses', E1, { note: 'again' })
+    expect((await db.outbox.get(KEY))?.deleteOnArrival).toBeFalsy()
+    await drain([tabs[0].syncNow()])
+    expect(server.get(KEY)!.deleted_at).toBeNull()
+    expect((await db.expenses.get(E1))?.deleted_at).toBeFalsy()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('forgets a create the server refused with a 4xx when the user deletes it', async () => {
+    await createExpense()
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === 'POST' ? Response.json({ detail: 'no' }, { status: 422 }) : Response.json(pullBody())),
+    )
+    await tabs[0].syncNow().catch(() => undefined)
+    const entry = await db.outbox.get(KEY)
+    expect(entry?.failures).toBe(1)
+    expect(entry?.sent).toBeFalsy()
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('forgets a quarantined create when the user deletes it', async () => {
+    await createExpense()
+    const entry = (await db.outbox.get(KEY))!
+    await db.outbox.put({ ...entry, sent: true, failures: 3, quarantined: true })
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+  })
+
+  it('ends quietly when the resend of a deleted, sent create is refused', async () => {
+    await createExpense()
+    loseFirstPost((changes) => answer(changes, 'rejected', null, 'invalid'))
+    await tabs[0].syncNow().catch(() => undefined)
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await tabs[0].syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+    expect(getSyncErrors()).toEqual([])
+  })
+
+  it('deletes on the server when the resend of a deleted, sent create conflicts with a live row', async () => {
+    await createExpense()
+    loseFirstPost((changes) => answer(changes, 'conflict', { ...server.get(KEY)!, version: 2, note: 'other' }))
+    await tabs[0].syncNow().catch(() => undefined)
+    server.set(KEY, { ...server.get(KEY)!, version: 2, note: 'other' })
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await drain([tabs[0].syncNow()])
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors()).toEqual([])
+  })
+
+  it('deletes on the server when another member edited the row of a deleted, sent create', async () => {
+    await createExpense()
+    loseFirstPost()
+    await tabs[0].syncNow().catch(() => undefined)
+    server.set(KEY, { ...server.get(KEY)!, version: 2, note: 'other' })
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await drain([tabs[0].syncNow()])
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.expenses.get(E1))?.deleted_at).toBeTruthy()
+  })
+
   it('simply forgets a create that was never sent when the user deletes it', async () => {
     await createExpense()
     await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
@@ -3302,7 +3396,10 @@ describe('the entries of one undo', () => {
   }
   /** Lodging creates sort between the undo's stay and its day. */
   const fill = async (count: number) => {
-    for (let i = 0; i < count; i += 1) await enqueueChange(db, 'lodgings', `l${i}`, { trip_id: T1 })
+    // One transaction for all entries: a transaction per entry made this test slow under load.
+    await db.transaction('rw', [db.lodgings, db.outbox, db.meta], async () => {
+      for (let i = 0; i < count; i += 1) await enqueueChange(db, 'lodgings', `l${i}`, { trip_id: T1 })
+    })
   }
   const tablesOf = (changes: Change[]) => changes.filter((c) => c.table !== 'lodgings').map((c) => c.table).sort()
 

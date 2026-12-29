@@ -738,10 +738,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const creates = chunk.filter((e) => e.base_version === null && !e.deleted && !e.sent)
     if (creates.length === 0) return
     await db.transaction('rw', db.outbox, async () => {
-      for (const e of creates) {
-        const current = await db.outbox.get(e.key)
-        if (current && isSameEntry(current, e) && !current.sent) await db.outbox.put({ ...current, sent: true })
-      }
+      const stored = await db.outbox.bulkGet(creates.map((e) => e.key))
+      const marked = creates.flatMap((e, i) => {
+        const current = stored[i]
+        return current && isSameEntry(current, e) && !current.sent ? [{ ...current, sent: true }] : []
+      })
+      if (marked.length > 0) await db.outbox.bulkPut(marked)
     })
   }
 
@@ -752,7 +754,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (!current || !isSameEntry(current, entry) || current.rev !== entry.rev) return // edited meanwhile: start over
       const failures = (current.failures ?? 0) + 1
       const quarantined = failures >= MAX_ENTRY_FAILURES
-      await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true, heldByRefusal: false } : {}) })
+      // The server answered with a refusal: the create was not applied, so a later delete may forget it.
+      await db.outbox.put({ ...current, failures, sent: false, ...(quarantined ? { quarantined: true, heldByRefusal: false } : {}) })
     })
   }
 

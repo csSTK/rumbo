@@ -124,7 +124,7 @@ export async function enqueueChange(
     const local = await rows.get(id)
     const existing = await db.outbox.get(key)
 
-    if (existing && existing.base_version === null && deleted && existing.sent && !existing.refused) {
+    if (existing && existing.base_version === null && deleted && existing.sent && !existing.refused && !existing.quarantined && !existing.failures) {
       // The create went out at least once, so the server may have it without us knowing: keep it queued (same rev, so an
       // answer of a push in flight still counts) and delete the row once the resend is answered.
       await db.outbox.put({ ...existing, deleteOnArrival: true })
@@ -159,6 +159,8 @@ export async function enqueueChange(
           data: { ...existing.data, ...data },
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,
+          // Written again after a delete that waited for the answer: the row is wanted again.
+          ...(!deleted && existing.deleteOnArrival ? { deleteOnArrival: undefined } : {}),
           ...(undo ? { undo } : {}),
         }
       : {
