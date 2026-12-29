@@ -54,6 +54,7 @@ from rumbo.integrations.calendar.base import (
     CalendarEvent,
     CalendarProvider,
     CalendarUnavailable,
+    Forbidden,
     NotFound,
     PreconditionFailed,
     RateLimited,
@@ -92,7 +93,12 @@ class _LinkFailed(_StopLink):
 
 
 class _RejectedEvent(Exception):
-    """The provider refused one event call; the other events of the link go on."""
+    """The provider refused one event call; the other events of the link go on. `read_only`:
+    the answer was 403 (the user may not write to the calendar)."""
+
+    def __init__(self, read_only: bool = False) -> None:
+        super().__init__()
+        self.read_only = read_only
 
 
 class _StopAccount(_Interrupted):
@@ -409,6 +415,7 @@ class _AccountPush:
         desired = plan.desired
         rows = {r.rumbo_id: r for r in rows_list}
         rejected = 0
+        forbidden = 0
         for rumbo_id, gone in rows.items():
             if rumbo_id not in desired:
                 try:
@@ -417,8 +424,9 @@ class _AccountPush:
                             self.provider.delete_event(link.calendar_id, gone.remote_id)
                         )
                         self.writes += 1
-                except _RejectedEvent:
+                except _RejectedEvent as exc:
                     rejected += 1
+                    forbidden += exc.read_only
                     continue
                 await self._write(delete(CalendarEventMap).where(CalendarEventMap.id == gone.id))
         for rumbo_id, want in desired.items():
@@ -441,11 +449,14 @@ class _AccountPush:
                         .where(CalendarEventMap.id == current.id)
                         .values(pushed_version=want.version)
                     )
-            except _RejectedEvent:
+            except _RejectedEvent as exc:
                 rejected += 1  # skipped (counted); the rest of the trip is still pushed
+                forbidden += exc.read_only
         if rejected:
             log.warning("calendar push: link %s: %d events rejected", link.id, rejected)
-            await record_link_failure(self.sessionmaker, link.id, "provider_error", self.now)
+            # Read-only only when every refused call was a 403; a mix stays a provider error.
+            code = "calendar_read_only" if forbidden == rejected else "provider_error"
+            await record_link_failure(self.sessionmaker, link.id, code, self.now)
             return
         await self._write(
             update(TripCalendarLink)
@@ -618,6 +629,9 @@ class _AccountPush:
         except CalendarUnavailable:
             await self._back_off(None)
             raise _StopAccount from None
+        except Forbidden:
+            log.warning("calendar push: calendar of account %s refuses writes", self.account_id)
+            raise _RejectedEvent(read_only=True) from None
         except CalendarError:
             log.warning("calendar push: provider error for account %s", self.account_id)
             raise _RejectedEvent from None

@@ -24,6 +24,7 @@ from rumbo.integrations.calendar.base import (
     CalendarError,
     CalendarEvent,
     ChangeSet,
+    Forbidden,
     RateLimited,
 )
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
@@ -688,6 +689,22 @@ class Rejecting(FakeCalendarProvider):
         return await super().create_event(calendar_id, event)
 
 
+class ReadOnly(Rejecting):
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        self.calls.append(("create_event", calendar_id, event.rumbo_id or ""))
+        raise Forbidden("read-only")
+
+
+class MixedRefusals(Rejecting):
+    """403 for days, a plain refusal for everything else."""
+
+    async def create_event(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        self.calls.append(("create_event", calendar_id, event.rumbo_id or ""))
+        if (event.rumbo_id or "").startswith("day:"):
+            raise Forbidden("not the organizer")
+        raise CalendarError("refused")
+
+
 def reject(world: World, prefix: str = "") -> Rejecting:
     cal = Rejecting(world.cal.calendars, flavor=world.flavor)
     cal.prefix = prefix
@@ -802,3 +819,22 @@ async def test_confirming_the_same_calendar_again_lifts_the_back_off(
         await s.commit()
     link = await world.link()
     assert link is not None and link.next_allowed_at is None and link.error_code == "provider_error"
+
+
+async def test_a_calendar_the_user_may_not_write_to_gets_the_read_only_error(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.providers.calendar = ReadOnly(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "calendar_read_only"
+    assert link.failure_count == 1 and link.next_allowed_at is not None
+
+
+async def test_a_mix_of_forbidden_and_other_refusals_stays_a_provider_error(
+    world: World, trip: tuple[Day, Day, Stop]
+) -> None:
+    world.providers.calendar = MixedRefusals(world.cal.calendars, flavor=world.flavor)
+    await push_bounded(world)
+    link = await world.link()
+    assert link is not None and link.error_code == "provider_error"

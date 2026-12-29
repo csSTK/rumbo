@@ -12,6 +12,7 @@ from rumbo.integrations.calendar.base import (
     AuthRevoked,
     CalendarEvent,
     CalendarUnavailable,
+    Forbidden,
     FullResyncRequired,
     NotFound,
     PreconditionFailed,
@@ -485,3 +486,13 @@ async def test_no_secret_reaches_logs_or_exception_texts(
     text = caplog.text + "".join(errors)
     for secret in [*secrets, "rotated-refresh", "secret-body-text", "new-access-3", "verifier-1"]:
         assert secret not in text
+
+
+async def test_403_without_a_known_reason_on_create_and_update_raises_forbidden() -> None:
+    body = {"error": {"errors": [{"reason": "forbidden"}]}}
+    p, _ = provider(httpx.Response(403, json=body), httpx.Response(403, json={}))
+    ev = CalendarEvent("T", date(2026, 7, 2), date(2026, 7, 3), rumbo_id="day:1")
+    with pytest.raises(Forbidden):
+        await p.create_event("primary", ev)
+    with pytest.raises(Forbidden):
+        await p.update_event("primary", "g1", ev, None)

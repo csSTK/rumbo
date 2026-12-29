@@ -27,7 +27,7 @@ from rumbo.common.db import Base, IdTimestampMixin
 PROVIDERS = ("google", "caldav")
 ACCOUNT_STATUSES = ("active", "reconnect_needed", "disconnecting")
 LINK_STATUSES = ("active", "removing")
-LINK_ERRORS = ("calendar_gone", "provider_error")
+LINK_ERRORS = ("calendar_gone", "provider_error", "calendar_read_only")
 SUBJECT_KINDS = ("day", "stop", "booking", "lodging_in", "lodging_out")
 EVENT_STATES = ("synced", "pending_removal", "delete_remote")
 NOTE_CODES = ("readonly_reverted", "other_date_reverted", "viewer_reverted")
