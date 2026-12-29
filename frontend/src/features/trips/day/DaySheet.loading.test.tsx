@@ -5,7 +5,7 @@ import { db } from "../../../shared/offline/db";
 import { readDays } from "../local";
 import type { Stay } from "../api";
 import { seedItinerary, type SeedDay } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 
 const staysState = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock("../hooks", async (importOriginal) => {

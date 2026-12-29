@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Day, Stay } from "../api";
 import type { useDayEdits } from "../day/useDayEdits";
 import { writePlanView } from "./planView";
-import { ItineraryList } from "./ItineraryList";
+import { StatefulItineraryList as ItineraryList } from "./statefulPlan";
 
 afterEach(() => localStorage.clear());
 

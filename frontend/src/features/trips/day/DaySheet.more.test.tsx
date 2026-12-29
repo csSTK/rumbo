@@ -9,7 +9,7 @@ import { membersQuery } from "../members/api";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import type { Issue } from "../api";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 import { FETCH_RESULT_TIMEOUT } from "../../../test/waits";
 
 afterEach(() => {

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { readDays } from "../local";
 import { seedItinerary, type SeedDay } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 
 const online = vi.hoisted(() => ({ value: true }));
 vi.mock("../../../shared/offline/useOnlineStatus", () => ({ useOnlineStatus: () => online.value }));

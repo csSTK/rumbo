@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { readDays } from "../local";
 import { seedItinerary, type SeedStop } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 
 afterEach(() => {
   cleanup();

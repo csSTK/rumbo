@@ -124,6 +124,8 @@ describe('an open day under changes of the plan', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await act(async () => { await db.days.update('d1', { stay_id: 'B' } as never) })
     await vi.waitFor(() => open('Stay Porto'))
+    // The page and the list read the stays with separate queries: wait until the list shows the moved day.
+    await within(screen.getByRole('group', { name: 'Stay Porto' })).findByRole('button', { name: 'Day 1' })
     expect(within(screen.getByRole('group', { name: 'Stay Porto' })).getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-expanded', 'true')
     await userEvent.click(screen.getByRole('button', { name: 'Day 1' }))
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-expanded', 'false'))

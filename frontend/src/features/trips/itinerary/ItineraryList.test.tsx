@@ -8,7 +8,7 @@ import { useDays } from "../hooks";
 import { readDays, readStays, writeSetStayNights } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { i18n } from "../../../shared/i18n";
-import { DaySheet } from "../day/DaySheet";
+import { StatefulDaySheet as DaySheet } from "./statefulPlan";
 import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
 import type { Issue } from "../api";
 import { readPlanView, type PlanView, writePlanView } from "./planView";

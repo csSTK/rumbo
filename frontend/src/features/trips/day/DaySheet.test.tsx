@@ -9,7 +9,7 @@ import { type Member, membersQuery } from "../members/api";
 import { useDays } from "../hooks";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 import { LOCAL_WRITE_TIMEOUT } from "../../../test/waits";
 
 afterEach(() => {
@@ -553,6 +553,8 @@ describe("DaySheet itinerary", () => {
     const stay = await screen.findByRole("group", { name: "Stay Porto" });
     expect(screen.queryByRole("group", { name: "Days" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Trip" })).not.toBeInTheDocument();
+    // The wrapper reads the stays with its own query: wait until it has unfolded the only city (TripPage has one query).
+    await within(stay).findByRole("button", { name: "Day 1" });
     expect(within(stay).getByRole("button", { name: "Day 1" })).toHaveAttribute("aria-expanded", "false");
     expect(within(stay).getByRole("button", { name: "Day 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add day" })).toBeInTheDocument();

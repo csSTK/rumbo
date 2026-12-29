@@ -6,7 +6,7 @@ import { db } from "../../../shared/offline/db";
 import type { Issue, TravelStyle } from "../api";
 import { readDays, readLegs } from "../local";
 import { seedItinerary, type SeedStop } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 
 afterEach(() => {
   cleanup();
