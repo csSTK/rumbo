@@ -586,6 +586,7 @@ async def run_turn(
     geocoder: Geocoder,
     user_text: str,
     context: str,
+    view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
@@ -600,6 +601,8 @@ async def run_turn(
     # The replay drops the question together with its orphaned tool exchange (rows stay stored).
     messages, notes = replay(stored if dangling is None else stored[:dangling])
     ctx = ToolContext(
+        view_day_id=view.day_id if view else None,
+        view_stop_id=view.stop_id if view else None,
         db=db,
         access=access,
         geocoder=geocoder,
@@ -794,6 +797,7 @@ async def event_stream(
     geocoder: Geocoder,
     user_text: str,
     context: str,
+    view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
     weather: WeatherSource | None = None,
@@ -813,6 +817,7 @@ async def event_stream(
             geocoder=geocoder,
             user_text=user_text,
             context=context,
+            view=view,
             locale=locale,
             lodging_search=lodging_search,
             weather=weather,

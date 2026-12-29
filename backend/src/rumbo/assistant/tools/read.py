@@ -4,7 +4,9 @@ Every tool works on `ctx.trip` only. Ids from the model are looked up inside tha
 days and stops, so an id of another trip is simply "not found".
 """
 
+import math
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -14,8 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError, compact
+from rumbo.common.geo import haversine_m
 from rumbo.integrations.country import known_country as resolve_country
-from rumbo.integrations.geocoding import GeocodingError
+from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
+from rumbo.integrations.geocoding.base import BBox, valid_bbox
 from rumbo.planner import service as planner
 from rumbo.planner.draft import known_country
 from rumbo.planner.price_level import price_tier
@@ -32,6 +36,12 @@ from rumbo.trips.itinerary_schemas import DayOut, StopOut
 from rumbo.trips.models import Place
 
 MAX_RESULTS = 8
+
+# The place search area, mirroring the frontend's `searchArea` (rumbo-11y.316): a box whose longer
+# side is under MIN_CITY_KM is a neighbourhood, not a city, and would hide the city's sights.
+MIN_CITY_KM = 10
+MIN_AREA_HALF_KM = 10
+KM_PER_DEG = 111.32
 
 
 class Args(BaseModel):
@@ -63,6 +73,14 @@ class SearchArgs(Args):
     )
     near_stop_id: uuid.UUID | None = Field(
         default=None, description="Bias results towards this stop of the trip."
+    )
+    stay_id: uuid.UUID | None = Field(
+        default=None, description="Search in the city of this stay (id from get_trip)."
+    )
+    wide: bool = Field(
+        default=False,
+        description="Search without the area limit, for deliberately far places: a city for a "
+        "new stay, an airport, a day trip.",
     )
 
 
@@ -291,45 +309,135 @@ async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
     raise ToolError("Day not found in this trip.")
 
 
-async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
-    if args.near is not None and args.near_stop_id is not None:
-        raise ToolError("Give either near or near_stop_id, not both.")
-    stops = [s for d in await _days(ctx) for s in d.stops]
-    bias: tuple[float, float] | None = None
+def _lng_scale(lat: float) -> float:
+    return max(math.cos(math.radians(lat)), 0.01)
+
+
+def _wrap_lng(lng: float) -> float:
+    return (lng + 180) % 360 - 180
+
+
+def _in_box(box: BBox, lon: float, lat: float) -> bool:
+    """A box with west > east crosses the antimeridian."""
+    west, south, east, north = box
+    if not south <= lat <= north:
+        return False
+    return west <= lon <= east if west <= east else lon >= west or lon <= east
+
+
+def _city_sized(box: BBox) -> bool:
+    return max(pois.bbox_span_km(box)) >= MIN_CITY_KM
+
+
+def _search_area(point: tuple[float, float], places: Sequence[Place]) -> BBox:
+    """The stored box of the first place that is city-sized and contains the point, else a square
+    around the point."""
+    lon, lat = point
+    for place in places:
+        box = valid_bbox(place.bbox, allow_crossing=True)
+        if box is not None and _city_sized(box) and _in_box(box, lon, lat):
+            return box
+    dlat = MIN_AREA_HALF_KM / KM_PER_DEG
+    dlon = dlat / _lng_scale(lat)
+    return (
+        _wrap_lng(lon - dlon),
+        max(lat - dlat, -90),
+        _wrap_lng(lon + dlon),
+        min(lat + dlat, 90),
+    )
+
+
+async def _search_anchor(
+    ctx: ToolContext, args: SearchArgs
+) -> tuple[tuple[float, float] | None, BBox | None]:
+    """(bias point, area to search in). Order: near / near_stop_id, stay_id, the open stop or
+    day, the first stay, the destination; else the first stop as a bias without an area."""
+    if sum(x is not None for x in (args.near, args.near_stop_id, args.stay_id)) > 1:
+        raise ToolError("Give only one of near, near_stop_id and stay_id.")
+    days = await _days(ctx)
+    stays = await stays_service.list_stays(ctx.db, ctx.trip.id)
+    destination_id = ctx.trip.destination_place_id
+    ids = [s.place_id for s in stays] + ([destination_id] if destination_id else [])
+    rows = await ctx.db.scalars(select(Place).where(Place.id.in_(ids), Place.deleted_at.is_(None)))
+    places = {p.id: p for p in rows}
+    stay_places = {s.id: places[s.place_id] for s in stays if s.place_id in places}
+    destination = places.get(destination_id) if destination_id else None
+    boxes = [*stay_places.values(), *([destination] if destination else [])]
+
+    stops = {s.id: s for d in days for s in d.stops}
+    point: tuple[float, float] | None = None
+    anchor: Place | None = None
     if args.near is not None:
-        bias = (args.near.longitude, args.near.latitude)
+        point = (args.near.longitude, args.near.latitude)
+    elif args.near_stop_id is not None:
+        stop = stops.get(args.near_stop_id)
+        if stop is None:
+            raise ToolError("Stop not found in this trip.")
+        point = (stop.place.longitude, stop.place.latitude)
+    elif args.stay_id is not None:
+        if args.stay_id not in {s.id for s in stays}:
+            raise ToolError("Stay not found in this trip.")
+        anchor = stay_places.get(args.stay_id)
+        if anchor is None:
+            raise ToolError("This stay has no place to search around.")
     else:
-        anchor = None
-        if args.near_stop_id is not None:
-            anchor = next((s for s in stops if s.id == args.near_stop_id), None)
-            if anchor is None:
-                raise ToolError("Stop not found in this trip.")
-        elif stops:
-            anchor = stops[0]
-        if anchor is not None:
-            bias = (anchor.place.longitude, anchor.place.latitude)
-    try:
-        found = await ctx.geocoder.search(args.query, bias, lang=ctx.locale[:2])
-    except GeocodingError:
-        raise ToolError("Place search is unavailable right now.") from None
+        stop = stops.get(ctx.view_stop_id) if ctx.view_stop_id else None
+        day = next((d for d in days if d.id == ctx.view_day_id), None)
+        if stop is None and day is not None:
+            anchor = stay_places.get(day.stay_id) if day.stay_id else None
+            if anchor is None and day.stops:
+                stop = day.stops[0]
+        if stop is not None:
+            point = (stop.place.longitude, stop.place.latitude)
+        elif anchor is None:
+            anchor = next(iter(stay_places.values()), destination)
+
+    if anchor is not None:
+        point = (anchor.location[0], anchor.location[1])
+        boxes = [anchor, *([destination] if destination else [])]
+    if point is None:
+        first = next(iter(stops.values()), None)
+        return ((first.place.longitude, first.place.latitude) if first else None), None
+    return point, _search_area(point, boxes)
+
+
+async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
+    bias, area = await _search_anchor(ctx, args)
+
+    async def search(bbox: BBox | None) -> list[GeocodedPlace]:
+        try:
+            found = await ctx.geocoder.search(args.query, bias, bbox, lang=ctx.locale[:2])
+        except GeocodingError:
+            raise ToolError("Place search is unavailable right now.") from None
+        return pois.rank_search_results(found)
+
+    def inside(longitude: float, latitude: float) -> bool:
+        return area is None or _in_box(area, longitude, latitude)
+
+    found: list[GeocodedPlace] = []
+    if area is not None and not args.wide:
+        # The provider only favours the box, so filter here too.
+        found = [g for g in await search(area) if inside(g.longitude, g.latitude)]
+    if not found:
+        found = await search(None)
     places = await pois.upsert_places(ctx.db, found[:MAX_RESULTS])
     ctx.known_place_ids.update(p.id for p in places)
-    return Output(
-        {
-            "places": [
-                {
-                    "place_id": o.id,
-                    "name": o.name,
-                    "address": o.address,
-                    **_country_item(o.country_code, o.longitude, o.latitude),
-                    "category": o.category,
-                    "longitude": o.longitude,
-                    "latitude": o.latitude,
-                }
-                for o in map(pois.to_out, places)
-            ]
+    items: list[dict[str, Any]] = []
+    for o in map(pois.to_out, places):
+        item: dict[str, Any] = {
+            "place_id": o.id,
+            "name": o.name,
+            "address": o.address,
+            **_country_item(o.country_code, o.longitude, o.latitude),
+            "category": o.category,
+            "longitude": o.longitude,
+            "latitude": o.latitude,
         }
-    )
+        if bias is not None and not inside(o.longitude, o.latitude):
+            item["outside_area"] = True
+            item["distance_km"] = round(haversine_m(bias, (o.longitude, o.latitude)) / 1000, 1)
+        items.append(item)
+    return Output({"places": items})
 
 
 async def _lodging_anchor(ctx: ToolContext, args: AccommodationArgs) -> tuple[float, float]:
@@ -463,9 +571,12 @@ READ_TOOLS = [
     ),
     Tool(
         "search_places",
-        "Search places (sights, campsites, charging stops, towns) by name or type. Results are "
-        "biased to a point or a stop of the trip (default: the first stop). The returned "
-        "place_id can be used in propose_changes.",
+        "Search places (sights, campsites, charging stops, towns) by name or type, inside one "
+        "area of the trip: around near or near_stop_id, else the city of stay_id, else what the "
+        "user has open, else the first stay, else the destination. If nothing is found there, "
+        "the results come from a wider search and carry outside_area and distance_km. Set "
+        "wide=true to search far away (a city for a new stay, an airport, a day trip). The "
+        "returned place_id can be used in propose_changes.",
         SearchArgs,
         search_places,
         "viewer",

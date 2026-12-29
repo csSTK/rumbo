@@ -47,6 +47,9 @@ class ToolContext:
     # None: lodging search is not wired (the tool answers "unavailable").
     lodging_search: LodgingSearch | None = None
     locale: str = "en"
+    # What the user has open in the app (validated against the trip); anchors the place search.
+    view_day_id: uuid.UUID | None = None
+    view_stop_id: uuid.UUID | None = None
     # None: weather is not wired (get_weather answers "unavailable").
     weather: WeatherSource | None = None
     # Travel search (`search_travel`): the user's metered client for the sub-call (None: links

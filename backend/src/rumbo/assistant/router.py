@@ -150,6 +150,7 @@ async def send_message(
                         web_search_enabled=web_search_enabled,
                         user_text=body.text,
                         context=context,
+                        view=body.view,  # validated by build_context above
                         locale=user.locale,
                     )
                 ):
