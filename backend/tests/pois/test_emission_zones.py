@@ -388,3 +388,14 @@ async def test_failed_refresh_of_an_aged_cell_backs_off_for_an_hour(maker) -> No
             await s.execute(select(LezAreaFetch.fetched_at).where(LezAreaFetch.cell == "2:41"))
         ).scalar_one()
     assert after == before
+
+
+async def test_zone_only_touching_the_refreshed_cells_edge_is_kept(maker) -> None:  # type: ignore[no-untyped-def]
+    east: Pts = [(3.0, 41.2), (3.5, 41.2), (3.5, 41.8), (3.0, 41.8), (3.0, 41.2)]
+    zone = _zone("relation/1", [east])
+    left = [(2.6, 41.5), (2.7, 41.5)]
+    await lez.check_leg(maker, FakeZoneSource([zone]), left)  # cell 2:41 stored it once
+    await _age(maker, 40)
+    # cell 2:41 refreshes and does not return the zone, which only touches its east edge
+    assert await lez.check_leg(maker, FakeZoneSource([]), left) == []
+    assert await _zone_count(maker) == 1

@@ -181,7 +181,7 @@ _DROP_GONE = text(
     """
     DELETE FROM low_emission_zones
     WHERE fetched_at <= :seen_before
-      AND ST_Intersects(geom, CAST(ST_MakeEnvelope(:x1, :y1, :x2, :y2, 4326) AS geography))
+      AND ST_Relate(CAST(geom AS geometry), ST_MakeEnvelope(:x1, :y1, :x2, :y2, 4326), 'T********')
     """
 )
 
@@ -197,7 +197,9 @@ async def _drop_gone_zones(
 ) -> None:
     """After a successful refresh, remove the zones of this cell that nobody has returned since
     the cell's previous successful fetch (abolished or retagged). A zone a neighbouring cell
-    returned later has a newer `fetched_at` and stays; one this fetch returned was just stamped."""
+    returned later has a newer `fetched_at` and stays; one this fetch returned was just stamped.
+    Only zones whose interior meets the cell count: one that merely touches the cell edge belongs
+    to the neighbour and may be missing from this cell's answer."""
     if previous_fetch is None:
         return
     x1, y1, x2, y2 = _cell_bbox(cell)
