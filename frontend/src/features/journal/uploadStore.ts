@@ -136,7 +136,8 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
         if (error instanceof StaleStoreError) return drop()
         return patch(scope, key, { failure: { status: 0, retryAfter: null, code: null } })
       }
-      if (mine !== epoch) return
+      // Dismissed while it waited in the queue: never send it.
+      if (mine !== epoch || !fileOf.has(key)) return
       try {
         const onProgress = (progress: number) => mine === epoch && patch(scope, key, { progress })
         for (let waits = 0; ; waits++) {

@@ -165,3 +165,16 @@ describe('retry', () => {
     expect(uploadPhoto.mock.calls[1][2]).toBe(first)
   })
 })
+
+describe('dismissing a queued upload', () => {
+  it('removes it from the queue and never sends its file', async () => {
+    let finish!: () => void
+    uploadPhoto.mockReturnValueOnce(new Promise<void>((r) => (finish = r))).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('1.jpg', '2.jpg', '3.jpg'))
+    await vi.waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(1))
+    dismissUpload('t1', 'd1', getUploads('t1', 'd1')[1].key)
+    finish()
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(sent()).toEqual(['1.jpg', '3.jpg'])
+  })
+})
