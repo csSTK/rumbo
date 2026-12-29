@@ -3,6 +3,8 @@ caption and delete (uploader or owner). GPX track: upload/replace (editor), read
 
 import uuid
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -86,26 +88,23 @@ async def _read_limited(file: UploadFile, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-@router.post(
-    "/days/{day_id}/photos", status_code=status.HTTP_201_CREATED, openapi_extra=_UPLOAD_BODY
-)
-async def upload_photo(
-    trip_id: uuid.UUID,
-    day_id: uuid.UUID,
-    request: Request,
-    access: Editor,
-    db: Db,
-    storage: Storage,
-    settings: AppSettings,
-) -> PhotoOut:
-    # Membership, role and the day are checked before any of the body is read, and the body is
-    # counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
-    _rate_limit(request, access.user.id)
-    await service.get_day(db, access.trip.id, day_id)
-    await quota.ensure_room(db, access.user.id, settings.user_storage_quota_bytes)
-    # Release the pooled connection while a slow client sends the body.
-    await db.commit()
-    max_body = settings.photo_max_bytes + _MULTIPART_SLACK
+@dataclass
+class _Upload:
+    data: bytes
+    content_type: str
+    access: TripAccess
+
+
+@asynccontextmanager
+async def _received_upload(
+    request: Request, db: AsyncSession, access: TripAccess, limit: int
+) -> AsyncGenerator[_Upload]:
+    """Stream one multipart `file` field with a byte cap, then re-check editor access.
+
+    The cap counts the body as it streams in (a missing or dishonest Content-Length cannot
+    bypass it). Membership and role may change while the body streams, so access is read again
+    from the database afterwards. The parsed form is closed on exit."""
+    max_body = limit + _MULTIPART_SLACK
     declared = declared_length(request)
     if declared is not None and declared > max_body:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
@@ -130,30 +129,52 @@ async def upload_photo(
         file = form.get("file")
         if not isinstance(file, UploadFile):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
-        data = await _read_limited(file, settings.photo_max_bytes)
-        # Membership and role may have changed while the body streamed: check again from the
-        # database (the identity map still holds the rows from the dependency).
+        data = await _read_limited(file, limit)
+        # The identity map still holds the rows from the dependency: expire them first.
         user = access.user
         trip = access.trip.id
         member = await db.get(TripMember, (trip, user.id))
         if member is not None:
             db.expire(member)
         db.expire(access.trip)
-        access = await get_trip_access(db, user, trip, "editor")
+        fresh = await get_trip_access(db, user, trip, "editor")
+        yield _Upload(data, file.content_type or "", fresh)
+    finally:
+        await form.close()
+
+
+@router.post(
+    "/days/{day_id}/photos", status_code=status.HTTP_201_CREATED, openapi_extra=_UPLOAD_BODY
+)
+async def upload_photo(
+    trip_id: uuid.UUID,
+    day_id: uuid.UUID,
+    request: Request,
+    access: Editor,
+    db: Db,
+    storage: Storage,
+    settings: AppSettings,
+) -> PhotoOut:
+    # Membership, role and the day are checked before any of the body is read, and the body is
+    # counted as it streams in (a missing or dishonest Content-Length cannot bypass the cap).
+    _rate_limit(request, access.user.id)
+    await service.get_day(db, access.trip.id, day_id)
+    await quota.ensure_room(db, access.user.id, settings.user_storage_quota_bytes)
+    # Release the pooled connection while a slow client sends the body.
+    await db.commit()
+    async with _received_upload(request, db, access, settings.photo_max_bytes) as upload:
         photo = await service.add_photo(
             db,
             storage,
-            access,
+            upload.access,
             day_id,
-            data,
-            file.content_type or "",
+            upload.data,
+            upload.content_type,
             max_bytes=settings.photo_max_bytes,
             quota_bytes=settings.user_storage_quota_bytes,
             image_concurrency=settings.image_concurrency,
         )
         return PhotoOut.model_validate(photo)
-    finally:
-        await form.close()
 
 
 def _image_response(opened: service.StoredPhoto, photo_id: uuid.UUID, name: str) -> Response:
@@ -233,42 +254,8 @@ async def upload_track(
     _rate_limit(request, access.user.id, "track_upload_limiter")
     await service.get_day(db, access.trip.id, day_id)
     await db.commit()
-    max_body = settings.gpx_max_bytes + _MULTIPART_SLACK
-    declared = declared_length(request)
-    if declared is not None and declared > max_body:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expected a multipart form")
-
-    async def capped() -> AsyncGenerator[bytes]:
-        total = 0
-        async for chunk in request.stream():
-            total += len(chunk)
-            if total > max_body:
-                raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-            yield chunk
-
-    try:
-        form = await MultiPartParser(request.headers, capped(), max_files=1, max_fields=5).parse()
-    except MultiPartException:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid multipart form"
-        ) from None
-    try:
-        file = form.get("file")
-        if not isinstance(file, UploadFile):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "file: field required")
-        data = await _read_limited(file, settings.gpx_max_bytes)
-        user = access.user
-        trip = access.trip.id
-        member = await db.get(TripMember, (trip, user.id))
-        if member is not None:
-            db.expire(member)
-        db.expire(access.trip)
-        access = await get_trip_access(db, user, trip, "editor")
-        saved = await tracks.save_track(db, access, day_id, data)
+    async with _received_upload(request, db, access, settings.gpx_max_bytes) as upload:
+        saved = await tracks.save_track(db, upload.access, day_id, upload.data)
         if not saved.created:
             response.status_code = status.HTTP_200_OK
         return TrackOut.from_track(saved.track)
-    finally:
-        await form.close()
