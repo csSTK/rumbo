@@ -1,8 +1,6 @@
 import uuid
 from datetime import UTC, datetime
 
-import pytest
-
 from rumbo.trips.models import Place, Stay
 from tests.helpers.sync import _id, change, ids, pull, push, trip_change
 
@@ -273,15 +271,6 @@ async def test_offline_delete_day_that_shrinks_a_stay_replays_without_conflicts(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "rumbo-11y.241: the server sorts a push by table (stays before days), so s2's "
-        "position write bumps s1's version and the later s1 delete (base 1) conflicts, while "
-        "the client sends the stay delete after the days"
-    ),
-)
 async def test_offline_delete_day_that_empties_a_stay_replays_without_conflicts(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
@@ -385,15 +374,6 @@ async def test_client_stay_delete_batch_of_the_last_stay_keeps_siblings(  # type
     assert {x["id"]: x["stay_id"] for x in _live_days(body, t)}[d4] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "rumbo-11y.241: the client sends the later sibling's position write before the stay "
-        "delete (tableRank), and the server shifts the stay being deleted (s2 to position 2), "
-        "bumping its version, so the delete with base 1 conflicts"
-    ),
-)
 async def test_client_stay_delete_batch_with_renumbering_replays_without_conflicts(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
@@ -441,3 +421,29 @@ async def test_client_stay_delete_batch_also_detaches_a_day_added_on_the_server(
     body = await pull(a)
     assert next(x for x in body["stays"] if x["id"] == s)["deleted_at"] is not None
     assert {x["id"]: x["stay_id"] for x in _live_days(body, t)} == {d1: None, d2: None, d3: None}
+
+
+async def test_client_delete_stay_with_its_days_batch_replays_without_conflicts(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """writeDeleteStay(deleteDays) of the middle stay s2: the later stay's position write, the day
+    deletes (each closes up the positions and bumps the later days), the later day's position
+    write and the stay delete. The server applies the stay delete first (table order), which
+    detaches the days; none of this conflicts with the user's own batch."""
+    a = await make_actor("a@example.com")
+    t, (s1, s2, s3), (d1, d2, d3, d4) = await _seed_three_stays(a, db_session)
+    r = await push(
+        a,
+        change("stays", s3, {"position": 1}, base=1),
+        change("days", d2, base=1, deleted=True),
+        change("days", d3, base=1, deleted=True),
+        change("days", d4, {"position": 1}, base=1),
+        change("stays", s2, base=1, deleted=True),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
+    body = await pull(a)
+    stays = {x["id"]: x for x in body["stays"]}
+    assert stays[s2]["deleted_at"] is not None
+    assert (stays[s1]["position"], stays[s3]["position"]) == (0, 1)
+    days = sorted(_live_days(body, t), key=lambda x: x["position"])
+    assert [(x["id"], x["position"]) for x in days] == [(d1, 0), (d4, 1)]

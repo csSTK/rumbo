@@ -435,7 +435,18 @@ class ChangeResult(BaseModel):
     message: str | None = None
 
 
+class Bump(BaseModel):
+    """A row this push moved as a side effect (a neighbour renumbered by a delete or move): the
+    client moves the base_version of its queued changes of it from `before` to `after`."""
+
+    table: TableName
+    id: uuid.UUID
+    before: int
+    after: int
+
+
 class SyncPushResponse(BaseModel):
     """No cursor: clients keep the cursor of their last pull."""
 
     results: list[ChangeResult]
+    bumped: list[Bump] = []

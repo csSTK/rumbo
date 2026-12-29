@@ -52,6 +52,7 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.common.ratelimit import RateLimiter
 from rumbo.integrations.routing import Router
 from rumbo.sync.schemas import (
+    Bump,
     ChangeResult,
     Membership,
     SyncChange,
@@ -218,12 +219,18 @@ async def push(
     order = list(TABLES)
     results: dict[int, ChangeResult] = {}
     counts: Counter[str] = Counter()
+    start_versions: dict[str, int] = {}
+    expected_versions: dict[str, int] = {}
+    bumps: list[Bump] = []
     indexed = sorted(enumerate(body.changes), key=lambda p: (order.index(p[1].table), p[0]))
     await _apply_undos(
         Ctx(db=db, user=user, routing=routing, counts=counts, place_quota=place_quota),
         body.changes,
         results,
     )
+    await _read_versions(db, _pending_keys(body.changes, results), start_versions)
+    await db.rollback()  # no transaction stays open into the first change
+    expected_versions.update(start_versions)
     for index, change in indexed:
         if index in results:
             continue
@@ -231,7 +238,17 @@ async def push(
         current = await db.get(User, user_id)
         if current is None:
             raise RuntimeError("user vanished during sync")
-        ctx = Ctx(db=db, user=current, routing=routing, counts=counts, place_quota=place_quota)
+        ctx = Ctx(
+            db=db,
+            user=current,
+            routing=routing,
+            counts=counts,
+            place_quota=place_quota,
+            start_versions=start_versions,
+            expected_versions=expected_versions,
+            bumps=bumps,
+        )
+        kept_bumps, kept_expected = len(bumps), dict(expected_versions)
         try:
             results[index] = await _apply(ctx, change)
             # End the transaction (also after no-ops) so none spans several changes or holds locks.
@@ -239,16 +256,103 @@ async def push(
             db.expire_all()
         except (HTTPException, ValidationError) as error:
             await db.rollback()
+            _forget(bumps, expected_versions, kept_bumps, kept_expected)
             results[index] = _rejected(change, error)
         except IntegrityError:
             # Lost a race on a unique key (same id or position created concurrently).
             await db.rollback()
+            _forget(bumps, expected_versions, kept_bumps, kept_expected)
             results[index] = await _race_conflict(ctx, change)
-    return SyncPushResponse(results=[results[i] for i in range(len(body.changes))])
+    return SyncPushResponse(results=[results[i] for i in range(len(body.changes))], bumped=bumps)
+
+
+def _forget(
+    bumps: list[Bump], expected: dict[str, int], kept_bumps: int, kept_expected: dict[str, int]
+) -> None:
+    """A rolled back change moved nothing."""
+    del bumps[kept_bumps:]
+    expected.clear()
+    expected.update(kept_expected)
 
 
 def _key(change: SyncChange) -> str:
     return f"{change.table}:{change.id}"
+
+
+async def _read_versions(db: AsyncSession, keys: set[str], into: dict[str, int]) -> None:
+    """The current version of each `table:id` key, into `into`."""
+    wanted: dict[str, set[uuid.UUID]] = {}
+    for key in keys:
+        name, _, raw = key.partition(":")
+        wanted.setdefault(name, set()).add(uuid.UUID(raw))
+    for name, row_ids in wanted.items():
+        model = TABLES[name].model
+        found = await db.execute(select(model.id, model.version).where(model.id.in_(row_ids)))
+        for row_id, version in found.all():
+            into[f"{name}:{row_id}"] = version
+
+
+def _pending_keys(changes: list[SyncChange], results: dict[int, ChangeResult]) -> set[str]:
+    """The rows a pending update or delete of this push is based on."""
+    return {
+        _key(c) for i, c in enumerate(changes) if c.base_version is not None and i not in results
+    }
+
+
+# Tables whose rows a change of the key's table can renumber, detach or resize.
+_SIBLINGS = {"stays": ("days",), "days": ("stays",)}
+
+
+async def _trip_versions(ctx: Ctx, table_name: str, trip_id: uuid.UUID) -> dict[str, int]:
+    """`table:id` -> version of the change's table and the ones it moves along, for the trip."""
+    found: dict[str, int] = {}
+    for name in (table_name, *_SIBLINGS.get(table_name, ())):
+        table = TABLES[name]
+        rows = await ctx.db.execute(
+            select(table.model.id, table.model.version).where(
+                table.changed(ctx.user.id, None, {trip_id})
+            )
+        )
+        for row_id, version in rows.all():
+            found[f"{name}:{row_id}"] = version
+    return found
+
+
+async def _versions_before(ctx: Ctx, change: SyncChange, trip_id: uuid.UUID) -> dict[str, int]:
+    """Under the change's trip lock, before its handler runs: the versions of the trip's rows that
+    it may move as a side effect."""
+    return await _trip_versions(ctx, change.table, trip_id)
+
+
+async def _record_bumps(
+    ctx: Ctx, change: SyncChange, trip_id: uuid.UUID, before: dict[str, int]
+) -> None:
+    """After the handler, still under the trip lock: every other row of the trip it moved. These
+    moves are this push's own (later changes of those rows accept them) and the answer reports
+    them, so the client moves its queued changes of those rows along. Only what changed between
+    two reads under one lock counts, never a version found afterwards."""
+    after = await _trip_versions(ctx, change.table, trip_id)
+    own = _key(change)
+    for key, old in before.items():
+        new = after.get(key)
+        if key == own or new is None or new == old:
+            continue
+        name, _, raw = key.partition(":")
+        ctx.bumps.append(Bump(table=name, id=uuid.UUID(raw), before=old, after=new))
+        if ctx.expected_versions.get(key) == old:
+            ctx.expected_versions[key] = new
+
+
+def _own_bump(ctx: Ctx, change: SyncChange, version: int) -> bool:
+    """Is the row ahead of the change's base_version only because earlier changes of this same
+    push renumbered or detached it (it still was at the base when the push began)? Then the user
+    did not clash with anyone: a foreign edit made before the push left it at another version,
+    and one made while it ran moved it away from what the last change here left (`expected`)."""
+    key = _key(change)
+    return (
+        ctx.start_versions.get(key) == change.base_version
+        and ctx.expected_versions.get(key) == version
+    )
 
 
 def _is_undo_delete(change: SyncChange) -> bool:
@@ -561,10 +665,12 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     if change.deleted:
         if row.deleted_at is not None:
             return _result(table, row, "applied")  # already deleted: idempotent
-        if row.version != change.base_version:
+        if row.version != change.base_version and not _own_bump(ctx, change, row.version):
             return _result(table, row, "conflict")
         access = await get_trip_access(db, ctx.user, trip_id, needed)
+        before = await _versions_before(ctx, change, trip_id)
         await handler(ctx, row, access)  # type: ignore[call-arg,arg-type]
+        await _record_bumps(ctx, change, trip_id, before)
         return _result(table, await _load(db, table, change.id), "applied")
 
     if row.deleted_at is not None:
@@ -579,8 +685,10 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         # when it inserted, moved or deleted a neighbour (day and stay positions), which bumps the
         # neighbour's version before the client's own position write for it arrives.
         return _result(table, row, "applied")
-    if row.version != change.base_version:
+    if row.version != change.base_version and not _own_bump(ctx, change, row.version):
         return _result(table, row, "conflict")
     access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
+    before = await _versions_before(ctx, change, trip_id)
     await handler(ctx, row, access, differing)  # type: ignore[call-arg,arg-type]
+    await _record_bumps(ctx, change, trip_id, before)
     return _result(table, await _load(db, table, change.id), "applied")

@@ -4,7 +4,7 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
-import { RumboDb, SYNC_TABLES } from './db'
+import { RumboDb, SYNC_TABLES, type OutboxEntry } from './db'
 import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
 import {
   readDays,
@@ -14,7 +14,9 @@ import {
   writeCreateStay,
   writeCreateTripWithDestination,
   writeDeleteStay,
+  writeMoveDay,
   writeMoveStay,
+  writeSetDayTitle,
   writeSetStayNights,
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
@@ -445,6 +447,10 @@ describe('pull', () => {
       stays,
       conflicts,
       post: (body: { changes: Record<string, unknown>[] }) => {
+        // Like the backend: a row still at the version a change is based on when the push starts only
+        // moved through this push's own renumbering and detaching, which is not a conflict.
+        const start = new Map([...stays, ...days].map((e) => [e.id, e.version]))
+        const bumped: { table: string; id: string; before: number; after: number }[] = []
         const results = body.changes.map((c) => {
           const data = c.data as Record<string, unknown>
           if (c.table !== 'stays' && c.table !== 'days') {
@@ -452,13 +458,22 @@ describe('pull', () => {
           }
           const list: Ent[] = c.table === 'stays' ? stays : days
           const at = list.findIndex((d) => d.id === c.id)
-          if (at >= 0 && c.base_version !== null && list[at].version !== c.base_version) {
+          if (at >= 0 && c.base_version !== null && list[at].version !== c.base_version && start.get(c.id as string) !== c.base_version) {
             conflicts.push(`${c.table}:${c.id}`)
             return { table: c.table, id: c.id, status: 'conflict', row: row(c, list[at]) }
           }
+          const before = new Map(list.map((e, i) => [e.id, i]))
           const cur = at >= 0 ? list.splice(at, 1)[0] : { id: c.id as string, version: 0, stay: null }
           cur.version += 1
+          // Renumbering the siblings bumps their version.
+          const renumber = () =>
+            list.forEach((e, i) => {
+              if (e === cur || before.get(e.id) === i) return
+              bumped.push({ table: c.table as string, id: e.id, before: e.version, after: e.version + 1 })
+              e.version += 1
+            })
           if (c.deleted) {
+            renumber()
             if (c.table === 'stays') {
               for (const d of days) if (d.stay === c.id) { d.stay = null; d.version += 1 }
             }
@@ -466,9 +481,10 @@ describe('pull', () => {
           }
           if (c.table === 'days' && 'stay_id' in data) cur.stay = data.stay_id as string | null
           place(list, cur, data, at)
+          renumber()
           return { table: c.table, id: c.id, status: 'applied', row: row(c, cur) }
         })
-        return Response.json({ results })
+        return Response.json({ results, bumped })
       },
     }
   }
@@ -501,6 +517,111 @@ describe('pull', () => {
     expect(server.stays.map((s) => s.id)).toEqual(['B'])
     expect(server.days.map((d) => d.id)).toEqual(['b1', 'b2'])
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  // The fake server carries the same rule as the backend (own renumbering is no conflict): this guards the
+  // client's batch; the proof against the real service is backend/tests/sync/test_sync_own_renumber_replay.py
+  // and test_sync_stays.py.
+  it('deleting the first or the last of two stays with its days: no conflicts, neither stay nor days left', async () => {
+    for (const [stay, gone] of [['A', ['a1', 'a2']], ['B', ['b1', 'b2']]] as [string, string[]][]) {
+      const server = await seedTwoStays()
+      await writeDeleteStay(db, stay, true)
+      await engine.syncNow()
+      expect(server.conflicts).toEqual([])
+      expect(server.stays.map((s) => s.id)).toEqual(stay === 'A' ? ['B'] : ['A'])
+      expect(server.days.map((d) => d.id)).not.toEqual(expect.arrayContaining(gone))
+      expect(await db.outbox.count()).toBe(0)
+      await db.outbox.clear()
+    }
+  })
+
+  it('a change queued while a move is in flight moves onto the version the move gave its neighbour', async () => {
+    const server = await seedTwoStays()
+    let first = true
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: async (body) => {
+        if (first) {
+          first = false
+          // The user renames the next day while the move is on its way: its base is still version 1.
+          await writeSetDayTitle(db, 'a2', 'Walk')
+        }
+        return server.post(body)
+      },
+    })
+    await writeMoveDay(db, 'a1', 3)
+    await engine.syncNow()
+    await engine.syncNow() // the rename queued meanwhile goes out next
+    expect(server.conflicts).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('an edit made after the move was answered, before the next pull, is based on the neighbour\'s new version', async () => {
+    const server = await seedTwoStays()
+    await writeMoveDay(db, 'a1', 3)
+    await engine.syncNow()
+    await writeSetDayTitle(db, 'a2', 'Walk')
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  describe('rows the server says it moved (bumped) keep a foreign edit visible', () => {
+    /** a2 has a change that is held back from the push; b1 is pushed and the answer says the push moved a2 from version 1 to 2. */
+    async function pushWithBump(held: Partial<OutboxEntry>) {
+      await seedTwoStays()
+      await writeSetDayTitle(db, 'a2', 'Walk')
+      await db.outbox.update('days:a2', held)
+      await writeSetDayTitle(db, 'b1', 'Other')
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({
+              table: c.table,
+              id: c.id,
+              status: 'applied',
+              row: { id: c.id, trip_id: T1, version: 2, position: 0, title: 'Other', stay_id: null, notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null },
+            })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow()
+    }
+
+    it('moves a held change on the old version and the stored row along (control)', async () => {
+      await pushWithBump({ quarantined: true })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(2)
+      expect((await db.days.get('a2'))?.version).toBe(2)
+    })
+
+    it('does not move a change that is based on another version', async () => {
+      await pushWithBump({ quarantined: true, base_version: 5 })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(5)
+    })
+
+    it('does not move a change that is in conflict', async () => {
+      await pushWithBump({ conflict: { row: null } })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(1)
+    })
+
+    it('does not change a stored row that is at another version', async () => {
+      await seedTwoStays()
+      await db.days.update('a2', { version: 4 })
+      await writeSetDayTitle(db, 'a2', 'Walk')
+      await db.outbox.update('days:a2', { quarantined: true })
+      await writeSetDayTitle(db, 'b1', 'Other')
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, trip_id: T1, version: 2, position: 0, title: 'Other', stay_id: null, notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null } })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow()
+      expect((await db.days.get('a2'))?.version).toBe(4)
+    })
   })
 
   it('deleting a synced stay without its days detaches them: no conflicts, days kept with stay_id null', async () => {

@@ -24,6 +24,7 @@ import {
   newEntryUid,
   nextSeq,
   onOutboxWrite,
+  outboxKey,
   UNDO_REFUSALS,
   undoRefusedKey,
 } from './outbox'
@@ -74,6 +75,20 @@ interface ChangeResult {
   row?: SyncedRow | null
   code?: string | null
   message?: string | null
+}
+
+/** A row the server moved as a side effect of a push (a neighbour renumbered by a delete or move). */
+interface Bump {
+  table: SyncTableName
+  id: string
+  before: number
+  after: number
+}
+
+/** The answer of one push: the results in request order and the rows its own changes moved. */
+interface PushAnswer {
+  results: ChangeResult[]
+  bumped: Bump[]
 }
 
 /** A day update that clears its lodging to keep that lodging's days consecutive (`OutboxEntry.releasesLodging`). */
@@ -161,7 +176,7 @@ async function postChanges(
   deferredBookings: ReadonlySet<string>,
   deferredOvernight: ReadonlySet<string>,
   deferredRelease: ReadonlySet<string>,
-): Promise<ChangeResult[]> {
+): Promise<PushAnswer> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
@@ -171,18 +186,18 @@ async function postChanges(
       ? { lodging_id: null }
       : withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
   }))
-  let results: ChangeResult[] | undefined
+  let body: { results?: ChangeResult[]; bumped?: Bump[] } | null
   try {
-    const body = await apiFetch<{ results?: ChangeResult[] }>('/sync', {
+    body = await apiFetch<{ results?: ChangeResult[]; bumped?: Bump[] }>('/sync', {
       method: 'POST',
       body: JSON.stringify({ changes }),
     })
-    results = body.results
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error
-    results = (error.body as { results?: ChangeResult[] } | null)?.results
+    body = error.body as { results?: ChangeResult[]; bumped?: Bump[] } | null
   }
-  if (results?.length === entries.length) return results
+  const results = body?.results
+  if (results?.length === entries.length) return { results, bumped: body?.bumped ?? [] }
   throw new Error('Sync push failed')
 }
 
@@ -397,7 +412,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   /** Applies per-row results. Returns true when follow-up entries were queued. */
   async function applyResults(
     entries: OutboxEntry[],
-    results: ChangeResult[],
+    { results, bumped }: PushAnswer,
     deferredOvernight: ReadonlySet<string>,
     deferredRelease: ReadonlySet<string>,
   ): Promise<boolean> {
@@ -579,6 +594,16 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         }
       }
       for (const group of refusedUndos) followUps = (await revertUndo(group, errors)) || followUps
+      // Rows the server moved by this push's own renumbering: what is queued or stored for them on the old version moves along.
+      for (const bump of bumped) {
+        const queued = await db.outbox.get(outboxKey(bump.table, bump.id))
+        if (queued && !queued.conflict && queued.base_version === bump.before) {
+          await db.outbox.put({ ...queued, base_version: bump.after })
+        }
+        const table = db.table<SyncedRow, string>(bump.table)
+        const stored = await table.get(bump.id)
+        if (stored && stored.version === bump.before) await table.put({ ...stored, version: bump.after })
+      }
     })
     addSyncErrors(errors)
     return followUps
@@ -618,8 +643,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (chunk.length === 0) continue
       await assertFresh()
       try {
-        const results = await postChanges(chunk, deferred, overnight, release)
-        followUps = (await applyResults(chunk, results, overnight, release)) || followUps
+        const answer = await postChanges(chunk, deferred, overnight, release)
+        followUps = (await applyResults(chunk, answer, overnight, release)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one (an undo stays together).

@@ -42,6 +42,7 @@ from rumbo.notes.models import PrivateNote
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
+    Bump,
     ChecklistItemRow,
     DayAbsenceRow,
     DayRow,
@@ -114,6 +115,13 @@ class Ctx:
     place_quota: RateLimiter
     # Shared by all changes of one push request (a Ctx is built per change): per-request caps.
     counts: Counter[str] = field(default_factory=Counter)
+    # `table:id` -> version of each row a change of this push is based on, read before the push
+    # applied anything: a row still at that version only moved through this push (renumbering).
+    start_versions: dict[str, int] = field(default_factory=dict)
+    # The same rows as this push itself moved them (renumbering, detaching), see `_record_bumps`.
+    expected_versions: dict[str, int] = field(default_factory=dict)
+    # Rows other than the change's own that its handler moved: reported in the push answer.
+    bumps: list[Bump] = field(default_factory=list)
 
 
 Data = dict[str, Any]

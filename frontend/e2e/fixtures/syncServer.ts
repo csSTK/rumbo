@@ -159,8 +159,20 @@ export class FakeSyncServer {
       .map((c, i) => ({ c, i }))
       .sort((a, b) => TABLE_ORDER.indexOf(a.c.table) - TABLE_ORDER.indexOf(b.c.table) || a.i - b.i)
     const results: Record<string, unknown>[] = []
+    // Like the server: a row still at a change's base version when the push starts only moved through
+    // this push's own renumbering, which is no conflict; any other version difference is.
+    const start = new Map<string, number>()
+    for (const c of changes) {
+      const r = this[c.table].find((x) => x.id === c.id)
+      if (r) start.set(c.id, r.version)
+    }
     for (const { c, i } of order) {
       try {
+        const current = this[c.table].find((x) => x.id === c.id)
+        if (current && c.base_version != null && current.version !== c.base_version && start.get(c.id) !== c.base_version) {
+          results[i] = { table: c.table, id: c.id, status: 'conflict', row: current }
+          continue
+        }
         results[i] = { table: c.table, id: c.id, status: 'applied', row: this.apply(c) }
       } catch (error) {
         if (!(error instanceof Rejected)) throw error
@@ -198,6 +210,15 @@ export class FakeSyncServer {
     }
   }
 
+  /** Closes the positions up to 0..n-1; like the server's ORM write, every row that moves gets a new version. */
+  private renumber(order: Row[], except?: Row) {
+    order.forEach((r, i) => {
+      if (r.position === i) return
+      r.position = i
+      if (r !== except) r.version += 1
+    })
+  }
+
   private resequence(dayId: string) {
     this.liveStops(dayId).forEach((s, i) => {
       if (s.position !== i) {
@@ -220,14 +241,14 @@ export class FakeSyncServer {
       if (c.table === 'stays') {
         // The server detaches the days of a deleted stay (stay_id null) and keeps the others contiguous.
         for (const d of this.days.filter((d) => d.stay_id === row!.id)) d.stay_id = null
-        this.liveStays(row.trip_id as string).forEach((s, i) => (s.position = i))
+        this.renumber(this.liveStays(row.trip_id as string))
       }
       if (c.table === 'lodgings') {
         // The server detaches the days of a deleted lodging (lodging_id null).
         for (const d of this.days.filter((d) => d.lodging_id === row!.id)) d.lodging_id = null
       }
       if (c.table === 'days') {
-        this.liveDays(row.trip_id as string).forEach((d, i) => (d.position = i))
+        this.renumber(this.liveDays(row.trip_id as string))
         for (const s of this.stops.filter((s) => s.day_id === row!.id)) s.deleted_at = NOW
         this.dropIfEmpty(row.lodging_id)
       }
@@ -395,12 +416,12 @@ export class FakeSyncServer {
     if (position !== undefined && c.table === 'stays') {
       const order = this.liveStays(row.trip_id as string).filter((s) => s !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)
-      order.forEach((s, i) => (s.position = i))
+      this.renumber(order, row)
     }
     if (position !== undefined && c.table === 'days') {
       const order = this.liveDays(row.trip_id as string).filter((d) => d !== row)
       order.splice(Math.min(Number(position), order.length), 0, row)
-      order.forEach((d, i) => (d.position = i))
+      this.renumber(order, row)
     }
     row.version += 1
     return row
