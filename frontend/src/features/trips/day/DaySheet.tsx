@@ -39,7 +39,8 @@ import { ItineraryList } from "../itinerary/ItineraryList";
 import { type PlanView } from "../itinerary/planView";
 import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
 import { inBbox, searchArea } from "./searchArea";
-import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, ExploreSection } from "./sections";
+import { AddStop } from "./AddStop";
 
 const ignoreMarkers = () => {};
 
@@ -440,7 +441,7 @@ export function DaySheet({
             slot={
               <>
                 {canEdit && (
-                  <AddStopSection
+                  <AddStop
                     key={`add-${selected.id}`}
                     near={near}
                     bbox={bbox}

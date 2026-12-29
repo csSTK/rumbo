@@ -126,22 +126,37 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     );
   };
 
+  // The bookings the transfer bar before `next` (null: after the last stay) lists; none where no bar is rendered (see `transfer`).
+  const barBookings = (next: Stay | null) => {
+    const { from } = gapBounds(stays, next);
+    const rendered = next === null ? !!origin && stays.some((s) => s.days.length > 0) : from !== null || !!origin;
+    if (!rendered) return new Set<string>();
+    return new Set(transferItems(transferRows(days, transport ?? new Map(), stays, next), days, startDate).map((item) => item.booking.id));
+  };
+
   const travelSection = (stay: Stay | null) => {
     const list = travelBefore(stay);
+    // A booking the transfer bar of this gap already shows is not repeated under the travel days.
+    const inBar = barBookings(stay);
     return list.length === 0 ? null : (
       <section key={`travel-${stay?.id ?? "end"}`} className="stay stay--travel" role="group" aria-label={t("transport.travelDays")}>
         <h3 className="stay__name">{t("transport.travelDays")}</h3>
         <ul className="itinerary__days">
-          {list.map((d) => (
-            <Fragment key={d.id}>
-              {row(d, true)}
-              <li className="day-row__transport stay__meta">
-                {(transport?.get(d.id) ?? []).map((r) => (
-                  <span key={`${r.booking.id}-${r.role}`}>{rowLabel(t, r)}{r.role !== "overnight" && r.number ? ` · ${r.number}` : ""}</span>
-                ))}
-              </li>
-            </Fragment>
-          ))}
+          {list.map((d) => {
+            const rows = (transport?.get(d.id) ?? []).filter((r) => !inBar.has(r.booking.id));
+            return (
+              <Fragment key={d.id}>
+                {row(d, true)}
+                {rows.length > 0 && (
+                  <li className="day-row__transport stay__meta">
+                    {rows.map((r) => (
+                      <span key={`${r.booking.id}-${r.role}`}>{rowLabel(t, r)}{r.role !== "overnight" && r.number ? ` · ${r.number}` : ""}</span>
+                    ))}
+                  </li>
+                )}
+              </Fragment>
+            );
+          })}
         </ul>
       </section>
     );

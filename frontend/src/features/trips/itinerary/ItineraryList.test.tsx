@@ -734,6 +734,23 @@ describe("trip origin in the itinerary", () => {
     expect(bar).not.toHaveTextContent("F1");
   });
 
+  it("shows a travel day's transport once, in the transfer bar it belongs to, not again under Travel days", async () => {
+    await setup("owner", { origin: true });
+    await db.places.bulkPut([{ ...place("p-ham", "Hamburg"), timezone: "Europe/Lisbon" }, { ...place("p-porto", "Porto"), timezone: "Europe/Lisbon" }] as never[]);
+    // Leaves Porto on the detached travel day after the last stay: it is the return transfer to the origin.
+    await db.bookings.put({
+      id: "b-back", version: 1, trip_id: T, stop_id: null, type: "flight", provider: null, confirmation_code: null,
+      starts_at: "2026-12-04T09:00:00Z", ends_at: "2026-12-04T11:00:00Z", start_place_id: "p-porto", end_place_id: "p-ham",
+      price_minor: null, currency: null, details: { flight_number: "TP 9" }, has_attachment: false, source: "manual", deleted_at: null,
+    } as never);
+    const bar = await screen.findByRole("group", { name: "Transfer from Porto to Hamburg" });
+    await within(bar).findByText(/Flight TP 9/);
+    expect(bar).toHaveTextContent("Departs 09:00");
+    expect(screen.getByRole("group", { name: "Travel days" })).toBeInTheDocument();
+    expect(screen.getAllByText(/TP 9/)).toHaveLength(1);
+    expect(screen.getAllByText(/Departs 09:00/)).toHaveLength(1);
+  });
+
   it("opens the lodging picker on the first open night when it lies outside every stay", async () => {
     await setup("owner");
     await header("Lisbon");
