@@ -217,8 +217,13 @@ async def _validate(
                 if lodging_problem(op, days, lodgings, allowed) is not None:
                     raise StaleProposal
                 # A removal shown for one place must not delete whatever the row holds now.
-                if op.remove and shown_params is not None and "name" in shown_params:
-                    if lodgings[op.lodging_id].place.name != shown_params["name"]:  # type: ignore[index]
+                # Compare the place id when the card carries it, else the name (old proposals).
+                if op.remove and shown_params is not None:
+                    live_place = lodgings[op.lodging_id].place  # type: ignore[index]
+                    if "place_id" in shown_params:
+                        if shown_params["place_id"] != str(live_place.id):
+                            raise StaleProposal
+                    elif "name" in shown_params and live_place.name != shown_params["name"]:
                         raise StaleProposal
             case AddStay() | AddTransport():
                 pass  # checked above (`_validate_stays`, `_validate_transport`)

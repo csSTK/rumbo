@@ -848,7 +848,8 @@ def lodging_display(
     op: SetLodging, days: dict[uuid.UUID, Any], lodgings: dict[uuid.UUID, Any], name: str | None
 ) -> dict[str, Any]:
     if op.remove:
-        return describe("lodging_remove", name=lodgings[op.lodging_id].place.name)  # type: ignore[index]
+        place = lodgings[op.lodging_id].place  # type: ignore[index]
+        return describe("lodging_remove", name=place.name, place_id=str(place.id))
     numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
     code = "lodging_move" if op.lodging_id is not None else "lodging_add"
     if numbers[0] == numbers[-1]:
