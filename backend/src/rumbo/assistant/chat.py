@@ -242,7 +242,7 @@ def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
     return last
 
 
-_VALID_TOOL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_VALID_TOOL_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
 def to_messages(stored: list[ChatMessage]) -> list[Message]:
@@ -342,7 +342,7 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
             for p in m.content:
                 if isinstance(p, ToolUsePart):
                     new = p.id
-                    if not _VALID_TOOL_ID.match(new) or new in seen:
+                    if not _VALID_TOOL_ID.fullmatch(new) or new in seen:
                         new = f"call_{uuid.uuid4().hex[:24]}"
                     seen.add(new)
                     pending.setdefault(p.id, []).append(new)
@@ -356,6 +356,32 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
             pending = {}
         out.append(Message(role=m.role, content=parts))
     return out
+
+
+def _fresh_tool_ids(response: LlmResponse, used: set[str]) -> LlmResponse:
+    """The response with every tool-call id that is invalid or already `used` (replayed history,
+    earlier steps of this turn, an earlier call of this response) replaced before it is stored,
+    so call and result carry the new id. Opaque parts bound to a renamed id follow it."""
+    renamed: dict[str, str] = {}
+    content: list[ContentPart] = []
+    for p in response.content:
+        if isinstance(p, ToolUsePart):
+            new = p.id
+            if not _VALID_TOOL_ID.fullmatch(new) or new in used:
+                new = f"call_{uuid.uuid4().hex[:24]}"
+                renamed.setdefault(p.id, new)
+                p = p.model_copy(update={"id": new})
+            used.add(new)
+        content.append(p)
+    if not renamed:
+        return response
+    content = [
+        p.model_copy(update={"data": {**p.data, "tool_use_id": renamed[p.data["tool_use_id"]]}})
+        if isinstance(p, OpaquePart) and p.data.get("tool_use_id") in renamed
+        else p
+        for p in content
+    ]
+    return response.model_copy(update={"content": content})
 
 
 # --- tools ---------------------------------------------------------------------------
@@ -478,6 +504,13 @@ async def run_turn(
     tools = specs_for_role(access.role)
     tool_calls_used = 0
     proposal_made = False
+    used_ids = {
+        p.id
+        for m in messages
+        if not isinstance(m.content, str)
+        for p in m.content
+        if isinstance(p, ToolUsePart)
+    }
     for iteration in range(MAX_ITERATIONS):
         request = LlmRequest(
             system=with_language(SYSTEM_PROMPT, locale),
@@ -494,6 +527,7 @@ async def run_turn(
                 response = event.response
         if response is None:
             raise LlmError("The provider stream ended without a result.")
+        response = _fresh_tool_ids(response, used_ids)
 
         calls = response.tool_calls
         if calls and response.stop_reason == "max_tokens":
