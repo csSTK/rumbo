@@ -17,7 +17,7 @@ const trip = {
 // English shows the server's message; other languages word the text from the params (see the German test).
 const closesDuringVisit = {
   severity: 'warning', day_id: 'd1', stop_id: 's1', code: 'closes_during_visit',
-  message: 'Museum closes at 17:00, before the visit ends on Mon 01 Mar.',
+  message: 'Museum may close at 17:00, before the visit ends on Mon 01 Mar, according to OpenStreetMap.',
   params: { day: 1, name: 'Museum', time: '16:30', closes: '17:00' },
 }
 
@@ -152,5 +152,5 @@ test('the closing warning is worded from the server params in German', async ({ 
 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Tag 1', exact: true }).click()
-  await expect(page.getByRole('button', { name: /Museum schließt um 17:00, bevor dein Besuch endet \(Ankunft 16:30\)\.$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Museum schließt laut OpenStreetMap eventuell um 17:00, bevor dein Besuch endet \(Ankunft 16:30\)\.$/ })).toBeVisible()
 })

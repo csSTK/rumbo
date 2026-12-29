@@ -76,6 +76,22 @@ async def test_wording_is_mapped_by_index(make_actor, db_session, llm) -> None: 
     assert n == 1
 
 
+async def test_wording_prompt_keeps_the_openstreetmap_source_and_uncertainty(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    await save_key(a)
+    t = await _trip_with_two_issues(a, db_session)
+    llm.script = [_ok([{"index": 0, "message": "First one"}])]
+    assert (await a.post(f"/api/trips/{t}/feasibility/explain", {})).status_code == 200
+    system = " ".join(llm.requests[0].system.split())
+    assert "closed, closed_all_day or closes_during_visit" in system
+    assert "name OpenStreetMap as the source" in system
+    assert "keep the uncertainty" in system
+    assert "check with the place" in system
+    assert "never tell the traveller to move or remove the stop" in system
+
+
 async def test_unknown_and_duplicate_indexes_are_ignored(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a = await make_actor("a@example.com")
     await save_key(a)

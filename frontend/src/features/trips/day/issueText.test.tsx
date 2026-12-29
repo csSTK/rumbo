@@ -25,13 +25,13 @@ describe('useIssueText', () => {
     ['stop after departure', make('stop_outside_presence', { day: 2, name: 'Museum', time: '14:00', kind: 'train', number: 'ICE 1', boundary: 'departure', transport_time: '13:10' }), 'Tag 2: Museum um 14:00 ist nach der Abfahrt per Zug ICE 1 (13:10).'],
     ['stop during transport without number', make('stop_outside_presence', { day: 2, name: 'Hafen', time: '10:00', kind: 'ferry', number: '', boundary: 'during', transport_time: '09:30' }), 'Tag 2: Hafen um 10:00 liegt mitten in der Reise per Fähre.'],
     ['stop before arrival without name or number', make('stop_outside_presence', { day: 1, name: '', time: '06:00', kind: 'bus', number: '', boundary: 'arrival', transport_time: '07:30' }), 'Tag 1: Ein Stopp um 06:00 ist vor der Ankunft per Bus (07:30).'],
-    ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat am 09.11.2026 um 20:00 geschlossen.'],
-    ['closed on a holiday', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 geschlossen (Tag der Arbeit).'],
-    ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat am 09.11.2026 um 20:00 geschlossen.'],
-    ['closes_during_visit', make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }), 'Museum schließt um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
-    ['closes_during_visit unnamed', make('closes_during_visit', { day: 1, name: '', time: '16:30', closes: '17:00' }), 'Ein Stopp schließt um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
-    ['closed_all_day', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09' }), 'Museum hat am 09.11.2026 ganztägig geschlossen.'],
-    ['closed_all_day on a holiday', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Tag der Arbeit' }), 'Museum hat am 09.11.2026 ganztägig geschlossen (Tag der Arbeit).'],
+    ['closed', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }), 'Museum hat laut OpenStreetMap am 09.11.2026 um 20:00 eventuell geschlossen.'],
+    ['closed on a holiday', make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Tag der Arbeit' }), 'Museum hat laut OpenStreetMap am 09.11.2026 eventuell geschlossen (Tag der Arbeit).'],
+    ['closed unnamed', make('closed', { name: '', date: '2026-11-09', time: '20:00' }), 'Ein Stopp hat laut OpenStreetMap am 09.11.2026 um 20:00 eventuell geschlossen.'],
+    ['closes_during_visit', make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }), 'Museum schließt laut OpenStreetMap eventuell um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
+    ['closes_during_visit unnamed', make('closes_during_visit', { day: 1, name: '', time: '16:30', closes: '17:00' }), 'Ein Stopp schließt laut OpenStreetMap eventuell um 17:00, bevor dein Besuch endet (Ankunft 16:30).'],
+    ['closed_all_day', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09' }), 'Museum hat laut OpenStreetMap am 09.11.2026 eventuell ganztägig geschlossen.'],
+    ['closed_all_day on a holiday', make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Tag der Arbeit' }), 'Museum hat laut OpenStreetMap am 09.11.2026 eventuell ganztägig geschlossen (Tag der Arbeit).'],
     ['no_overnight', make('no_overnight', { day: 3 }), 'Tag 3 hat keine Übernachtung.'],
     ['ev_range', make('ev_range', { km: 350, range_km: 300 }), 'Diese Fahrt (350 km) ist länger als deine Reichweite von 300 km. Plane einen Ladestopp ein.'],
     ['budget', make('budget', { day: 1, total_minor: 6000, limit_minor: 5000, currency: 'EUR' }), 'Tag 1 kostet geplant 60,00\u00a0€, mehr als dein Tagesbudget von 50,00\u00a0€.'],
@@ -111,6 +111,20 @@ describe('useIssueText', () => {
     })
   })
 
+  it.each<['es' | 'fr', string, RegExp]>([
+    ['es', 'según OpenStreetMap', /puede|quizá/],
+    ['fr', 'selon OpenStreetMap', /peut-être/],
+  ])('words opening hours as possible and names the source in %s', (lang, source, hedge) => {
+    const base = { day: 1, name: 'Museum', date: '2026-11-09', time: '16:30', closes: '17:00' }
+    for (const code of ['closed', 'closes_during_visit', 'closed_all_day'] as const) {
+      for (const holiday of code === 'closes_during_visit' ? [undefined] : [undefined, 'Tag der Arbeit']) {
+        const out = text(make(code, holiday ? { ...base, holiday } : base), lang)
+        expect(out).toContain(source)
+        expect(out).toMatch(hedge)
+      }
+    }
+  })
+
   it('renders routing_unavailable without params', () => {
     expect(text(make('routing_unavailable', undefined), 'de')).toBe(
       'Einige Fahrzeiten konnten nicht berechnet werden, deshalb übersehen die Prüfungen eventuell Probleme.',
@@ -119,10 +133,10 @@ describe('useIssueText', () => {
 
   it.each<[Issue, string]>([
     [make('drive_time_exceeded', { day: 2, hours: 6, limit_hours: 4 }, 'Day 2 has 6.0 h of driving (limit 4.0 h).'), 'Day 2 has 6.0 h of driving (limit 4.0 h).'],
-    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum is closed on Mon 09 Nov at 20:00.'), 'Museum is closed on Mon 09 Nov at 20:00.'],
-    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Labour Day' }, 'Museum is closed on Mon 09 Nov (Labour Day).'), 'Museum is closed on Mon 09 Nov (Labour Day).'],
-    [make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }, 'Museum closes at 17:00, before the visit ends on Mon 09 Nov.'), 'Museum closes at 17:00, before the visit ends on Mon 09 Nov.'],
-    [make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Labour Day' }, 'Museum is closed all day on Mon 09 Nov (Labour Day).'), 'Museum is closed all day on Mon 09 Nov (Labour Day).'],
+    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00' }, 'Museum may be closed on Mon 09 Nov at 20:00, according to OpenStreetMap.'), 'Museum may be closed on Mon 09 Nov at 20:00, according to OpenStreetMap.'],
+    [make('closed', { name: 'Museum', date: '2026-11-09', time: '20:00', holiday: 'Labour Day' }, 'Museum may be closed on Mon 09 Nov (Labour Day), according to OpenStreetMap.'), 'Museum may be closed on Mon 09 Nov (Labour Day), according to OpenStreetMap.'],
+    [make('closes_during_visit', { day: 1, name: 'Museum', time: '16:30', closes: '17:00' }, 'Museum may close at 17:00, before the visit ends on Mon 09 Nov, according to OpenStreetMap.'), 'Museum may close at 17:00, before the visit ends on Mon 09 Nov, according to OpenStreetMap.'],
+    [make('closed_all_day', { day: 1, name: 'Museum', date: '2026-11-09', holiday: 'Labour Day' }, 'Museum may be closed all day on Mon 09 Nov (Labour Day), according to OpenStreetMap.'), 'Museum may be closed all day on Mon 09 Nov (Labour Day), according to OpenStreetMap.'],
     [make('weather', { day: 1, problem: 'likely_rain', mm: 12, chance: 85 }, 'Day 1: likely rain (12 mm, 85% chance) forecast.'), 'Day 1: likely rain (12 mm, 85% chance) forecast.'],
     [make('stop_outside_presence', { day: 1, name: 'Hotel', time: '06:00', kind: 'flight', number: 'LH 720', boundary: 'arrival', transport_time: '07:30' }, 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'), 'Day 1: Hotel at 06:00 is before your flight LH 720 arrives (07:30).'],
     [make('unpaved_road', { day: 2, from: 'Porto', to: 'Lisbon', km: 2.4 }, 'Day 2: 2.4 km unpaved.'), 'Day 2: 2.4 km unpaved.'],

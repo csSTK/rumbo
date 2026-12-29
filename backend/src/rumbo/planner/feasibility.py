@@ -4,7 +4,9 @@ Each `check_*` takes plain dataclasses (built by `service.py` from the database)
 issues. Missing data never raises: no legs means no drive time, unknown opening hours means
 "not closed", a trip without a start date skips date-based checks.
 
-Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). An
+Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). The data
+is often old, so `closed`, `closes_during_visit` and `closed_all_day` are warnings worded as
+possible and name OpenStreetMap. An
 expression it cannot parse is treated as unknown and skipped.
 
 Public holidays (PH): the library gets no country, so PH never matches by itself. On a day the
@@ -373,12 +375,18 @@ def check_closed(
             }
             if name is not None and ph_rule:
                 params["holiday"] = name
-                message = f"{_label(s)} is closed on {when:%a %d %b} ({name})."
+                message = (
+                    f"{_label(s)} may be closed on {when:%a %d %b} ({name}), "
+                    "according to OpenStreetMap."
+                )
             else:
-                message = f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}."
+                message = (
+                    f"{_label(s)} may be closed on {when:%a %d %b} at {when:%H:%M}, "
+                    "according to OpenStreetMap."
+                )
             issues.append(
                 Issue(
-                    "error",
+                    "warning",
                     "closed",
                     message,
                     day_id=s.day_id,
@@ -436,7 +444,10 @@ def check_closes_during_visit(
             Issue(
                 "warning",
                 "closes_during_visit",
-                f"{_label(s)} closes at {closes}, before the visit ends on {arrival:%a %d %b}.",
+                (
+                    f"{_label(s)} may close at {closes}, before the visit ends on "
+                    f"{arrival:%a %d %b}, according to OpenStreetMap."
+                ),
                 day_id=s.day_id,
                 stop_id=s.id,
                 params={
@@ -474,11 +485,16 @@ def check_closed_all_day(
             "name": s.name or "",
             "date": f"{date_:%Y-%m-%d}",
         }
-        message = f"{_label(s)} is closed all day on {date_:%a %d %b}."
+        message = (
+            f"{_label(s)} may be closed all day on {date_:%a %d %b}, according to OpenStreetMap."
+        )
         name = holiday if isinstance(holiday, str) and holiday else None
         if name is not None and day_hours(s.opening_hours, date_, False).kind != "closed":
             params["holiday"] = name
-            message = f"{_label(s)} is closed all day on {date_:%a %d %b} ({name})."
+            message = (
+                f"{_label(s)} may be closed all day on {date_:%a %d %b} ({name}), "
+                "according to OpenStreetMap."
+            )
         issues.append(
             Issue(
                 "warning",

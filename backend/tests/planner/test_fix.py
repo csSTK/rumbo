@@ -310,6 +310,6 @@ async def test_fix_prompt_hints_at_opening_hours_only_for_those_issues(  # type:
 
     plain = _user_turn("Day 1 is too long.", [], [], code="drive_time_exceeded")
     assert "move the visit earlier" not in plain
-    for code in ("closes_during_visit", "closed_all_day"):
+    for code in ("closed", "closes_during_visit", "closed_all_day"):
         turn = _user_turn("Museum closes at 17:00.", [], [], code=code)
         assert "move the visit earlier" in turn and "<untrusted>" in turn

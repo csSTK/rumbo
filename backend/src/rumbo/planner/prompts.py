@@ -125,11 +125,11 @@ def user_turn(trip: dict[str, Any], request: str) -> str:
 
 
 # Warnings about opening hours that the model should repair (opens_later is device-only).
-OPENING_HOURS_CODES = frozenset({"closes_during_visit", "closed_all_day"})
+OPENING_HOURS_CODES = frozenset({"closed", "closes_during_visit", "closed_all_day"})
 
 OPENING_HOURS_HINT = (
-    "A closes_during_visit or closed_all_day issue means a stop is closed during the planned "
-    "visit: move the visit earlier, shorten it, or pick another day or place."
+    "A closed, closes_during_visit or closed_all_day issue means a stop may be closed during "
+    "the planned visit: move the visit earlier, shorten it, or pick another day or place."
 )
 
 
