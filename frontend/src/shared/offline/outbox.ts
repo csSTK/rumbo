@@ -182,7 +182,7 @@ export async function enqueueChange(
       if (local) await rows.put({ ...local, deleted_at: local.deleted_at ?? new Date().toISOString() })
     } else {
       // A refused create has no local row any more: rebuild it from what the entry kept.
-      await rows.put({ version: 0, ...(existing?.refused ? existing.data : {}), ...local, ...data, id } as SyncedRow)
+      await rows.put({ version: 0, ...local, ...(existing?.refused ? existing.data : {}), ...data, id } as SyncedRow)
     }
   })
   // A listener starts async work (the sync engine's push). Inside a caller's transaction that work would

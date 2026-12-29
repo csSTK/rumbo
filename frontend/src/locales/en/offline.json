@@ -147,6 +147,8 @@
   "keptNotice": "It is kept on this device until you discard it.",
   "keptContent": "Unsaved text",
   "copy": "Copy",
+  "tryAgain": "Try again",
+  "stillRefused": "Still not possible, try again later.",
   "copied": "Copied",
   "copyFailed": "Couldn’t copy. Select the text and copy it yourself.",
   "discardKeptConfirm": "Discard this {{label}}? What you wrote is deleted from this device. This can't be undone.",

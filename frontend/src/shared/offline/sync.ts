@@ -16,6 +16,7 @@ import {
 import { reconcileStayAfterTheirs } from '../../features/trips/local'
 import { dependsOnHeld, heldIds, isCreate } from './held'
 import {
+  enqueueChange,
   forgottenKey,
   hasWritten,
   holdAfterDependents,
@@ -168,6 +169,8 @@ export interface SyncEngine {
   resolveConflict(key: string, choice: 'mine' | 'theirs', expectedRev?: number): Promise<void>
   /** Drop a quarantined change (and the entries held behind it) and restore the local rows from before the edits. */
   discardChange(key: string): Promise<void>
+  /** Send a kept refused change (see `OutboxEntry.refused`) again, as if the user had just saved it; whatever refuses it again keeps it. */
+  retryChange(key: string): Promise<void>
 }
 
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
@@ -615,12 +618,17 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           // Gone from the outbox: the entries ordered behind it must not run without it. An entry edited during the push stays queued and keeps them waiting.
           if (unchanged) await holdAfterDependents(db, entry.key)
           const before = current.before
-          // What the user wrote in a create the server refused stays on the device until they discard it.
+          // What the user wrote in a create or edit the server refused stays on the device until they discard it.
           // Not an undo's rows, nor a second expense for a booking (made from the booking, which keeps its own).
-          if (entry.base_version === null && !entry.deleted && !entry.undo && !current.deleteOnArrival && result.code !== 'booking_expense_exists' && hasWritten(current)) {
+          if (!entry.deleted && !entry.undo && !current.deleteOnArrival && result.code !== 'booking_expense_exists' && hasWritten(current)) {
             if (unchanged) {
               await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: result.code ?? 'rejected' } })
-              await rows.delete(entry.id)
+              // A refused create has no row to show; a refused edit shows the row as it was (the text waits in the warning).
+              if (entry.base_version === null) await rows.delete(entry.id)
+              else {
+                if (current.before) await rows.put(current.before)
+                await queueRefetch(db, await tripOfEntry(db, entry))
+              }
             } else followUps = true // edited meanwhile: the next push judges the newer version
             continue
           }
@@ -810,12 +818,15 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const leaving = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
       await assertFresh()
-      const pending = new Set((await db.outbox.toArray()).map((e) => e.key))
+      const entries = await db.outbox.toArray()
+      const pending = new Set(entries.map((e) => e.key))
+      // A kept refused edit is only its text: the server's row replaces the one it left on the device.
+      const waiting = new Set(entries.filter((e) => !(e.refused && e.base_version !== null)).map((e) => e.key))
       for (const response of responses) {
         for (const table of SYNC_TABLES) {
           const rows = db.table<SyncedRow, string>(table)
           for (const row of response[table] ?? []) {
-            if (pending.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
+            if (waiting.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
             const existing = await rows.get(row.id)
             if (existing && existing.version >= row.version && !(await hiddenWithItsTarget(table, existing, row))) continue
             await rows.put(row)
@@ -1095,6 +1106,13 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       })
       // The pull skipped these rows while their edits were pending: fetch the server's version now.
       if (trips.size > 0 || unknownTrip) void syncNow()
+    },
+    async retryChange(key) {
+      const entry = await db.outbox.get(key)
+      if (!entry?.refused) return
+      // A write of nothing new: it releases the entry (as every edit does), rebuilds a refused create's row and wakes the push.
+      await enqueueChange(db, entry.table, entry.id, {})
+      await syncNow()
     },
     async resolveConflict(key, choice, expectedRev) {
       let theirs = false

@@ -1246,3 +1246,80 @@ describe('SyncConflictWarning kept text in full', () => {
     await db.delete()
   })
 })
+
+describe('SyncConflictWarning kept refused edits', () => {
+  const edit = {
+    key: 'stops:s1',
+    table: 'stops' as const,
+    id: 's1',
+    base_version: 3,
+    deleted: false,
+    data: { notes: 'Ask for Ana at the desk' },
+    rev: 1,
+    before: null,
+    quarantined: true,
+  }
+
+  it('shows the typed text of a refused edit with Copy and Discard', async () => {
+    const db = new RumboDb('warn-kept-edit')
+    await db.outbox.put({ ...edit, refused: { code: 'forbidden' } })
+    const engine = { discardChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+
+    expect(await screen.findByRole('group', { name: 'Unsaved text' })).toHaveTextContent('Ask for Ana at the desk')
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^try again$/i })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^discard$/i }))
+    await userEvent.click(screen.getAllByRole('button', { name: /^discard$/i }).at(-1)!)
+    expect(engine.discardChange).toHaveBeenCalledWith('stops:s1')
+    await db.delete()
+  })
+
+  it('offers Try again for a temporary refusal, and not for a permanent one', async () => {
+    const db = new RumboDb('warn-kept-retry')
+    await db.outbox.put({ ...edit, refused: { code: 'FX_RATE_UNAVAILABLE' } })
+    const engine = { retryChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /^try again$/i }))
+
+    expect(engine.retryChange).toHaveBeenCalledWith('stops:s1')
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning Try again feedback', () => {
+  const entry = {
+    key: 'expenses:e1',
+    table: 'expenses' as const,
+    id: 'e1',
+    base_version: null,
+    deleted: false,
+    data: { note: 'Ferry snacks', amount_minor: 500, currency: 'EUR' },
+    rev: 1,
+    before: null,
+    quarantined: true,
+    refused: { code: 'FX_RATE_UNAVAILABLE' },
+  }
+
+  it('disables the button while sending, ignores a second tap and says when it is refused again', async () => {
+    const db = new RumboDb('warn-retry-busy')
+    await db.outbox.put(entry)
+    let finish: () => void = () => undefined
+    const retryChange = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(<SyncConflictWarning db={db} engine={{ retryChange } as unknown as SyncEngine} />)
+
+    const button = await screen.findByRole('button', { name: /^try again$/i })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    await userEvent.click(button)
+    expect(retryChange).toHaveBeenCalledTimes(1)
+
+    finish() // the row is still refused in the outbox
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(await screen.findByText('Still not possible, try again later.')).toBeInTheDocument()
+    await waitFor(() => expect(button).toHaveFocus())
+    await db.delete()
+  })
+})

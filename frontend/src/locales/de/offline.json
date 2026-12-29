@@ -147,6 +147,8 @@
   "keptNotice": "Dein Text bleibt auf diesem Gerät, bis du ihn verwirfst.",
   "keptContent": "Nicht gespeicherter Text",
   "copy": "Kopieren",
+  "tryAgain": "Erneut versuchen",
+  "stillRefused": "Es geht immer noch nicht, versuche es später noch einmal.",
   "copied": "Kopiert",
   "copyFailed": "Kopieren hat nicht geklappt. Markiere den Text und kopiere ihn selbst.",
   "discardKeptConfirm": "Verwerfen: {{label}}? Was du geschrieben hast, wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.",

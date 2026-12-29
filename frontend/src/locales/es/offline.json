@@ -148,6 +148,8 @@
   "keptNotice": "Se conserva en este dispositivo hasta que lo descartes.",
   "keptContent": "Texto sin guardar",
   "copy": "Copiar",
+  "tryAgain": "Reintentar",
+  "stillRefused": "Sigue sin ser posible, inténtalo de nuevo más tarde.",
   "copied": "Copiado",
   "copyFailed": "No se ha podido copiar. Selecciona el texto y cópialo tú.",
   "discardKeptConfirm": "¿Descartar: {{label}}? Lo que escribiste se borra de este dispositivo. No se puede deshacer.",

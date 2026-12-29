@@ -847,7 +847,7 @@ describe('push', () => {
 
   it('drops rejected rows from the outbox and surfaces an error', async () => {
     await db.trips.put(tripRow() as never)
-    await enqueueChange(db, 'trips', T1, { title: 'x' })
+    await enqueueChange(db, 'trips', T1, { start_date: '2027-01-01' })
     route({
       post: () =>
         Response.json({
@@ -1295,7 +1295,7 @@ describe('conflicts', () => {
     let refuse = 0
     let served = false
     await db.trips.put(tripRow() as never)
-    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    await enqueueChange(db, 'trips', T1, { start_date: '2027-01-01' })
     route({
       get: () => {
         const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
@@ -2559,7 +2559,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     }
     async function queue() {
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd3', { title: 'y' })
       await db.outbox.update('days:d3', { after: ['stops:a'] })
       await enqueueChange(db, 'days', 'd4', { title: 'z' })
@@ -2612,7 +2612,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
 
     it('a held delete stays held when the user edits the row again; a held field update is released by that edit', async () => {
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
       await db.outbox.update('days:d3', { after: ['stops:a'] })
       await enqueueChange(db, 'days', 'd2', { title: 'u' })
@@ -2630,7 +2630,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
 
     it('a held delete edited twice, and again after a reload, stays held and is never pushed', async () => {
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
       await db.outbox.update('days:d3', { after: ['stops:a'] })
       await rejectStopA()
@@ -2653,7 +2653,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
 
     it('a held field update that the user turns into a delete stays held', async () => {
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd2', { title: 'u' })
       await db.outbox.update('days:d2', { after: ['stops:a'] })
       await rejectStopA()
@@ -2663,7 +2663,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
 
     it('a delete refused three times by the server itself (after already acknowledged) is not held behind a refused step and an edit releases it', async () => {
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
       await db.outbox.update('days:d3', { after: ['stops:a'] })
       route({
@@ -2692,7 +2692,7 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     it('a delete already quarantined by its own refusals becomes held when its predecessor is refused later, stays held on edit, is never pushed and is cleared by discard', async () => {
       // Seeded: through the engine a waiting entry is not pushed, so it cannot collect its own refusals first.
       await seed([])
-      await enqueueChange(db, 'stops', 'a', { notes: 'x' })
+      await enqueueChange(db, 'stops', 'a', { kind: 'sight' })
       await enqueueChange(db, 'days', 'd3', {}, { deleted: true })
       await db.outbox.update('days:d3', { after: ['stops:a'], quarantined: true, failures: 3, heldByRefusal: false })
       expect(isHeldDeletion((await db.outbox.get('days:d3'))!)).toBe(false)
@@ -3647,6 +3647,101 @@ describe('a refused create keeps what the user wrote', () => {
     await engine.discardChange(`journal_entries:${J1}`)
 
     expect((await db.outbox.toArray()).map((e) => e.key)).toEqual(['private_notes:n1'])
+  })
+
+  it('keeps the typed text of a refused edit, shows the old row and does not retry it', async () => {
+    const post = vi.fn(refuse('forbidden'))
+    route({ post })
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    await db.stops.put({ id: 's1', version: 3, day_id: D1, place_id: 'p1', notes: 'old note' } as never)
+    await enqueueChange(db, 'stops', 's1', { notes: 'Ask for Ana at the desk' })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.get('stops:s1')).toMatchObject({
+      data: { notes: 'Ask for Ana at the desk' },
+      quarantined: true,
+      refused: { code: 'forbidden' },
+    })
+    expect(await db.stops.get('s1')).toMatchObject({ notes: 'old note', version: 3 })
+    expect(getSyncErrors()).toEqual([])
+    await engine.syncNow()
+    expect(post).toHaveBeenCalledTimes(1)
+
+    await engine.discardChange('stops:s1')
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.stops.get('s1')).toMatchObject({ notes: 'old note' })
+  })
+
+  it('still drops a refused edit with nothing typed in it', async () => {
+    route({ post: refuse('forbidden') })
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    await db.stops.put({ id: 's1', version: 3, day_id: D1, place_id: 'p1', position: 0 } as never)
+    await enqueueChange(db, 'stops', 's1', { position: 1 })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.count()).toBe(0)
+    expect(getSyncErrors()).toHaveLength(1)
+  })
+
+  it('lets a pull replace the row of a kept refused edit', async () => {
+    route({ post: refuse('forbidden'), get: () => Response.json(pullBody({ stops: [{ id: 's1', version: 4, day_id: D1, place_id: 'p1', notes: 'theirs', deleted_at: null }] })) })
+    await db.stops.put({ id: 's1', version: 3, day_id: D1, place_id: 'p1', notes: 'old note' } as never)
+    await enqueueChange(db, 'stops', 's1', { notes: 'mine' })
+
+    await engine.syncNow()
+
+    expect(await db.stops.get('s1')).toMatchObject({ notes: 'theirs', version: 4 })
+    expect((await db.outbox.get('stops:s1'))?.data.notes).toBe('mine')
+  })
+
+  describe('Try again', () => {
+    const applied = (body: { changes: Record<string, unknown>[] }) =>
+      Response.json({
+        results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+      })
+
+    it('sends a create refused for a temporary reason once the cause is gone', async () => {
+      let ok = false
+      const post = vi.fn((body: { changes: Record<string, unknown>[] }) => (ok ? applied(body) : refuse('FX_RATE_UNAVAILABLE')(body)))
+      route({ post })
+      await enqueueChange(db, 'expenses', 'e1', { trip_id: T1, day_id: D1, amount_minor: 500, note: 'Ferry snacks' })
+      await engine.syncNow()
+      expect((await db.outbox.get('expenses:e1'))?.refused).toBeTruthy()
+      expect(await db.expenses.get('e1')).toBeUndefined()
+
+      ok = true
+      await engine.retryChange('expenses:e1')
+
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.expenses.get('e1')).toMatchObject({ note: 'Ferry snacks', version: 1 })
+    })
+
+    it('sends a refused edit again and keeps it when it is refused again', async () => {
+      let ok = false
+      const post = vi.fn((body: { changes: Record<string, unknown>[] }) => (ok ? applied(body) : refuse('place_quota')(body)))
+      route({ post })
+      await db.stops.put({ id: 's1', version: 3, day_id: D1, place_id: 'p1', notes: 'old' } as never)
+      await enqueueChange(db, 'stops', 's1', { notes: 'typed' })
+      await engine.syncNow()
+
+      await engine.retryChange('stops:s1')
+      expect(await db.outbox.get('stops:s1')).toMatchObject({ refused: { code: 'place_quota' }, data: { notes: 'typed' } })
+
+      ok = true
+      await engine.retryChange('stops:s1')
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.stops.get('s1')).toMatchObject({ notes: 'typed' })
+    })
+
+    it('does nothing for an entry that is not a kept refusal', async () => {
+      const post = vi.fn(refuse())
+      route({ post })
+      await engine.retryChange('stops:none')
+      expect(post).not.toHaveBeenCalled()
+    })
   })
 
   it('does not send a day update pointing at a refused stop forever', async () => {

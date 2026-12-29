@@ -12,6 +12,9 @@ const KNOWN_REFUSALS = [
   'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
 ]
 
+/** Refusals that may pass by themselves (no rate yet, a daily quota): a kept change with one of them offers "Try again". */
+export const TEMPORARY_REFUSALS: readonly string[] = ['FX_RATE_UNAVAILABLE', 'place_quota']
+
 /** Name of a synced table for a sentence ("A change (trip) ..."); a table the app doesn't know reads as "item". */
 export function tableLabel(table: string, t: T): string {
   return t(KNOWN_TABLES.includes(table) ? `tables.${table}` : 'tables.other')

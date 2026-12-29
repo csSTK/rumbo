@@ -67,7 +67,7 @@ export interface OutboxEntry {
   quarantined?: boolean
   /** true: held because an entry it waits for (`after`) was refused or dropped; false: quarantined by its own 4xx answers. Missing on entries stored by older versions: those count as held when they have `after`. Dropped by a new edit that releases the entry. */
   heldByRefusal?: boolean
-  /** A create the server refused that holds something the user wrote: kept (with `quarantined`, so it is not pushed) until the user discards it; its local row is gone. */
+  /** A create or edit the server refused that holds something the user wrote: kept (with `quarantined`, so it is not pushed) until the user discards it or tries again. A refused create's local row is gone; a refused edit's row shows the old values. */
   refused?: { code: string }
 }
 

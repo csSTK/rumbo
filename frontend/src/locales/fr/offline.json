@@ -148,6 +148,8 @@
   "keptNotice": "C’est conservé sur cet appareil jusqu’à ce que tu l’abandonnes.",
   "keptContent": "Texte non enregistré",
   "copy": "Copier",
+  "tryAgain": "Réessayer",
+  "stillRefused": "Toujours impossible, réessaie plus tard.",
   "copied": "Copié",
   "copyFailed": "La copie a échoué. Sélectionne le texte et copie-le toi-même.",
   "discardKeptConfirm": "Abandonner : {{label}} ? Ce que tu as écrit est supprimé de cet appareil. C’est irréversible.",

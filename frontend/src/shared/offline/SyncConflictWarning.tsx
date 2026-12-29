@@ -14,7 +14,7 @@ import '../../features/trips/create-trip-sheet.css'
 import { syncEngine } from './instance'
 import { isHeldDeletion, UNDO_REFUSALS, writtenValues } from './outbox'
 import type { SyncEngine } from './sync'
-import { refusalReason, tableLabel } from './syncLabels'
+import { refusalReason, tableLabel, TEMPORARY_REFUSALS } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
@@ -285,6 +285,34 @@ export function SyncConflictWarning({
         () => setCopied({ id, ok: false }),
       )
   }
+  /** Kept changes being sent again, and the one whose last Try again was refused once more. */
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set())
+  const [stillRefused, setStillRefused] = useState<string | null>(null)
+  const retryRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const retry = async (key: string) => {
+    if (retrying.has(key)) return
+    setStillRefused(null)
+    setRetrying((r) => new Set(r).add(key))
+    leave(`quarantined:${key}`)
+    try {
+      await engine.retryChange(key)
+      if ((await db.outbox.get(key))?.refused) {
+        // Back again: the row stays, so nothing is leaving and the focus stays on the button.
+        leaving.current = null
+        setStillRefused(key)
+      }
+    } catch (error) {
+      leaving.current = null
+      console.error('Could not try a kept change again', { key }, error)
+    } finally {
+      setRetrying((r) => {
+        const next = new Set(r)
+        next.delete(key)
+        return next
+      })
+      requestAnimationFrame(() => retryRefs.current.get(key)?.focus())
+    }
+  }
   /** The row about to leave the list, and what takes the focus once it has (else the row then at its place). */
   const leaving = useRef<{ row: string; index: number; to?: string } | null>(null)
   const panelRows = () => [...(panelRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])]
@@ -515,7 +543,7 @@ export function SyncConflictWarning({
             {entry.refused && (
               // Always there, so that a change of its text is announced.
               <p role="status" className="sync-warning__text">
-                {result && t(result.ok ? 'copied' : 'copyFailed')}
+                {stillRefused === entry.key ? t('stillRefused') : result && t(result.ok ? 'copied' : 'copyFailed')}
               </p>
             )}
             <div className="sync-warning__actions">
@@ -577,6 +605,19 @@ export function SyncConflictWarning({
                       onClick={() => openReading(entry.key)}
                     >
                       {t('showAll')}
+                    </button>
+                  )}
+                  {entry.refused && TEMPORARY_REFUSALS.includes(entry.refused.code) && (
+                    <button
+                      ref={(el) => void retryRefs.current.set(entry.key, el)}
+                      type="button"
+                      disabled={retrying.has(entry.key)}
+                      aria-busy={retrying.has(entry.key)}
+                      aria-describedby={textId(`q:${entry.key}`)}
+                      className="sync-warning__button"
+                      onClick={() => void retry(entry.key)}
+                    >
+                      {t('tryAgain')}
                     </button>
                   )}
                   {text !== null && (
