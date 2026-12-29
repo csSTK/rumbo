@@ -68,7 +68,7 @@ interface PullResponse {
 interface ChangeResult {
   table: SyncTableName
   id: string
-  status: 'applied' | 'conflict' | 'rejected'
+  status: 'applied' | 'conflict' | 'rejected' | 'retry'
   row?: SyncedRow | null
   code?: string | null
   message?: string | null
@@ -328,6 +328,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   let attempt = 0
   /** Set by `applyResults` when the server failed on a row that is not quarantined yet. */
   let retryRows = false
+  /** Ids of creates the server asked to retry in this push; what points at them waits for the next one. */
+  const retriedIds = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let detach: (() => void) | null = null
   /** Aborted by stop(), so a run still waiting for another tab's lock ends at once. */
@@ -446,6 +448,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await db.outbox.put({ ...current, base_version: result.row.version, before: result.row })
             followUps = true
           }
+          continue
+        }
+        if (result.status === 'retry') {
+          // A temporary state of the server (no exchange rate yet, a 5xx or 429 inside the change): a known wait, not
+          // a failure. Keep the entry and its local row, uncounted, hold what points at it and retry with backoff.
+          failedIds.add(entry.id)
+          retriedIds.add(entry.id)
+          retryRows = true
           continue
         }
         if (result.status === 'rejected' && dependsOnHeld(entry, failedIds)) {
@@ -642,11 +652,12 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       }
     }
     retryRows = false
+    retriedIds.clear()
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
       const chunk = pushUnits(planned)
         .filter((unit) => !unit.some((e) => held.has(e.id) || dependsOnHeld(e, held)))
-        .filter((unit) => !unit.some((e) => dependsOnHeld(e, waitingFor)))
+        .filter((unit) => !unit.some((e) => dependsOnHeld(e, waitingFor) || dependsOnHeld(e, retriedIds)))
         .flat()
       if (chunk.length === 0) continue
       await assertFresh()

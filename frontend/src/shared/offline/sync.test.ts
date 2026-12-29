@@ -887,6 +887,38 @@ describe('push', () => {
         expect((await db.outbox.get(`trips:${T1}`))?.quarantined).toBe(true)
         expect((await db.trips.get(T1))?.title).toBe('bad')
       }, 20000)
+
+      it('a retry answer keeps the entry and the local row uncounted and the next push applies it', async () => {
+        const S1 = '00000000-0000-4000-8000-0000000000a1'
+        await db.trips.put(tripRow() as never)
+        await enqueueChange(db, 'days', D1, { trip_id: T1, date: '2026-12-01', position: 0 })
+        await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'Stop', position: 0 })
+        route({
+          post: (body) =>
+            Response.json({
+              results: body.changes.map((c) =>
+                c.id === D1
+                  ? { table: c.table, id: c.id, status: 'retry', code: 'FX_RATE_UNAVAILABLE', message: 'later' }
+                  : { table: c.table, id: c.id, status: 'rejected', code: 'invalid', message: 'Invalid id' },
+              ),
+            }),
+        })
+        for (let i = 0; i < 4; i += 1) await expect(engine.syncNow()).resolves.toBe('retry')
+        const left = await db.outbox.toArray()
+        expect(left.map((e) => [e.id, e.failures ?? 0, !!e.quarantined, !!e.refused]).sort()).toEqual(
+          [[D1, 0, false, false], [S1, 0, false, false]].sort(),
+        )
+        expect(await db.days.get(D1)).toBeDefined()
+        expect(await db.stops.get(S1)).toBeDefined()
+        route({
+          post: (body) =>
+            Response.json({
+              results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 1, deleted_at: null, ...(c.data as object) } })),
+            }),
+        })
+        await expect(engine.syncNow()).resolves.toBe('ok')
+        expect(await db.outbox.toArray()).toHaveLength(0)
+      }, 20000)
     })
 
     describe('dependents', () => {

@@ -241,7 +241,7 @@ async def push(
             db.expire_all()
         except (HTTPException, ValidationError) as error:
             await db.rollback()
-            results[index] = _rejected(change, error)
+            results[index] = _refused(change, error)
         except IntegrityError:
             # Lost a race on a unique key (same id or position created concurrently).
             await db.rollback()
@@ -431,6 +431,15 @@ def _rejected(change: SyncChange, error: HTTPException | ValidationError) -> Cha
     return ChangeResult(
         table=change.table, id=change.id, status="rejected", code=code, message=message
     )
+
+
+def _refused(change: SyncChange, error: HTTPException | ValidationError) -> ChangeResult:
+    """A refusal, or `retry` when the error is a temporary state (429, 5xx) that a later push can
+    get past (a missing exchange rate, unavailable storage)."""
+    result = _rejected(change, error)
+    if isinstance(error, HTTPException) and (error.status_code == 429 or error.status_code >= 500):
+        result.status = "retry"
+    return result
 
 
 def _failed(change: SyncChange) -> ChangeResult:

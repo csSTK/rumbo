@@ -433,11 +433,14 @@ class ChangeResult(BaseModel):
     """`applied`: stored (or already identical); `row` is the server row.
     `conflict`: stale `base_version` or the id exists with other content; `row` is the current
     server row. `rejected`: not allowed or invalid; see `code` (forbidden, not_found, read_only,
-    invalid, id_taken)."""
+    invalid, id_taken). `retry`: a temporary state of the server (a 429 or 5xx inside the change,
+    e.g. FX_RATE_UNAVAILABLE); nothing was stored, `code` says why. The client keeps the change,
+    holds what depends on it and sends it again later, without counting a failure. Clients that
+    do not know `retry` treat it like `rejected`."""
 
     table: TableName
     id: uuid.UUID
-    status: Literal["applied", "conflict", "rejected"]
+    status: Literal["applied", "conflict", "rejected", "retry"]
     row: AnyRow | None = None
     code: str | None = None
     message: str | None = None
