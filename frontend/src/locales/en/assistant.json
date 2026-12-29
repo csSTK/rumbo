@@ -52,6 +52,7 @@
       "day": "Day {{n}}",
       "note": "Note: {{note}}",
       "sharesLabel": "Shared with",
+      "someone": "Someone",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: weight {{weight}}",
       "shareEqual": "{{name}}",

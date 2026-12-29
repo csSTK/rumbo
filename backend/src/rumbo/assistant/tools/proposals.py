@@ -23,8 +23,8 @@ from pydantic import (
 from sqlalchemy import or_, select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
-from rumbo.assistant.tools.budget import member_names
 from rumbo.assistant.tools.read import Args
+from rumbo.auth.models import User
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import Provider
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
@@ -481,6 +481,16 @@ class ProposeExpenseArgs(Args):
     shares: list[ShareIn] = Field(default_factory=list, max_length=100)
 
 
+async def _display_names(ctx: ToolContext) -> dict[uuid.UUID, str | None]:
+    """Trip member id -> display name (None without one); the card resolves who is who by id."""
+    rows = await ctx.db.execute(
+        select(User.id, User.display_name)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == ctx.trip.id)
+    )
+    return {uid: name or None for uid, name in rows}
+
+
 async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
     try:
         op = AddExpense(op="add_expense", **args.model_dump(exclude={"summary"}, exclude_none=True))
@@ -495,9 +505,11 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
     item = op.model_dump(mode="json", exclude_none=True)
     item["label"] = f"Add expense: {amount} {op.currency} ({op.category})"
     payer_id = op.paid_by_user_id or ctx.access.user.id
-    payer = (await member_names(ctx)).get(payer_id, "Member")
-    item["label"] += f" on {op.spent_on.isoformat()}, paid by {payer}"
-    names = await member_names(ctx)
+    # Display names only (None without one): the card resolves who is who from the user ids with the
+    # trip members, so no English placeholder is stored.
+    names = await _display_names(ctx)
+    payer = names.get(payer_id)
+    item["label"] += f" on {op.spent_on.isoformat()}" + (f", paid by {payer}" if payer else "")
     extra: dict[str, Any] = {}
     if op.note:
         extra["note"] = op.note
@@ -511,7 +523,7 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
         extra["shares"] = [
             {
                 "user_id": str(s.user_id),
-                "name": names.get(s.user_id, "Member"),
+                **({"name": names[s.user_id]} if names.get(s.user_id) else {}),
                 **(
                     {"amount": format_amount(s.amount_minor, op.currency)}
                     if s.amount_minor is not None
@@ -527,7 +539,8 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
         currency=op.currency,
         category=op.category,
         date=op.spent_on.isoformat(),
-        payer=payer,
+        payer_id=str(payer_id),
+        **({"payer": payer} if payer else {}),
         split=op.split_method,
         **extra,
     )

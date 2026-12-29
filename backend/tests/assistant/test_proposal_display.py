@@ -75,3 +75,23 @@ async def test_foreign_share_or_day_is_rejected_without_display(  # type: ignore
         select(func.count()).select_from(ChatMessage).where(ChatMessage.proposal.is_not(None))
     )
     assert count == 0
+
+
+async def test_display_carries_user_ids_and_no_placeholder_for_unnamed_members(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    me = await db_session.scalar(select(TripMember.user_id))
+    ana = await _member(db_session, tid, "editor")
+    ana.display_name = ""
+    await db_session.commit()
+    card = await _propose(a, llm, sid, split_method="equal", paid_by_user_id=str(ana.id))
+    assert card is not None
+    params = await _display(db_session, card)
+    assert params["payer_id"] == str(ana.id)
+    assert "payer" not in params
+    shares = {s["user_id"]: s for s in params["shares"]}
+    assert str(me) in shares and str(ana.id) in shares
+    assert "name" not in shares[str(ana.id)]
+    assert "Member" not in str(card["ops"][0]["label"])
+    assert "paid by" not in card["ops"][0]["label"]
