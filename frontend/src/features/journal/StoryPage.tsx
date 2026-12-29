@@ -224,16 +224,18 @@ export function StoryPage({ tripId }: { tripId: string }) {
   const tracksPending = dayTracks.isPending
   // The hook result is a new object each render: key the memo on the track ids so the overview input (an effect dependency of the snapshot) stays stable.
   const tracksKey = dayTracks.data.map((t) => t?.id ?? '').join()
+  // The legs are a local-store read like the days, so waiting for them cannot hang on the network; the cover is drawn once days, legs and tracks are in.
+  const legsPending = legs === undefined
   const overview = useMemo<SnapshotInput>(
     () =>
-      tracksPending
+      tracksPending || legsPending
         ? NO_INPUT
         : {
             lines: ordered.flatMap((d, i) => dayLines(d, legs ?? [], dayTracks.data[i] ?? null)),
             points: ordered.flatMap(dayPoints),
           },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ordered, legs, tracksKey, tracksPending],
+    [ordered, legs, legsPending, tracksKey, tracksPending],
   )
   // The cover's hero, derived inside `combine` so it is only recomputed when a day's photos change (the results array is new on every render).
   const hero = useQueries({
