@@ -29,6 +29,8 @@ import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from '
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
 const MAX_PLACE_CREATES = 50
 const MAX_ENTRY_FAILURES = 3
+/** The code of a row the server failed on (backend sync/service.py INTERNAL_ERROR). */
+const INTERNAL_ERROR = 'internal_error'
 const MAX_PUSH_ROUNDS = 8
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
@@ -226,13 +228,12 @@ function withoutDeferredOvernight(
 const holdsOnlyOvernight = (e: OutboxEntry, deferred: ReadonlySet<string>) =>
   deferred.has(e.key) && Object.keys(e.data).every((k) => k === 'overnight_stop_id')
 
-/** A 4xx other than auth/timeout/rate-limit: the server refuses this payload, retrying alone won't help. */
+/** A 4xx other than auth/timeout/rate-limit, or a plain 500: the server refuses or chokes on this
+ *  payload, so find the entry behind it. 502/503/504 and the proxy's 52x are outages of the whole request, counted against nobody. */
 function isEntryFailure(error: unknown): error is ApiError {
   return (
     error instanceof ApiError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![401, 403, 408, 429].includes(error.status)
+    (error.status === 500 || (error.status >= 400 && error.status < 500 && ![401, 403, 408, 429].includes(error.status)))
   )
 }
 
@@ -325,6 +326,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   let completedAt: number | null = null
   let started = false
   let attempt = 0
+  /** Set by `applyResults` when the server failed on a row that is not quarantined yet. */
+  let retryRows = false
   let timer: ReturnType<typeof setTimeout> | null = null
   let detach: (() => void) | null = null
   /** Aborted by stop(), so a run still waiting for another tab's lock ends at once. */
@@ -399,6 +402,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   ): Promise<boolean> {
     const errors: SyncError[] = []
     let followUps = false
+    // Ids of rows the server failed on in this answer: what points at them was refused only because of that.
+    const failedIds = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
       await assertFresh()
       const refusedUndos = new Set<string>()
@@ -441,6 +446,23 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await db.outbox.put({ ...current, base_version: result.row.version, before: result.row })
             followUps = true
           }
+          continue
+        }
+        if (result.status === 'rejected' && dependsOnHeld(entry, failedIds)) {
+          failedIds.add(entry.id)
+          retryRows = true // answered only because its parent failed: leave it queued and send it again
+          continue
+        }
+        if (result.status === 'rejected' && result.code === INTERNAL_ERROR) {
+          failedIds.add(entry.id)
+          // The server failed on this change alone: not a refusal, so keep the entry and count it. The
+          // third failure quarantines it (with Discard); until then the run is retried with backoff.
+          if (current.rev === entry.rev) {
+            const failures = (current.failures ?? 0) + 1
+            const quarantined = failures >= MAX_ENTRY_FAILURES
+            await db.outbox.put({ ...current, failures, ...(quarantined ? { quarantined: true, heldByRefusal: false } : {}) })
+            if (!quarantined) retryRows = true
+          } else followUps = true // edited meanwhile: the next push starts over
           continue
         }
         if (result.status === 'rejected' && entry.undo && UNDO_REFUSALS.includes(result.code ?? '')) {
@@ -606,41 +628,68 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     // A held-back overnight, or an entry waiting for others (`after`), needs another round once something was pushed.
     let followUps = pending.length < all.filter(sendable).length || (waiting.size > 0 && pending.length > 0)
     let failure: ApiError | null = null
+    // Ids of creates that failed for now (not quarantined): what points at them waits for the retry, uncounted.
+    const waitingFor = new Set<string>()
+    // 5xx answers of single units, counted after all chunks: several of them and no other answer is an outage.
+    const serverFailed: { unit: OutboxEntry[]; error: ApiError }[] = []
+    let answered = false
+    const countFailure = async (unit: OutboxEntry[], error: ApiError): Promise<void> => {
+      for (const entry of unit) {
+        await recordFailure(entry)
+        const quarantined = (await db.outbox.get(entry.key))?.quarantined
+        if (!quarantined) failure = error
+        else if (isCreate(entry)) held.add(entry.id)
+      }
+    }
+    retryRows = false
     for (const planned of chunkPending(pending)) {
       // An earlier chunk may have quarantined a parent: its dependents must not be posted (and rolled back).
       const chunk = pushUnits(planned)
         .filter((unit) => !unit.some((e) => held.has(e.id) || dependsOnHeld(e, held)))
+        .filter((unit) => !unit.some((e) => dependsOnHeld(e, waitingFor)))
         .flat()
       if (chunk.length === 0) continue
       await assertFresh()
       try {
         const results = await postChanges(chunk, deferred, overnight, release)
         followUps = (await applyResults(chunk, results, overnight, release)) || followUps
+        answered = true
       } catch (error) {
         if (!isEntryFailure(error)) throw error
-        // A 4xx on the whole push: find the entry behind it by pushing them one by one (an undo stays together).
-        for (const unit of pushUnits(chunk)) {
+        // A 4xx or 500 on the whole push: find the entry behind it by pushing them one by one (an undo stays together).
+        const units = pushUnits(chunk)
+        for (const unit of units) {
           // A parent quarantined a moment ago (its day, say): hold these with it, no failure counted.
           const dependents = unit.filter((e) => dependsOnHeld(e, held))
           if (dependents.length > 0) {
             for (const e of dependents) held.add(e.id)
             continue
           }
+          if (unit.some((e) => dependsOnHeld(e, waitingFor))) continue // its parent failed for now; see waitingFor
           try {
             followUps = (await applyResults(unit, await postChanges(unit, deferred, overnight, release), overnight, release)) || followUps
+            answered = true
           } catch (single) {
             if (!isEntryFailure(single)) throw single
-            for (const entry of unit) {
-              await recordFailure(entry)
-              const quarantined = (await db.outbox.get(entry.key))?.quarantined
-              if (!quarantined) failure = single
-              else if (isCreate(entry)) held.add(entry.id)
+            if (single.status >= 500) {
+              // Counted after the loop: when several units got a 5xx and none answered otherwise, the server is down.
+              serverFailed.push({ unit, error: single })
+              for (const e of unit) waitingFor.add(e.id)
+            } else {
+              answered = true
+              await countFailure(unit, single)
             }
           }
         }
       }
     }
+    const outage = serverFailed.length > 1 && !answered
+    for (const { unit, error } of serverFailed) {
+      if (outage) failure = error
+      else await countFailure(unit, error)
+    }
     // Entries that failed but are not quarantined yet: retry with backoff so they can be counted.
+    if (!failure && retryRows) failure = new ApiError(500, { code: INTERNAL_ERROR, message: 'The server failed on a change' })
     if (failure) throw failure
     return followUps
   }

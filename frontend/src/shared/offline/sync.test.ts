@@ -781,6 +781,114 @@ describe('push', () => {
       expect(gets.length).toBeGreaterThanOrEqual(1)
     })
 
+    describe('server errors (5xx)', () => {
+      const pulls = () =>
+        fetchMock.mock.calls.filter((c) => (c[1]?.method ?? 'GET') === 'GET' && String(c[0]).startsWith('/api/sync')).length
+      const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length
+      const status = (code: number) => (body: { changes: Record<string, unknown>[] }) =>
+        body.changes.some((c) => c.id === T1)
+          ? new Response('boom', { status: code })
+          : Response.json({
+              results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: tripRow({ id: c.id, version: 2 }) })),
+            })
+
+      it('a 500 on the whole request isolates the entry, pulls, and quarantines it after 3 failures', async () => {
+        await seed()
+        route({ post: status(500) })
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        expect(pulls()).toBeGreaterThanOrEqual(1)
+        expect((await db.outbox.toArray()).map((e) => [e.id, e.failures])).toEqual([[T1, 1]])
+        await engine.syncNow()
+        await expect(engine.syncNow()).resolves.toBe('ok')
+        expect((await db.outbox.get(`trips:${T1}`))?.quarantined).toBe(true)
+      }, 20000)
+
+      it.each([502, 503, 504])('a %i for the whole request counts against no entry', async (code) => {
+        await seed()
+        route({ post: () => new Response('down', { status: code }) })
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        const left = await db.outbox.toArray()
+        expect(left).toHaveLength(2)
+        expect(left.every((e) => !e.failures && !e.quarantined)).toBe(true)
+        expect(posts()).toBe(3)
+      })
+
+      it('no answer at all counts against no entry', async () => {
+        await seed()
+        fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        expect((await db.outbox.toArray()).every((e) => !e.failures && !e.quarantined)).toBe(true)
+      })
+
+      it('a 520 (proxy error) counts against no entry', async () => {
+        await seed()
+        route({ post: () => new Response('proxy', { status: 520 }) })
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        expect((await db.outbox.toArray()).every((e) => !e.failures && !e.quarantined)).toBe(true)
+      })
+
+      it('a 500 for every unit one by one is an outage: nothing is counted', async () => {
+        await seed()
+        route({
+          post: () => new Response('db down', { status: 500 }),
+          get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }, { trip_id: T2, role: 'owner' }] })),
+        })
+        for (let i = 0; i < 4; i += 1) await expect(engine.syncNow()).resolves.toBe('retry')
+        const left = await db.outbox.toArray()
+        expect(left).toHaveLength(2)
+        expect(left.every((e) => !e.failures && !e.quarantined)).toBe(true)
+      })
+
+      it('a failed create keeps its dependent queued and uncounted instead of rolling it back', async () => {
+        const S1 = '00000000-0000-4000-8000-0000000000a1'
+        await db.trips.put(tripRow() as never)
+        await enqueueChange(db, 'days', D1, { trip_id: T1, date: '2026-12-01', position: 0 })
+        await enqueueChange(db, 'stops', S1, { day_id: D1, name: 'Stop', position: 0 })
+        route({
+          post: (body) =>
+            Response.json({
+              results: body.changes.map((c) =>
+                c.id === D1
+                  ? { table: c.table, id: c.id, status: 'rejected', code: 'internal_error', message: 'x' }
+                  : { table: c.table, id: c.id, status: 'rejected', code: 'invalid', message: 'Invalid id' },
+              ),
+            }),
+        })
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        const left = await db.outbox.toArray()
+        expect(left.map((e) => [e.id, e.failures ?? 0]).sort()).toEqual([[D1, 1], [S1, 0]].sort())
+        expect(await db.stops.get(S1)).toBeDefined()
+        expect(await db.days.get(D1)).toBeDefined()
+        expect(left.some((e) => e.refused)).toBe(false)
+      }, 20000)
+
+      it('a per-row internal_error keeps the entry and local row, counts it, pulls, and quarantines on the 3rd', async () => {
+        await seed()
+        route({
+          post: (body) =>
+            Response.json({
+              results: body.changes.map((c) =>
+                c.id === T1
+                  ? { table: c.table, id: c.id, status: 'rejected', code: 'internal_error', message: 'x' }
+                  : { table: c.table, id: c.id, status: 'applied', row: tripRow({ id: c.id, version: 2 }) },
+              ),
+            }),
+        })
+        await expect(engine.syncNow()).resolves.toBe('retry')
+        expect(pulls()).toBeGreaterThanOrEqual(1)
+        const entry = await db.outbox.get(`trips:${T1}`)
+        expect(entry?.failures).toBe(1)
+        expect(await db.outbox.get(`trips:${T2}`)).toBeUndefined()
+        expect((await db.trips.get(T1))?.title).toBe('bad')
+        await engine.syncNow()
+        await expect(engine.syncNow()).resolves.toBe('ok')
+        expect((await db.outbox.get(`trips:${T1}`))?.quarantined).toBe(true)
+        expect((await db.trips.get(T1))?.title).toBe('bad')
+      }, 20000)
+    })
+
     describe('dependents', () => {
       const S1 = '00000000-0000-4000-8000-0000000000a1'
       async function seedDay() {
