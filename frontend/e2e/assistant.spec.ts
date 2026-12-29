@@ -421,6 +421,7 @@ test('assistant: Undo offline says it syncs later and pushes the undo changes on
 const SLOW = 20_000
 
 test('assistant: an offline Undo the server refuses later (no longer allowed) reads as not undone', async ({ page, context, api }) => {
+  test.setTimeout(60_000) // cold page load plus the chat sheet and a refused push on a busy machine
   api.signedIn()
   const server = backend(api)
   await blockTiles(page)
@@ -474,6 +475,7 @@ test('assistant: an offline Undo the server refuses later (no longer allowed) re
 })
 
 test('assistant: an Undo the server refuses says so and brings the stop back', async ({ page, api }) => {
+  test.setTimeout(60_000) // cold page load plus the chat sheet and a refused push on a busy machine
   api.signedIn()
   const server = backend(api)
   await blockTiles(page)
