@@ -125,7 +125,7 @@ describe('ChatSheet history', () => {
     await waitFor(() => expect(screen.queryByText('Loading the conversation…')).not.toBeInTheDocument())
   })
 
-  it('a failed clear after a failed load shows no load Try again', async () => {
+  it('a failed clear after a failed load keeps the history Try again', async () => {
     stubApi({
       [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([mk('s1', '2026-11-09T10:00:00Z')]),
       'GET /api/chat-sessions/s1/messages': () => json({ code: 'x', message: 'x' }, 502),
@@ -136,7 +136,8 @@ describe('ChatSheet history', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
     await screen.findByText('Could not delete the conversation.')
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    // The history is still not loaded: the Try again keeps reloading it after another error.
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('does not create a session while the sessions list still fails', async () => {

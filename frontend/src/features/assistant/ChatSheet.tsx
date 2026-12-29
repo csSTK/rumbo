@@ -652,8 +652,9 @@ export function ChatSheet({
   }
 
   const lastUserText = [...items].reverse().find((i) => i.role === 'user' && i.text)?.text
+  // Chosen by the load state, not by the error text: another error or a language change keeps the reload Retry.
   const reloadRetry =
-    loadFailed && !loading && online && error === t('loadFailed')
+    loadFailed && !loading && online
       ? () => {
           focusComposer() // the button unmounts with the error row
           reloadHistory()
