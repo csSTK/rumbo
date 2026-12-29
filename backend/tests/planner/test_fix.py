@@ -313,3 +313,18 @@ async def test_fix_prompt_hints_at_opening_hours_only_for_those_issues(  # type:
     for code in ("closed", "closes_during_visit", "closed_all_day"):
         turn = _user_turn("Museum closes at 17:00.", [], [], code=code)
         assert "move the visit earlier" in turn and "<untrusted>" in turn
+
+
+async def test_fix_prompt_flags_a_stop_confirmed_open_for_its_date(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    t, d0, d1, s0, s1 = await _setup(a, db_session)
+    for stop, confirmed in ((s0, "2026-11-09"), (s1, "2026-11-10")):
+        r = await a.patch(f"/api/trips/{t}/stops/{stop['id']}", {"hours_confirmed_for": confirmed})
+        assert r.status_code == 200, r.text
+    r = await _propose(a, t, llm, [{"op": "remove", "stop": 1}])
+    assert r.status_code == 201, r.text
+    first = str(llm.requests[0].messages[0].content)
+    assert first.count('"confirmed_open": true') == 1
+    assert "confirmed_open" in str(llm.requests[0].system)

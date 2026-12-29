@@ -124,6 +124,7 @@ class StopRow(SyncRow):
     duration_minutes: int | None
     notes: str | None
     source: str
+    hours_confirmed_for: date | None
 
 
 class PlaceRow(SyncRow):

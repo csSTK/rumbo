@@ -88,6 +88,7 @@ async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> Snapshot:
             "planned_departure": s.planned_departure,
             "duration_minutes": s.duration_minutes,
             "notes": s.notes,
+            "hours_confirmed_for": s.hours_confirmed_for,
         }
         for s in stop_rows
     }
@@ -157,7 +158,7 @@ def _stop_data(row: dict[str, Any]) -> dict[str, Any]:
         "duration_minutes": row["duration_minutes"],
         "notes": row["notes"],
     }
-    for key in ("planned_arrival", "planned_departure"):
+    for key in ("planned_arrival", "planned_departure", "hours_confirmed_for"):
         out[key] = row[key].isoformat() if row[key] is not None else None
     return out
 

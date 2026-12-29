@@ -643,3 +643,39 @@ def test_opening_hours_messages_name_openstreetmap_and_are_hedged(  # type: igno
 ) -> None:
     out = check(trip(), days(D0), stops, holidays=holidays)
     assert [i.message for i in out] == [expected]
+
+
+# --- "it's open" confirmation (stops.hours_confirmed_for) ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("check", "rule", "kw"),
+    [
+        (f.check_closed, "Mo-Su 12:00-18:00", {"planned_arrival": time(9, 0)}),
+        (
+            f.check_closes_during_visit,
+            "Mo-Su 09:00-17:00",
+            {"planned_arrival": time(16, 30), "duration_minutes": 60},
+        ),
+        (f.check_closed_all_day, "Tu-Su 09:00-17:00", {}),
+    ],
+)
+def test_confirmed_stop_is_skipped_only_for_its_own_date(check, rule, kw) -> None:  # type: ignore[no-untyped-def]
+    def issues(confirmed: date | None) -> list[str]:
+        s = stop(0, D0, 0, opening_hours=rule, hours_confirmed_for=confirmed, **kw)
+        return codes(check(trip(), days(D0), [s]))
+
+    assert len(issues(None)) == 1
+    assert len(issues(date(2026, 11, 10))) == 1  # confirmed for another date
+    assert issues(START) == []
+
+
+def test_confirmation_leaves_other_warnings_and_other_stops() -> None:
+    rule = "Mo-Su 12:00-18:00"
+    stops = [
+        stop(i, D0, i, opening_hours=rule, planned_arrival=time(9, 0), hours_confirmed_for=c)
+        for i, c in enumerate([START, None])
+    ]
+    found = f.run_checks(trip(), days(D0, D1), stops, [])
+    assert [i.stop_id for i in found if i.code == "closed"] == [S[1]]
+    assert "no_overnight" in codes(found)

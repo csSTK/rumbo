@@ -7,7 +7,7 @@ days and stops, so an id of another trip is simply "not found".
 import math
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +33,7 @@ from rumbo.pois.accommodation import (
 )
 from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
 from rumbo.trips.itinerary_schemas import DayOut, StopOut
-from rumbo.trips.models import Place
+from rumbo.trips.models import Place, Trip
 
 MAX_RESULTS = 8
 
@@ -106,8 +106,9 @@ def _country_item(code: str | None, lon: float, lat: float) -> dict[str, str]:
     return {"country": country} if country else {}
 
 
-def _stop_json(stop: StopOut) -> dict[str, Any]:
-    return {
+def _stop_json(stop: StopOut, on: date | None) -> dict[str, Any]:
+    """One stop; `on` is the date of its day (None for an undated trip)."""
+    out = {
         "id": stop.id,
         "position": stop.position,
         "kind": stop.kind,
@@ -123,6 +124,13 @@ def _stop_json(stop: StopOut) -> dict[str, Any]:
         "duration_minutes": stop.duration_minutes,
         "notes": stop.notes,
     }
+    if on is not None and stop.hours_confirmed_for == on:
+        out["confirmed_open"] = True
+    return out
+
+
+def _day_date(trip: Trip, position: int) -> date | None:
+    return trip.start_date + timedelta(days=position) if trip.start_date else None
 
 
 async def stays_overview(
@@ -302,7 +310,7 @@ async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
                     "notes": d.notes,
                     "overnight_stop_id": d.overnight_stop_id,
                     "lodging_id": d.lodging_id,
-                    "stops": [_stop_json(s) for s in d.stops],
+                    "stops": [_stop_json(s, _day_date(ctx.trip, d.position)) for s in d.stops],
                     "transport": await _day_transport(ctx, d.position),
                 }
             )

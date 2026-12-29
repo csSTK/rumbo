@@ -4,6 +4,7 @@ import dataclasses
 import json
 import uuid
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -759,3 +760,42 @@ async def test_reflow_prompt_has_no_opening_hours_hint_without_such_an_issue(  #
     a, t, day, stops = await _setup(make_actor, db_session)
     await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("Old one", 0)]))])
     assert "move the visit earlier" not in str(llm.requests[0].messages[0].content)
+
+
+async def test_reflow_and_fix_context_flag_a_stop_confirmed_open_for_its_date(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, day, stops = await _setup(make_actor, db_session)
+    r = await a.patch(f"/api/trips/{t}", {"start_date": "2026-11-09", "end_date": "2026-11-09"})
+    assert r.status_code == 200, r.text
+    for stop, confirmed in zip(stops, ["2026-11-09", "2026-11-10"], strict=True):
+        r = await a.patch(f"/api/trips/{t}/stops/{stop['id']}", {"hours_confirmed_for": confirmed})
+        assert r.status_code == 200, r.text
+    await _reflow(a, db_session, llm, t, day, [reply(reflow_json([rs("Old one", 0)]))])
+    first = str(llm.requests[0].messages[0].content)
+    assert first.count('"confirmed_open":true') == 1
+    assert "confirmed_open" in str(llm.requests[0].system)
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_reflow_result_has_no_opening_hours_issue_or_repair_for_a_confirmed_kept_stop(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, confirmed: bool
+) -> None:
+    a, t, day, stops = await _setup(make_actor, db_session)
+    r = await a.patch(f"/api/trips/{t}", {"start_date": "2026-11-09", "end_date": "2026-11-09"})
+    assert r.status_code == 200, r.text
+    place = await db_session.get(Place, uuid.UUID(stops[0]["place_id"]))
+    assert place is not None
+    place.opening_hours = "Mo off; Tu-Su 09:00-17:00"  # 2026-11-09 is a Monday
+    await db_session.commit()
+    patch = {"planned_arrival": "10:00:00"}
+    if confirmed:
+        patch["hours_confirmed_for"] = "2026-11-09"
+    r = await a.patch(f"/api/trips/{t}/stops/{stops[0]['id']}", patch)
+    assert r.status_code == 200, r.text
+    same = reply(reflow_json([rs("Old one", 0), rs("Old two", 1, kind="sleep")]))
+    run = await _reflow(a, db_session, llm, t, day, [same, same])
+    assert run.proposal is not None, run.status
+    codes = {i["code"] for i in run.proposal["issues"]}
+    assert ("closed" in codes) is (not confirmed), run.proposal["issues"]
+    assert len(llm.requests) == (1 if confirmed else 2)

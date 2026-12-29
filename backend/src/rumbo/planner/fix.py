@@ -49,6 +49,8 @@ day, or null for the end>}} moves an existing stop to a day.
 - {{"op": "remove", "stop": <stop number>}} removes an existing stop.
 
 Rules:
+- A stop with "confirmed_open": true was confirmed by the traveller to be open (or booked) on \
+its day. Never move or remove it because of its opening hours.
 - Use only the numbers you were given. Never invent stops, places, times, prices or distances.
 - Prefer the smallest change. Do not touch stops that do not need to change.
 - A day may list absent_members (display names). They are not part of that day's plan; do not \
@@ -87,6 +89,7 @@ class _StopRow:
     kind: str
     duration_minutes: int | None
     day_index: int
+    confirmed_open: bool = False  # confirmed as open for the date of its current day
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,8 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
         )
     )
     index = {d.id: i for i, d in enumerate(days)}
+    start = await db.scalar(select(Trip.start_date).where(Trip.id == trip_id))
+    dates = {d.id: start + timedelta(days=d.position) for d in days} if start else {}
     rows = (
         await db.execute(
             select(Stop, Place.name)
@@ -122,7 +127,15 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
     position = {s.id: s.position for s, _ in rows}
     stops = sorted(
         (
-            _StopRow(s.id, s.version, name or "Stop", s.kind, s.duration_minutes, index[s.day_id])
+            _StopRow(
+                s.id,
+                s.version,
+                name or "Stop",
+                s.kind,
+                s.duration_minutes,
+                index[s.day_id],
+                s.day_id in dates and s.hours_confirmed_for == dates[s.day_id],
+            )
             for s, name in rows
         ),
         key=lambda r: (r.day_index, position[r.id]),
@@ -178,6 +191,7 @@ def _user_turn(
                         "name": s.name,
                         "kind": s.kind,
                         "duration_minutes": s.duration_minutes,
+                        **({"confirmed_open": True} if s.confirmed_open else {}),
                     }
                     for n, s in enumerate(stops)
                     if s.day_index == i

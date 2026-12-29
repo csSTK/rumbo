@@ -69,6 +69,8 @@ export function Warnings({
       type="button"
       className="warnings__chip"
       data-severity={issues[n].severity}
+      data-code={issues[n].code}
+      data-stops={issues[n].stop_id ?? undefined}
       aria-label={t("warnings.chip", { severity: t(issues[n].severity === "error" ? "warnings.error" : "warnings.warning"), message: issueText(issues[n]) })}
       aria-expanded={open === n}
       aria-controls={open === n ? detailsId : undefined}
@@ -120,6 +122,8 @@ export function Warnings({
                 type="button"
                 className="warnings__chip"
                 data-severity={severity}
+                data-code={e.group}
+                data-stops={e.members.map((n) => issues[n].stop_id).join(" ")}
                 aria-expanded={expanded}
                 aria-controls={listId}
                 onClick={() => {

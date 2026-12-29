@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures/api'
+import { expect, test, type ApiMock } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 import { withoutWebGL } from './fixtures/tiles'
 
@@ -153,4 +153,72 @@ test('the closing warning is worded from the server params in German', async ({ 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Tag 1', exact: true }).click()
   await expect(page.getByRole('button', { name: /Museum schließt laut OpenStreetMap eventuell um 17:00, bevor dein Besuch endet \(Ankunft 16:30\)\.$/ })).toBeVisible()
+})
+
+const closedAllDay = {
+  severity: 'warning', day_id: 'd1', stop_id: 's1', code: 'closed_all_day',
+  message: 'Museum may be closed all day on Mon 01 Mar, according to OpenStreetMap.',
+  params: { day: 1, name: 'Museum', date: '2027-03-01' },
+}
+
+async function closedMuseum(page: Page, api: ApiMock, role: 'owner' | 'viewer', confirmedFor: string | null = null) {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip: { ...trip, role }, role })
+  server.addDay('d1', TRIP_ID, 0)
+  server.addPlace('p1', 'Museum', -8.61, 41.15)
+  server.places[0].opening_hours = 'Mo off; Tu-Su 10:00-17:00'
+  server.addStop('s1', 'd1', 0, 'p1', { hours_confirmed_for: confirmedFor })
+  serveSync(api, server)
+  // The mocked server keeps reporting the warning: the device has to hide it for a confirmed stop.
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [closedAllDay] })
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Day 1', exact: true }).click()
+  return server
+}
+
+test('confirming a closed warning removes it, also after a reload, and can be undone', async ({ page, api }) => {
+  const server = await closedMuseum(page, api, 'owner')
+  const warning = page.getByRole('button', { name: `Warning: ${closedAllDay.message}` })
+  await warning.click()
+  await page.getByRole('button', { name: "It's open / I've booked" }).click()
+  await expect(warning).toHaveCount(0)
+  await expect.poll(() => server.stops[0].hours_confirmed_for).toBe('2027-03-01')
+
+  // Undo from the line that took the warning's place, then confirm again.
+  const undo = page.getByRole('button', { name: 'Undo confirmation that Museum is open' })
+  await expect(page.getByText('Museum: Confirmed as open')).toBeVisible()
+  await expect(undo).toBeFocused()
+  await undo.click()
+  await expect(warning).toBeFocused()
+  await expect(page.getByText('Museum: Confirmation undone')).toBeAttached()
+  await expect.poll(() => server.stops[0].hours_confirmed_for).toBeNull()
+  await warning.click()
+  const confirm = page.getByRole('button', { name: "It's open / I've booked" })
+  if (!(await confirm.isVisible())) await warning.click()
+  await confirm.click()
+  await expect(warning).toHaveCount(0)
+  await expect.poll(() => server.stops[0].hours_confirmed_for).toBe('2027-03-01')
+
+  await page.reload()
+  const day = page.getByRole('button', { name: 'Day 1', exact: true })
+  const details = page.getByRole('button', { name: 'Details for Museum' })
+  await expect(day.or(details).first()).toBeVisible()
+  if (!(await details.isVisible())) await day.click()
+  await expect(details).toBeVisible()
+  await expect(warning).toHaveCount(0)
+
+  await details.click()
+  await expect(page.getByText('Confirmed as open', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Undo confirmation that Museum is open' }).click()
+  await page.getByRole('button', { name: 'Back to day' }).click()
+  await expect(warning).toBeVisible()
+})
+
+test('a viewer sees that a stop is confirmed open but has no control', async ({ page, api }) => {
+  await closedMuseum(page, api, 'viewer', '2027-03-01')
+  await page.getByRole('button', { name: 'Details for Museum' }).click()
+  await expect(page.getByText('Confirmed as open')).toBeVisible()
+  await expect(page.getByRole('button', { name: /confirmation|I've booked/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Warning: ${closedAllDay.message}` })).toHaveCount(0)
 })

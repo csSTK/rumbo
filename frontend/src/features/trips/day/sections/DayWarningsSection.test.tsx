@@ -31,7 +31,7 @@ function renderSection(selected: Day | null) {
     <QueryClientProvider client={client}>
     <DayWarningsSection
       tripId="t1" days={days} selected={selected} legs={legs} issues={[]} dailyBudget={null} role="owner" canEdit
-      walking={false} onRetryLegs={() => undefined} retryingLegs={false} action={() => null}
+      walking={false} onRetryLegs={() => undefined} retryingLegs={false} action={() => null} startDate={null} onConfirmOpen={() => undefined}
     />
     </QueryClientProvider>,
   );

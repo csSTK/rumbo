@@ -230,6 +230,9 @@ Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip
 | duration_minutes | int, nullable | used by reflow when times are empty |
 | notes | text, nullable | |
 | source | enum | `manual`, `ai`, `import` |
+| hours_confirmed_for | date, nullable | since migration 0085: the trip date a member confirmed the stop is open ("It's open / I've booked"); editors and owners only, synced |
+
+`hours_confirmed_for` counts only while it equals the date of the stop's day (trip start plus day position): then `closed`, `closed_all_day` and `closes_during_visit` skip the stop (and the device hides its cached warnings and the opens-later hint). Moving the stop to another day or shifting the trip brings the checks back without a write; changing the arrival time keeps it. Changing the stop's place clears it unless the same change sends a new value. Reflow, Fix this day, the fix suggestion and the chat's `get_day` mark such a stop `confirmed_open: true`. Trip copy, templates, the share page and exports do not carry it.
 
 ### Place
 | Field | Type | Notes |

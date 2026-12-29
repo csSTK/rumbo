@@ -484,3 +484,14 @@ async def test_removing_a_booked_stop_is_not_undoable(make_actor, db_session) ->
     assert applied["undo"] is None
     assert (await days_of(a, tid))[0]["stops"] == []  # the confirm itself still ran
     assert [d["day_id"] for d in applied["days"]] == [d1["id"]]
+
+
+async def test_undo_of_remove_stop_keeps_the_open_confirmation(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    url = f"/api/trips/{tid}/stops/{s1['id']}"
+    r = await a.patch(url, {"hours_confirmed_for": "2026-11-09"})
+    assert r.status_code == 200, r.text
+    applied = await confirm(a, db_session, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
+    await undo(a, applied)
+    (recreated,) = (await days_of(a, tid))[0]["stops"]
+    assert recreated["hours_confirmed_for"] == "2026-11-09"

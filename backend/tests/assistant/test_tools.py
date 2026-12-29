@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import uuid
+from datetime import date
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -685,3 +686,15 @@ async def test_the_open_day_of_the_chat_turn_anchors_the_search(  # type: ignore
     r = await send_message(a, sid, view={"day_id": days[1]["id"]})
     assert r.status_code == 200, r.text
     assert geo.calls == [(LISBON, tuple(LISBON_BOX))]
+
+
+async def test_get_day_flags_a_stop_confirmed_open_for_its_current_date(db_session) -> None:
+    u = await _user(db_session)
+    t, days, stops, p = await _trip(db_session, u)
+    t.start_date, t.end_date = date(2026, 11, 9), date(2026, 11, 10)
+    stops[0].hours_confirmed_for = date(2026, 11, 9)
+    stops[1].hours_confirmed_for = date(2026, 11, 10)  # not this stop's date
+    await db_session.flush()
+    ctx = _ctx(db_session, u, t, "viewer")
+    _, day = await _run(ctx, "get_day", {"day_id": str(days[0].id)})
+    assert [s.get("confirmed_open") for s in day["stops"]] == [True, None]

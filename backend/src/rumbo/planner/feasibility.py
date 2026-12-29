@@ -145,6 +145,8 @@ class StopData:
     lon: float | None = None
     lat: float | None = None
     timezone: str | None = None  # IANA zone of the stop's place
+    # The date a member confirmed the stop is open; the opening-hours checks skip that date.
+    hours_confirmed_for: date | None = None
 
 
 @dataclass(frozen=True)
@@ -362,6 +364,8 @@ def check_closed(
         when = datetime.combine(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
+        if s.hours_confirmed_for == when.date():
+            continue
         holiday = (holidays or {}).get(s.day_id)
         if is_open(s.opening_hours, when, bool(holiday)) is False:
             name = holiday if isinstance(holiday, str) and holiday else None
@@ -425,6 +429,8 @@ def check_closes_during_visit(
         if not s.opening_hours or s.planned_arrival is None or s.day_id not in position:
             continue
         date_ = trip.start_date + timedelta(days=position[s.day_id])
+        if s.hours_confirmed_for == date_:
+            continue
         arrival = datetime.combine(date_, s.planned_arrival)
         end = _visit_end(s, arrival)
         holiday = bool((holidays or {}).get(s.day_id))
@@ -477,6 +483,8 @@ def check_closed_all_day(
         if not s.opening_hours or s.planned_arrival is not None or s.day_id not in position:
             continue
         date_ = trip.start_date + timedelta(days=position[s.day_id])
+        if s.hours_confirmed_for == date_:
+            continue
         holiday = (holidays or {}).get(s.day_id)
         if day_hours(s.opening_hours, date_, bool(holiday)).kind != "closed":
             continue

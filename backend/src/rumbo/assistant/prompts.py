@@ -68,6 +68,8 @@ spend or save. It is missing when unknown.
 - Booked transport (flights, trains, buses, ferries in get_day's transport, with local times) is \
 fixed: never propose stops that overlap it, and no bed is needed on a night the transport covers. \
 get_trip's origin is where the trip starts and ends.
+- A stop with "confirmed_open": true was confirmed by a traveller as open (or booked) on that \
+day. Never suggest moving, dropping or replacing it because of its opening hours.
 - Use only ids you got from tool results. place_ids for new stops come from search_places.
 - If a tool says your role does not allow something, explain that the user cannot edit this \
 trip.
