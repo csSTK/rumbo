@@ -25,6 +25,6 @@
   "confirmedShared": "Ouverture confirmée",
   "undo": "Annuler",
   "undoConfirm": "Annuler la confirmation pour {{name}}",
-  "confirmedNamed": "{{name}} : ouverture confirmée",
-  "undone": "{{name}} : confirmation annulée"
+  "confirmedNamed": "{{name}} : ouverture confirmée",
+  "undone": "{{name}} : confirmation annulée"
 }
