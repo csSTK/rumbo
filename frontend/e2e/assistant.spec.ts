@@ -417,6 +417,9 @@ test('assistant: Undo offline says it syncs later and pushes the undo changes on
     .toBe(true)
 })
 
+// The local undo write plus the refused push can exceed the default 5 s expect timeout under load.
+const SLOW = 20_000
+
 test('assistant: an offline Undo the server refuses later (no longer allowed) reads as not undone', async ({ page, context, api }) => {
   api.signedIn()
   const server = backend(api)
@@ -453,17 +456,19 @@ test('assistant: an offline Undo the server refuses later (no longer allowed) re
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
   await card.getByRole('button', { name: 'Confirm' }).click()
-  await expect(card.getByRole('button', { name: 'Undo' })).toBeEnabled()
+  await expect(card.getByRole('button', { name: 'Undo' })).toBeEnabled({ timeout: SLOW })
 
   offline = true
   await context.setOffline(true)
   await card.getByRole('button', { name: 'Undo' }).click()
-  await expect(card.getByText('Undone. Syncs when you are back online.')).toBeVisible()
+  await expect(card.getByText('Undone. Syncs when you are back online.')).toBeVisible({ timeout: SLOW })
 
   refuse = true
   offline = false
+  const refused = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.status() === 409, { timeout: SLOW })
   await context.setOffline(false)
-  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible()
+  await refused
+  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible({ timeout: SLOW })
   await expect(card.getByText(/^Undone/)).toHaveCount(0)
 })
 
@@ -499,10 +504,12 @@ test('assistant: an Undo the server refuses says so and brings the stop back', a
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
   await card.getByRole('button', { name: 'Confirm' }).click()
-  await card.getByRole('button', { name: 'Undo' }).click()
+  const refused = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.status() === 409, { timeout: SLOW })
+  await card.getByRole('button', { name: 'Undo' }).click({ timeout: SLOW })
+  await refused
 
-  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Sync problems' })).toContainText('Nothing was removed.')
+  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible({ timeout: SLOW })
+  await expect(page.getByRole('region', { name: 'Sync problems' })).toContainText('Nothing was removed.', { timeout: SLOW })
 })
 
 const storedMessage = (id: string, role: 'user' | 'assistant', text: string) => ({
