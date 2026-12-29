@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 
+from rumbo.assistant import chat, service
 from rumbo.assistant.chat import to_messages
-from rumbo.assistant.models import ChatMessage
+from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.integrations.llm.anthropic import _message as anthropic_message
 from rumbo.integrations.llm.gemini import _params as gemini_params
 from rumbo.integrations.llm.openai_compatible import _messages as openai_messages
@@ -212,3 +215,34 @@ def test_replay_replacement_never_collides_with_a_valid_id_elsewhere_in_the_hist
     calls = _calls(to_messages(stored))
     assert len({c.id for c in calls}) == 3
     assert calls[2].id == probe
+
+
+@pytest.mark.parametrize("left_out", ["orphaned_exchange", "outside_the_window"])
+async def test_live_turn_replaces_an_id_of_a_stored_row_that_is_not_replayed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, monkeypatch, left_out
+) -> None:
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    session = await db_session.get(ChatSession, uuid.UUID(sid))
+    rows = [
+        ("user", [{"type": "text", "text": "first"}]),
+        ("assistant", [_use("call_0", "get_trip")]),
+        ("tool", [_result("call_0", "TRIP")]),
+    ]
+    if left_out == "outside_the_window":
+        monkeypatch.setattr(chat, "MAX_HISTORY_MESSAGES", 2)
+        rows += [
+            ("assistant", [{"type": "text", "text": "done"}]),
+            ("user", [{"type": "text", "text": "more"}]),
+            ("assistant", [{"type": "text", "text": "sure"}]),
+        ]
+    for role, content in rows:
+        await service.append_message(db_session, session, role, content)
+    await db_session.commit()
+    llm.script = [reply(tool("get_trip", "call_0")), reply("two")]
+    # "first" again reuses the cut-off question, so its tool exchange is not replayed
+    await send_message(a, sid, "first" if left_out == "orphaned_exchange" else "second")
+
+    assert not _calls(llm.requests[0].messages)  # the row with the id is not replayed
+    uses, results = await _stored_tool_ids(db_session, sid)
+    assert len(uses) == 2 and len(set(uses)) == 2
+    assert uses == results

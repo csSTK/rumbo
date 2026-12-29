@@ -807,7 +807,11 @@ async def run_turn(
     tools = specs_for_role(access.role)
     tool_calls_used = 0
     proposal_made = False
+    # The ids of every stored row, also those the replay leaves out (older than the window,
+    # trimmed, an orphaned exchange), and the repaired ids the replay sends instead.
     used_ids = {
+        str(b.get("id")) for m in stored for b in m.content if b.get("type") == "tool_use"
+    } | {
         p.id
         for m in messages
         if not isinstance(m.content, str)
