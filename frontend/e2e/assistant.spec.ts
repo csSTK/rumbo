@@ -914,13 +914,13 @@ test('assistant: a reply with no text shows the no-reply error, also when it is 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const chat = page.getByRole('region', { name: 'Assistant' })
-  for (const [i, question] of ['First question', 'Second question'].entries()) {
+  for (const question of ['First question', 'Second question']) {
     await chat.getByRole('textbox', { name: 'Message' }).fill(question)
     await chat.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(chat.getByRole('alert')).toHaveText('The assistant sent no reply. Try again or rephrase.')
     await expect(bubble(chat, question)).toBeVisible()
-    // A reply without any text leaves no assistant bubble (a whitespace-only one still does, see the report).
-    if (i === 0) await expect(chat.getByRole('button', { name: 'Copy reply' })).toHaveCount(0)
+    // Neither a reply without text nor a whitespace-only one leaves an assistant bubble.
+    await expect(chat.getByRole('button', { name: 'Copy reply' })).toHaveCount(0)
   }
 })
 
