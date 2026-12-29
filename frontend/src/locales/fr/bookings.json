@@ -89,6 +89,7 @@
       "remove": "Retirer",
       "needsConnection": "La recherche nécessite une connexion.",
       "needsAnchor": "Ajoute d’abord une destination, un séjour ou une étape, pour que la recherche sache où chercher.",
+      "needsTrip": "Choisis d’abord un voyage, pour que la recherche sache où chercher.",
       "none": "Aucun résultat.",
       "notSetUp": "La recherche de lieux n’est pas configurée.",
       "rate": "Trop de recherches. Réessaie dans un instant.",

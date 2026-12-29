@@ -16,12 +16,14 @@ interface Props {
   near: [number, number] | null
   /** City trips only: the destination's area. */
   bbox: Bbox | null
+  /** No trip chosen yet (import review): the hint asks for the trip first. */
+  needsTrip: boolean
   onPick: (place: AccommodationResult) => void
   onClear: () => void
 }
 
 /** The place of an accommodation or campsite booking: the lodging picker's name search (online), the chosen place stays readable offline. */
-export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) {
+export function BookingPlaceField({ name, near, bbox, needsTrip, onPick, onClear }: Props) {
   const { t } = useTranslation('bookings')
   const online = useOnlineStatus()
   const id = useId()
@@ -74,7 +76,7 @@ export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) 
             onChange={(e) => setText(e.target.value)}
           />
           {!online && <p className="bookings__hint">{t('form.place.needsConnection')}</p>}
-          {online && near === null && <p className="bookings__hint">{t('form.place.needsAnchor')}</p>}
+          {online && near === null && <p className="bookings__hint">{t(needsTrip ? 'form.place.needsTrip' : 'form.place.needsAnchor')}</p>}
           {enabled && (
             <AsyncListState loading={results.isLoading} error={results.isError ? failure(results.error) : null} onRetry={() => void results.refetch()} />
           )}

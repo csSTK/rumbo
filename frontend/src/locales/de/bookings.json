@@ -88,6 +88,7 @@
       "remove": "Entfernen",
       "needsConnection": "Die Suche braucht eine Verbindung.",
       "needsAnchor": "Füge zuerst ein Ziel, einen Aufenthalt oder einen Stopp hinzu, damit die Suche weiß, wo sie suchen soll.",
+      "needsTrip": "Wähle zuerst eine Reise, damit die Suche weiß, wo sie suchen soll.",
       "none": "Nichts gefunden.",
       "notSetUp": "Die Ortssuche ist nicht eingerichtet.",
       "rate": "Zu viele Suchen. Versuche es gleich noch einmal.",

@@ -200,6 +200,7 @@ export function BookingForm({
           name={placeName}
           near={anchor ? [anchor.longitude, anchor.latitude] : null}
           bbox={trip?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null}
+          needsTrip={tripId === ''}
           onPick={(p) => {
             set({ pickedPlace: p })
             cachePickedPlace(tripId, p)

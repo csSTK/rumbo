@@ -88,6 +88,7 @@
       "remove": "Remove",
       "needsConnection": "Searching needs a connection.",
       "needsAnchor": "Add a destination, a stay or a stop first, so the search knows where to look.",
+      "needsTrip": "Choose a trip first, so the search knows where to look.",
       "none": "Nothing found.",
       "notSetUp": "Place search is not set up.",
       "rate": "Too many searches. Try again in a moment.",
