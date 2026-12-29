@@ -2893,7 +2893,7 @@ describe('a refused undo', () => {
     await engine.syncNow()
     expect((await db.stays.get('y1'))?.nights).toBe(2)
     expect(await db.outbox.count()).toBe(0)
-    expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBe(true)
+    expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBe(code)
     expect(getSyncErrors().map((e) => e.code)).toEqual([code])
   })
 

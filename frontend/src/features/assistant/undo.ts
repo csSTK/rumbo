@@ -10,6 +10,15 @@ export const undoMetaKey = (messageId: string) => `assistantUndo:${messageId}`
 /** 'refused': it was undone here, then the server turned it down and the rows came back. */
 export type UndoState = 'available' | 'undone' | 'refused' | 'hidden'
 
+/** Why the server refused an undo: the member lost the right to edit, a row is gone, or the plan's rows changed. */
+export type RefusalCause = 'forbidden' | 'not_found' | 'content'
+
+/** The cause behind the group marker (the first refusal code; an older `true` means content/outdated). */
+export async function readRefusalCause(db: RumboDb, messageId: string): Promise<RefusalCause> {
+  const v = await db.getMeta<unknown>(undoRefusedGroupKey(messageId))
+  return v === 'forbidden' || v === 'not_found' ? v : 'content'
+}
+
 const isLive = (row: SyncedRow | undefined): row is SyncedRow => !!row && !row.deleted_at
 const isTable = (name: string): name is SyncTableName => (SYNC_TABLES as readonly string[]).includes(name)
 
@@ -66,6 +75,8 @@ export async function readUndoState(db: RumboDb, messageId: string, applied: Pro
  */
 export async function canRetryUndo(db: RumboDb, messageId: string, applied: ProposalApplied | null | undefined): Promise<boolean> {
   if (!applied?.undo || (await readUndoState(db, messageId, applied)) !== 'refused') return false
+  // A retry cannot succeed after a lost right or a vanished row: the server would refuse it again.
+  if ((await readRefusalCause(db, messageId)) !== 'content') return false
   return (await readFreshState(db, applied)) === 'available'
 }
 
@@ -166,16 +177,17 @@ export async function runUndo(
 }
 
 /** The undo state of a card, live: also whether the undo is still waiting to sync. */
-export function useUndoState(messageId: string | undefined, applied: ProposalApplied | null | undefined): { state: UndoState; pending: boolean; canRetry: boolean } {
+export function useUndoState(messageId: string | undefined, applied: ProposalApplied | null | undefined): { state: UndoState; pending: boolean; canRetry: boolean; cause: RefusalCause } {
   const result = useLive(async () => {
-    if (!messageId || !applied?.undo) return { state: 'hidden' as UndoState, pending: false, canRetry: false }
+    if (!messageId || !applied?.undo) return { state: 'hidden' as UndoState, pending: false, canRetry: false, cause: 'content' as RefusalCause }
     const state = await readUndoState(appDb, messageId, applied)
     const canRetry = state === 'refused' && (await canRetryUndo(appDb, messageId, applied))
     let pending = false
     if (state === 'undone') {
       for (const c of applied.undo) if (await appDb.outbox.get(`${c.table}:${c.id}`)) pending = true
     }
-    return { state, pending, canRetry }
+    const cause = state === 'refused' ? await readRefusalCause(appDb, messageId) : 'content'
+    return { state, pending, canRetry, cause }
   }, [messageId, applied])
-  return result ?? { state: 'hidden', pending: false, canRetry: false }
+  return result ?? { state: 'hidden', pending: false, canRetry: false, cause: 'content' }
 }

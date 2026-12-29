@@ -317,6 +317,16 @@ describe('undo that deletes appended days', () => {
     expect(await canRetryUndo(db, 'm1', applied(deleteS2))).toBe(true)
   })
 
+  it.each(['forbidden', 'not_found'])('cannot retry an undo refused with %s', async (code) => {
+    await runUndo(db, 'm1', applied(deleteS2))
+    await db.outbox.clear()
+    await db.stops.update('s2', { deleted_at: null })
+    await db.setMeta(undoRefusedGroupKey('m1'), code)
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('refused')
+    expect(await canRetryUndo(db, 'm1', applied(deleteS2))).toBe(false)
+    expect(await runUndo(db, 'm1', applied(deleteS2))).toBe(false)
+  })
+
   it('stays refused while the added content is still there', async () => {
     const plan: ProposalApplied['undo'] = [{ table: 'days', id: 'd2', base_version: 1, deleted: true, data: {} }]
     await db.days.put({ id: 'd2', trip_id: 't1', version: 1, position: 1, deleted_at: null } as SyncedRow)

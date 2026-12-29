@@ -468,8 +468,9 @@ test('assistant: an offline Undo the server refuses later (no longer allowed) re
   const refused = page.waitForResponse((r) => r.url().includes('/api/sync') && r.request().method() === 'POST' && r.status() === 409, { timeout: SLOW })
   await context.setOffline(false)
   await refused
-  await expect(card.getByText('Not undone. Something was added or changed since.')).toBeVisible({ timeout: SLOW })
+  await expect(card.getByText('Not undone. You can no longer edit this trip. Nothing was removed.')).toBeVisible({ timeout: SLOW })
   await expect(card.getByText(/^Undone/)).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 })
 
 test('assistant: an Undo the server refuses says so and brings the stop back', async ({ page, api }) => {

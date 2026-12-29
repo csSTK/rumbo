@@ -447,7 +447,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           continue
         }
         // Any refusal of an undo entry marks the whole undo as refused (the card must not read 'Undone').
-        if (result.status === 'rejected' && entry.undo) await db.setMeta(undoRefusedGroupKey(entry.undo.group), true)
+        if (result.status === 'rejected' && entry.undo) {
+          // The first refusal code stays: the card words 'forbidden' and 'not_found' differently and offers no retry.
+          if (!(await db.getMeta(undoRefusedGroupKey(entry.undo.group)))) await db.setMeta(undoRefusedGroupKey(entry.undo.group), result.code ?? true)
+        }
         if (result.status === 'rejected' && entry.undo && UNDO_REFUSALS.includes(result.code ?? '')) {
           if (entry.data.undo_with) await db.setMeta(undoRefusedKey(entry.key), true)
           errors.push({ table: entry.table, id: entry.id, code: result.code! })

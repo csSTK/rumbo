@@ -8,7 +8,7 @@ import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { syncEngine } from '../../shared/offline/instance'
 import { describeLoss, UNKNOWN_CONTENT, useDayContent } from '../trips/day/dayContent'
-import { useDays, useStays, useTrip } from '../trips/hooks'
+import { canEditTrip, useDays, useStays, useTrip } from '../trips/hooks'
 import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
 import { runUndo, useUndoState } from './undo'
 import { useProposalPreview } from './useProposalPreview'
@@ -117,6 +117,7 @@ export function ProposalCard({
   const hintId = useId()
   const online = useOnlineStatus()
   const undo = useUndoState(state === 'confirmed' ? messageId : undefined, applied)
+  const canEdit = canEditTrip(trip)
   const [undoBusy, setUndoBusy] = useState(false)
   const [undoNote, setUndoNote] = useState<'cant' | 'failed' | null>(null)
   const undoStatus = useRef<HTMLParagraphElement>(null)
@@ -155,7 +156,7 @@ export function ProposalCard({
       : undo.state === 'undone'
         ? t(undo.pending ? (online ? 'proposal.undoneSyncing' : 'proposal.undoneOffline') : 'proposal.undone')
         : undo.state === 'refused'
-          ? t('proposal.undoRefused')
+          ? t(undo.cause === 'not_found' ? 'proposal.undoRefusedNotFound' : undo.cause === 'forbidden' ? 'proposal.undoRefusedForbidden' : 'proposal.undoRefused')
           : ''
   const gate = useContext(PreviewGate)
   const { preview, updating } = useProposalPreview(messageId, selected, state === 'pending' && visible && gate)
@@ -363,7 +364,7 @@ export function ProposalCard({
       ) : (
         <>
           <p className="proposal__state">{t(`proposal.${state}`)}</p>
-          {(undo.state === 'available' || (undo.state === 'refused' && undo.canRetry)) && (
+          {(undo.state === 'available' || (undo.state === 'refused' && undo.canRetry && canEdit)) && (
             <div className="proposal__actions">
               <button type="button" className="chat__button" disabled={undoBusy} aria-busy={undoBusy} onClick={() => void undoNow()}>
                 {t('proposal.undo')}
