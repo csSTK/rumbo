@@ -355,6 +355,19 @@ async def delete_day(
     await finish(db, access, routing, before, commit=commit)
 
 
+async def has_uploaded_content(db: AsyncSession, day_id: uuid.UUID) -> bool:
+    """Whether a photo or a GPX track hangs on the day (both are online only, so a device that
+    undoes an apply cannot see them). The caller holds FOR UPDATE on the day row, so nothing
+    can be uploaded to it before its delete commits."""
+    for query in (
+        select(JournalPhoto.id).where(JournalPhoto.day_id == day_id),
+        select(TripTrack.id).where(TripTrack.day_id == day_id),
+    ):
+        if await db.scalar(query.limit(1)) is not None:
+            return True
+    return False
+
+
 async def has_added_content(
     db: AsyncSession,
     user_id: uuid.UUID,

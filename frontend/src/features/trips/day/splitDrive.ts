@@ -367,7 +367,8 @@ export async function writeUndoSplitDrive(db: RumboDb, dayId: string): Promise<b
     }
     // The server's own changes (a stop leaving a day clears its overnight stop) may move a new day's version first.
     for (const id of undo.createdDays) {
-      await enqueueChange(db, "days", id, {}, { deleted: true });
+      // `undo_guard`: the server refuses the delete (`split_undo_has_content`) when a photo or GPX track, which this device cannot see, hangs on the day.
+      await enqueueChange(db, "days", id, { undo_guard: true }, { deleted: true });
       if (await db.outbox.get(outboxKey("days", id))) await db.outbox.update(outboxKey("days", id), { rebaseOnConflict: true });
     }
     for (const id of undo.createdLodgings) await enqueueChange(db, "lodgings", id, {}, { deleted: true });

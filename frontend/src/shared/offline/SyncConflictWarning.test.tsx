@@ -477,6 +477,20 @@ describe('SyncConflictWarning refused rows', () => {
     await db.delete()
   })
 
+  it('tells a refused split-drive undo with its own text, once', async () => {
+    addSyncErrors([
+      { table: 'days', id: 'n1', code: 'split_undo_has_content' },
+      { table: 'days', id: 'n2', code: 'split_undo_has_content' },
+    ])
+    const db = new RumboDb('warn-split-refused')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Split not fully undone: days with photos or tracks were kept. The moved stops and the sleep stops were already put back.')
+    clearSyncErrors()
+    await db.delete()
+  })
+
   it('says which edit was lost with a refused undo', async () => {
     addSyncErrors([{ table: 'stops', id: 's9', code: 'undo_edit_lost' }])
     const db = new RumboDb('warn-undo-lost')

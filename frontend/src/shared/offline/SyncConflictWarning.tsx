@@ -18,6 +18,9 @@ import { refusalReason, tableLabel } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
+/** The server's refusal of a split-drive Undo that would delete a day with photos or tracks (earlier steps already synced). */
+const SPLIT_UNDO_REFUSAL = 'split_undo_has_content'
+
 type T = TFunction<'offline'>
 
 /** A name lookup that has not answered by then no longer holds its row back. */
@@ -25,6 +28,7 @@ const LOOKUP_TIMEOUT_MS = 2000
 
 /** The line for a change the server refused: known codes get their own text, others the generic one with the code. */
 function refusedText(error: SyncError, t: T, name?: string | null, bookingName?: string | null): string {
+  if (error.code === SPLIT_UNDO_REFUSAL) return t('splitUndoRefused')
   if (UNDO_REFUSALS.includes(error.code)) return t(`undoRefused.${error.code as 'undo_has_content' | 'undo_outdated'}`)
   if (error.code === 'booking_expense_exists') {
     return bookingName ? t('bookingExpenseExistsNamed', { name: bookingName }) : t('bookingExpenseExists')
@@ -394,10 +398,10 @@ export function SyncConflictWarning({
   // Kept texts the user has hidden: still counted on a button that opens them again.
   const collapsed = held.filter((e) => e.refused && dismissed.has(episodeId(e)))
   // The changes of a refused undo are rejected together: one line says it, not one per row.
-  const isRepeat = (e: SyncError, i: number) => UNDO_REFUSALS.includes(e.code) && errors.findIndex((o) => o.code === e.code) !== i
+  const isRepeat = (e: SyncError, i: number) => (UNDO_REFUSALS.includes(e.code) || e.code === SPLIT_UNDO_REFUSAL) && errors.findIndex((o) => o.code === e.code) !== i
   const refused = errors.filter((e, i) => !isRepeat(e, i) && `error:${e.table}:${e.id}` in names)
   const dismiss = (error: SyncError) =>
-    UNDO_REFUSALS.includes(error.code) ? errors.filter((e) => e.code === error.code).forEach(dismissSyncError) : dismissSyncError(error)
+    UNDO_REFUSALS.includes(error.code) || error.code === SPLIT_UNDO_REFUSAL ? errors.filter((e) => e.code === error.code).forEach(dismissSyncError) : dismissSyncError(error)
   const open = conflicts.length > 0 || refused.length > 0 || quarantined.length > 0
   const visible = open || collapsed.length > 0
   // Fixed layers of the trip screens start below the panel instead of under it. A layout effect (no dependency list: the

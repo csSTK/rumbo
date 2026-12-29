@@ -56,6 +56,7 @@
     "undo_has_content": "Annulation impossible : des éléments, comme des photos ou des notes, ont été ajoutés à ce qui serait supprimé. Rien n’a été supprimé.",
     "undo_outdated": "Annulation impossible : le voyage a changé depuis. Rien n’a été supprimé."
   },
+  "splitUndoRefused": "La division n'a pas été entièrement annulée : les jours avec photos ou traces ont été conservés. Les arrêts déplacés et les arrêts de nuit ont déjà été remis en place.",
   "undoEditLost": "Ta modification ({{label}}) n’a pas pu être conservée : tu l’avais faite sur un élément que l’annulation avait rétabli, et cette annulation a été refusée.",
   "openBooking": "Ouvrir la réservation",
   "discardChange": "Abandonner la modification",

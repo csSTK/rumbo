@@ -544,6 +544,15 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         if row.version != change.base_version:
             return _result(table, row, "conflict")
         access = await get_trip_access(db, ctx.user, trip_id, needed)
+        if change.table == "days" and change.data.get("undo_guard") is True:
+            # Undo of 'Split this drive': the device cannot see photos and tracks of the day.
+            await db.execute(select(Day.id).where(Day.id == row.id).with_for_update())
+            if await itinerary.has_uploaded_content(db, row.id):
+                raise SyncRejected(
+                    409,
+                    "split_undo_has_content",
+                    "Days with photos or tracks were kept; the rest of the undo may have applied",
+                )
         await handler(ctx, row, access)  # type: ignore[call-arg,arg-type]
         return _result(table, await _load(db, table, change.id), "applied")
 

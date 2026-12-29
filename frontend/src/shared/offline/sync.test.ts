@@ -2896,6 +2896,29 @@ describe('a refused undo', () => {
     expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBe(true)
     expect(getSyncErrors().map((e) => e.code)).toEqual([code])
   })
+
+  it("brings back a split-drive day the server refuses to delete, holds the lodging delete behind it and reports the split code", async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: "owner" })
+    await db.days.put({ id: "n1", trip_id: T1, version: 3, position: 1, deleted_at: null } as never)
+    await db.lodgings.put({ id: "L2", trip_id: T1, version: 2, deleted_at: null } as never)
+    await enqueueChange(db, "days", "n1", { undo_guard: true }, { deleted: true })
+    await enqueueChange(db, "lodgings", "L2", {}, { deleted: true })
+    await db.outbox.update("lodgings:L2", { after: ["days:n1"] })
+    const sent: string[] = []
+    route({
+      post: ({ changes }) => {
+        sent.push(...changes.map((c) => `${c.table}:${c.id}`))
+        return Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: "rejected", code: "split_undo_has_content" })) }, { status: 409 })
+      },
+    })
+    await engine.syncNow()
+    expect(sent).toEqual(["days:n1"])
+    expect((await db.days.get("n1"))?.deleted_at).toBeNull()
+    expect(await db.outbox.get("days:n1")).toBeUndefined()
+    expect(await db.outbox.get("lodgings:L2")).toMatchObject({ quarantined: true, deleted: true })
+    expect(getSyncErrors().map((e) => e.code)).toEqual(["split_undo_has_content"])
+  })
 })
 
 describe('the entries of one undo', () => {
