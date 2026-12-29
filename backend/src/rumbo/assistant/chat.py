@@ -580,11 +580,14 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
 def _shorten(content: str, max_bytes: int | None = None) -> str:
     """An oversized tool result as valid JSON: the start of the text inside a wrapper that says
     it was cut (a plain slice would hand the model broken JSON). With `max_bytes` the result
-    also fits that many bytes as stored (UTF-8, not escaped)."""
+    also fits that many bytes as stored. Emitted as UTF-8 (`ensure_ascii=False`), so non-ASCII
+    text does not inflate into \\uXXXX runs."""
     note = "The result was too long and is cut here; ask for less (a narrower query or one day)."
     room = MAX_TOOL_RESULT_CHARS - len(note) - 80  # wrapper and escaping headroom
     while True:
-        out = json.dumps({"truncated": True, "note": note, "start": content[:room]})
+        out = json.dumps(
+            {"truncated": True, "note": note, "start": content[:room]}, ensure_ascii=False
+        )
         over = len(out) - MAX_TOOL_RESULT_CHARS
         if max_bytes is not None:
             over = max(over, service._size([{"c": out}]) - max_bytes)
