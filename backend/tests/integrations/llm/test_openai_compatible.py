@@ -110,6 +110,7 @@ def _sse(chunks: list[str]) -> httpx.Response:
 
 class OpenAIHarness(AdapterHarness):
     expected_host = "llm.example.com"
+    final_events = 3  # finish chunk, usage chunk, [DONE]
 
     def client(self, handler: Handler, *, api_key: str = SECRET) -> OpenAICompatibleClient:
         return self._build(handler, BASE_URL, api_key=api_key)

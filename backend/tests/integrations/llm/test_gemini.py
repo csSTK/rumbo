@@ -88,6 +88,7 @@ def _sse(bodies: list[dict[str, Any]]) -> httpx.Response:
 class GeminiHarness(AdapterHarness):
     expected_host = "generativelanguage.googleapis.com"
     filters_search_domains = False
+    final_events = 1
 
     def expected_usage(self, usage: Usage) -> Usage:
         return usage.model_copy(update={"cache_write_tokens": 0})  # Gemini reports no writes

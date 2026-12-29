@@ -31,6 +31,7 @@ from pydantic import ValidationError
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
     MALFORMED_ANSWER,
+    UNEXPECTED_ANSWER,
     AnswerBudget,
     LlmClient,
     add_citation,
@@ -214,6 +215,8 @@ class OpenAICompatibleClient(LlmClient):
                                     budget.add(tc.function.arguments)
                                     slot.args.append(tc.function.arguments)
                         finish = choice.finish_reason or finish
+            if finish is None and not calls:  # empty, or cut off before its last chunk
+                raise LlmProviderError(UNEXPECTED_ANSWER)
             content: list[ContentPart] = []
             if text:
                 content.append(TextPart(text="".join(text)))

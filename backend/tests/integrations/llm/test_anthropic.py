@@ -88,6 +88,9 @@ def _sse(events: list[tuple[str, dict[str, object]]]) -> httpx.Response:
 
 class AnthropicHarness(AdapterHarness):
     expected_host = "api.anthropic.com"
+    final_events = 3
+    complete_streams = True
+    invalid_event = "event: message_start\ndata: {not json\n\n"
 
     def client(self, handler: Handler, *, api_key: str = SECRET) -> AnthropicClient:
         http = create_safe_client(

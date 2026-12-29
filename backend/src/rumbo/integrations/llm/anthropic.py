@@ -116,6 +116,7 @@ class _StreamedMessage:
         self._message: Any = None
         self._parts: dict[tuple[int, str], list[str]] = {}
         self._budget = AnswerBudget()
+        self._stopped = False
 
     def add(self, event: Any) -> str:
         """Take one event in; return the text it adds to the answer."""
@@ -137,6 +138,8 @@ class _StreamedMessage:
                 self._message.model = block.to.model
         elif event.type == "content_block_delta":
             return self._delta(event.index, event.delta)
+        elif event.type == "message_stop":
+            self._stopped = True
         elif event.type == "message_delta":
             self._message.stop_reason = event.delta.stop_reason
             # Usage counts here are totals; an absent one keeps the message_start value.
@@ -165,7 +168,7 @@ class _StreamedMessage:
 
     def finish(self) -> Any:
         error = LlmProviderError(UNEXPECTED_ANSWER)  # a stream without a message
-        if self._message is not None:
+        if self._message is not None and self._stopped:
             try:
                 for (index, name), parts in self._parts.items():
                     _join(self._message.content[index], name, "".join(parts))

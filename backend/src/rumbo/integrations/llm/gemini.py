@@ -29,6 +29,7 @@ from google.genai import types as gt
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
     MALFORMED_ANSWER,
+    UNEXPECTED_ANSWER,
     AnswerBudget,
     LlmClient,
     add_citation,
@@ -156,6 +157,7 @@ class GeminiClient(LlmClient):
                 delta = acc.add(chunk)
                 if delta:
                     yield TextDelta(text=delta)
+            acc.require_final()
             answer = acc.response()
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
@@ -360,6 +362,11 @@ class _Accumulator:
                     data={"tool_use_id": call_id, "thought_signature": signature},
                 )
             )
+
+    def require_final(self) -> None:
+        """A stream that ended without a finish reason or block was empty or cut off."""
+        if self.finish is None and not self.blocked:
+            raise LlmProviderError(UNEXPECTED_ANSWER)
 
     def response(self) -> LlmResponse:
         self._end_text()

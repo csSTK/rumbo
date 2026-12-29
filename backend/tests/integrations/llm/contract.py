@@ -83,6 +83,25 @@ class AdapterHarness(abc.ABC):
     @abc.abstractmethod
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response: ...
 
+    # Wire events at the end of ``stream_text`` that carry the final state (stop, usage, done).
+    final_events: int = 1
+    # Whether complete() reads a stream too (Anthropic above 16k max_tokens).
+    complete_streams: bool = False
+    # One event whose data is not JSON, in the provider's wire format.
+    invalid_event: str = "data: {not json\n\n"
+
+    def broken_stream(self, kind: str) -> httpx.Response:
+        """A 200 stream that is ``empty``, has ``no_final`` event or carries ``bad_json``."""
+        if kind == "empty":
+            body = ""
+        elif kind == "bad_json":
+            body = self.invalid_event
+        else:
+            full = self.stream_text(["Hel", "lo"], Usage(input_tokens=1, output_tokens=1))
+            parts = full.content.decode().split("\n\n")[:-1]  # the last piece is empty
+            body = "".join(f"{e}\n\n" for e in parts[: -self.final_events])
+        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
     @abc.abstractmethod
     def error(self, kind: str) -> httpx.Response:
         """kind: auth | rate | quota | server"""
@@ -297,6 +316,25 @@ class LlmClientContract:
         with pytest.raises(LlmAuthError) as info:
             await client.complete(_request())
         assert not isinstance(info.value, LlmRateLimitError)
+
+    @pytest.mark.parametrize("kind", ["empty", "no_final", "bad_json"])
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_broken_stream_raises_provider_error_without_key_or_body(
+        self, harness: AdapterHarness, kind: str, streaming: bool
+    ) -> None:
+        if not streaming and kind != "bad_json" and not harness.complete_streams:
+            pytest.skip("complete() does not read a stream")
+        client = harness.client(lambda _r: harness.broken_stream(kind))
+        request = _request(max_tokens=20_000)  # Anthropic complete() streams above 16k
+        with pytest.raises(LlmError) as info:
+            if streaming:
+                _ = [e async for e in client.stream(request)]
+            else:
+                await client.complete(request)
+        text = "".join(traceback.format_exception(info.value))
+        assert harness.secret not in text
+        assert "not json" not in str(info.value)
+        assert "Hel" not in str(info.value)
 
     async def test_stream_errors_map_to_neutral_errors(self, harness: AdapterHarness) -> None:
         client = harness.client(lambda _r: harness.error("auth"))
