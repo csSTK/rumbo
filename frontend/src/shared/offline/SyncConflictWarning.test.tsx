@@ -503,7 +503,7 @@ describe('SyncConflictWarning refused rows', () => {
 const PUSH_CODES = [
   'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
-  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'AMOUNT_TOO_LARGE',
 ]
 
 describe('SyncConflictWarning names the item', () => {

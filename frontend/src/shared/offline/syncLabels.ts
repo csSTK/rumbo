@@ -9,7 +9,7 @@ const KNOWN_TABLES: readonly string[] = SYNC_TABLES
 const KNOWN_REFUSALS = [
   'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
-  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'AMOUNT_TOO_LARGE',
 ]
 
 /** Name of a synced table for a sentence ("A change (trip) ..."); a table the app doesn't know reads as "item". */

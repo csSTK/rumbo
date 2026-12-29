@@ -38,6 +38,7 @@
     "fuel_price_missing": "Zu einer Spritpreis-Währung gehört ein Spritpreis",
     "UNKNOWN_CURRENCY": "Die Währung wird nicht unterstützt",
     "FX_RATE_UNAVAILABLE": "Es gibt noch keinen Wechselkurs, versuche es später erneut",
+    "AMOUNT_TOO_LARGE": "Der Betrag ist in der Reisewährung zu groß",
     "unknown": "Unbekannter Grund ({{code}})"
   },
   "notAvailable": "nicht verfügbar",

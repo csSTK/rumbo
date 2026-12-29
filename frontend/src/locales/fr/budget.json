@@ -59,6 +59,7 @@
       "exactSum": "La somme des montants exacts doit égaler le montant de la dépense.",
       "currency": "La devise doit être un code à 3 lettres, comme EUR.",
       "amount": "Saisis un montant, comme 12,50.",
+      "amountTooLarge": "Ce montant est trop élevé. Tu peux saisir {{max}} au maximum.",
       "date": "Choisis la date de la dépense.",
       "payer": "Le payeur est encore en cours de chargement. Réessaie dans un instant."
     },
@@ -77,6 +78,7 @@
     "averageDaily": "Moyenne par jour"
   },
   "balances": {
+    "settleTooLarge": "Ce montant est trop élevé pour un seul paiement. Le maximum est {{max}}.",
     "someone": "Quelqu’un",
     "title": "Soldes",
     "getsBack": "récupère {{amount}}",

@@ -437,3 +437,20 @@ async def test_update_to_a_booking_with_a_live_expense_is_refused(make_actor, db
     assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b1})).status_code == 200
     assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b2})).status_code == 200
     assert (await a.patch(f"{url}/{e2['id']}", {"booking_id": b1})).status_code == 200
+
+
+async def test_converted_amount_over_int4_is_a_coded_422_and_stores_nothing(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    db_session.add(FxRate(rate_date=date(2026, 11, 6), currency="IDR", rate=Decimal("19000")))
+    await db_session.flush()
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, currency="IDR")
+    # EUR 1,200 is 2.28e9 IDR minor units: over int4 although the input is under 2e9.
+    r = await a.post(f"/api/trips/{t}/expenses", _body(ids["a"], amount_minor=120_000))
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "AMOUNT_TOO_LARGE"
+    assert (await a.get(f"/api/trips/{t}/expenses")).json() == []
+    ok = await a.post(f"/api/trips/{t}/expenses", _body(ids["a"], amount_minor=100_000))
+    assert ok.status_code == 201, ok.text
+    r = await a.patch(f"/api/trips/{t}/expenses/{ok.json()['id']}", {"amount_minor": 120_000})
+    assert r.status_code == 422 and r.json()["code"] == "AMOUNT_TOO_LARGE", r.text
