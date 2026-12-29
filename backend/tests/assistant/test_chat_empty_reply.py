@@ -85,3 +85,49 @@ async def test_whitespace_only_reply_is_stored_as_the_failed_notice(  # type: ig
         )
     )
     assert rows[-1].content == [{"type": "text", "text": FAILED_NOTICE}]
+
+
+async def test_limit_reached_reply_drops_whitespace_only_text_parts(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    from rumbo.assistant import chat
+    from rumbo.assistant.prompts import LIMIT_NOTICE
+    from tests.helpers.llm import tool
+
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    llm.repeat = reply("  \n ", "looking", tool("get_trip", "u"))
+    events = _events(await send_message(a, sid))
+    assert len(llm.requests) == chat.MAX_ITERATIONS and events[-1][1]["limit_reached"] is True
+    rows = list(
+        await db_session.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == uuid.UUID(sid))
+            .order_by(ChatMessage.position)
+        )
+    )
+    assert rows[-1].content == [
+        {"type": "text", "text": "looking"},
+        {"type": "text", "text": LIMIT_NOTICE},
+    ]
+
+
+async def test_final_reply_with_only_an_opaque_block_gets_the_failed_notice(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    from rumbo.assistant.chat import _is_visible
+    from rumbo.integrations.llm.types import OpaquePart
+
+    a, _tid, _d1, _d2, _s1, sid, _p, _o = await setup_chat(make_actor, db_session)
+    opaque = OpaquePart(provider="anthropic", data={"type": "thinking", "thinking": "hm"})
+    llm.script = [reply(opaque)]
+    assert _events(await send_message(a, sid))[-1][0] == "done"
+    rows = list(
+        await db_session.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == uuid.UUID(sid))
+            .order_by(ChatMessage.position)
+        )
+    )
+    assert rows[-1].content[-1] == {"type": "text", "text": FAILED_NOTICE}
+    assert rows[-1].content[0]["type"] == "opaque"
+    assert _is_visible(rows[-1])

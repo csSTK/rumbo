@@ -220,24 +220,31 @@ def _append(messages: list[Message], role: str, parts: list[ContentPart]) -> Non
         messages.append(Message(role=role, content=list(parts)))
 
 
-def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
-    """Index of the last user message when it is `text` and nothing visible follows it.
+def _has_text(content: list[dict[str, Any]]) -> bool:
+    return any(b.get("type") == "text" and str(b.get("text", "")).strip() for b in content)
 
-    Same rule as the chat sheet's `toItems`: tool messages and assistant messages without
-    text or proposal (tool calls only) are not shown, so a turn cut off in the tool loop
-    leaves the question as the last thing the user sees."""
+
+def _is_visible(m: ChatMessage) -> bool:
+    """Whether the chat sheet shows this stored message.
+
+    THE visibility rule, mirrored by `toItems` in frontend/src/features/assistant/ChatSheet.tsx
+    (change both together; tests/assistant/test_dangling_question.py and
+    ChatSheet.visibility.test.tsx pin the same cases): a message is shown when it is not a tool
+    message and has a text part with non-whitespace text or a proposal. Whitespace-only text is
+    no text. Places and travel results never make a message visible alone: they are computed from
+    the turn and sit only under a reply that has text (`_assistant_blocks` gives a text-less
+    final reply the failed notice)."""
+    return m.role != "tool" and (m.proposal is not None or _has_text(m.content))
+
+
+def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
+    """Index of the last user message when it is `text` and nothing visible follows it
+    (see `_is_visible`): a turn cut off in the tool loop leaves the question as the last
+    thing the user sees."""
     last = next((i for i in range(len(stored) - 1, -1, -1) if stored[i].role == "user"), None)
     if last is None or stored[last].content != [{"type": "text", "text": text}]:
         return None
-    for m in stored[last + 1 :]:
-        if m.role == "tool":
-            continue
-        if (
-            m.role == "assistant"
-            and m.proposal is None
-            and not any(b.get("type") == "text" and b.get("text", "").strip() for b in m.content)
-        ):
-            continue
+    if any(_is_visible(m) for m in stored[last + 1 :]):
         return None
     return last
 
@@ -508,11 +515,15 @@ def _block(part: ContentPart) -> dict[str, Any]:
 
 
 def _assistant_blocks(response: LlmResponse) -> list[dict[str, Any]]:
-    # A whitespace-only text part shows as a blank bubble: it counts as no content.
+    # A whitespace-only text part shows as a blank bubble: it counts as no content. A reply
+    # without a tool call and without text (e.g. only a thinking block) gets the failed notice
+    # next to its opaque parts, so it stays visible (`_is_visible`) and keeps its result cards.
     blocks = [
         _block(p) for p in response.content if not (isinstance(p, TextPart) and not p.text.strip())
     ]
-    return blocks or [{"type": "text", "text": FAILED_NOTICE}]
+    if not any(b.get("type") in ("text", "tool_use") for b in blocks):
+        blocks.append({"type": "text", "text": FAILED_NOTICE})
+    return blocks
 
 
 # --- the turn ------------------------------------------------------------------------
@@ -601,7 +612,11 @@ async def run_turn(
             blocks = (
                 _assistant_blocks(response)
                 if not calls
-                else [_block(p) for p in response.content if isinstance(p, TextPart)]
+                else [
+                    _block(p)
+                    for p in response.content
+                    if isinstance(p, TextPart) and p.text.strip()
+                ]
                 + [{"type": "text", "text": LIMIT_NOTICE}]
             )
             if calls:

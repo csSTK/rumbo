@@ -689,3 +689,22 @@ async def test_french_user_language_reaches_the_sub_call(  # type: ignore[no-unt
     await send_message(a, sid)
     text = client.sub_requests[0].messages[0].content
     assert "in this language: fr (French)" in text  # type: ignore[operator]
+
+
+async def test_thinking_only_final_reply_after_a_search_keeps_its_cards_and_is_visible(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.assistant.chat import _is_visible
+    from rumbo.assistant.prompts import FAILED_NOTICE
+    from rumbo.integrations.llm.types import OpaquePart
+
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    opaque = OpaquePart(provider="anthropic", data={"type": "thinking", "thinking": "hm"})
+    client.script = [reply(_search()), reply(opaque)]
+    client.searches = [_answer()]
+    await send_message(a, sid)
+    msgs = (await a.get(f"/api/chat-sessions/{sid}/messages")).json()
+    [final] = [m for m in msgs if m["travel_results"]]
+    assert final["content"][-1] == {"type": "text", "text": FAILED_NOTICE}
+    row = await db_session.get(ChatMessage, uuid.UUID(final["id"]))
+    assert row is not None and _is_visible(row)
