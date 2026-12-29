@@ -762,6 +762,18 @@ describe('import card (one ticket with four legs)', () => {
     expect(prices()).toEqual([99950, null, null, null])
   })
 
+  it('sends a price typed at one of two code-less legs with that leg only', async () => {
+    const none = { price_minor: null, currency: null, confirmation_code: null }
+    const { sent, prices } = await server(four([none, none]).slice(0, 2))
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit TK 1662' }))
+    await userEvent.type(await screen.findByLabelText('Price'), '45')
+    await userEvent.type(screen.getByLabelText('Currency'), 'EUR')
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(prices()).toEqual([4500, null])
+  })
+
   it('treats a price typed into a ticket without one as the total', async () => {
     const none = { price_minor: null, currency: null }
     const { sent, prices } = await server(four([none, none, none, none]))

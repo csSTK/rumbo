@@ -245,7 +245,8 @@ function journeysOf<D extends DraftInput>(legs: Leg<D>[]): Journey<D>[] {
 /** Judged over all of the ticket's drafts, so it does not change while legs are added. */
 function ticketPrice(drafts: DraftInput[], shared: boolean): TicketPrice {
   const prices = drafts.map(priceOf).filter((p): p is Money => !!p)
-  if (!prices.length) return { kind: 'none' }
+  // legs without a shared code never share a price, so each can get its own
+  if (!prices.length) return shared || drafts.length < 2 ? { kind: 'none' } : { kind: 'per_leg' }
   const [first] = prices
   const equal = prices.every((p) => p.minor === first.minor && p.currency === first.currency)
   return shared && equal ? { kind: 'total', ...first } : { kind: 'per_leg' }

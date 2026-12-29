@@ -145,6 +145,15 @@ describe('buildImportModel tickets', () => {
     expect(model.tickets[0].legs.map((l) => l.price)).toEqual([{ minor: 100, currency: 'EUR' }, { minor: 100, currency: 'EUR' }])
   })
 
+  it('gives code-less legs without any price a price each, not one total', () => {
+    const none = { confirmation_code: null, price_minor: null, currency: null }
+    expect(buildImportModel([hamIst(0, none), istPek(1, none)]).tickets[0].price).toEqual({ kind: 'per_leg' })
+  })
+
+  it('keeps one code-less leg without a price as a ticket price', () => {
+    expect(buildImportModel([hamIst(0, { confirmation_code: null, price_minor: null, currency: null })]).tickets[0].price).toEqual({ kind: 'none' })
+  })
+
   it('keeps two codes apart and leaves a code-less leg in its own group', () => {
     const drafts = [hamIst(0), istPek(1, { confirmation_code: 'OTHER' }), pekIst(2, { confirmation_code: null })]
     expect(codes(drafts)).toEqual([['T7QK2M', [0]], ['OTHER', [1]], [null, [2]]])
