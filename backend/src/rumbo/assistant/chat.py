@@ -43,6 +43,7 @@ from rumbo.assistant.tools.base import LodgingSearch
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
+from rumbo.holidays.service import prompt_holidays
 from rumbo.integrations.country import known_country
 from rumbo.integrations.geocoding import Geocoder
 from rumbo.integrations.llm.base import LlmClient
@@ -168,6 +169,9 @@ async def build_context(db: AsyncSession, access: TripAccess, view: ViewContext 
         place_text = untrusted(f"{stay['place'] or ''}{tier}" if tier else stay["place"])
         lines.append(f"{first}{n}. {place_text}: {stay['nights']} nights (id {stay['id']}, {span})")
     lines += await _day_lines(db, trip, days, stay_numbers)
+    for h in await prompt_holidays(db, trip):  # stored ones only, never a provider call
+        text = f"{h['date']} {h['country']}: {h['local_name']} ({h['name']})"
+        lines.append(f"Public holiday: {untrusted(text)}")
     absent = await absent_names_by_day(db, trip.id, list(day_by_id))
     for d in days:
         if names := absent.get(d.id):
