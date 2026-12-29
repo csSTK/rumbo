@@ -200,6 +200,30 @@ describe('Warnings', () => {
       expect(screen.getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
     })
 
+    it('links the group chip to its list only while the list is rendered', async () => {
+      render27()
+      const group = screen.getByRole('button', { name: '19 warnings: no place to sleep' })
+      expect(group).not.toHaveAttribute('aria-controls')
+      await userEvent.click(group)
+      const listId = group.getAttribute('aria-controls')
+      expect(listId).toBeTruthy()
+      expect(document.getElementById(listId!)).toHaveClass('warnings__members')
+      await userEvent.click(group)
+      expect(group).not.toHaveAttribute('aria-controls')
+    })
+
+    it('points Show more and Show fewer at the chips container', async () => {
+      render27()
+      const more = screen.getByRole('button', { name: 'Show 6 more' })
+      const chipsId = more.getAttribute('aria-controls')
+      expect(chipsId).toBeTruthy()
+      expect(document.getElementById(chipsId!)).toHaveClass('warnings__chips')
+      await userEvent.click(more)
+      const fewer = screen.getByRole('button', { name: 'Show fewer' })
+      expect(fewer).toHaveAttribute('aria-controls', chipsId)
+      expect(document.getElementById(chipsId!)).toHaveClass('warnings__chips')
+    })
+
     it('renders a lone warning of a kind as before', () => {
       setup({}, undefined)
       expect(screen.getByRole('button', { name: 'Warning: Heavy rain expected in Porto.' })).toBeInTheDocument()
