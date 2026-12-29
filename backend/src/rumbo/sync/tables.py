@@ -42,6 +42,7 @@ from rumbo.notes.models import PrivateNote
 from rumbo.sync.schemas import (
     AnyRow,
     BookingRow,
+    Bump,
     ChecklistItemRow,
     DayAbsenceRow,
     DayRow,
@@ -114,6 +115,13 @@ class Ctx:
     place_quota: RateLimiter
     # Shared by all changes of one push request (a Ctx is built per change): per-request caps.
     counts: Counter[str] = field(default_factory=Counter)
+    # `table:id` -> version of each row a change of this push is based on, read before the push
+    # applied anything: a row still at that version only moved through this push (renumbering).
+    start_versions: dict[str, int] = field(default_factory=dict)
+    # The same rows as this push itself moved them (renumbering, detaching), see `_record_bumps`.
+    expected_versions: dict[str, int] = field(default_factory=dict)
+    # Rows other than the change's own that its handler moved: reported in the push answer.
+    bumps: list[Bump] = field(default_factory=list)
 
 
 Data = dict[str, Any]
@@ -146,6 +154,9 @@ class SyncTable:
     # Does a client's `data` equal the stored row? Default: every sent key equals the row's JSON.
     # A table overrides it when `data` is not shaped like the row (expenses: shares).
     same: Callable[[Any, dict[str, Any], Data], bool] | None = None
+    # Update only: does a sent value for `key` already equal the row's? Default: equal after the
+    # row schema parsed it ('09:00' is '09:00:00'). A table overrides it for server-stamped keys.
+    same_value: Callable[[Any, str, Any], bool] | None = None
     # Pull only: the row as this user receives it (default: `to_row`). Checklist items send other
     # members' private rows as blank tombstones, so a shared item turned private disappears.
     render: Callable[[Any, uuid.UUID], AnyRow] | None = None
@@ -852,6 +863,11 @@ def _checklist_same(row: ChecklistItem, current: dict[str, Any], data: Data) -> 
     )
 
 
+def _checklist_same_value(row: ChecklistItem, key: str, value: Any) -> bool:
+    """Only checked or not counts for `checked_at` (the stored time is the server's)."""
+    return (value is not None) == (row.checked_at is not None)
+
+
 async def _update_checklist(ctx: Ctx, row: ChecklistItem, access: TripAccess, data: Data) -> None:
     if "trip_id" in data:
         raise SyncRejected(422, "invalid", "A checklist item cannot move to another trip")
@@ -1172,6 +1188,7 @@ TABLES: dict[str, SyncTable] = {
             _checklist_changed,
             ignored=frozenset({"checked_by_user_id", "private_user_id"}),
             same=_checklist_same,
+            same_value=_checklist_same_value,
             render=_checklist_render,
             update_role="viewer",
             delete_role="viewer",

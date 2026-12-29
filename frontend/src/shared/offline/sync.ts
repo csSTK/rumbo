@@ -2,7 +2,11 @@ import { deleteTripTiles } from '../../features/map/offlineTiles'
 import { purgeTripPhotoThumbs } from './photoThumbs'
 import { ApiError, apiFetch } from '../api/apiFetch'
 import {
+  DAY_SCOPED_TABLES,
+  isDayScoped,
+  isTripScoped,
   SYNC_TABLES,
+  TRIP_SCOPED_TABLES,
   type Membership,
   type OutboxEntry,
   type RumboDb,
@@ -20,6 +24,7 @@ import {
   newEntryUid,
   nextSeq,
   onOutboxWrite,
+  outboxKey,
   UNDO_REFUSALS,
   undoRefusedKey,
 } from './outbox'
@@ -72,6 +77,20 @@ interface ChangeResult {
   message?: string | null
 }
 
+/** A row the server moved as a side effect of a push (a neighbour renumbered by a delete or move). */
+interface Bump {
+  table: SyncTableName
+  id: string
+  before: number
+  after: number
+}
+
+/** The answer of one push: the results in request order and the rows its own changes moved. */
+interface PushAnswer {
+  results: ChangeResult[]
+  bumped: Bump[]
+}
+
 /** A day update that clears its lodging to keep that lodging's days consecutive (`OutboxEntry.releasesLodging`). */
 const releasesLodging = (e: OutboxEntry) =>
   e.table === 'days' && !e.deleted && e.base_version !== null && e.releasesLodging !== undefined && e.data.lodging_id === null
@@ -91,14 +110,14 @@ function deferredReleaseKeys(all: OutboxEntry[]): Set<string> {
 }
 
 /**
- * Within days, stays, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
+ * Within days, stays, stops, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
  * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
  * changes without a position, then position writes ascending (each lands after the final prefix).
  */
 function positionRank(e: OutboxEntry): number {
   // Lodging releases go ahead of every other day change except deletes, so no insert or move meets a lodging still on the freed days.
   if (releasesLodging(e)) return -1.5
-  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
+  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'stops' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
   if (e.deleted) return -2
   return typeof e.data.position === 'number' ? e.data.position : -1
 }
@@ -157,7 +176,7 @@ async function postChanges(
   deferredBookings: ReadonlySet<string>,
   deferredOvernight: ReadonlySet<string>,
   deferredRelease: ReadonlySet<string>,
-): Promise<ChangeResult[]> {
+): Promise<PushAnswer> {
   const changes = entries.map((e) => ({
     table: e.table,
     id: e.id,
@@ -167,18 +186,18 @@ async function postChanges(
       ? { lodging_id: null }
       : withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
   }))
-  let results: ChangeResult[] | undefined
+  let body: { results?: ChangeResult[]; bumped?: Bump[] } | null
   try {
-    const body = await apiFetch<{ results?: ChangeResult[] }>('/sync', {
+    body = await apiFetch<{ results?: ChangeResult[]; bumped?: Bump[] }>('/sync', {
       method: 'POST',
       body: JSON.stringify({ changes }),
     })
-    results = body.results
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error
-    results = (error.body as { results?: ChangeResult[] } | null)?.results
+    body = error.body as { results?: ChangeResult[]; bumped?: Bump[] } | null
   }
-  if (results?.length === entries.length) return results
+  const results = body?.results
+  if (results?.length === entries.length) return { results, bumped: body?.bumped ?? [] }
   throw new Error('Sync push failed')
 }
 
@@ -234,6 +253,26 @@ function isEntryFailure(error: unknown): error is ApiError {
     error.status < 500 &&
     ![401, 403, 408, 429].includes(error.status)
   )
+}
+
+/** The trip a row belongs to (for a refetch of the server's current rows), or null when it cannot be told. */
+async function tripOfEntry(db: RumboDb, e: OutboxEntry): Promise<string | null> {
+  const local = await db.table<SyncedRow, string>(e.table).get(e.id)
+  let trip: unknown = e.table === 'trips' ? e.id : (e.data.trip_id ?? e.before?.trip_id ?? local?.trip_id)
+  if (typeof trip !== 'string' && (e.table === 'stops' || e.table === 'journal_entries')) {
+    const dayId = e.data.day_id ?? e.before?.day_id ?? local?.day_id
+    if (typeof dayId === 'string') trip = (await db.days.get(dayId))?.trip_id
+  }
+  return typeof trip === 'string' ? trip : null
+}
+
+/** Queues a trip (unknown: everything) for a whole fetch: pulls skipped the row while its change was pending, so a stored copy may be outdated. */
+async function queueRefetch(db: RumboDb, trip: string | null): Promise<void> {
+  if (trip === null) await db.setMeta(CURSOR_KEY, undefined)
+  else {
+    const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+    await db.setMeta(REFETCH_KEY, [...new Set([...pending, trip])])
+  }
 }
 
 const isPlaceCreate = (e: OutboxEntry) => e.table === 'places' && e.base_version === null && !e.deleted
@@ -393,7 +432,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   /** Applies per-row results. Returns true when follow-up entries were queued. */
   async function applyResults(
     entries: OutboxEntry[],
-    results: ChangeResult[],
+    { results, bumped }: PushAnswer,
     deferredOvernight: ReadonlySet<string>,
     deferredRelease: ReadonlySet<string>,
   ): Promise<boolean> {
@@ -456,6 +495,22 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           continue
         }
 
+        if (current.deleteOnArrival && unchanged && entry.base_version === null && !entry.deleted && !(result.status === 'applied' && result.row && !result.row.deleted_at)) {
+          // The user deleted this create after it was sent once. The resend was not simply applied: end the entry
+          // without a warning. A live row the server returned (another member edited it) is deleted by a follow-up.
+          await db.outbox.delete(entry.key)
+          const server = result.row
+          if (server && !server.deleted_at) {
+            await rows.put({ ...server, deleted_at: new Date().toISOString() })
+            await db.outbox.put({ key: entry.key, uid: newEntryUid(), seq: nextSeq(), table: entry.table, id: entry.id, base_version: server.version, deleted: true, data: {}, rev: 1, before: null })
+            followUps = true
+          } else {
+            if (server) await rows.put(server)
+            else await rows.delete(entry.id)
+            await holdAfterDependents(db, entry.key)
+          }
+          continue
+        }
         if (result.status === 'applied' && result.row) {
           const server = result.row
           if (!unchanged) {
@@ -469,7 +524,23 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           }
           await db.outbox.delete(entry.key)
           const wanted = entry.data.overnight_stop_id
-          if (deferredRelease.has(entry.key)) {
+          if (current.deleteOnArrival && entry.base_version === null && !entry.deleted) {
+            // Deleted by the user after this create was sent once without an answer: delete it on the server now.
+            await rows.put({ ...server, deleted_at: server.deleted_at ?? new Date().toISOString() })
+            await db.outbox.put({
+              key: entry.key,
+              uid: newEntryUid(),
+              seq: nextSeq(),
+              table: entry.table,
+              id: entry.id,
+              base_version: server.version,
+              deleted: true,
+              data: {},
+              rev: 1,
+              before: null,
+            })
+            followUps = true
+          } else if (deferredRelease.has(entry.key)) {
             // Only the lodging went out (see deferredReleaseKeys): queue the rest. Our inserts may move the day first.
             const { lodging_id: _sent, ...rest } = entry.data
             await rows.put({ ...server, ...rest })
@@ -546,7 +617,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           const before = current.before
           // What the user wrote in a create the server refused stays on the device until they discard it.
           // Not an undo's rows, nor a second expense for a booking (made from the booking, which keeps its own).
-          if (entry.base_version === null && !entry.deleted && !entry.undo && result.code !== 'booking_expense_exists' && hasWritten(current)) {
+          if (entry.base_version === null && !entry.deleted && !entry.undo && !current.deleteOnArrival && result.code !== 'booking_expense_exists' && hasWritten(current)) {
             if (unchanged) {
               await db.outbox.put({ ...current, quarantined: true, heldByRefusal: false, refused: { code: result.code ?? 'rejected' } })
               await rows.delete(entry.id)
@@ -554,8 +625,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           if (unchanged || entry.base_version === null) {
-            if (before) await rows.put(before)
-            else await rows.delete(entry.id)
+            if (before) {
+              await rows.put(before)
+              await queueRefetch(db, await tripOfEntry(db, entry))
+            } else {
+              await rows.delete(entry.id)
+              // A row the server has (a refused delete or update without a stored copy) comes back from a fetch.
+              if (entry.base_version !== null) await queueRefetch(db, await tripOfEntry(db, entry))
+            }
           }
           const refusedTrip = entry.data.trip_id
           if (entry.table === 'expenses' && result.code === 'booking_expense_exists' && typeof refusedTrip === 'string') {
@@ -575,6 +652,16 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         }
       }
       for (const group of refusedUndos) followUps = (await revertUndo(group, errors)) || followUps
+      // Rows the server moved by this push's own renumbering: what is queued or stored for them on the old version moves along.
+      for (const bump of bumped) {
+        const queued = await db.outbox.get(outboxKey(bump.table, bump.id))
+        if (queued && !queued.conflict && queued.base_version === bump.before) {
+          await db.outbox.put({ ...queued, base_version: bump.after })
+        }
+        const table = db.table<SyncedRow, string>(bump.table)
+        const stored = await table.get(bump.id)
+        if (stored && stored.version === bump.before) await table.put({ ...stored, version: bump.after })
+      }
     })
     addSyncErrors(errors)
     return followUps
@@ -613,9 +700,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         .flat()
       if (chunk.length === 0) continue
       await assertFresh()
+      await markSent(chunk)
       try {
-        const results = await postChanges(chunk, deferred, overnight, release)
-        followUps = (await applyResults(chunk, results, overnight, release)) || followUps
+        const answer = await postChanges(chunk, deferred, overnight, release)
+        followUps = (await applyResults(chunk, answer, overnight, release)) || followUps
       } catch (error) {
         if (!isEntryFailure(error)) throw error
         // A 4xx on the whole push: find the entry behind it by pushing them one by one (an undo stays together).
@@ -645,6 +733,18 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     return followUps
   }
 
+  /** Notes on the queued creates that they are about to be posted: a lost answer must not make a later delete forget them. */
+  async function markSent(chunk: OutboxEntry[]): Promise<void> {
+    const creates = chunk.filter((e) => e.base_version === null && !e.deleted && !e.sent)
+    if (creates.length === 0) return
+    await db.transaction('rw', db.outbox, async () => {
+      for (const e of creates) {
+        const current = await db.outbox.get(e.key)
+        if (current && isSameEntry(current, e) && !current.sent) await db.outbox.put({ ...current, sent: true })
+      }
+    })
+  }
+
   /** Counts a 4xx against one entry; the 3rd quarantines it (the warning reads it from the outbox, so it survives a reload). */
   async function recordFailure(entry: OutboxEntry): Promise<void> {
     await db.transaction('rw', db.outbox, async () => {
@@ -667,7 +767,42 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     return query ? `/sync?${query}` : '/sync'
   }
 
-  async function applyPull(responses: PullResponse[], cursor: string): Promise<void> {
+  /**
+   * A private note hidden here only because its day or stop was deleted (a local tombstone on the
+   * server's version, no outbox entry) while the server still has it live: when that day or stop is
+   * live again here (Keep theirs, a refused delete, a discard), the server's note replaces the hidden one.
+   */
+  async function hiddenWithItsTarget(table: SyncTableName, existing: SyncedRow, row: SyncedRow): Promise<boolean> {
+    if (table !== 'private_notes' || !existing.deleted_at || row.deleted_at || existing.version !== row.version) return false
+    const dayId = existing.day_id as string | null | undefined
+    const stopId = existing.stop_id as string | null | undefined
+    const target = dayId ? await db.days.get(dayId) : stopId ? await db.stops.get(stopId) : undefined
+    return !!target && !target.deleted_at
+  }
+
+  /** Trips with a create still queued (their own, or a child's): the server's memberships cannot list them yet. */
+  async function tripsWithPendingCreate(): Promise<Set<string>> {
+    const trips = new Set<string>()
+    // A kept refused create is only its text: it must not keep a trip I have lost on the device.
+    const created = (await db.outbox.toArray()).filter((e) => e.base_version === null && !e.refused)
+    for (const e of created) {
+      if (e.table === 'trips') trips.add(e.id)
+      else if (isTripScoped(e.table) && typeof e.data.trip_id === 'string') trips.add(e.data.trip_id)
+      else if (isDayScoped(e.table) && typeof e.data.day_id === 'string') {
+        const day = await db.days.get(e.data.day_id)
+        if (typeof day?.trip_id === 'string') trips.add(day.trip_id)
+      }
+    }
+    return trips
+  }
+
+  /**
+   * `atRequest`: the trips on the device and those with a create still queued when the pull was requested. The
+   * answer knows nothing newer: a trip that was not on the device then, or whose create another tab pushed since
+   * (no Web Locks, or a taken-over lock), is not gone just because it is missing from the memberships.
+   */
+  async function applyPull(responses: PullResponse[], cursor: string, atRequest: { known: ReadonlySet<string>; unconfirmed: ReadonlySet<string> }): Promise<void> {
+    const unconfirmedAtRequest = atRequest.unconfirmed
     const memberships = responses[responses.length - 1].memberships
     const leaving = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
@@ -679,15 +814,16 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           for (const row of response[table] ?? []) {
             if (pending.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
             const existing = await rows.get(row.id)
-            if (existing && existing.version >= row.version) continue
+            if (existing && existing.version >= row.version && !(await hiddenWithItsTarget(table, existing, row))) continue
             await rows.put(row)
           }
         }
       }
       // A trip created here is not in the server's memberships until its create is pushed.
-      const createdTrips = new Set(
-        (await db.outbox.toArray()).filter((e) => e.table === 'trips' && e.base_version === null && !e.refused).map((e) => e.id),
-      )
+      const createdTrips = new Set([
+        ...(await db.outbox.toArray()).filter((e) => e.table === 'trips' && e.base_version === null && !e.refused).map((e) => e.id),
+        ...unconfirmedAtRequest,
+      ])
       const keep = (await db.memberships.bulkGet([...createdTrips])).filter(
         (m): m is Membership => m !== undefined && !memberships.some((s) => s.trip_id === m.trip_id),
       )
@@ -695,68 +831,23 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       await db.memberships.bulkPut([...memberships, ...keep])
 
       const allowed = new Set(memberships.map((m) => m.trip_id))
-      // Trips with a pending create (their own, or a child's) are not in memberships yet.
-      // A kept refused create is only its text: it must not keep a trip I have lost on the device.
-      const created = (await db.outbox.toArray()).filter((e) => e.base_version === null && !e.refused)
-      for (const e of created) {
-        if (e.table === 'trips') allowed.add(e.id)
-        else if (e.table === 'days' && typeof e.data.trip_id === 'string') allowed.add(e.data.trip_id)
-        else if ((e.table === 'stays' || e.table === 'lodgings' || e.table === 'bookings' || e.table === 'expenses' || e.table === 'settlements' || e.table === 'checklist_items' || e.table === 'wishlist_items' || e.table === 'private_notes' || e.table === 'day_absences') && typeof e.data.trip_id === 'string')
-          allowed.add(e.data.trip_id)
-        else if ((e.table === 'stops' || e.table === 'journal_entries') && typeof e.data.day_id === 'string') {
-          const day = await db.days.get(e.data.day_id)
-          if (typeof day?.trip_id === 'string') allowed.add(day.trip_id)
-        }
-      }
-      const goneTrips = (await db.trips.toCollection().primaryKeys()).filter((id) => !allowed.has(id))
+      for (const id of await tripsWithPendingCreate()) allowed.add(id)
+      for (const id of unconfirmedAtRequest) allowed.add(id)
+      const goneTrips = (await db.trips.toCollection().primaryKeys()).filter((id) => !allowed.has(id) && atRequest.known.has(id))
       if (goneTrips.length > 0) {
-        const dayIds = await db.days.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const stopIds = await db.stops.where('day_id').anyOf(dayIds).primaryKeys()
-        const journalIds = await db.journal_entries.where('day_id').anyOf(dayIds).primaryKeys()
-        const legIds = await db.route_legs.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const bookingIds = await db.bookings.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const expenseIds = await db.expenses.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const settlementIds = await db.settlements.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const checklistIds = await db.checklist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const wishlistIds = await db.wishlist_items.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const noteIds = await db.private_notes.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const stayIds = await db.stays.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const lodgingIds = await db.lodgings.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const absenceIds = await db.day_absences.where('trip_id').anyOf(goneTrips).primaryKeys()
-        const statusIds = await db.transport_status.where('trip_id').anyOf(goneTrips).primaryKeys()
+        // Every synced table is dropped with its trip (TRIP_SCOPED_TABLES / DAY_SCOPED_TABLES in db.ts).
+        const goneIds = new Map<SyncTableName, string[]>([['trips', goneTrips]])
+        for (const table of TRIP_SCOPED_TABLES) {
+          goneIds.set(table, (await db.table(table).where('trip_id').anyOf(goneTrips).primaryKeys()) as string[])
+        }
+        const dayIds = goneIds.get('days') ?? []
+        for (const table of DAY_SCOPED_TABLES) {
+          goneIds.set(table, (await db.table(table).where('day_id').anyOf(dayIds).primaryKeys()) as string[])
+        }
         for (const id of goneTrips) leaving.add(id)
-        await db.trips.bulkDelete(goneTrips)
-        await db.days.bulkDelete(dayIds)
-        await db.stops.bulkDelete(stopIds)
-        await db.journal_entries.bulkDelete(journalIds)
-        await db.route_legs.bulkDelete(legIds)
-        await db.bookings.bulkDelete(bookingIds)
-        await db.expenses.bulkDelete(expenseIds)
-        await db.settlements.bulkDelete(settlementIds)
-        await db.checklist_items.bulkDelete(checklistIds)
-        await db.wishlist_items.bulkDelete(wishlistIds)
-        await db.private_notes.bulkDelete(noteIds)
-        await db.stays.bulkDelete(stayIds)
-        await db.lodgings.bulkDelete(lodgingIds)
-        await db.day_absences.bulkDelete(absenceIds)
+        for (const [table, ids] of goneIds) await db.table(table).bulkDelete(ids)
         await db.meta.bulkDelete(goneTrips.flatMap((id) => [`members:${id}`, `invite-links:${id}`]))
-        await db.transport_status.bulkDelete(statusIds)
-        const gone = new Set<string>([
-          ...goneTrips.map((id) => `trips:${id}`),
-          ...dayIds.map((id) => `days:${id}`),
-          ...stopIds.map((id) => `stops:${id}`),
-          ...journalIds.map((id) => `journal_entries:${id}`),
-          ...legIds.map((id) => `route_legs:${id}`),
-          ...bookingIds.map((id) => `bookings:${id}`),
-          ...expenseIds.map((id) => `expenses:${id}`),
-          ...settlementIds.map((id) => `settlements:${id}`),
-          ...checklistIds.map((id) => `checklist_items:${id}`),
-          ...wishlistIds.map((id) => `wishlist_items:${id}`),
-          ...noteIds.map((id) => `private_notes:${id}`),
-          ...stayIds.map((id) => `stays:${id}`),
-          ...lodgingIds.map((id) => `lodgings:${id}`),
-          ...absenceIds.map((id) => `day_absences:${id}`),
-        ])
+        const gone = new Set<string>([...goneIds].flatMap(([table, ids]) => ids.map((id) => `${table}:${id}`)))
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }
       await db.setMeta(CURSOR_KEY, cursor)
@@ -790,6 +881,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
   async function pull(): Promise<void> {
     const cursor = await db.getMeta<string>(CURSOR_KEY)
     const refetch = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+    const atRequest = {
+      known: new Set(await db.trips.toCollection().primaryKeys()),
+      unconfirmed: await tripsWithPendingCreate(),
+    }
     const responses = await fetchPages(cursor, [])
     const first = responses[0]
     if (cursor && refetch.length > 0) responses.push(...(await fetchPages(cursor, refetch)))
@@ -800,7 +895,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (fresh.length > 0) responses.push(...(await fetchPages(cursor, fresh)))
     }
     // Keep the first cursor: the follow-up request may be newer, but its rows are all applied.
-    await applyPull(responses, first.cursor)
+    await applyPull(responses, first.cursor, atRequest)
     if (refetch.length > 0) {
       // A discard during the pull may have queued more trips: re-read and drop only the fetched ones.
       await db.transaction('rw', db.meta, async () => {
@@ -827,6 +922,16 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     }
     await pull()
     if (entryFailure) throw entryFailure
+    await pruneForgotten()
+  }
+
+  /** The markers only matter while a create may still be in flight: with nothing pending none is left to catch. */
+  async function pruneForgotten(): Promise<void> {
+    await db.transaction('rw', [db.outbox, db.meta], async () => {
+      await assertFresh()
+      if ((await db.outbox.count()) > 0) return
+      await db.meta.where('key').startsWith('forgotten:').delete()
+    })
   }
 
   const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403
@@ -970,7 +1075,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         for (const e of doomed) {
           const rows = db.table<SyncedRow, string>(e.table)
           if (e.before) await rows.put(e.before)
-          else if (e.base_version === null) await rows.delete(e.id)
+          else if (e.base_version === null) {
+            await rows.delete(e.id)
+            // Another tab may have this create in flight: its result must then queue a delete.
+            await db.setMeta(forgottenKey(e), true)
+          }
           await db.outbox.delete(e.key)
         }
         await reseatStops(doomed.flatMap((e) => (e.undo && e.table === 'stops' && e.before && !e.before.deleted_at ? [e.before] : [])))
@@ -985,6 +1094,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (trips.size > 0 || unknownTrip) void syncNow()
     },
     async resolveConflict(key, choice, expectedRev) {
+      let theirs = false
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.conflict) return
@@ -998,6 +1108,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           await db.outbox.delete(key)
           await holdAfterDependents(db, key)
           if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
+          await queueRefetch(db, await tripOfEntry(db, entry))
+          theirs = true
         } else {
           const { conflict: _conflict, ...rest } = entry
           await db.outbox.put({
@@ -1007,7 +1119,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           })
         }
       })
-      if (choice === 'mine') await syncNow()
+      if (choice === 'mine' || theirs) await syncNow()
     },
   }
 }

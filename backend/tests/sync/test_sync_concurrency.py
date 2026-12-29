@@ -326,3 +326,73 @@ async def test_share_only_change_from_a_long_open_transaction_is_returned_by_the
             await s.execute(delete(TripMember).where(TripMember.user_id == other))
             await s.execute(delete(User).where(User.id == other))
             await s.commit()
+
+
+async def test_foreign_edit_between_two_changes_of_one_push_is_not_taken_for_our_own_bump(
+    committed: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first change (a stop delete) renumbers the later stops, which the push may absorb for
+    its own later changes. A member's edit of such a stop that lands between the two changes is
+    not ours: the second change still conflicts and the edit survives."""
+    maker, user_id, trip_id = committed
+    place, day = uuid.uuid4(), uuid.uuid4()
+    stops = [uuid.uuid4() for _ in range(3)]
+
+    async def push(*changes: SyncChange) -> Any:
+        async with maker() as s:
+            user = await s.get(User, user_id)
+            assert user is not None
+            return await service.push(
+                s, user, FakeRouter(), SyncPush(changes=list(changes)), new_place_quota()
+            )
+
+    seeded = await push(
+        SyncChange(
+            table="places",
+            id=place,
+            data={
+                "name": "Cabo",
+                "longitude": -9.5,
+                "latitude": 38.78,
+                "country_code": "PT",
+                "timezone": "Europe/Lisbon",
+            },
+        ),
+        SyncChange(table="days", id=day, data={"trip_id": str(trip_id)}),
+        *(
+            SyncChange(
+                table="stops",
+                id=s,
+                data={"day_id": str(day), "place_id": str(place), "kind": "sight", "position": i},
+            )
+            for i, s in enumerate(stops)
+        ),
+    )
+    assert {r.status for r in seeded.results} == {"applied"}
+
+    real_apply = service._apply
+    calls = 0
+
+    async def apply_then_foreign_edit(ctx: Any, change: SyncChange) -> Any:
+        nonlocal calls
+        result = await real_apply(ctx, change)
+        calls += 1
+        if calls == 1:
+            await ctx.db.commit()
+            async with maker() as other:
+                await other.execute(
+                    text("UPDATE stops SET notes = 'theirs', version = version + 1 WHERE id = :id"),
+                    {"id": stops[2]},
+                )
+                await other.commit()
+        return result
+
+    monkeypatch.setattr(service, "_apply", apply_then_foreign_edit)
+    response = await push(
+        SyncChange(table="stops", id=stops[0], base_version=1, deleted=True),
+        SyncChange(table="stops", id=stops[2], base_version=1, data={"notes": "mine"}),
+    )
+    assert [r.status for r in response.results] == ["applied", "conflict"]
+    async with maker() as s:
+        stop = await s.get(Stop, stops[2])
+        assert stop is not None and stop.notes == "theirs"

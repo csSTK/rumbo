@@ -104,7 +104,8 @@
         "address": "Adresse",
         "other": "Sonstiges"
       }
-    }
+    },
+    "saveFailed": "Auf diesem Gerät konnte nicht gespeichert werden. Schaffe Speicherplatz und versuche es erneut."
   },
   "detail": {
     "back": "Alle Buchungen",

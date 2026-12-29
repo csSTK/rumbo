@@ -104,7 +104,8 @@
         "address": "Address",
         "other": "Other"
       }
-    }
+    },
+    "saveFailed": "Could not save on this device. Free up some space and try again."
   },
   "detail": {
     "back": "All bookings",

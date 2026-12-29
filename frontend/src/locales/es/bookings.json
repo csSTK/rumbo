@@ -105,7 +105,8 @@
         "address": "Dirección",
         "other": "Otro"
       }
-    }
+    },
+    "saveFailed": "No se pudo guardar en este dispositivo. Libera espacio e inténtalo de nuevo."
   },
   "detail": {
     "back": "Todas las reservas",

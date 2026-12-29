@@ -105,7 +105,8 @@
         "address": "Adresse",
         "other": "Autre"
       }
-    }
+    },
+    "saveFailed": "Impossible d’enregistrer sur cet appareil. Libère de l’espace et réessaie."
   },
   "detail": {
     "back": "Toutes les réservations",

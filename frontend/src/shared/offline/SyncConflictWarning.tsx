@@ -386,6 +386,15 @@ export function SyncConflictWarning({
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+  // An entry of the sheet left behind by a reload is dead: step over it so one back leaves the page (or closes what is below).
+  const skippedDead = useRef(false)
+  useEffect(() => {
+    if (skippedDead.current) return
+    skippedDead.current = true
+    // An entry that also carries the chat's flag is stepped over by the chat launcher, together with the chat entries below.
+    const state = window.history.state as { rumboKeptText?: boolean; rumboChat?: boolean } | null
+    if (state?.rumboKeptText && !state.rumboChat && !readingPushed.current) window.history.back()
+  }, [])
   // Its entry left (discarded elsewhere, signed out): the sheet and its history entry go too.
   useEffect(() => {
     if (reading !== null && !readingEntry) closeReading()

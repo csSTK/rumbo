@@ -4,8 +4,8 @@ vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
-import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
+import { RumboDb, SYNC_TABLES, type OutboxEntry } from './db'
+import { enqueueChange, forgottenKey, isHeldDeletion, undoRefusedKey } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -13,8 +13,11 @@ import {
   readTrip,
   writeCreateStay,
   writeCreateTripWithDestination,
+  writeDeleteDay,
   writeDeleteStay,
+  writeMoveDay,
   writeMoveStay,
+  writeSetDayTitle,
   writeSetStayNights,
 } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
@@ -93,6 +96,34 @@ describe('pull', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/sync')
     await engine.syncNow()
     expect(fetchMock.mock.calls[1][0]).toBe('/api/sync?since=2026-11-09T10%3A00%3A00Z')
+  })
+
+  it('drops a row of every synced table with a trip I lost access to', async () => {
+    const OTHER = '00000000-0000-4000-8000-000000000009'
+    const ids = new Map<string, string>()
+    await db.trips.put(tripRow())
+    await db.trips.put(tripRow({ id: OTHER }))
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    for (const table of SYNC_TABLES) {
+      if (table === 'trips' || table === 'places') continue
+      const scope = table === 'stops' || table === 'journal_entries' ? { day_id: D1 } : { trip_id: T1 }
+      const id = `row-${table}`
+      ids.set(table, id)
+      await db.table(table).put({ id, version: 1, ...scope })
+      await db.outbox.put({ key: `${table}:${id}`, table, id, base_version: 1, deleted: false, data: {}, rev: 1, quarantined: true })
+    }
+    await db.table('days').put({ id: 'd-other', version: 1, trip_id: OTHER })
+    route({ get: () => Response.json(pullBody({ memberships: [{ trip_id: OTHER, role: 'owner' }] })) })
+
+    await engine.syncNow()
+
+    expect(await db.trips.get(T1)).toBeUndefined()
+    for (const [table, id] of ids) {
+      expect(await db.table(table).get(id), `${table} row`).toBeUndefined()
+      expect(await db.outbox.get(`${table}:${id}`), `${table} outbox`).toBeUndefined()
+    }
+    expect(await db.trips.get(OTHER)).toBeDefined()
+    expect(await db.table('days').get('d-other')).toBeDefined()
   })
 
   it('asks for trips newly in memberships in full', async () => {
@@ -417,6 +448,10 @@ describe('pull', () => {
       stays,
       conflicts,
       post: (body: { changes: Record<string, unknown>[] }) => {
+        // Like the backend: a row still at the version a change is based on when the push starts only
+        // moved through this push's own renumbering and detaching, which is not a conflict.
+        const start = new Map([...stays, ...days].map((e) => [e.id, e.version]))
+        const bumped: { table: string; id: string; before: number; after: number }[] = []
         const results = body.changes.map((c) => {
           const data = c.data as Record<string, unknown>
           if (c.table !== 'stays' && c.table !== 'days') {
@@ -424,13 +459,22 @@ describe('pull', () => {
           }
           const list: Ent[] = c.table === 'stays' ? stays : days
           const at = list.findIndex((d) => d.id === c.id)
-          if (at >= 0 && c.base_version !== null && list[at].version !== c.base_version) {
+          if (at >= 0 && c.base_version !== null && list[at].version !== c.base_version && start.get(c.id as string) !== c.base_version) {
             conflicts.push(`${c.table}:${c.id}`)
             return { table: c.table, id: c.id, status: 'conflict', row: row(c, list[at]) }
           }
+          const before = new Map(list.map((e, i) => [e.id, i]))
           const cur = at >= 0 ? list.splice(at, 1)[0] : { id: c.id as string, version: 0, stay: null }
           cur.version += 1
+          // Renumbering the siblings bumps their version.
+          const renumber = () =>
+            list.forEach((e, i) => {
+              if (e === cur || before.get(e.id) === i) return
+              bumped.push({ table: c.table as string, id: e.id, before: e.version, after: e.version + 1 })
+              e.version += 1
+            })
           if (c.deleted) {
+            renumber()
             if (c.table === 'stays') {
               for (const d of days) if (d.stay === c.id) { d.stay = null; d.version += 1 }
             }
@@ -438,9 +482,10 @@ describe('pull', () => {
           }
           if (c.table === 'days' && 'stay_id' in data) cur.stay = data.stay_id as string | null
           place(list, cur, data, at)
+          renumber()
           return { table: c.table, id: c.id, status: 'applied', row: row(c, cur) }
         })
-        return Response.json({ results })
+        return Response.json({ results, bumped })
       },
     }
   }
@@ -473,6 +518,111 @@ describe('pull', () => {
     expect(server.stays.map((s) => s.id)).toEqual(['B'])
     expect(server.days.map((d) => d.id)).toEqual(['b1', 'b2'])
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  // The fake server carries the same rule as the backend (own renumbering is no conflict): this guards the
+  // client's batch; the proof against the real service is backend/tests/sync/test_sync_own_renumber_replay.py
+  // and test_sync_stays.py.
+  it('deleting the first or the last of two stays with its days: no conflicts, neither stay nor days left', async () => {
+    for (const [stay, gone] of [['A', ['a1', 'a2']], ['B', ['b1', 'b2']]] as [string, string[]][]) {
+      const server = await seedTwoStays()
+      await writeDeleteStay(db, stay, true)
+      await engine.syncNow()
+      expect(server.conflicts).toEqual([])
+      expect(server.stays.map((s) => s.id)).toEqual(stay === 'A' ? ['B'] : ['A'])
+      expect(server.days.map((d) => d.id)).not.toEqual(expect.arrayContaining(gone))
+      expect(await db.outbox.count()).toBe(0)
+      await db.outbox.clear()
+    }
+  })
+
+  it('a change queued while a move is in flight moves onto the version the move gave its neighbour', async () => {
+    const server = await seedTwoStays()
+    let first = true
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: async (body) => {
+        if (first) {
+          first = false
+          // The user renames the next day while the move is on its way: its base is still version 1.
+          await writeSetDayTitle(db, 'a2', 'Walk')
+        }
+        return server.post(body)
+      },
+    })
+    await writeMoveDay(db, 'a1', 3)
+    await engine.syncNow()
+    await engine.syncNow() // the rename queued meanwhile goes out next
+    expect(server.conflicts).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('an edit made after the move was answered, before the next pull, is based on the neighbour\'s new version', async () => {
+    const server = await seedTwoStays()
+    await writeMoveDay(db, 'a1', 3)
+    await engine.syncNow()
+    await writeSetDayTitle(db, 'a2', 'Walk')
+    await engine.syncNow()
+    expect(server.conflicts).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  describe('rows the server says it moved (bumped) keep a foreign edit visible', () => {
+    /** a2 has a change that is held back from the push; b1 is pushed and the answer says the push moved a2 from version 1 to 2. */
+    async function pushWithBump(held: Partial<OutboxEntry>) {
+      await seedTwoStays()
+      await writeSetDayTitle(db, 'a2', 'Walk')
+      await db.outbox.update('days:a2', held)
+      await writeSetDayTitle(db, 'b1', 'Other')
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({
+              table: c.table,
+              id: c.id,
+              status: 'applied',
+              row: { id: c.id, trip_id: T1, version: 2, position: 0, title: 'Other', stay_id: null, notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null },
+            })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow()
+    }
+
+    it('moves a held change on the old version and the stored row along (control)', async () => {
+      await pushWithBump({ quarantined: true })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(2)
+      expect((await db.days.get('a2'))?.version).toBe(2)
+    })
+
+    it('does not move a change that is based on another version', async () => {
+      await pushWithBump({ quarantined: true, base_version: 5 })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(5)
+    })
+
+    it('does not move a change that is in conflict', async () => {
+      await pushWithBump({ conflict: { row: null } })
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(1)
+    })
+
+    it('does not change a stored row that is at another version', async () => {
+      await seedTwoStays()
+      await db.days.update('a2', { version: 4 })
+      await writeSetDayTitle(db, 'a2', 'Walk')
+      await db.outbox.update('days:a2', { quarantined: true })
+      await writeSetDayTitle(db, 'b1', 'Other')
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { id: c.id, trip_id: T1, version: 2, position: 0, title: 'Other', stay_id: null, notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null } })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow()
+      expect((await db.days.get('a2'))?.version).toBe(4)
+    })
   })
 
   it('deleting a synced stay without its days detaches them: no conflicts, days kept with stay_id null', async () => {
@@ -1031,6 +1181,138 @@ describe('conflicts', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(await db.trips.get(T1)).toMatchObject({ version: 2, title: 'Theirs' })
     expect(posts).toHaveLength(1)
+  })
+
+  describe('private notes hidden with a deleted day', () => {
+    const N1 = '00000000-0000-4000-8000-0000000000a1'
+    const dayRow = { id: D1, version: 2, trip_id: T1, position: 0, deleted_at: null }
+    const noteRow = { id: N1, version: 1, trip_id: T1, day_id: D1, stop_id: null, text: 'mine', deleted_at: null }
+
+    async function deleteDayWithNote(result: 'conflict' | 'rejected') {
+      await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+      await db.trips.put(tripRow() as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.days.put({ ...dayRow, version: 1 } as never)
+      await db.private_notes.put(noteRow as never)
+      await writeDeleteDay(db, D1)
+      expect((await db.private_notes.get(N1))?.deleted_at).toBeTruthy()
+      route({
+        get: () => {
+          const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+          return Response.json(pullBody({ trips: [tripRow()], days: whole ? [dayRow] : [], private_notes: whole ? [noteRow] : [] }))
+        },
+        post: () =>
+          Response.json({
+            results: [
+              result === 'conflict'
+                ? { table: 'days', id: D1, status: 'conflict', row: dayRow }
+                : { table: 'days', id: D1, status: 'rejected', code: 'forbidden' },
+            ],
+          }),
+      })
+    }
+
+    it('brings the notes back after Keep theirs on a day delete', async () => {
+      await deleteDayWithNote('conflict')
+      await engine.syncNow()
+      await engine.resolveConflict('days:' + D1, 'theirs')
+      await engine.syncNow()
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.private_notes.get(N1))?.deleted_at ?? null).toBeNull()
+    })
+
+    it('brings the notes back when the day delete is rejected', async () => {
+      await deleteDayWithNote('rejected')
+      await engine.syncNow()
+      await engine.syncNow()
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.private_notes.get(N1))?.deleted_at ?? null).toBeNull()
+    })
+
+    async function refuseWithoutBefore(base_version: number | null) {
+      await db.setMeta('cursor', '2026-11-09T10:00:00Z')
+      await db.trips.put(tripRow() as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.days.put({ ...dayRow, deleted_at: NOW } as never)
+      await db.outbox.put({ key: `days:${D1}`, table: 'days', id: D1, base_version, deleted: true, data: { trip_id: T1 }, rev: 1 })
+      route({
+        get: () => {
+          const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+          return Response.json(pullBody({ trips: [tripRow()], days: whole ? [{ ...dayRow, version: 3 }] : [] }))
+        },
+        post: () => Response.json({ results: [{ table: 'days', id: D1, status: 'rejected', code: 'forbidden' }] }),
+      })
+    }
+
+    it('refetches the trip when a refused delete had no stored copy, so the row comes back', async () => {
+      await refuseWithoutBefore(2)
+      await engine.syncNow()
+      expect(await db.days.get(D1)).toMatchObject({ version: 3 })
+      expect((await db.days.get(D1))?.deleted_at ?? null).toBeNull()
+      expect((await db.getMeta<string[]>('refetch_trips')) ?? []).toEqual([])
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes(`full_trips=${T1}`))).toBe(true)
+    })
+
+    it('queues no refetch for a refused create', async () => {
+      await refuseWithoutBefore(null)
+      await engine.syncNow()
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('full_trips'))).toBe(false)
+    })
+
+    it('keeps a note hidden while its day is still deleted here', async () => {
+      await deleteDayWithNote('conflict')
+      await db.setMeta('refetch_trips', [T1])
+      await engine.syncNow()
+      expect((await db.private_notes.get(N1))?.deleted_at).toBeTruthy()
+    })
+  })
+
+  it('keep theirs ends with a version the server delivered while the conflict was open', async () => {
+    await makeConflict()
+    const [entry] = await db.outbox.toArray()
+    // The other member edited again; the pull skips the row but passes its cursor.
+    let served = false
+    const fresh = tripRow({ version: 3, title: 'Theirs again' })
+    // Like the real cursor, a row comes once; a trip fetch (refetch) gets it whole.
+    route({
+      get: () => {
+        const url = String(fetchMock.mock.calls.at(-1)?.[0])
+        const whole = url.includes('full_trips')
+        const body = pullBody({ trips: !served || whole ? [fresh] : [] })
+        served = true
+        return Response.json(body)
+      },
+    })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject({ title: 'Mine' })
+    await engine.resolveConflict(entry.key, 'theirs')
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject({ version: 3, title: 'Theirs again' })
+    expect((await db.getMeta<string[]>('refetch_trips')) ?? []).toEqual([])
+  })
+
+  it('a refused change that restores the old row ends with the server row delivered meanwhile', async () => {
+    let refuse = 0
+    let served = false
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    route({
+      get: () => {
+        const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+        const body = pullBody({ trips: !served || whole ? [tripRow({ version: 3, title: 'Newer' })] : [] })
+        served = true
+        return Response.json(body)
+      },
+      post: () => {
+        refuse += 1
+        return refuse <= 2 ? Response.json({ detail: 'bad' }, { status: 422 }) : Response.json({ results: [{ table: 'trips', id: T1, status: 'rejected', code: 'invalid' }] })
+      },
+    })
+    await engine.syncNow().catch(() => undefined) // the push fails, the pull still runs and skips the pending row
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.trips.get(T1)).toMatchObject({ version: 3, title: 'Newer' })
   })
 
   it('resolves each conflicting row on its own', async () => {
@@ -2713,6 +2995,37 @@ describe('two tabs on one database', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
+  it('deletes on the server a create whose answer was lost and that the user then deleted', async () => {
+    await createExpense()
+    let lost = true
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && lost) {
+        lost = false
+        const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+        changes.map(apply) // the server applied it, the answer never arrives
+        return Promise.reject(new TypeError('network'))
+      }
+      return original(url, init)
+    })
+    await tabs[0].syncNow().catch(() => undefined)
+    expect(server.get(KEY)!.deleted_at).toBeNull()
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    await drain([tabs[0].syncNow()])
+    expect(server.get(KEY)!.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.expenses.get(E1))?.deleted_at).toBeTruthy()
+  })
+
+  it('simply forgets a create that was never sent when the user deletes it', async () => {
+    await createExpense()
+    await enqueueChange(db, 'expenses', E1, {}, { deleted: true })
+    expect(await db.outbox.count()).toBe(0)
+    await drain([tabs[0].syncNow()])
+    expect(posts).toEqual([])
+    expect(await db.expenses.get(E1)).toBeUndefined()
+  })
+
   it('still deletes on the server when the user deletes while both creates are in flight', async () => {
     await createExpense()
     const runs = tabs.map((t) => t.syncNow())
@@ -2755,6 +3068,90 @@ describe('two tabs on one database', () => {
     await drain([engine.syncNow()])
     expect(deletes()).toEqual([])
     expect(server.get(KEY)).toMatchObject({ note: 'again', deleted_at: null })
+  })
+
+  it('keeps a trip another tab acknowledged between a pull request and its apply, with its queued changes', async () => {
+    const answers: (() => void)[] = []
+    let gets = 0
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') {
+        gets += 1
+        if (gets === 1) {
+          // The request goes out before the trip exists on the server; its answer arrives late.
+          return new Promise<Response>((resolve) => answers.push(() => resolve(Response.json(pullBody({ memberships: [] })))))
+        }
+        return Promise.resolve(Response.json(pullBody()))
+      }
+      const changes = (JSON.parse(init.body as string) as { changes: Change[] }).changes
+      const results = changes.map(apply)
+      return new Promise<Response>((resolve) => {
+        posts.push({ changes, answer: () => resolve(Response.json({ results })) })
+      })
+    })
+    await db.expenses.put({ id: E1, version: 1, trip_id: T1, note: 'old', deleted_at: null } as never)
+    const slowPull = tabs[1].syncNow()
+    await vi.waitFor(() => expect(answers.length).toBe(1))
+    await enqueueChange(db, 'trips', T1, { title: 'Coast' })
+    const push = tabs[0].syncNow()
+    await posted(1)
+    posts[0].answer()
+    await push
+    expect(await db.outbox.count()).toBe(0)
+    await enqueueChange(db, 'expenses', E1, { note: 'edited' })
+    answers[0]()
+    await slowPull
+    expect(await db.trips.get(T1)).toBeTruthy()
+    expect((await db.expenses.get(E1))?.note).toBe('edited')
+    expect(await db.outbox.get(KEY)).toBeTruthy()
+  })
+
+  it('keeps a trip whose create was queued at the request and acknowledged before the apply', async () => {
+    let release: () => void = () => undefined
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => (release = () => resolve(Response.json(pullBody({ memberships: [] }))))),
+    )
+    await enqueueChange(db, 'trips', T1, { title: 'Coast' })
+    await db.outbox.update(`trips:${T1}`, { quarantined: true }) // not pushed by this run
+    const slowPull = tabs[1].syncNow()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await db.outbox.delete(`trips:${T1}`) // another tab got the acknowledgement
+    release()
+    await slowPull
+    expect(await db.trips.get(T1)).toBeTruthy()
+  })
+
+  it('still removes a trip that left the memberships when nothing was acknowledged meanwhile', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.expenses.put({ id: E1, version: 1, trip_id: T1, note: 'old', deleted_at: null } as never)
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json(pullBody({ memberships: [] }))))
+    await tabs[1].syncNow()
+    expect(await db.trips.get(T1)).toBeUndefined()
+    expect(await db.expenses.get(E1)).toBeUndefined()
+  })
+
+  it('discarding a never-confirmed create sets the forgotten marker for a tab that has it in flight', async () => {
+    await createExpense()
+    const entry = (await db.outbox.get(KEY))!
+    await db.outbox.update(KEY, { quarantined: true })
+    await tabs[0].discardChange(KEY)
+    expect(await db.expenses.get(E1)).toBeUndefined()
+    expect(await db.getMeta(forgottenKey(entry))).toBe(true)
+  })
+
+  it('removes the forgotten markers after a run that leaves nothing pending', async () => {
+    await db.setMeta('forgotten:abc', true)
+    await db.setMeta('keep-me', 1)
+    await drain([tabs[0].syncNow()])
+    expect(await db.getMeta('forgotten:abc')).toBeUndefined()
+    expect(await db.getMeta('keep-me')).toBe(1)
+  })
+
+  it('keeps the forgotten markers while a change is still pending', async () => {
+    await db.setMeta('forgotten:abc', true)
+    await createExpense()
+    await db.outbox.update(KEY, { quarantined: true })
+    await drain([tabs[0].syncNow()])
+    expect(await db.getMeta('forgotten:abc')).toBe(true)
   })
 
   describe('with Web Locks', () => {

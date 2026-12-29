@@ -25,7 +25,7 @@ interface Props {
   role: 'owner' | 'editor' | 'viewer'
 }
 
-type SaveState = 'idle' | 'saving' | 'saved'
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 
 /**
  * A day's journal: my note (autosaved locally, so it works offline), the notes of others,
@@ -67,14 +67,21 @@ export function DayJournal({ tripId, dayId, role }: Props) {
     timer.current = null
     const text = pending.current
     pending.current = null
-    if (text === null || !userId) return Promise.resolve()
+    if (text === null || !userId) return Promise.resolve(true)
     setSaveState('saving')
     // Saves run one at a time so two quick saves never both create the entry.
     const run = queue.current.then(() => writeSaveMyEntry(db, dayId, text, userId))
     queue.current = run.catch(() => undefined)
     return run.then(
-      () => setSaveState(pending.current === null ? 'saved' : 'saving'),
-      () => setSaveState('idle'),
+      () => {
+        setSaveState(pending.current === null ? 'saved' : 'saving')
+        return true
+      },
+      () => {
+        // The store refused the write (full device): keep the typed text and say so.
+        setSaveState('failed')
+        return false
+      },
     )
   }
   const flushRef = useRef(flush)
@@ -121,10 +128,10 @@ export function DayJournal({ tripId, dayId, role }: Props) {
             rows={4}
             value={draft ?? mine?.text ?? ''}
             onChange={onText}
-            onBlur={() => void flush().then(() => setDraft(null))}
+            onBlur={() => void flush().then((ok) => ok && setDraft(null))}
           />
-          <p className="journal__status">
-            {saveState === 'saving' ? t('note.saving') : saveState === 'saved' ? t('note.saved') : ''}
+          <p className="journal__status" role={saveState === 'failed' ? 'alert' : undefined}>
+            {saveState === 'saving' ? t('note.saving') : saveState === 'saved' ? t('note.saved') : saveState === 'failed' ? t('note.saveFailed') : ''}
           </p>
         </div>
       )}

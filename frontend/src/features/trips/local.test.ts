@@ -442,12 +442,12 @@ describe('writing', () => {
     expect(await db.outbox.get(`stops:${id}`)).toMatchObject({ data: { kind: 'sleep' } })
   })
 
-  it('reorders with contiguous local positions but queues only the moved stop', async () => {
+  it('reorders with contiguous local positions and queues the final position of every stop that moved', async () => {
     await writePatchStop(db, 's2', { position: 0 })
     const stops = (await readDays(db, T))[0].stops
     expect(stops.map((s) => [s.id, s.position])).toEqual([['s2', 0], ['s1', 1]])
     expect(await db.outbox.get('stops:s2')).toMatchObject({ base_version: 1, data: { position: 0 } })
-    expect(await db.outbox.get('stops:s1')).toBeUndefined()
+    expect(await db.outbox.get('stops:s1')).toMatchObject({ base_version: 1, data: { position: 1 } })
   })
 
   it('patches fields of a stop', async () => {
@@ -509,12 +509,21 @@ describe('trip and day edits', () => {
     expect(await db.outbox.get(`trips:${T}`)).toMatchObject({ deleted: true })
   })
 
-  it('moves a day, keeping positions contiguous and queueing only the moved day', async () => {
+  it('moves a day, keeping positions contiguous and queueing every day that changed place', async () => {
     await writeMoveDay(db, 'd2', 0)
     expect((await readDays(db, T)).map((d) => d.id)).toEqual(['d2', 'd1'])
     expect((await db.days.get('d1'))?.position).toBe(1)
     expect(await db.outbox.get('days:d2')).toMatchObject({ data: { position: 0 } })
-    expect(await db.outbox.get('days:d1')).toBeUndefined()
+    expect(await db.outbox.get('days:d1')).toMatchObject({ data: { position: 1 } })
+  })
+
+  it('deleting a stop refreshes the queued position of a stop that moves up, and queues nothing else', async () => {
+    await db.stops.put({ ...(await db.stops.get('s2'))!, position: 1 })
+    await db.stops.put({ id: 's9', version: 1, day_id: 'd1', position: 2, place_id: 'p-s1', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual', deleted_at: null })
+    await writePatchStop(db, 's9', { position: 2, notes: 'x' })
+    await writeDeleteStop(db, 's1')
+    expect((await db.outbox.get('stops:s9'))?.data).toMatchObject({ position: 1 })
+    expect(await db.outbox.get('stops:s2')).toBeUndefined()
   })
 
   it('deletes a day as a tombstone, hides its stops and closes the position gap', async () => {

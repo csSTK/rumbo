@@ -124,6 +124,13 @@ export async function enqueueChange(
     const local = await rows.get(id)
     const existing = await db.outbox.get(key)
 
+    if (existing && existing.base_version === null && deleted && existing.sent && !existing.refused) {
+      // The create went out at least once, so the server may have it without us knowing: keep it queued (same rev, so an
+      // answer of a push in flight still counts) and delete the row once the resend is answered.
+      await db.outbox.put({ ...existing, deleteOnArrival: true })
+      await rows.delete(id)
+      return
+    }
     if (existing && existing.base_version === null && deleted) {
       // Not confirmed by the server yet: forget it. The create may be in flight (in any tab): the marker makes
       // the sync engine queue a delete follow-up when its result arrives.
