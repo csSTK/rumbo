@@ -1182,6 +1182,54 @@ describe('conflicts', () => {
     expect(posts).toHaveLength(1)
   })
 
+  it('keep theirs ends with a version the server delivered while the conflict was open', async () => {
+    await makeConflict()
+    const [entry] = await db.outbox.toArray()
+    // The other member edited again; the pull skips the row but passes its cursor.
+    let served = false
+    const fresh = tripRow({ version: 3, title: 'Theirs again' })
+    // Like the real cursor, a row comes once; a trip fetch (refetch) gets it whole.
+    route({
+      get: () => {
+        const url = String(fetchMock.mock.calls.at(-1)?.[0])
+        const whole = url.includes('full_trips')
+        const body = pullBody({ trips: !served || whole ? [fresh] : [] })
+        served = true
+        return Response.json(body)
+      },
+    })
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject({ title: 'Mine' })
+    await engine.resolveConflict(entry.key, 'theirs')
+    await engine.syncNow()
+    expect(await db.trips.get(T1)).toMatchObject({ version: 3, title: 'Theirs again' })
+    expect((await db.getMeta<string[]>('refetch_trips')) ?? []).toEqual([])
+  })
+
+  it('a refused change that restores the old row ends with the server row delivered meanwhile', async () => {
+    let refuse = 0
+    let served = false
+    await db.trips.put(tripRow() as never)
+    await enqueueChange(db, 'trips', T1, { title: 'Mine' })
+    route({
+      get: () => {
+        const whole = String(fetchMock.mock.calls.at(-1)?.[0]).includes('full_trips')
+        const body = pullBody({ trips: !served || whole ? [tripRow({ version: 3, title: 'Newer' })] : [] })
+        served = true
+        return Response.json(body)
+      },
+      post: () => {
+        refuse += 1
+        return refuse <= 2 ? Response.json({ detail: 'bad' }, { status: 422 }) : Response.json({ results: [{ table: 'trips', id: T1, status: 'rejected', code: 'invalid' }] })
+      },
+    })
+    await engine.syncNow().catch(() => undefined) // the push fails, the pull still runs and skips the pending row
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.trips.get(T1)).toMatchObject({ version: 3, title: 'Newer' })
+  })
+
   it('resolves each conflicting row on its own', async () => {
     const T2 = '00000000-0000-4000-8000-000000000002'
     await db.trips.bulkPut([tripRow(), tripRow({ id: T2, title: 'Two' })] as never)

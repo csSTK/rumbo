@@ -255,6 +255,26 @@ function isEntryFailure(error: unknown): error is ApiError {
   )
 }
 
+/** The trip a row belongs to (for a refetch of the server's current rows), or null when it cannot be told. */
+async function tripOfEntry(db: RumboDb, e: OutboxEntry): Promise<string | null> {
+  const local = await db.table<SyncedRow, string>(e.table).get(e.id)
+  let trip: unknown = e.table === 'trips' ? e.id : (e.data.trip_id ?? e.before?.trip_id ?? local?.trip_id)
+  if (typeof trip !== 'string' && (e.table === 'stops' || e.table === 'journal_entries')) {
+    const dayId = e.data.day_id ?? e.before?.day_id ?? local?.day_id
+    if (typeof dayId === 'string') trip = (await db.days.get(dayId))?.trip_id
+  }
+  return typeof trip === 'string' ? trip : null
+}
+
+/** Queues a trip (unknown: everything) for a whole fetch: pulls skipped the row while its change was pending, so a stored copy may be outdated. */
+async function queueRefetch(db: RumboDb, trip: string | null): Promise<void> {
+  if (trip === null) await db.setMeta(CURSOR_KEY, undefined)
+  else {
+    const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+    await db.setMeta(REFETCH_KEY, [...new Set([...pending, trip])])
+  }
+}
+
 const isPlaceCreate = (e: OutboxEntry) => e.table === 'places' && e.base_version === null && !e.deleted
 
 /**
@@ -573,8 +593,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             continue
           }
           if (unchanged || entry.base_version === null) {
-            if (before) await rows.put(before)
-            else await rows.delete(entry.id)
+            if (before) {
+              await rows.put(before)
+              await queueRefetch(db, await tripOfEntry(db, entry))
+            } else await rows.delete(entry.id)
           }
           const refusedTrip = entry.data.trip_id
           if (entry.table === 'expenses' && result.code === 'booking_expense_exists' && typeof refusedTrip === 'string') {
@@ -978,6 +1000,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (trips.size > 0 || unknownTrip) void syncNow()
     },
     async resolveConflict(key, choice, expectedRev) {
+      let theirs = false
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.conflict) return
@@ -991,6 +1014,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           await db.outbox.delete(key)
           await holdAfterDependents(db, key)
           if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
+          await queueRefetch(db, await tripOfEntry(db, entry))
+          theirs = true
         } else {
           const { conflict: _conflict, ...rest } = entry
           await db.outbox.put({
@@ -1000,7 +1025,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           })
         }
       })
-      if (choice === 'mine') await syncNow()
+      if (choice === 'mine' || theirs) await syncNow()
     },
   }
 }
