@@ -330,17 +330,19 @@ describe('AiSettingsPage', () => {
     })
     renderPage()
     const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
-    expect(await within(section).findByRole('columnheader', { name: 'Web searches' })).toBeInTheDocument()
-    const rows = within(section).getAllByRole('row')
-    expect(rows.slice(1).map((r) => within(r).getAllByRole('cell').at(-1)?.textContent)).toEqual(['3', '3'])
+    // One line under the feature name and one under the total, each in a row-group header of the same table.
+    expect(await within(section).findAllByText('Web searches: 3')).toHaveLength(2)
+    expect(within(section).getByRole('rowheader', { name: /^Assistant chat.*Web searches: 3$/ })).toBeInTheDocument()
+    expect(within(section).getByRole('rowheader', { name: /^Total.*Web searches: 3$/ })).toBeInTheDocument()
+    expect(within(section).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Calls', 'Input', 'Output'])
   })
 
-  it('hides the web search column when no search ran', async () => {
+  it('hides the web search count when no search ran', async () => {
     stubApi()
     renderPage()
     const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
     await within(section).findByText('Itinerary drafts')
-    expect(within(section).queryByRole('columnheader', { name: 'Web searches' })).not.toBeInTheDocument()
+    expect(within(section).queryByText(/Web searches/)).not.toBeInTheDocument()
   })
 
   it('labels every stored feature in the usage table', async () => {

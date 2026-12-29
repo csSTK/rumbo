@@ -79,11 +79,10 @@
     "usageTitle": "Usage, last 30 days",
     "usageError": "Could not load usage. Try again later.",
     "noUsage": "No AI usage yet.",
-    "feature": "Feature",
     "calls": "Calls",
     "input": "Input",
     "output": "Output",
-    "webSearches": "Web searches",
+    "webSearches": "Web searches: {{value}}",
     "total": "Total",
     "tokensNote": "Tokens are counted per request to your provider.",
     "webSearch": {

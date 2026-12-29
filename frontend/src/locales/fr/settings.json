@@ -85,11 +85,10 @@
     "usageTitle": "Utilisation, 30 derniers jours",
     "usageError": "Impossible de charger l’utilisation. Réessaie plus tard.",
     "noUsage": "Aucune utilisation de l’IA pour l’instant.",
-    "feature": "Fonction",
     "calls": "Appels",
     "input": "Entrée",
     "output": "Sortie",
-    "webSearches": "Recherches web",
+    "webSearches": "Recherches web : {{value}}",
     "total": "Total",
     "tokensNote": "Les jetons sont comptés par requête envoyée à ton fournisseur.",
     "webSearch": {
