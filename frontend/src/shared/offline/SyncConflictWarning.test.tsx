@@ -1323,3 +1323,33 @@ describe('SyncConflictWarning Try again feedback', () => {
     await db.delete()
   })
 })
+
+describe('SyncConflictWarning Try again focus', () => {
+  it('does not pull focus back when the user focused another control while the retry ran', async () => {
+    const db = new RumboDb('warn-retry-focus-moved')
+    await db.outbox.put({
+      key: 'expenses:e1', table: 'expenses' as const, id: 'e1', base_version: null, deleted: false,
+      data: { note: 'Ferry snacks', amount_minor: 500, currency: 'EUR' }, rev: 1, before: null,
+      quarantined: true, refused: { code: 'FX_RATE_UNAVAILABLE' },
+    })
+    let finish: () => void = () => undefined
+    const retryChange = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <SyncConflictWarning db={db} engine={{ retryChange } as unknown as SyncEngine} />
+      </>,
+    )
+    const button = await screen.findByRole('button', { name: /^try again$/i })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+    elsewhere.focus()
+
+    finish()
+    await waitFor(() => expect(button).toBeEnabled())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(elsewhere).toHaveFocus()
+    await db.delete()
+  })
+})

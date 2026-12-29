@@ -289,6 +289,19 @@ export function SyncConflictWarning({
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set())
   const [stillRefused, setStillRefused] = useState<string | null>(null)
   const retryRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  /** Kept changes whose Try again button takes the focus back once it is enabled again (a disabled button cannot be focused). */
+  const refocus = useRef(new Set<string>())
+  useEffect(() => {
+    const active = document.activeElement
+    // Only where focus was left by the disabled button: nowhere, the panel itself or this row; never over the user's own move.
+    const free = (row: Element | null) => !active || active === document.body || active === panelRef.current || (!!row && row.contains(active))
+    for (const key of [...refocus.current]) {
+      if (retrying.has(key)) continue
+      refocus.current.delete(key)
+      const button = retryRefs.current.get(key)
+      if (button && free(button.closest('[data-row]'))) button.focus()
+    }
+  }, [retrying])
   const retry = async (key: string) => {
     if (retrying.has(key)) return
     setStillRefused(null)
@@ -310,7 +323,7 @@ export function SyncConflictWarning({
         next.delete(key)
         return next
       })
-      requestAnimationFrame(() => retryRefs.current.get(key)?.focus())
+      refocus.current.add(key)
     }
   }
   /** The row about to leave the list, and what takes the focus once it has (else the row then at its place). */
