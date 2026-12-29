@@ -173,6 +173,11 @@ export interface SyncEngine {
   retryChange(key: string): Promise<void>
 }
 
+/** An edit with text the user wrote, of a journal or private note the server has deleted together with its day or stop. */
+const keepsNoteOfDeletedRow = (entry: OutboxEntry, current: OutboxEntry, row: SyncedRow | null | undefined) =>
+  (entry.table === 'journal_entries' || entry.table === 'private_notes') &&
+  !!row?.deleted_at && !entry.deleted && !entry.undo && entry.base_version !== null && hasWritten(current)
+
 /** POST /api/sync. 409 carries the normal per-row results, so it is not an error here. */
 async function postChanges(
   entries: OutboxEntry[],
@@ -607,6 +612,13 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           } else {
             await rows.put(server)
           }
+        } else if (result.status === 'conflict' && keepsNoteOfDeletedRow(entry, current, result.row)) {
+          // An edit of a note whose day or stop was deleted meanwhile can never be applied: keep its text like a refused one.
+          if (unchanged) {
+            await db.outbox.put({ ...current, undo: undefined, quarantined: true, heldByRefusal: false, refused: { code: 'not_found' } })
+            if (current.before) await rows.put(current.before)
+            await queueRefetch(db, await tripOfEntry(db, entry))
+          } else followUps = true
         } else if (result.status === 'conflict') {
           if (entry.rebaseOnConflict && unchanged && result.row && !result.row.deleted_at && onlyOurOwnChanges(entry.before, result.row, entry.data)) {
             // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.

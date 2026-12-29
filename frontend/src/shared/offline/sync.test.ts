@@ -3673,6 +3673,50 @@ describe('a refused create keeps what the user wrote', () => {
     expect(await db.stops.get('s1')).toMatchObject({ notes: 'old note' })
   })
 
+  it.each([
+    ['journal_entries', { day_id: D1 }],
+    ['private_notes', { trip_id: T1, day_id: D1 }],
+  ] as const)('keeps the text of an edited %s whose day was deleted meanwhile', async (table, scope) => {
+    const gone = (body: { changes: Record<string, unknown>[] }) =>
+      Response.json({
+        results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'conflict', row: { id: c.id, version: 4, deleted_at: '2026-12-01T00:00:00Z', text: 'old' } })),
+      })
+    const post = vi.fn(gone)
+    route({ post })
+    await db.days.put({ id: D1, version: 1, trip_id: T1 })
+    await db.table(table).put({ id: 'n1', version: 3, text: 'old', ...scope })
+    await enqueueChange(db, table, 'n1', { text: 'Edited at the harbour' })
+
+    await engine.syncNow()
+
+    expect(await db.outbox.get(`${table}:n1`)).toMatchObject({
+      data: { text: 'Edited at the harbour' },
+      quarantined: true,
+      refused: { code: 'not_found' },
+    })
+    expect((await db.outbox.get(`${table}:n1`))?.conflict).toBeUndefined()
+    expect(await db.table(table).get('n1')).toMatchObject({ text: 'old' })
+    await engine.syncNow()
+    expect(post).toHaveBeenCalledTimes(1)
+
+    await engine.discardChange(`${table}:n1`)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('still shows a general conflict for an edit of a note someone else changed', async () => {
+    route({
+      post: (body: { changes: Record<string, unknown>[] }) =>
+        Response.json({ results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'conflict', row: { id: c.id, version: 4, deleted_at: null, text: 'theirs' } })) }),
+    })
+    await db.journal_entries.put({ id: 'n1', version: 3, day_id: D1, text: 'old' } as never)
+    await enqueueChange(db, 'journal_entries', 'n1', { text: 'mine' })
+
+    await engine.syncNow()
+
+    expect((await db.outbox.get('journal_entries:n1'))?.conflict).toBeTruthy()
+    expect((await db.outbox.get('journal_entries:n1'))?.refused).toBeUndefined()
+  })
+
   it('still drops a refused edit with nothing typed in it', async () => {
     route({ post: refuse('forbidden') })
     await db.days.put({ id: D1, version: 1, trip_id: T1 })
