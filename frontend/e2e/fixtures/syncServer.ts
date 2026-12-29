@@ -166,21 +166,37 @@ export class FakeSyncServer {
       const r = this[c.table].find((x) => x.id === c.id)
       if (r) start.set(c.id, r.version)
     }
+    // What this push's own changes moved on the way (the server's `bumped`): later changes of those rows are no conflict.
+    const expected = new Map(start)
+    const bumped: { table: string; id: string; before: number; after: number }[] = []
+    const movable = () => TABLE_ORDER.flatMap((t) => this[t].map((r) => [t, r] as const))
     for (const { c, i } of order) {
       try {
         const current = this[c.table].find((x) => x.id === c.id)
-        if (current && c.base_version != null && current.version !== c.base_version && start.get(c.id) !== c.base_version) {
+        // Nothing to write (the row already is what the change asks for): applied, no bump, whatever the base version.
+        if (current && !c.deleted && !current.deleted_at && Object.entries(c.data).every(([k, v]) => JSON.stringify(current[k] ?? null) === JSON.stringify(v ?? null))) {
+          results[i] = { table: c.table, id: c.id, status: 'applied', row: current }
+          continue
+        }
+        if (current && c.base_version != null && current.version !== c.base_version && !(start.get(c.id) === c.base_version && expected.get(c.id) === current.version)) {
           results[i] = { table: c.table, id: c.id, status: 'conflict', row: current }
           continue
         }
+        const before = new Map(movable().map(([, r]) => [r.id, r.version]))
         results[i] = { table: c.table, id: c.id, status: 'applied', row: this.apply(c) }
+        for (const [table, r] of movable()) {
+          const old = before.get(r.id)
+          if (r.id === c.id || old === undefined || old === r.version) continue
+          bumped.push({ table, id: r.id, before: old, after: r.version })
+          if (expected.get(r.id) === old) expected.set(r.id, r.version)
+        }
       } catch (error) {
         if (!(error instanceof Rejected)) throw error
         results[i] = { table: c.table, id: c.id, status: 'rejected', code: 'invalid', message: error.message }
       }
     }
     this.deriveLegs()
-    return { results }
+    return { results, bumped }
   }
 
   /** A live accommodation or campsite booking of the trip, as the server requires for `booking_id`. */
@@ -347,7 +363,10 @@ export class FakeSyncServer {
             : this.days.filter((d) => d.trip_id === row!.trip_id && !d.deleted_at && d !== row)
         siblings.sort((a, b) => (a.position as number) - (b.position as number))
         siblings.splice(Math.min(Number(position ?? siblings.length), siblings.length), 0, row)
-        siblings.forEach((s, i) => (s.position = i))
+        siblings.forEach((s, i) => {
+          if (s.position !== i && s !== row) s.version += 1
+          s.position = i
+        })
       }
       return row
     }

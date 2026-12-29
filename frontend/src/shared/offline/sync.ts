@@ -110,14 +110,14 @@ function deferredReleaseKeys(all: OutboxEntry[]): Set<string> {
 }
 
 /**
- * Within days, stays, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
+ * Within days, stays, stops, checklist items and wishlist items the server places each row at its `position` and shifts the others, so a
  * batch only converges when it is applied in a fixed order: deletes (they close gaps), then
  * changes without a position, then position writes ascending (each lands after the final prefix).
  */
 function positionRank(e: OutboxEntry): number {
   // Lodging releases go ahead of every other day change except deletes, so no insert or move meets a lodging still on the freed days.
   if (releasesLodging(e)) return -1.5
-  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
+  if (e.table !== 'days' && e.table !== 'stays' && e.table !== 'stops' && e.table !== 'checklist_items' && e.table !== 'wishlist_items') return 0
   if (e.deleted) return -2
   return typeof e.data.position === 'number' ? e.data.position : -1
 }

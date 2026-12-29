@@ -318,6 +318,26 @@ async def _trip_versions(ctx: Ctx, table_name: str, trip_id: uuid.UUID) -> dict[
     return found
 
 
+async def _create_scope(ctx: Ctx, change: SyncChange, data: dict[str, Any]) -> uuid.UUID | None:
+    """The trip of a create that renumbers its siblings (a stop, day or stay inserted at a
+    position), locked for this change, when the caller is a member (else the handler refuses it)."""
+    if change.table not in ("stops", "days", "stays"):
+        return None
+    try:
+        if change.table == "stops":
+            trip_id = await ctx.db.scalar(
+                select(Day.trip_id).where(Day.id == uuid.UUID(str(data["day_id"])))
+            )
+        else:
+            trip_id = uuid.UUID(str(data["trip_id"]))
+    except KeyError, ValueError:
+        return None
+    if trip_id is None or await ctx.db.get(TripMember, (trip_id, ctx.user.id)) is None:
+        return None
+    await lock_trip(ctx.db, trip_id)
+    return trip_id
+
+
 async def _versions_before(ctx: Ctx, change: SyncChange, trip_id: uuid.UUID) -> dict[str, int]:
     """Under the change's trip lock, before its handler runs: the versions of the trip's rows that
     it may move as a side effect."""
@@ -608,8 +628,12 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
             if row is None:
                 raise _id_taken(table)
         else:
+            scope = await _create_scope(ctx, change, data)
             try:
+                before = await _trip_versions(ctx, change.table, scope) if scope else {}
                 await handler(ctx, change.id, data)  # type: ignore[call-arg,arg-type]
+                if scope:
+                    await _record_bumps(ctx, change, scope, before)
             except HTTPException as error:
                 if error.status_code != 409:
                     raise

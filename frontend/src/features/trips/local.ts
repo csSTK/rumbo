@@ -516,14 +516,17 @@ export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPat
   if (!stop || !live(stop)) return;
   const { position, ...fields } = patch;
   if (position !== undefined) {
-    // Only the moved stop is queued: the server renumbers the others itself.
+    // The moved stop and every neighbour whose slot changes are queued with their final position (the push
+    // lands them ascending, so it ends in this order however many moves came before it).
     const order = (await liveStops(db, stop.day_id as string)).filter((s) => s.id !== stopId);
     const at = Math.max(0, Math.min(position, order.length));
     order.splice(at, 0, stop);
-    for (const [i, s] of order.entries()) {
-      if (s.id !== stopId && s.position !== i) await db.stops.update(s.id, { position: i });
-    }
-    await enqueueChange(db, "stops", stopId, { ...fields, position: at });
+    await db.transaction("rw", [...db.tables], async () => {
+      await enqueueChange(db, "stops", stopId, { ...fields, position: at });
+      for (const [i, s] of order.entries()) {
+        if (s.id !== stopId && s.position !== i) await enqueueChange(db, "stops", s.id, { position: i });
+      }
+    });
   } else {
     await enqueueChange(db, "stops", stopId, fields);
   }
@@ -537,10 +540,7 @@ export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void
   const dayId = stop.day_id as string;
   await enqueueChange(db, "stops", stopId, {}, { deleted: true });
   await hideNotesOfTargets(db, { stopIds: [stopId] });
-  const rest = await liveStops(db, dayId);
-  for (const [i, s] of rest.entries()) {
-    if (s.position !== i) await db.stops.update(s.id, { position: i });
-  }
+  await closeGap(db, "stops", await liveStops(db, dayId));
   const day = await db.days.get(dayId);
   if (day?.overnight_stop_id === stopId) await db.days.update(dayId, { overnight_stop_id: null });
 }
@@ -617,10 +617,10 @@ export async function writeMoveDay(db: RumboDb, dayId: string, position: number)
     .sort((a, b) => (a.position as number) - (b.position as number));
   const at = Math.max(0, Math.min(position, order.length));
   order.splice(at, 0, day);
-  for (const [i, d] of order.entries()) {
-    if (d.id !== dayId && d.position !== i) await db.days.update(d.id, { position: i });
-  }
-  await enqueueChange(db, "days", dayId, { position: at });
+  await db.transaction("rw", [...db.tables], async () => {
+    await enqueueChange(db, "days", dayId, { position: at });
+    await numberDays(db, order);
+  });
 }
 
 /** Sets (or clears, with null/blank) a day's title; the title is trimmed and capped at the server's 200 characters. */
@@ -645,9 +645,7 @@ export async function writeDeleteDay(db: RumboDb, dayId: string): Promise<void> 
     );
     await removeDay(db, dayId);
     const rest = (await liveDays(db, tripId)).sort((a, b) => (a.position as number) - (b.position as number));
-    for (const [i, d] of rest.entries()) {
-      if (d.position !== i) await db.days.update(d.id, { position: i });
-    }
+    await closeGap(db, "days", rest);
     // A stay of N nights owns N days: its nights follow, and a stay left without days goes too.
     const stay = day.stay_id ? await db.stays.get(day.stay_id as string) : undefined;
     if (stay && live(stay)) {
@@ -835,6 +833,20 @@ function blockIndex(following: SyncedRow[], days: SyncedRow[]): number {
 async function numberDays(db: RumboDb, order: SyncedRow[]): Promise<void> {
   for (const [i, d] of order.entries()) {
     if (d.position !== i) await enqueueChange(db, "days", d.id, { position: i });
+  }
+}
+
+/**
+ * After a delete closed a gap: the rows move up locally and the server closes the gap itself, so only a row that
+ * already has a queued position (a move or create not pushed yet) gets its new slot queued, or the push would
+ * place it by the outdated one.
+ */
+async function closeGap(db: RumboDb, table: "days" | "stops", rest: SyncedRow[]): Promise<void> {
+  for (const [i, row] of rest.entries()) {
+    if (row.position === i) continue;
+    const queued = await db.outbox.get(outboxKey(table, row.id));
+    if (queued && !queued.deleted && "position" in queued.data) await enqueueChange(db, table, row.id, { position: i });
+    else await db.table(table).update(row.id, { position: i });
   }
 }
 
@@ -1190,4 +1202,11 @@ export async function writeDeleteLodging(db: RumboDb, lodgingId: string): Promis
     }
     await enqueueChange(db, "lodgings", lodgingId, {}, { deleted: true });
   });
+}
+
+/** Puts a day's stops in `orderedIds` order through the same position writes as manual moves. */
+export async function writeReorderStops(db: RumboDb, orderedIds: string[]): Promise<void> {
+  for (const [i, id] of orderedIds.entries()) {
+    if ((await db.stops.get(id))?.position !== i) await writePatchStop(db, id, { position: i });
+  }
 }
