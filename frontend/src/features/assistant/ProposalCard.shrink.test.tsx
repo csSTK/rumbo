@@ -105,7 +105,7 @@ const seedStop = (id: string, position: number) => ({
 })
 
 /** A stay of three nights shrunk to `nights`: the day-3 stops st1 and st2 are moved by ops 1 and 2; op 3 is unrelated. */
-async function renderMoves(o: { photos?: Record<string, number>; canConfirm?: boolean; nights?: number; old?: number } = {}) {
+async function renderMoves(o: { photos?: Record<string, number>; canConfirm?: boolean; nights?: number; old?: number; applied?: number[] } = {}) {
   vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(mediaResponse(url, o.photos) ?? Response.json({ code: 'nf', message: 'no' }, { status: 404 }))))
   await seedItinerary(
     { id: TRIP, title: 'T', start_date: '2027-05-01' },
@@ -137,7 +137,8 @@ async function renderMoves(o: { photos?: Record<string, number>; canConfirm?: bo
           { op: 'add_stop', label: 'Add Porto' },
         ]}
         tripId={TRIP}
-        state="pending"
+        state={o.applied ? 'confirmed' : 'pending'}
+        applied={o.applied && { op_indexes: o.applied, undo: null, days: [] }}
         canConfirm={o.canConfirm ?? true}
         busy={false}
         error={null}
@@ -217,5 +218,23 @@ describe('ProposalCard stay shrink with moved stops', () => {
     expect(await screen.findByRole('list', { name: 'Stops on the removed days' })).toHaveTextContent('Move Time Out Market to day 2')
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard confirmed stay shrink', () => {
+  const line = (name: string) => screen.getByText(new RegExp(name)).closest('li') as HTMLElement
+
+  it('says an unticked move of an applied shrink was removed with its day', async () => {
+    await renderMoves({ applied: [0, 2] })
+    expect(line('Move Belem Tower')).toHaveTextContent('Removed with its day')
+    expect(line('Move Belem Tower')).not.toHaveTextContent('Not applied')
+    expect(line('Move Time Out Market')).not.toHaveTextContent(/Removed with its day|Not applied/)
+    expect(line('Add Porto')).toHaveTextContent('Not applied')
+  })
+
+  it('keeps "Not applied" for the moves of an unapplied shrink', async () => {
+    await renderMoves({ applied: [3] })
+    expect(line('Move Belem Tower')).toHaveTextContent('Not applied')
+    expect(card()).not.toHaveTextContent('Removed with its day')
   })
 })

@@ -108,7 +108,8 @@
       "nothingElse_one": "Mit diesem Tag wird sonst nichts entfernt.",
       "nothingElse_other": "Mit diesen Tagen wird sonst nichts entfernt."
     },
-    "notApplied": "Nicht angewendet"
+    "notApplied": "Nicht angewendet",
+    "removedWithDay": "Mit seinem Tag entfernt"
   },
   "preview": {
     "added": "{{name}} (Vorschlag)",

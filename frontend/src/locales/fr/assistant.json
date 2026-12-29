@@ -114,7 +114,8 @@
       "nothingElse_many": "Rien d’autre n’est supprimé avec ces jours.",
       "nothingElse_other": "Rien d’autre n’est supprimé avec ces jours."
     },
-    "notApplied": "Non appliqué"
+    "notApplied": "Non appliqué",
+    "removedWithDay": "Supprimée avec son jour"
   },
   "preview": {
     "added": "{{name}} (suggestion)",

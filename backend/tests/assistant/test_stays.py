@@ -760,3 +760,69 @@ async def test_confirmed_shrink_leaves_nights_equal_to_live_days_and_days_gone( 
     assert r.status_code == 200, r.text
     assert await _live_day_counts(a, tid) == [(1, 1)]
     assert len((await a.get(f"/api/trips/{tid}/days")).json()) == 3  # two own days + one night
+
+
+async def test_live_shrink_proposal_event_carries_stay_and_stop_ids(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, first, _second, _days, stops, _s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    card, _ = await _propose_ops(a, llm, sid, [_nights_op(first, 1)])
+    assert card is not None
+    shrink, *moves = card["ops"]
+    assert shrink["stay_id"] == first["id"] and "stop_id" not in shrink
+    assert [m["stop_id"] for m in moves] == [s["id"] for s in stops]
+    assert all("stay_id" not in m for m in moves)
+
+
+async def _outcome_after(a, llm, sid, mid, op_indexes):  # type: ignore[no-untyped-def]
+    r = await a.client.post(
+        f"/api/chat-messages/{mid}/confirm",
+        json={"op_indexes": op_indexes},
+        headers=a._headers(),
+    )
+    assert r.status_code == 200, r.text
+    llm.script = [reply("ok")]
+    await send_message(a, sid, "and now?")
+    [result] = [
+        p.content
+        for m in llm.requests[-1].messages
+        for p in m.content
+        if getattr(p, "content", None) and "<proposal_outcome>" in p.content
+    ]
+    return result.split("<proposal_outcome>")[1]
+
+
+async def test_outcome_says_unticked_moves_of_an_applied_shrink_lost_their_stop(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, sid, first, second, _days, _stops, _s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    # ops: shrink first (0), shrink second (1), then the server's moves of both
+    card, _ = await _propose_ops(a, llm, sid, [_nights_op(first, 1), _nights_op(second, 1)])
+    assert card is not None
+    shrink_of = [o["params"].get("shrink_op") for o in card["ops"]]
+    mine = [i for i, parent in enumerate(shrink_of) if parent == 0]
+    assert len(mine) >= 2
+    outcome = await _outcome_after(a, llm, sid, card["message_id"], [0, mine[0]])
+    removed = outcome.split("removed with its day")[1]
+    for i in mine[1:]:
+        assert f"operation {i + 1}: <untrusted>{card['ops'][i]['label']}</untrusted>" in removed
+    assert f"operation {mine[0] + 1}:" not in removed
+    assert "operation 2:" not in outcome  # the unapplied shrink and its moves stay "the others"
+    assert "The others were not applied." in outcome
+
+
+async def test_outcome_has_no_others_when_only_moves_were_unticked(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, sid, first, _second, _days, _stops, _s1 = await _two_stays_with_stops(
+        make_actor, db_session
+    )
+    card, _ = await _propose_ops(a, llm, sid, [_nights_op(first, 1)])
+    assert card is not None
+    outcome = await _outcome_after(a, llm, sid, card["message_id"], [0])
+    assert "removed with its day" in outcome and "operation 4:" in outcome
+    assert "others" not in outcome

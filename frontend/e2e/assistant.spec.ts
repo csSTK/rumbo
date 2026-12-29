@@ -61,7 +61,7 @@ test('assistant: stream a reply, confirm a proposal, the trip updates', async ({
         sse('text', { delta: 'Porto is a ' }) +
         sse('text', { delta: 'great stop.' }) +
         sse('proposal', { message_id: 'm1', ...proposal, status: 'pending' }) +
-        sse('done', { message_id: 'm1', limit_reached: false }),
+        sse('done', { message_id: 'm1', limit_reached: false, cut_off: false, places: [], travel_results: [] }),
     }),
   )
   api.mock('GET', '/api/chat-messages/m1/preview', { body: emptyPreview([0]) })
@@ -356,7 +356,8 @@ test('assistant: a shrink card lists its moves and an unticked one is left out o
   api.mock('POST', '/api/chat-messages/m1/confirm', {
     respond: (request) => {
       confirmBody = request.postDataJSON()
-      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', created_at: NOW }, applied: 2 }
+      const proposal_applied = { op_indexes: [0, 1], undo: null, days: [] }
+      return { message: { id: 'm1', role: 'assistant', content: [], proposal, proposal_status: 'confirmed', proposal_applied, created_at: NOW }, applied: 2, proposal_applied }
     },
   })
 
@@ -369,6 +370,7 @@ test('assistant: a shrink card lists its moves and an unticked one is left out o
   await expect(moves.getByText('This stop will be removed with its day.')).toBeVisible()
   await card.getByRole('button', { name: 'Confirm' }).click()
   await expect(card.getByText('Applied')).toBeVisible()
+  await expect(moves.getByRole('listitem').filter({ hasText: 'Time Out Market' })).toContainText('Removed with its day')
   expect(confirmBody).toEqual({ op_indexes: [0, 1] })
 })
 

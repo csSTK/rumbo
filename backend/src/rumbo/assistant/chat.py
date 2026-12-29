@@ -296,6 +296,24 @@ _OUTCOME_OPEN = "\n<proposal_outcome>"
 _OUTCOME_CLOSE = "</proposal_outcome>"
 
 
+def _named_ops(ops: list[Any], indexes: list[int]) -> str:
+    return "; ".join(
+        f"operation {i + 1}: {untrusted(ops[i].get('label') or ops[i].get('op'))}"
+        for i in indexes
+        if i < len(ops)
+    )
+
+
+def _removed_with_day(proposal: dict[str, Any], applied: list[int]) -> list[int]:
+    """The unapplied moves and removals whose shrink was applied: their stops went with the day."""
+    removed: list[int] = []
+    for i, item in enumerate(proposal.get("display") or []):
+        params = item.get("params") if isinstance(item, dict) else None
+        if i not in applied and isinstance(params, dict) and params.get("shrink_op") in applied:
+            removed.append(i)
+    return removed
+
+
 def _outcome(m: ChatMessage) -> str:
     """What became of the proposal on `m`, read from its status at replay time."""
     if m.proposal_status == "pending":
@@ -313,15 +331,18 @@ def _outcome(m: ChatMessage) -> str:
         if applied is None or len(applied) >= len(ops):
             text = "confirmed: the user applied all of it."
         else:
-            done = "; ".join(
-                f"operation {i + 1}: {untrusted(ops[i].get('label') or ops[i].get('op'))}"
-                for i in applied
-                if i < len(ops)
-            )
+            removed = _removed_with_day(m.proposal or {}, applied)
             text = (
                 f"partly applied: the user confirmed only {len(applied)} of {len(ops)} "
-                f"operations ({done}). The others were not applied."
+                f"operations ({_named_ops(ops, applied)})."
             )
+            if removed:
+                text += (
+                    " Not applied, so the stop of each was removed with its day: "
+                    f"{_named_ops(ops, removed)}."
+                )
+            if len(applied) + len(removed) < len(ops):
+                text += " The others were not applied."
     return f"{_OUTCOME_OPEN}{text}{_OUTCOME_CLOSE}"
 
 
@@ -737,6 +758,8 @@ def _event_ops(proposal: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for i, op in enumerate(proposal["ops"]):
         item: dict[str, Any] = {"label": op.get("label", ""), "op": op["op"]}
+        # The card needs them: what a shrink takes with it, and which stops it moves off.
+        item.update({k: op[k] for k in ("stay_id", "stop_id") if op.get(k)})
         if i < len(display):
             item.update(display[i])
         out.append(item)

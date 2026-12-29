@@ -154,6 +154,11 @@ export function ProposalCard({
   const undoStatus = useRef<HTMLParagraphElement>(null)
   const focusStatus = useRef(false)
   const notApplied = (i: number) => state === 'confirmed' && !!applied && applied.op_indexes.length < ops.length && !applied.op_indexes.includes(i)
+  // An unapplied move or removal under an applied stay change: the stop went with its day.
+  const removedWithDay = (op: ProposalOp) => {
+    const parent = shrinkOf(ops, op)
+    return parent !== undefined && !!applied?.op_indexes.includes(parent)
+  }
   const undoNow = async () => {
     if (!messageId) return
     setUndoBusy(true)
@@ -377,7 +382,7 @@ export function ProposalCard({
         {notApplied(i) && (
           <>
             {' '}
-            <span className="proposal__badge">{t('proposal.notApplied')}</span>
+            <span className="proposal__badge">{t(removedWithDay(op) ? 'proposal.removedWithDay' : 'proposal.notApplied')}</span>
           </>
         )}
         {estimated(op) && (
