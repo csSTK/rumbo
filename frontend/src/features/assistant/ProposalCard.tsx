@@ -363,7 +363,7 @@ export function ProposalCard({
       ) : (
         <>
           <p className="proposal__state">{t(`proposal.${state}`)}</p>
-          {undo.state === 'available' && (
+          {(undo.state === 'available' || (undo.state === 'refused' && undo.canRetry)) && (
             <div className="proposal__actions">
               <button type="button" className="chat__button" disabled={undoBusy} aria-busy={undoBusy} onClick={() => void undoNow()}>
                 {t('proposal.undo')}

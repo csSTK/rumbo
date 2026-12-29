@@ -55,10 +55,29 @@ async function hasAddedContent(db: RumboDb, undo: UndoChange[]): Promise<boolean
 export async function readUndoState(db: RumboDb, messageId: string, applied: ProposalApplied | null | undefined): Promise<UndoState> {
   if (!applied?.undo) return 'hidden'
   if ((await db.getMeta<boolean>(undoMetaKey(messageId))) === true) {
-    if (await db.getMeta(undoRefusedGroupKey(messageId))) return 'refused'
-    for (const c of applied.undo) if (isGuarded(c) && (await db.getMeta(undoRefusedKey(rowKey(c))))) return 'refused'
-    return 'undone'
+    return (await isRefused(db, messageId, applied.undo)) ? 'refused' : 'undone'
   }
+  return readFreshState(db, applied)
+}
+
+/**
+ * Whether a refused undo can be tried again: the server turned it down and the rows came back, nothing local hangs off
+ * what it deletes and every row matches the plan. The card keeps its 'refused' text and offers Undo next to it.
+ */
+export async function canRetryUndo(db: RumboDb, messageId: string, applied: ProposalApplied | null | undefined): Promise<boolean> {
+  if (!applied?.undo || (await readUndoState(db, messageId, applied)) !== 'refused') return false
+  return (await readFreshState(db, applied)) === 'available'
+}
+
+async function isRefused(db: RumboDb, messageId: string, undo: UndoChange[]): Promise<boolean> {
+  if (await db.getMeta(undoRefusedGroupKey(messageId))) return true
+  for (const c of undo) if (isGuarded(c) && (await db.getMeta(undoRefusedKey(rowKey(c))))) return true
+  return false
+}
+
+/** The checks of an undo that was not run (or was refused and rolled back): does the plan still fit the rows? */
+async function readFreshState(db: RumboDb, applied: ProposalApplied): Promise<UndoState> {
+  if (!applied.undo) return 'hidden'
   // The server takes an undo in one push or not at all.
   if (firstPerRow(applied.undo).length > MAX_CHANGES) return 'hidden'
   const affected = new Set<string>()
@@ -118,7 +137,11 @@ export async function runUndo(
   const tables = new Set<string>(['days', 'stops', 'lodgings', 'journal_entries', 'day_absences', 'private_notes', 'bookings', 'outbox', 'meta'])
   for (const c of undo) if (isTable(c.table)) tables.add(c.table)
   return db.transaction('rw', [...tables].map((n) => db.table(n)), async () => {
-    if ((await readUndoState(db, messageId, applied)) !== 'available') return false
+    const state = await readUndoState(db, messageId, applied)
+    if (state !== 'available' && !(state === 'refused' && (await canRetryUndo(db, messageId, applied)))) return false
+    // A retry after a refusal: the old refusal markers would read the new undo as refused again.
+    await db.meta.delete(undoRefusedGroupKey(messageId))
+    for (const c of undo) await db.meta.delete(undoRefusedKey(rowKey(c)))
     // Each guarded delete names the whole undo, so the server applies or refuses it as one.
     const undoWith = [...new Set(undo.map(rowKey))]
     const written = new Set<string>()
@@ -143,15 +166,16 @@ export async function runUndo(
 }
 
 /** The undo state of a card, live: also whether the undo is still waiting to sync. */
-export function useUndoState(messageId: string | undefined, applied: ProposalApplied | null | undefined): { state: UndoState; pending: boolean } {
+export function useUndoState(messageId: string | undefined, applied: ProposalApplied | null | undefined): { state: UndoState; pending: boolean; canRetry: boolean } {
   const result = useLive(async () => {
-    if (!messageId || !applied?.undo) return { state: 'hidden' as UndoState, pending: false }
+    if (!messageId || !applied?.undo) return { state: 'hidden' as UndoState, pending: false, canRetry: false }
     const state = await readUndoState(appDb, messageId, applied)
+    const canRetry = state === 'refused' && (await canRetryUndo(appDb, messageId, applied))
     let pending = false
     if (state === 'undone') {
       for (const c of applied.undo) if (await appDb.outbox.get(`${c.table}:${c.id}`)) pending = true
     }
-    return { state, pending }
+    return { state, pending, canRetry }
   }, [messageId, applied])
-  return result ?? { state: 'hidden', pending: false }
+  return result ?? { state: 'hidden', pending: false, canRetry: false }
 }

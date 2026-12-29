@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enqueueChange, onOutboxWrite, undoRefusedGroupKey, undoRefusedKey } from '../../shared/offline/outbox'
 import { RumboDb, type SyncedRow } from '../../shared/offline/db'
 import type { ProposalApplied } from './api'
-import { readUndoState, runUndo, undoMetaKey } from './undo'
+import { canRetryUndo, readUndoState, runUndo, undoMetaKey } from './undo'
 
 let db: RumboDb
 beforeEach(async () => {
@@ -305,5 +305,44 @@ describe('undo that deletes appended days', () => {
     await runUndo(db, 'm1', grown())
     await db.setMeta(undoRefusedGroupKey('m1'), true)
     expect(await readUndoState(db, 'm1', grown())).toBe('refused')
+  })
+
+  it('can retry a refused undo once its rows are back and nothing was added, and still reads as refused', async () => {
+    await runUndo(db, 'm1', applied(deleteS2))
+    await db.outbox.clear()
+    await db.stops.update('s2', { deleted_at: null })
+    await db.setMeta(undoRefusedGroupKey('m1'), true)
+    await db.setMeta(undoRefusedKey('stops:s2'), true)
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('refused')
+    expect(await canRetryUndo(db, 'm1', applied(deleteS2))).toBe(true)
+  })
+
+  it('stays refused while the added content is still there', async () => {
+    const plan: ProposalApplied['undo'] = [{ table: 'days', id: 'd2', base_version: 1, deleted: true, data: {} }]
+    await db.days.put({ id: 'd2', trip_id: 't1', version: 1, position: 1, deleted_at: null } as SyncedRow)
+    const base = applied(plan)
+    const withD2 = { ...base, days: [...base.days, { day_id: 'd2', version: 1, lodging_id: null, stops: [] }] }
+    await db.setMeta(undoMetaKey('m1'), true)
+    await db.setMeta(undoRefusedGroupKey('m1'), true)
+    await db.journal_entries.put({ id: 'j1', day_id: 'd2', version: 1, deleted_at: null } as SyncedRow)
+    expect(await readUndoState(db, 'm1', withD2)).toBe('refused')
+    expect(await canRetryUndo(db, 'm1', withD2)).toBe(false)
+    expect(await runUndo(db, 'm1', withD2)).toBe(false)
+    await db.journal_entries.update('j1', { deleted_at: '2026-01-01T00:00:00Z' })
+    expect(await readUndoState(db, 'm1', withD2)).toBe('refused')
+    expect(await canRetryUndo(db, 'm1', withD2)).toBe(true)
+  })
+
+  it('runs a retried undo and clears every refusal marker', async () => {
+    await runUndo(db, 'm1', applied(deleteS2))
+    await db.outbox.clear()
+    await db.stops.update('s2', { deleted_at: null })
+    await db.setMeta(undoRefusedGroupKey('m1'), true)
+    await db.setMeta(undoRefusedKey('stops:s2'), true)
+    expect(await runUndo(db, 'm1', applied(deleteS2))).toBe(true)
+    expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBeUndefined()
+    expect(await db.getMeta(undoRefusedKey('stops:s2'))).toBeUndefined()
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ deleted: true })
+    expect(await readUndoState(db, 'm1', applied(deleteS2))).toBe('undone')
   })
 })

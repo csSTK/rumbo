@@ -607,9 +607,24 @@ describe('ProposalCard applied ops and Undo', () => {
     await seed()
     await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
     await db.setMeta('undoRefused:stops:s2', true)
+    await db.bookings.put({ id: 'b1', stop_id: 's2', version: 1, deleted_at: null } as never)
     await view(applied())
     expect(await screen.findByText('Not undone. Something was added or changed since.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('shows the refusal and offers Undo again once the added content is gone', async () => {
+    await seed()
+    await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
+    await db.setMeta(`undoRefusedGroup:m${messageSeq + 1}`, true)
+    await db.setMeta('undoRefused:stops:s2', true)
+    await view(applied())
+    const retry = await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(screen.getByText('Not undone. Something was added or changed since.')).toBeInTheDocument()
+    await userEvent.click(retry)
+    expect(await screen.findByText(/^Undone/)).toBeInTheDocument()
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ deleted: true })
   })
 
   it('says the undo waits for a connection when offline', async () => {
