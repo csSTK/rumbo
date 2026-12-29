@@ -30,3 +30,15 @@ async def test_patch_rejects_zero_max_drive_minutes(make_actor) -> None:  # type
     assert r.status_code == 422, r.text
     got = (await a.get(f"/api/trips/{trip['id']}")).json()
     assert got["max_drive_minutes_per_day"] == 240
+
+
+async def test_patch_rejects_max_drive_minutes_above_a_day(make_actor) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    trip = (await a.post("/api/trips", {**NEW, "max_drive_minutes_per_day": 240})).json()
+    for bad in (1441, 3_000_000_000):
+        r = await a.patch(f"/api/trips/{trip['id']}", {"max_drive_minutes_per_day": bad})
+        assert r.status_code == 422, r.text
+    r = await a.patch(f"/api/trips/{trip['id']}", {"max_drive_minutes_per_day": 1440})
+    assert r.status_code == 200, r.text
+    r = await a.post("/api/trips", {**NEW, "max_drive_minutes_per_day": 3_000_000_000})
+    assert r.status_code == 422, r.text
