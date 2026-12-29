@@ -5,6 +5,7 @@ bytes encrypted and records a `pending` row; extraction (LLM) happens later. Unk
 store nothing: no row, no bytes.
 """
 
+import contextlib
 import hashlib
 import hmac
 import re
@@ -51,13 +52,24 @@ def mail_context(email_id: uuid.UUID, key: str) -> bytes:
     return f"inbound_email:{email_id}:{key}".encode()
 
 
+def _header(msg: Message, name: str) -> str | None:
+    """A header value, or None when decoding it raises (an encoded word that decodes to a lone
+    surrogate): one bad header must not make the whole mail invalid."""
+    try:
+        value = msg.get(name)
+        return None if value is None else str(value)
+    except Exception:
+        return None
+
+
 def recipient_token(msg: Message, imap_address: str) -> str | None:
     """The plus-tag of the first recipient address that targets our mailbox, or None."""
     local, _, domain = imap_address.partition("@")
     prefix = f"{local.lower()}+"
     values: list[str] = []
     for header in _RECIPIENT_HEADERS:
-        values.extend(str(v) for v in msg.get_all(header, []))
+        with contextlib.suppress(Exception):  # a badly encoded header; the others may still route
+            values.extend(str(v) for v in msg.get_all(header, []))
     for _name, addr in getaddresses(values):
         a_local, at, a_domain = addr.rpartition("@")
         if not at or a_domain.lower() != domain.lower() or not a_local.lower().startswith(prefix):
@@ -70,7 +82,7 @@ def recipient_token(msg: Message, imap_address: str) -> str | None:
 
 def _received_at(msg: Message, now: datetime) -> datetime:
     try:
-        parsed = parsedate_to_datetime(str(msg.get("Date", "")))
+        parsed = parsedate_to_datetime(str(_header(msg, "Date") or ""))
     except TypeError, ValueError:
         return now
     if parsed.tzinfo is None:
@@ -94,7 +106,7 @@ def _clean(value: object) -> str:
 def _message_id(msg: Message, raw: bytes) -> str:
     """Dedupe key, never truncated: the header value, or a sha256 of it when it is too long for
     a sane key; a sha256 of the raw mail when there is no Message-ID."""
-    value = _text(msg.get("Message-ID"))
+    value = _text(_header(msg, "Message-ID"))
     if not value:
         return "sha256:" + hashlib.sha256(raw).hexdigest()
     if len(value) > _MAX_MESSAGE_ID:
@@ -129,7 +141,7 @@ async def ingest_raw_email(
         token = recipient_token(msg, imap_address)
         message_id = _message_id(msg, raw)
         content_hash = hashlib.sha256(raw).hexdigest()
-        subject, sender = _clean(msg.get("Subject")), _clean(msg.get("From"))
+        subject, sender = _clean(_header(msg, "Subject")), _clean(_header(msg, "From"))
         received_at = _received_at(msg, now)
     except Exception:  # malformed headers; it will never parse, so the caller drops it
         return IngestOutcome.INVALID
