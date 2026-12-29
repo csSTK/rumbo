@@ -35,6 +35,16 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# Tables that PostGIS creates itself, not part of the models. Autogenerate would otherwise emit a
+# drop_table for them (`alembic check` always fails on a migrated database). Only spatial_ref_sys
+# is needed: 0001 creates just the postgis extension, and autogenerate reflects only the public
+# schema's tables (the tiger and topology schemas are not installed).
+EXTENSION_TABLES = frozenset({"spatial_ref_sys"})
+
+
+def include_object(obj: object, name: str | None, type_: str, *args: object) -> bool:
+    return not (type_ == "table" and name in EXTENSION_TABLES)
+
 
 def _database_url() -> str:
     # An explicit sqlalchemy.url (set by tests) wins over the configured DATABASE_URL.
@@ -42,13 +52,20 @@ def _database_url() -> str:
 
 
 def run_migrations_offline() -> None:
-    context.configure(url=_database_url(), target_metadata=target_metadata, literal_binds=True)
+    context.configure(
+        url=_database_url(),
+        target_metadata=target_metadata,
+        literal_binds=True,
+        include_object=include_object,
+    )
     with context.begin_transaction():
         context.run_migrations()
 
 
 def _do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_object=include_object
+    )
     with context.begin_transaction():
         context.run_migrations()
 
