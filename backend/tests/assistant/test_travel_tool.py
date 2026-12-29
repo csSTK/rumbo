@@ -225,6 +225,19 @@ async def test_failing_sub_call_falls_back_to_links_with_search_failed(  # type:
     assert tr["mode"] == "links" and tr["error"] == "search_failed" and tr["results"] == []
 
 
+async def test_failed_sub_call_makes_no_filter_claim(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
+    client.script = [reply(_search(site="trip.com")), reply("ok")]
+    client.searches = [LlmWebSearchUnsupportedError("no")]
+    done = _events(await send_message(a, sid))[-1]
+    [tr] = done[1]["travel_results"]
+    assert tr["error"] == "search_failed" and tr["site"] == "trip.com"
+    assert tr["site_filter_applied"] is None
+    assert "site_filter_applied" not in _data(client.requests[1], 0)
+
+
 async def test_third_web_search_in_one_turn_is_refused_with_a_coded_note(  # type: ignore[no-untyped-def]
     make_actor, db_session, monkeypatch
 ) -> None:
@@ -566,6 +579,7 @@ async def test_site_reaches_the_request_and_off_site_results_are_dropped(  # typ
     assert [x["title"] for x in tr["results"]] == ["On site"]
     data = _data(client.requests[1], 0)
     assert data["site"] == "trip.com" and data["site_filter_applied"] is True
+    assert tr["site"] == "trip.com" and tr["site_filter_applied"] is True
 
 
 async def test_unapplied_filter_is_reported_false(  # type: ignore[no-untyped-def]
@@ -574,8 +588,10 @@ async def test_unapplied_filter_is_reported_false(  # type: ignore[no-untyped-de
     client, a, tid, sid = await _setup(make_actor, db_session, monkeypatch, enabled=True)
     client.script = [reply(_search(site="example.com")), reply("ok")]
     client.searches = [_answer()]  # filter_applied defaults to False (Gemini-like)
-    await send_message(a, sid)
+    done = _events(await send_message(a, sid))[-1]
     assert _data(client.requests[1], 0)["site_filter_applied"] is False
+    [tr] = done[1]["travel_results"]
+    assert tr["site"] == "example.com" and tr["site_filter_applied"] is False
 
 
 async def test_no_filter_claim_when_no_search_ran(  # type: ignore[no-untyped-def]
