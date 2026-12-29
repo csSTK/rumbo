@@ -346,3 +346,45 @@ async def test_failed_refresh_removes_nothing(maker) -> None:  # type: ignore[no
     broken.error = PoiTimeoutError("t")
     assert await lez.check_leg(maker, broken, line) is None
     assert await _zone_count(maker) == 1
+
+
+async def test_refresh_after_a_failed_refresh_still_removes_a_gone_zone(maker) -> None:  # type: ignore[no-untyped-def]
+    line = [(2.2, 41.2), (2.8, 41.8)]
+    await lez.check_leg(maker, FakeZoneSource([_zone("relation/1", [SQUARE])]), line)
+    await _age(maker, 40)
+    broken = FakeZoneSource()
+    broken.error = PoiTimeoutError("t")
+    assert await lez.check_leg(maker, broken, line) is None
+    async with maker() as s, s.begin():  # the failure backoff has passed
+        await s.execute(
+            update(LezAreaFetch)
+            .where(LezAreaFetch.cell != "2:41")
+            .values(fetched_at=dt.datetime.now(dt.UTC) - dt.timedelta(hours=2))
+        )
+    assert await lez.check_leg(maker, FakeZoneSource([]), line) == []
+    assert await _zone_count(maker) == 0
+    async with maker() as s:
+        rows = (await s.execute(select(LezAreaFetch))).scalars().all()
+    assert [(r.cell, r.failed) for r in rows] == [("2:41", False)]
+
+
+async def test_failed_refresh_of_an_aged_cell_backs_off_for_an_hour(maker) -> None:  # type: ignore[no-untyped-def]
+    line = [(2.2, 41.2), (2.8, 41.8)]
+    await lez.check_leg(maker, FakeZoneSource([_zone("relation/1", [SQUARE])]), line)
+    await _age(maker, 40)
+    async with maker() as s:
+        before = (
+            await s.execute(select(LezAreaFetch.fetched_at).where(LezAreaFetch.cell == "2:41"))
+        ).scalar_one()
+    broken = FakeZoneSource()
+    broken.error = PoiTimeoutError("t")
+    assert await lez.check_leg(maker, broken, line) is None
+    again = FakeZoneSource([])
+    assert await lez.check_leg(maker, again, line) is None
+    assert again.calls == []
+    assert await _zone_count(maker) == 1
+    async with maker() as s:
+        after = (
+            await s.execute(select(LezAreaFetch.fetched_at).where(LezAreaFetch.cell == "2:41"))
+        ).scalar_one()
+    assert after == before

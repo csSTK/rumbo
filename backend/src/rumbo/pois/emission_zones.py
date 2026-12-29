@@ -3,8 +3,9 @@
 `ensure_zones` makes sure every cell a line crosses was fetched recently (one Overpass call per
 missing cell, never inside a DB transaction), `zones_for_line` asks PostGIS which stored zones
 the line touches and `check_leg` combines both. A failed cell is a negative cache entry
-(`lez_area_fetches.failed`) and makes the answer unknown (None). Polygons are assembled in PostGIS
-from the raw OSM member lines. Logs carry `osm_ref` only, never geometry.
+(`lez_area_fetches.failed`; for a cell fetched before, a marker row `f<cell>`, so its last success
+time survives) and makes the answer unknown (None). Polygons are assembled in PostGIS from the
+raw OSM member lines. Logs carry `osm_ref` only, never geometry.
 """
 
 import datetime as dt
@@ -14,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -42,6 +43,13 @@ class ZoneHit:
 
 def cell_key(cell: Cell) -> str:
     return f"{cell[0]}:{cell[1]}"
+
+
+def _failure_key(cell: Cell) -> str:
+    """Ledger key of the failure marker of a cell that was fetched successfully before. A failed
+    refresh writes this row instead of touching the cell's own row, so the last successful fetch
+    time that `_drop_gone_zones` needs survives the failure."""
+    return f"f{cell_key(cell)}"
 
 
 def _cell_bbox(cell: Cell) -> tuple[float, float, float, float]:
@@ -159,8 +167,8 @@ async def _store_zone(session: AsyncSession, zone: EmissionZoneResult, now: dt.d
     )
 
 
-async def _mark_cell(session: AsyncSession, cell: Cell, now: dt.datetime, *, failed: bool) -> None:
-    stmt = insert(LezAreaFetch).values(cell=cell_key(cell), fetched_at=now, failed=failed)
+async def _mark_cell(session: AsyncSession, key: str, now: dt.datetime, *, failed: bool) -> None:
+    stmt = insert(LezAreaFetch).values(cell=key, fetched_at=now, failed=failed)
     await session.execute(
         stmt.on_conflict_do_update(
             index_elements=[LezAreaFetch.cell],
@@ -176,6 +184,12 @@ _DROP_GONE = text(
       AND ST_Intersects(geom, CAST(ST_MakeEnvelope(:x1, :y1, :x2, :y2, 4326) AS geography))
     """
 )
+
+
+def _failure_key_for(entry: LezAreaFetch | None, cell: Cell) -> str:
+    """Where a failure is recorded: a marker row when the cell has a successful fetch to keep,
+    else the cell's own row."""
+    return _failure_key(cell) if entry is not None and not entry.failed else cell_key(cell)
 
 
 async def _drop_gone_zones(
@@ -209,7 +223,11 @@ async def ensure_zones(
     async with session_maker() as session:
         rows = (
             await session.execute(
-                select(LezAreaFetch).where(LezAreaFetch.cell.in_([cell_key(c) for c in cells]))
+                select(LezAreaFetch).where(
+                    LezAreaFetch.cell.in_(
+                        [cell_key(c) for c in cells] + [_failure_key(c) for c in cells]
+                    )
+                )
             )
         ).scalars()
         ledger = {r.cell: r for r in rows}
@@ -217,14 +235,16 @@ async def ensure_zones(
     previous: dict[Cell, dt.datetime | None] = {}
     for cell in cells:
         entry = ledger.get(cell_key(cell))
-        if entry is None:
-            todo.append(cell)
-        elif entry.failed:
-            if now - entry.fetched_at < FAILURE_BACKOFF:
-                complete = False
-            else:
-                todo.append(cell)
-        elif now - entry.fetched_at >= REFRESH_AFTER:
+        marker = ledger.get(_failure_key(cell))
+        if entry is not None and not entry.failed and now - entry.fetched_at < REFRESH_AFTER:
+            continue
+        # missing, stale or failed: fetch again unless a failure is still backing off
+        failed_at = marker.fetched_at if marker is not None else None
+        if entry is not None and entry.failed:
+            failed_at = entry.fetched_at
+        if failed_at is not None and now - failed_at < FAILURE_BACKOFF:
+            complete = False
+        else:
             todo.append(cell)
     for cell in todo:
         entry = ledger.get(cell_key(cell))
@@ -237,7 +257,9 @@ async def ensure_zones(
             )
             complete = False
             async with session_maker() as session, session.begin():
-                await _mark_cell(session, cell, dt.datetime.now(dt.UTC), failed=True)
+                await _mark_cell(
+                    session, _failure_key_for(entry, cell), dt.datetime.now(dt.UTC), failed=True
+                )
             continue
         stamp = dt.datetime.now(dt.UTC)
         try:
@@ -245,13 +267,16 @@ async def ensure_zones(
                 for zone in zones:
                     await _store_zone(session, zone, stamp)
                 await _drop_gone_zones(session, cell, previous[cell])
-                await _mark_cell(session, cell, stamp, failed=False)
+                await _mark_cell(session, cell_key(cell), stamp, failed=False)
+                await session.execute(
+                    delete(LezAreaFetch).where(LezAreaFetch.cell == _failure_key(cell))
+                )
         except SQLAlchemyError:
             logger.warning("storing emission zones failed for cell %s", cell_key(cell))
             complete = False
             try:
                 async with session_maker() as session, session.begin():
-                    await _mark_cell(session, cell, stamp, failed=True)
+                    await _mark_cell(session, _failure_key_for(entry, cell), stamp, failed=True)
             except SQLAlchemyError:
                 pass
     return complete
