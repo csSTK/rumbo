@@ -58,7 +58,9 @@ class _Op(BaseModel):
 class AddStop(_Op):
     op: Literal["add_stop"]
     day_id: uuid.UUID
-    place_id: uuid.UUID = Field(description="A place_id from search_places or used in this trip.")
+    place_id: uuid.UUID = Field(
+        description="A place_id from search_places or search_nearby, or used in this trip."
+    )
     kind: StopKind = "other"
     position: Position | None = Field(default=None, description="0-based; default: append.")
     duration_minutes: Minutes | None = None
@@ -710,12 +712,16 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
-                    raise ToolError("Place unknown: use a place_id from search_places.")
+                    raise ToolError(
+                        "Place unknown: use a place_id from search_places or search_nearby."
+                    )
                 place = await ctx.db.scalar(
                     select(Place).where(Place.id == op.place_id, Place.deleted_at.is_(None))
                 )
                 if place is None:
-                    raise ToolError("Place unknown: use a place_id from search_places.")
+                    raise ToolError(
+                        "Place unknown: use a place_id from search_places or search_nearby."
+                    )
                 item["label"] = f"Add {place.name} to day {target.position + 1}"
                 shown = describe("add_stop", name=place.name, day=target.position + 1)
             case MoveStop():
@@ -1026,7 +1032,7 @@ PROPOSAL_TOOLS = [
         "because the user gave none). add_stay and add_transport ops go in a proposal of "
         "their own; send day-level ops after the user confirmed. This "
         "saves nothing; the user must confirm the proposal first. Use ids from get_trip / "
-        "get_day, and place_ids from search_places.",
+        "get_day, and place_ids for add_stop from search_places or search_nearby.",
         ProposeChangesArgs,
         propose_changes,
         "editor",

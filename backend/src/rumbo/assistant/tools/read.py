@@ -8,7 +8,7 @@ import math
 import uuid
 from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.types import StringConstraints
@@ -20,6 +20,16 @@ from rumbo.common.geo import haversine_m
 from rumbo.integrations.country import known_country as resolve_country
 from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
 from rumbo.integrations.geocoding.base import BBox, valid_bbox
+from rumbo.integrations.pois import (
+    LonLat,
+    PoiCategory,
+    PoiDailyLimitError,
+    PoiError,
+    PoiRateLimitedError,
+    PoiResult,
+    PoiSource,
+)
+from rumbo.integrations.pois.overpass import MAX_RADIUS_M
 from rumbo.planner import service as planner
 from rumbo.planner.draft import known_country
 from rumbo.planner.price_level import price_tier
@@ -42,6 +52,38 @@ MAX_RESULTS = 8
 MIN_CITY_KM = 10
 MIN_AREA_HALF_KM = 10
 KM_PER_DEG = 111.32
+
+NEARBY_RADIUS_KM = 2.0
+MAX_NEARBY_RADIUS_KM = 10.0
+# The anchor is rounded to 2 decimals for the shared cache, which moves it by at most about 790 m.
+NEARBY_ROUNDING_OFFSET_M = 800
+# The categories a point search can answer (the other indoor ones only come from search_indoor).
+NearbyCategory = Literal[
+    PoiCategory.CAFE,
+    PoiCategory.FOOD,
+    PoiCategory.BAR,
+    PoiCategory.SIGHT,
+    PoiCategory.MUSEUM,
+    PoiCategory.PARK,
+    PoiCategory.HOSTEL,
+    PoiCategory.HOTEL,
+    PoiCategory.GUEST_HOUSE,
+    PoiCategory.CAMPSITE,
+    PoiCategory.OVERNIGHT_PARKING,
+    PoiCategory.DUMP_STATION,
+    PoiCategory.FUEL,
+    PoiCategory.CHARGING,
+]
+# Often unnamed in OSM and still useful: listed under their generic name.
+_UNNAMED_OK = frozenset(
+    {
+        PoiCategory.CAMPSITE,
+        PoiCategory.OVERNIGHT_PARKING,
+        PoiCategory.DUMP_STATION,
+        PoiCategory.FUEL,
+        PoiCategory.CHARGING,
+    }
+)
 
 
 class Args(BaseModel):
@@ -81,6 +123,19 @@ class SearchArgs(Args):
         default=False,
         description="Search without the area limit, for deliberately far places: a city for a "
         "new stay, an airport, a day trip.",
+    )
+
+
+class NearbyArgs(Args):
+    category: NearbyCategory = Field(description="The type of place to look for.")
+    near_stop_id: uuid.UUID | None = Field(
+        default=None, description="Search around this stop of the trip."
+    )
+    stay_id: uuid.UUID | None = Field(
+        default=None, description="Search around this stay's city (id from get_trip)."
+    )
+    radius_km: float = Field(
+        default=NEARBY_RADIUS_KM, ge=0.2, le=MAX_NEARBY_RADIUS_KM, allow_inf_nan=False
     )
 
 
@@ -356,11 +411,12 @@ def _search_area(point: tuple[float, float], places: Sequence[Place]) -> BBox:
 
 
 async def _search_anchor(
-    ctx: ToolContext, args: SearchArgs
+    ctx: ToolContext, args: SearchArgs | NearbyArgs
 ) -> tuple[tuple[float, float] | None, BBox | None]:
     """(bias point, area to search in). Order: near / near_stop_id, stay_id, the open stop or
     day, the first stay, the destination; else the first stop as a bias without an area."""
-    if sum(x is not None for x in (args.near, args.near_stop_id, args.stay_id)) > 1:
+    near = args.near if isinstance(args, SearchArgs) else None
+    if sum(x is not None for x in (near, args.near_stop_id, args.stay_id)) > 1:
         raise ToolError("Give only one of near, near_stop_id and stay_id.")
     days = await _days(ctx)
     stays = await stays_service.list_stays(ctx.db, ctx.trip.id)
@@ -375,8 +431,8 @@ async def _search_anchor(
     stops = {s.id: s for d in days for s in d.stops}
     point: tuple[float, float] | None = None
     anchor: Place | None = None
-    if args.near is not None:
-        point = (args.near.longitude, args.near.latitude)
+    if near is not None:
+        point = (near.longitude, near.latitude)
     elif args.near_stop_id is not None:
         stop = stops.get(args.near_stop_id)
         if stop is None:
@@ -446,6 +502,60 @@ async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
             item["distance_km"] = round(haversine_m(bias, (o.longitude, o.latitude)) / 1000, 1)
         items.append(item)
     return Output({"places": items})
+
+
+async def search_nearby(ctx: ToolContext, args: NearbyArgs) -> Output:
+    if ctx.poi_search is None:
+        raise ToolError("Nearby search is unavailable right now.")
+    anchor, _ = await _search_anchor(ctx, args)
+    if anchor is None:
+        raise ToolError("The trip has no place to search around yet: give near_stop_id or stay_id.")
+    # Rounded like GET /places/nearby (about 1 km), so both share cache entries.
+    point: LonLat = (round(anchor[0], 2), round(anchor[1], 2))
+    radius_m = round(args.radius_km * 1000)
+    # Wide enough around the rounded point to cover the requested circle around the anchor.
+    provider_radius_m = min(radius_m + NEARBY_ROUNDING_OFFSET_M, MAX_RADIUS_M)
+    category = args.category
+
+    async def search(src: PoiSource, cats: list[PoiCategory], limit: int) -> list[PoiResult]:
+        return await src.search_around(point, provider_radius_m, cats, limit)
+
+    try:
+        found = await pois.find_pois(
+            ctx.db,
+            ctx.poi_search.source(),
+            ctx.poi_search.cache,
+            [category],
+            cache_key=("around", point, provider_radius_m),
+            search=search,
+            cache_capped=True,
+            named_only=category not in _UNNAMED_OK,
+        )
+    except PoiDailyLimitError:
+        raise ToolError("The daily place-search limit of this server is reached.") from None
+    except PoiRateLimitedError:
+        raise ToolError("The place provider is busy, try again shortly.") from None
+    except PoiError:
+        raise ToolError("Nearby search is unavailable right now.") from None
+    ranked = sorted(
+        ((haversine_m(anchor, (p.longitude, p.latitude)), p) for p in found), key=lambda x: x[0]
+    )
+    hits = [(d, p) for d, p in ranked if d <= radius_m][:MAX_RESULTS]
+    ctx.known_place_ids.update(p.id for _, p in hits)
+    return Output(
+        {
+            "places": [
+                {
+                    "place_id": p.id,
+                    "name": p.name,
+                    "category": p.category,
+                    "distance_m": round(d),
+                    "opening_hours": p.opening_hours,
+                }
+                for d, p in hits
+            ]
+        }
+    )
 
 
 async def _lodging_anchor(ctx: ToolContext, args: AccommodationArgs) -> tuple[float, float]:
@@ -579,14 +689,25 @@ READ_TOOLS = [
     ),
     Tool(
         "search_places",
-        "Search places (sights, campsites, charging stops, towns) by name or type, inside one "
-        "area of the trip: around near or near_stop_id, else the city of stay_id, else what the "
-        "user has open, else the first stay, else the destination. If nothing is found there, "
-        "the results come from a wider search and carry outside_area and distance_km. Set "
-        "wide=true to search far away (a city for a new stay, an airport, a day trip). The "
-        "returned place_id can be used in propose_changes.",
+        "Search places (sights, towns, addresses) by name only, not by type (for a type such "
+        "as cafes or museums use search_nearby), inside one area of the trip: around near or "
+        "near_stop_id, else the city of stay_id, else what the user has open, else the first "
+        "stay, else the destination. If nothing is found there, the results come from a wider "
+        "search and carry outside_area and distance_km. Set wide=true to search far away (a "
+        "city for a new stay, an airport, a day trip). The returned place_id can be used in "
+        "propose_changes.",
         SearchArgs,
         search_places,
+        "viewer",
+    ),
+    Tool(
+        "search_nearby",
+        "Find places of one type (category) around near_stop_id or the city of stay_id, else "
+        "what the user has open, else the first stay, else the destination. Returns at most "
+        "8, nearest first, with distance in metres and opening hours where known. The "
+        "returned place_id can be used in propose_changes.",
+        NearbyArgs,
+        search_nearby,
         "viewer",
     ),
     Tool(

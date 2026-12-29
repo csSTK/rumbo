@@ -39,7 +39,7 @@ from rumbo.assistant.prompts import (
 )
 from rumbo.assistant.schemas import ViewContext
 from rumbo.assistant.tools import ToolContext, ToolResult, run_tool, specs_for_role
-from rumbo.assistant.tools.base import LodgingSearch
+from rumbo.assistant.tools.base import LodgingSearch, NearbySearch
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
@@ -593,6 +593,7 @@ async def run_turn(
     view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
+    poi_search: NearbySearch | None = None,
     weather: WeatherSource | None = None,
     web_search_enabled: bool = False,
 ) -> AsyncIterator[Event]:
@@ -611,6 +612,7 @@ async def run_turn(
         access=access,
         geocoder=geocoder,
         lodging_search=lodging_search,
+        poi_search=poi_search,
         weather=weather,
         locale=locale,
         search_client=client,  # the metered client: sub-call usage is recorded with the turn
@@ -804,6 +806,7 @@ async def event_stream(
     view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
+    poi_search: NearbySearch | None = None,
     weather: WeatherSource | None = None,
     web_search_enabled: bool = False,
 ) -> AsyncIterator[str]:
@@ -824,6 +827,7 @@ async def event_stream(
             view=view,
             locale=locale,
             lodging_search=lodging_search,
+            poi_search=poi_search,
             weather=weather,
             web_search_enabled=web_search_enabled,
         ):

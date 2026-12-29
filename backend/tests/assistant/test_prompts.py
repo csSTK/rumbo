@@ -2,7 +2,8 @@
 Whether a real model follows it is not tested."""
 
 from rumbo.assistant.prompts import SYSTEM_PROMPT
-from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
+from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS, AddStay, AddStop
+from rumbo.assistant.tools.read import READ_TOOLS
 
 
 def _description(name: str) -> str:
@@ -52,3 +53,22 @@ def test_stay_changes_go_into_one_propose_changes_call() -> None:
     assert "all stay changes in one propose_changes call" in text
     assert "one propose_changes call" in _description("set_stay_nights")
     assert "set_stay_nights" in _description("propose_changes")
+
+
+def test_type_searches_go_to_search_nearby_not_to_the_name_search() -> None:
+    read = {t.name: t.description for t in READ_TOOLS}
+    assert "by name or type" not in read["search_places"]
+    assert "by name only" in read["search_places"] and "search_nearby" in read["search_places"]
+    text = " ".join(SYSTEM_PROMPT.split())
+    assert "search_nearby" in text
+    assert "place_ids for new stops come from search_places or search_nearby" in text
+
+
+def test_add_stop_texts_name_search_nearby_and_add_stay_keeps_search_places() -> None:
+    add_stop = AddStop.model_json_schema()["properties"]["place_id"]["description"]
+    assert "search_places or search_nearby" in add_stop
+    add_stay = AddStay.model_json_schema()["properties"]["place_id"]["description"]
+    assert "search_nearby" not in add_stay
+    desc = _description("propose_changes")
+    assert "place_ids for add_stop from search_places or search_nearby" in desc
+    assert "add_stay (place_id from search_places," in desc

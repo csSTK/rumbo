@@ -25,6 +25,7 @@
     "get_trip": "Reading the trip…",
     "get_day": "Reading the day…",
     "search_places": "Searching places…",
+    "search_nearby": "Searching nearby…",
     "search_accommodation": "Searching stays…",
     "search_travel": "Searching travel options…",
     "get_route_leg": "Checking the route…",

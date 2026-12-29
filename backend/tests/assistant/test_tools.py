@@ -20,6 +20,7 @@ READ = {
     "get_trip",
     "get_day",
     "search_places",
+    "search_nearby",
     "get_route_leg",
     "run_feasibility",
     "search_accommodation",

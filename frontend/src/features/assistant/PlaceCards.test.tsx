@@ -201,6 +201,14 @@ describe('PlaceCards', () => {
     expect(screen.getByText('Adding places needs a connection.')).toBeInTheDocument()
   })
 
+  it('labels the lodging categories of a nearby search', async () => {
+    await seed()
+    const places = [place('p1', 'A', { category: 'hostel' }), place('p2', 'B', { category: 'guest_house' })]
+    render(<PlaceCards {...base} places={places} onAdd={vi.fn()} />)
+    expect(await screen.findByText('Hostel')).toBeInTheDocument()
+    expect(screen.getByText('Guest house')).toBeInTheDocument()
+  })
+
   it('shows the category label of a known category in en and de, and hides an unknown one', async () => {
     await seed()
     const places = [place('p1', 'A', { category: 'museum' }), place('p2', 'B', { category: 'weird_osm_tag' })]

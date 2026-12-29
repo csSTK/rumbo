@@ -25,6 +25,7 @@
     "get_trip": "Reise wird gelesen…",
     "get_day": "Tag wird gelesen…",
     "search_places": "Orte werden gesucht…",
+    "search_nearby": "In der Nähe wird gesucht…",
     "search_accommodation": "Unterkünfte werden gesucht…",
     "search_travel": "Reiseoptionen werden gesucht…",
     "get_route_leg": "Route wird geprüft…",

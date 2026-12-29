@@ -3,6 +3,7 @@ export const STATUS_TOOLS = [
   'get_trip',
   'get_day',
   'search_places',
+  'search_nearby',
   'search_accommodation',
   'search_travel',
   'get_route_leg',
