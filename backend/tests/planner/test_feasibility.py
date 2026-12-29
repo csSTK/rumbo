@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
 
 import pytest
 
@@ -679,3 +679,21 @@ def test_confirmation_leaves_other_warnings_and_other_stops() -> None:
     found = f.run_checks(trip(), days(D0, D1), stops, [])
     assert [i.stop_id for i in found if i.code == "closed"] == [S[1]]
     assert "no_overnight" in codes(found)
+
+
+def test_zero_duration_uses_planned_span_in_day_overfull() -> None:
+    long = [stop(0, D0, 0, duration_minutes=0, planned_arrival=time(6), planned_departure=time(23))]
+    assert codes(f.check_day_overfull(trip(), days(D0), long, [])) == ["day_overfull"]
+    no_times = [stop(0, D0, 0, duration_minutes=0)]
+    assert f.check_day_overfull(trip(), days(D0), no_times, []) == []
+
+
+def test_visit_end_never_passes_planned_departure() -> None:
+    arrival = datetime(2026, 11, 9, 16, 30)
+    s = stop(
+        0, D0, 0, duration_minutes=240, planned_arrival=time(16, 30), planned_departure=time(18)
+    )
+    assert f._visit_end(s, arrival) == datetime(2026, 11, 9, 18)
+    zero = stop(0, D0, 0, duration_minutes=0, planned_departure=time(18))
+    assert f._visit_end(zero, arrival) == datetime(2026, 11, 9, 18)
+    assert f._visit_end(stop(0, D0, 0, duration_minutes=0), arrival) is None
