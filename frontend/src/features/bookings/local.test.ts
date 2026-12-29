@@ -94,4 +94,15 @@ describe('changedBookingColumns', () => {
   it('sends details when a value changed', () => {
     expect(changedBookingColumns(opened, { details: { coach: '4', seat: '12A' } })).toEqual({ details: { coach: '4', seat: '12A' } })
   })
+
+  it('sends a picked zone for a booking without a stored zone even when the instants stay equal', () => {
+    const noZone = { ...(opened as object), timezone: null } as never
+    const other = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'Europe/Lisbon' : 'Asia/Tokyo'
+    expect(changedBookingColumns(noZone, { timezone: other })).toEqual({ timezone: other })
+  })
+
+  it('sends nothing for a booking without a stored zone while the form still shows the device zone', () => {
+    const noZone = { ...(opened as object), timezone: null } as never
+    expect(changedBookingColumns(noZone, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })).toEqual({})
+  })
 })
