@@ -232,9 +232,10 @@ async def test_place_creates_are_capped_per_request(make_actor, monkeypatch) -> 
     a = await make_actor("cap@example.com")
     r = await push(a, *(place_change(_id()) for _ in range(5)))
     results = r.json()["results"]
-    assert [x["status"] for x in results] == ["applied"] * 3 + ["rejected"] * 2
+    assert [x["status"] for x in results] == ["applied"] * 3 + ["retry"] * 2
     assert {x["code"] for x in results[3:]} == {"place_limit"}
-    # The rest of the batch is still processed, and a later request starts a fresh count.
+    # Over-cap creates are retried, not refused: the rest of the batch is still processed and a
+    # later request starts a fresh count.
     again = await push(a, place_change(_id()))
     assert again.json()["results"][0]["status"] == "applied"
 
@@ -249,7 +250,7 @@ async def test_place_creates_have_a_rolling_per_user_quota(make_actor) -> None: 
     assert (await push(a, place_change(first))).json()["results"][0]["status"] == "applied"
     assert (await push(a, place_change(_id()))).json()["results"][0]["status"] == "applied"
     over = (await push(a, place_change(_id()))).json()["results"][0]
-    assert over["status"] == "rejected" and over["code"] == "place_quota"
+    assert over["status"] == "retry" and over["code"] == "place_quota"
     # An idempotent retry of an existing place is not a new create.
     retry = (await push(a, place_change(first))).json()["results"][0]
     assert retry["status"] == "applied"
