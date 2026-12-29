@@ -1233,4 +1233,16 @@ describe('SyncConflictWarning kept text in full', () => {
     back.mockRestore()
     await db.delete()
   })
+
+  it('steps over its own dead history entry after a reload, so one back leaves the page', async () => {
+    window.history.replaceState(null, '')
+    window.history.pushState({ rumboKeptText: true }, '')
+    const db = new RumboDb('warn-full-dead')
+    await db.outbox.put(kept)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await screen.findByRole('button', { name: /^show all$/i })
+    await waitFor(() => expect(window.history.state).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await db.delete()
+  })
 })

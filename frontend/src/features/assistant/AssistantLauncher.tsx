@@ -57,6 +57,7 @@ export function AssistantLauncher({
       pushAfterPop.current = false
     }
   }
+  const skipping = useRef(false)
   const dropEntryRef = useRef(() => {})
   dropEntryRef.current = () => {
     entry.current = false
@@ -73,6 +74,12 @@ export function AssistantLauncher({
         }
         return
       }
+      // Stepping over dead entries: while one more is below, keep going (a reload can leave a stack of them).
+      if (skipping.current) {
+        if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) window.history.back()
+        else skipping.current = false
+        return
+      }
       // Landing on the chat's own entry means something above it (a sheet's entry) was popped, not the chat.
       if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat) return
       if (entry.current) dropEntryRef.current()
@@ -85,7 +92,10 @@ export function AssistantLauncher({
   useEffect(() => {
     if (skippedDead.current) return
     skippedDead.current = true
-    if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) window.history.back()
+    if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) {
+      skipping.current = true
+      window.history.back()
+    }
   }, [])
   // Once closed and idle the sheet unmounts.
   useEffect(() => {

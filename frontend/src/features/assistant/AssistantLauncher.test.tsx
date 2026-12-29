@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssistantLauncher } from './AssistantLauncher'
+import { RumboDb } from '../../shared/offline/db'
+import { SyncConflictWarning } from '../../shared/offline/SyncConflictWarning'
+import type { SyncEngine } from '../../shared/offline/sync'
 import { liveStream, stubApi } from './testUtil'
 
 afterEach(() => {
@@ -216,6 +219,56 @@ describe('AssistantLauncher', () => {
       })
       expect(window.history.state).toBeNull()
       expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    })
+
+    it('steps over a stale chat entry that sits under a stale kept-text entry', async () => {
+      window.history.replaceState(null, '')
+      window.history.pushState({ rumboChat: true }, '')
+      window.history.pushState({ rumboChat: true, rumboKeptText: true }, '')
+      setup(settings('anthropic', 'valid'))
+      // The launcher steps over both dead entries, one pop after the other.
+      await waitFor(() => expect(window.history.state).toBeNull())
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    })
+
+
+    describe('with the kept-text sheet mounted too', () => {
+      const mountBoth = async () => {
+        const back = vi.spyOn(window.history, 'back')
+        stubApi({ 'GET /api/ai-settings': settings('anthropic', 'valid'), 'GET /api/trips/t1/chat-sessions': () => Response.json([]) })
+        const db = new RumboDb('launcher-stale-stack')
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        render(
+          <QueryClientProvider client={client}>
+            <AssistantLauncher tripId="t1" role="owner" selectedDayId={null} selectedStopId={null} />
+            <SyncConflictWarning db={db} engine={{} as SyncEngine} />
+          </QueryClientProvider>,
+        )
+        // Both steps over dead entries are asynchronous; wait for them to settle, then check nothing went further back.
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 300))
+        })
+        await db.delete()
+        return back.mock.calls.length
+      }
+      const base = () => window.history.pushState({ base: true }, '', '/stale-base')
+
+      it('ends at the base entry on a stale {chat, kept} entry without an extra back', async () => {
+        base()
+        window.history.pushState({ rumboChat: true, rumboKeptText: true }, '')
+        // One dead entry is stepped over by one back, not by one per component.
+        expect(await mountBoth()).toBe(1)
+        expect(window.history.state).toEqual({ base: true })
+      })
+
+      it('ends at the base entry on [base, chat, kept+chat] without an extra back', async () => {
+        base()
+        window.history.pushState({ rumboChat: true }, '')
+        window.history.pushState({ rumboChat: true, rumboKeptText: true }, '')
+        // Two dead entries, two steps: a third back would leave the page.
+        expect(await mountBoth()).toBe(2)
+        expect(window.history.state).toEqual({ base: true })
+      })
     })
 
     it('keeps the trip page when the launcher unmounts with the chat open and returns on the same page', async () => {
