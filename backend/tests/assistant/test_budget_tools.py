@@ -53,7 +53,7 @@ async def test_proposal_saves_nothing_until_confirm_then_creates_expense(  # typ
     assert msg.proposal["display"][0]["code"] == "add_expense_split"
     params = msg.proposal["display"][0]["params"]
     assert params["amount"] == "42.50" and params["date"] == "2026-11-10"
-    assert params["split"] == "none" and params["payer"]
+    assert params["split"] == "none" and params["payer_id"]
     assert await _expenses(db_session, tid) == []
     r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
     assert r.status_code == 200, r.text

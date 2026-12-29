@@ -10,6 +10,9 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { syncEngine } from '../../shared/offline/instance'
 import { describeLoss, isEmptyDay, UNKNOWN_CONTENT, useDayContent } from '../trips/day/dayContent'
 import { useDays, useStays, useTrip } from '../trips/hooks'
+import { memberNameById } from '../trips/members/memberName'
+import { useMyId } from '../bookings/mine'
+import { useStoredMembers } from '../trips/members/storedMembers'
 import type { PreviewWarning, ProposalApplied, ProposalOp, ProposalPreview, ProposalStatus } from './api'
 import { runUndo, useUndoState } from './undo'
 import { useProposalPreview } from './useProposalPreview'
@@ -23,7 +26,8 @@ function plusDays(iso: string, days: number): string {
 
 interface ShareParam {
   user_id: string
-  name: string
+  /** The display name stored with the proposal; absent for members without one and for ids resolved on the device. */
+  name?: string
   amount?: string
   weight?: number
 }
@@ -135,6 +139,16 @@ export function ProposalCard({
   const { data: trip } = useTrip(tripId ?? '')
   const days = useDays(tripId ?? '')
   const issueText = useIssueText()
+  // From the device (kept by the trip shell), so the names also resolve offline.
+  const members = useStoredMembers(tripId ?? '')
+  const meId = useMyId()
+  /** A person by user id from the trip members (also offline), else the name stored with the proposal (older ones), else 'Someone'. */
+  const person = (id: unknown, stored: unknown) => {
+    const resolved = typeof id === 'string' ? memberNameById(members, id, meId) : null
+    // Older proposals stored the English word 'Member' for people without a display name.
+    const kept = typeof stored === 'string' && stored && stored !== 'Member' ? stored : null
+    return resolved ?? kept ?? t('proposal.detail.someone')
+  }
   const root = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined') // without observer support (tests) every card counts as in view
   const [off, setOff] = useState<ReadonlySet<number>>(new Set())
@@ -262,6 +276,8 @@ export function ProposalCard({
     if (code === 'add_stay') {
       // Plural by nights; the card wording for days appended is a separate hint.
       params.count = Number(params.nights)
+    } else if (code === 'add_expense' || code === 'add_expense_split') {
+      params.payer = person(params.payer_id, params.payer)
     } else if (code === 'add_transport') {
       const depart = String(params.departs ?? '')
       const arrive = String(params.arrives ?? '')
@@ -290,7 +306,7 @@ export function ProposalCard({
   const details = (op: ProposalOp) => {
     const params = (op.params ?? {}) as Record<string, unknown>
     const currency = String(params.currency ?? '')
-    const shares = Array.isArray(params.shares) ? (params.shares as ShareParam[]) : []
+    const shares = (Array.isArray(params.shares) ? (params.shares as ShareParam[]) : []).map((s) => ({ ...s, name: person(s.user_id, s.name) }))
     const items = Array.isArray(params.items) ? (params.items as ItemParam[]) : []
     const lines: string[] = []
     if (typeof params.day === 'number') lines.push(t('proposal.detail.day', { n: params.day }))
