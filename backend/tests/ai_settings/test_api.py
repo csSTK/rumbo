@@ -373,3 +373,19 @@ async def test_usage_summary_includes_every_stored_feature(  # type: ignore[no-u
     r = await a.get("/api/ai-settings/usage")
     assert r.status_code == 200, r.text
     assert [f["feature"] for f in r.json()["by_feature"]] == [feature]
+
+
+async def test_usage_summary_counts_web_searches_per_feature_and_in_total(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    uid = await _user_id(db_session, "a@example.com")
+    for feature, n in (("chat", 2), ("chat", 1), ("draft", 0)):
+        db_session.add(
+            AiUsage(user_id=uid, feature=feature, provider="anthropic", model="m", web_searches=n)
+        )
+    await db_session.commit()
+    body = (await a.get("/api/ai-settings/usage")).json()
+    by = {f["feature"]: f["web_searches"] for f in body["by_feature"]}
+    assert by == {"chat": 3, "draft": 0}
+    assert body["totals"]["web_searches"] == 3
