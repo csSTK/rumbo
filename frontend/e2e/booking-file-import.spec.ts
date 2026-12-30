@@ -205,3 +205,75 @@ test('the import button is disabled offline with a hint', async ({ page, api }) 
   await expect(page.getByText('Importing a file needs a connection.')).toBeVisible()
   await expect(button).toBeDisabled()
 })
+
+/** A tiny PDF body: the server is mocked, so only the file name and type matter to the page. */
+const PDF = Buffer.from('%PDF-1.4\n%%EOF\n')
+
+const pendingPdf = {
+  id: 'f2', received_at: NOW, subject: '', sender: '', status: 'pending', error: null, raw_available: true,
+  kind: 'file', file_name: 'ticket.pdf', drafts: [],
+}
+
+test('a PDF without an AI key shows the AI key message with a link to AI settings', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  let uploadBody = ''
+  api.mock('POST', '/api/inbox/files', {
+    status: 403,
+    respond: (request) => {
+      uploadBody = request.postData() ?? ''
+      return { code: 'AI_KEY_REQUIRED', message: 'An AI key is required' }
+    },
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'ticket.pdf', 'application/pdf', PDF)
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Add your AI key to import PDFs and screenshots.', { timeout: 30_000 })
+  await expect(alert.getByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/settings/ai')
+  await expect(page).toHaveURL(new RegExp(`/trips/${TRIP_ID}/bookings$`))
+  expect(uploadBody).toContain('ticket.pdf')
+})
+
+test('a PDF read in the background shows Reading and turns into a review once extracted', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  let extracted = false
+  api.mock('POST', '/api/inbox/files', { status: 202, body: pendingPdf })
+  // the inbox list polls while an item is pending; the test flips the item to needs_review once Reading is seen
+  api.mock('GET', '/api/inbox/emails', {
+    respond: () => [extracted ? { ...pendingPdf, status: 'needs_review', drafts: drafts() } : pendingPdf],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'ticket.pdf', 'application/pdf', PDF)
+
+  await expect(page).toHaveURL(/\/inbox$/)
+  await expect(page.getByText('Reading…')).toBeVisible({ timeout: 30_000 })
+  extracted = true
+  await expect(page.getByRole('heading', { name: 'ticket.pdf' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Reading…')).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Add to trip' })).toBeVisible()
+})
+
+test('a file with no booking in it says so and offers to ignore it without a retry', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  const failed = {
+    id: 'f3', received_at: NOW, subject: '', sender: '', status: 'failed', error: 'no_booking_found', raw_available: true,
+    kind: 'file', file_name: 'restaurant.pdf', drafts: [],
+  }
+  api.mock('POST', '/api/inbox/files', { status: 202, body: { ...failed, status: 'pending', error: null } })
+  api.mock('GET', '/api/inbox/emails', { body: [failed] })
+
+  await page.goto(`/trips/${TRIP_ID}/bookings`)
+  await chooseFile(page, 'restaurant.pdf', 'application/pdf', PDF)
+
+  await expect(page).toHaveURL(/\/inbox$/)
+  const card = page.getByRole('article', { name: 'restaurant.pdf' })
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByRole('status')).toHaveText('No booking found in this file.')
+  await expect(card.getByRole('button', { name: 'Ignore file' })).toBeEnabled()
+  await expect(card.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+})
