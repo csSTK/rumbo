@@ -13,6 +13,7 @@ from rumbo.auth.models import User
 from rumbo.common.storage import FileStorage
 from rumbo.journal import photos, tracks
 from rumbo.journal.models import JournalPhoto, TripTrack
+from rumbo.journal.schemas import PhotoOut, TrackOut
 from rumbo.trips import itinerary_service
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Trip, TripMember
@@ -270,4 +271,76 @@ async def test_day_delete_waits_for_a_track_upload_holding_the_day_lock(  # type
         release.set()
     await asyncio.wait_for(upload_task, timeout=10)
     await asyncio.wait_for(delete_task, timeout=10)
+    assert await _media_counts(maker, day_id) == (0, 0)
+
+
+def _delete_day_right_after_commit(  # type: ignore[no-untyped-def]
+    session: AsyncSession, monkeypatch, maker, user_id, trip_id, day_id
+) -> None:
+    """The delete that waited for the day lock runs as soon as the upload's commit releases it."""
+    real = session.commit
+
+    async def commit_then_delete() -> None:
+        await real()
+        await _delete_day(maker, user_id, trip_id, day_id)
+
+    monkeypatch.setattr(session, "commit", commit_then_delete)
+
+
+async def _access(s: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> TripAccess:
+    trip = await s.get(Trip, trip_id)
+    user = await s.get(User, user_id)
+    assert trip is not None and user is not None
+    return TripAccess(trip=trip, user=user, role="owner")
+
+
+async def test_track_upload_returns_when_day_is_deleted_right_after_its_commit(  # type: ignore[no-untyped-def]
+    committed_day, monkeypatch
+) -> None:
+    maker, user_id, trip_id, day_id = committed_day
+    async with maker() as s:
+        access = await _access(s, user_id, trip_id)
+        _delete_day_right_after_commit(s, monkeypatch, maker, user_id, trip_id, day_id)
+        saved = await tracks.save_track(s, access, day_id, gpx(TURNS))
+    assert saved.created
+    assert TrackOut.from_track(saved.track).point_count == saved.track.point_count
+    assert await _media_counts(maker, day_id) == (0, 0)
+
+
+async def _add_photo(s: AsyncSession, storage: FileStorage, access: TripAccess, day_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    return await photos.add_photo(
+        s,
+        storage,
+        access,
+        day_id,
+        make_image(),
+        "image/jpeg",
+        max_bytes=10_000_000,
+        quota_bytes=10_000_000,
+        image_concurrency=1,
+    )
+
+
+async def test_photo_upload_returns_when_day_is_deleted_right_after_its_commit(  # type: ignore[no-untyped-def]
+    committed_day, storage: FileStorage, monkeypatch
+) -> None:
+    maker, user_id, trip_id, day_id = committed_day
+    async with maker() as s:
+        access = await _access(s, user_id, trip_id)
+        _delete_day_right_after_commit(s, monkeypatch, maker, user_id, trip_id, day_id)
+        photo = await _add_photo(s, storage, access, day_id)
+    assert PhotoOut.model_validate(photo).id == photo.id
+    assert await _media_counts(maker, day_id) == (0, 0)
+
+
+async def test_caption_returns_when_day_is_deleted_right_after_its_commit(  # type: ignore[no-untyped-def]
+    committed_day, storage: FileStorage, monkeypatch
+) -> None:
+    maker, user_id, trip_id, day_id = committed_day
+    async with maker() as s:
+        access = await _access(s, user_id, trip_id)
+        photo_id = (await _add_photo(s, storage, access, day_id)).id
+        _delete_day_right_after_commit(s, monkeypatch, maker, user_id, trip_id, day_id)
+        photo = await photos.set_caption(s, access, photo_id, "Sunset")
+    assert PhotoOut.model_validate(photo).caption == "Sunset"
     assert await _media_counts(maker, day_id) == (0, 0)
