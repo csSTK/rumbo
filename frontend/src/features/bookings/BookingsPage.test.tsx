@@ -604,7 +604,7 @@ describe('import of a file imported before', () => {
     const { router } = await arrange(() => Response.json({ ...item, already_waiting: true }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
     const card = await screen.findByRole('article', { name: 'ticket.pdf' }, { timeout: LAZY_CHUNK_TIMEOUT })
-    expect(within(card).getByRole('status')).toHaveTextContent('This file is already waiting for review.')
+    expect(within(card).getByText('This file is already waiting for review.')).toHaveAttribute('role', 'status')
     expect(card).toHaveAccessibleDescription('This file is already waiting for review.')
     await waitFor(() => expect(card).toHaveFocus())
   })
