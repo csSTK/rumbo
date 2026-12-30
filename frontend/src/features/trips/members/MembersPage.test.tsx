@@ -786,6 +786,23 @@ describe("invite link warning in remove and demote", () => {
     });
   });
 
+  it("keeps the demotion confirm disabled when going offline before the link list loaded", async () => {
+    const { calls } = await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/invite-links`]: () => new Promise<Response>(() => {}) as never,
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(await screen.findByLabelText("Role for Bob"), "viewer");
+    const dialog = await screen.findByRole("alertdialog");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+    expect(await within(dialog).findByText("Connect to manage invite links.")).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Change role" });
+    expect(confirm).toBeDisabled();
+    await user.click(confirm);
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
   it("demotes without a dialog when no active link grants a higher role", async () => {
     const { calls } = await stubApi("owner", withLinks([link("viewer")]));
     const user = userEvent.setup();

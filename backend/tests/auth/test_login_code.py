@@ -361,24 +361,28 @@ async def test_nonce_cookie_is_plain_and_scoped_to_auth_without_https(
     assert not any(h.startswith("__Host-") for h in cookies)
 
 
-async def test_old_nonce_cookie_still_signs_in_once_after_a_deploy_and_is_replaced(
-    auth_client: AsyncClient, mailer: FakeMailer, db_session: AsyncSession
+@pytest.mark.parametrize("value", ["bare", "signed"])
+async def test_the_old_cookie_name_is_ignored_and_cleared_with_https(
+    auth_client: AsyncClient, mailer: FakeMailer, value: str
 ) -> None:
-    token = await _request(auth_client, mailer)
-    nonce = auth_client.cookies[NONCE_COOKIE]
+    """A sibling subdomain can plant the old name, with the nonce of a link its owner asked for."""
+    token = await _request(auth_client, mailer)  # the attacker's own link
+    signed = auth_client.cookies[NONCE_COOKIE]
+    planted = signed if value == "signed" else signed.split(".")[0]
     auth_client.cookies.clear()
-    auth_client.cookies.set(LEGACY_NONCE_COOKIE, nonce, path="/api/auth")
+    auth_client.cookies.set(LEGACY_NONCE_COOKIE, planted, path="/api/auth")
+
+    opened = await auth_client.post("/api/auth/verify", json={"token": token})
+    assert opened.status_code == 200
+    r = await auth_client.post("/api/auth/code", json={"code": opened.json()["code"]})
+    assert r.status_code == 400
+
     r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     headers = r.headers.get_list("set-cookie")
-    new = next(h for h in headers if h.startswith(NONCE_COOKIE + "="))
-    assert new.split(";")[0].split("=", 1)[1].split(".")[0] == nonce.split(".")[0]
+    assert _set_nonce(headers).split(".")[0] != planted.split(".")[0]
     assert any(
         h.startswith(LEGACY_NONCE_COOKIE + "=") and "max-age=0" in h.lower() for h in headers
     )
-    auth_client.cookies.clear()
-    auth_client.cookies.set(LEGACY_NONCE_COOKIE, nonce, path="/api/auth")
-    r = await auth_client.post("/api/auth/verify", json={"token": token})
-    assert r.status_code == 204
 
 
 @pytest.mark.parametrize(
