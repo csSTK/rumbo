@@ -11,6 +11,8 @@ three steps, none of which holds a row lock while talking to the network:
    failed) `pushed_at` is reset to NULL, `push_attempts` + 1 and `next_push_at` = now +
    BACKOFF[attempts - 1] (1, 5, 15, 60 min), given up after MAX_ATTEMPTS (5) failed rounds
    (`pushed_at` stays NULL, no longer a candidate).
+Within one run a device that failed (e.g. a hanging endpoint at the 10 s send limit) is not tried
+again for further notifications: they count as failed at once and back off as usual.
 A crash between claim and outcome loses that one push, never repeats it. Devices that failed in
 a round where another device got the push are not retried.
 
@@ -177,8 +179,11 @@ async def _send_all(
     native_senders: Mapping[str, NativePushSender],
     claim: _Claim,
     now: datetime,
+    failed: set[str],
 ) -> list[PushResult | None]:
-    """One result per device; None = skipped (no sender for it), neither success nor failure."""
+    """One result per device; None = skipped (no sender for it), neither success nor failure.
+    `failed` holds devices that failed (or timed out) earlier in this run: they are not tried
+    again, the result is FAILED at once (normal backoff), so a hanging endpoint costs one send."""
     payload = render_push(claim.kind, claim.payload, claim.locale, tag=f"n-{claim.id}")
     expires_at = _expiry(claim.payload, now)
     # Seconds the push services may keep it (never negative); None keeps their defaults.
@@ -189,6 +194,15 @@ async def _send_all(
     )
 
     async def one(device: _Device) -> PushResult | None:
+        key = f"{device.platform}:{device.token}" if device.platform else device.endpoint
+        if key in failed:
+            return PushResult.FAILED
+        result = await send(device)
+        if result is PushResult.FAILED:
+            failed.add(key)
+        return result
+
+    async def send(device: _Device) -> PushResult | None:
         try:
             if device.platform is not None:
                 native = native_senders.get(device.platform)
@@ -266,6 +280,7 @@ async def deliver_pushes(
     if sender is None and not native_senders:
         return 0
     handled = 0
+    failed: set[str] = set()  # devices that failed in this run, see _send_all
     for _ in range(BATCH):
         claim = await _claim(maker, now)
         if claim is None:
@@ -276,7 +291,7 @@ async def deliver_pushes(
         expires_at = _expiry(claim.payload, now)
         if expires_at is not None and expires_at <= now:
             continue  # time-critical and too late: handled (claim stands), never sent
-        results = await _send_all(sender, native_senders, claim, now)
+        results = await _send_all(sender, native_senders, claim, now, failed)
         await _record(maker, claim, results, now)
     return handled
 

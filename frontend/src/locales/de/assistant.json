@@ -209,12 +209,32 @@
   "retry": "Nochmal versuchen",
   "continue": "Weiter",
   "continuePrompt": "Bitte mach weiter.",
-  "clear": {
-    "open": "Chat leeren",
-    "title": "Dieses Gespräch löschen?",
-    "confirm": "Gespräch löschen",
+  "tooLong": "Die Nachricht ist zu lang zum Senden. Kürze sie auf {{max}} Zeichen.",
+  "newChat": "Neuer Chat",
+  "list": {
+    "open": "Deine Chats",
+    "title": "Chats",
+    "back": {
+      "label": "Zurück zum Chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat vom {{date}}",
+    "current": "Geöffnet",
+    "opened": "Chat {{title}} geöffnet",
+    "menu": "Mehr zu {{title}}",
+    "rename": "Umbenennen",
+    "delete": "Löschen",
+    "nameLabel": "Name des Chats",
+    "save": "Speichern",
     "cancel": "Abbrechen",
-    "failed": "Das Gespräch konnte nicht gelöscht werden."
+    "confirmTitle": "„{{title}}“ löschen?",
+    "confirm": "Chat löschen",
+    "renameFailed": "Der Chat konnte nicht umbenannt werden.",
+    "deleteFailed": "Der Chat konnte nicht gelöscht werden.",
+    "loading": "Deine Chats werden geladen…",
+    "loadFailed": "Deine Chats konnten nicht geladen werden.",
+    "empty": "Noch keine Chats.",
+    "offline": "Zum Umbenennen, Löschen und Wechseln brauchst du eine Verbindung."
   },
   "status": {
     "label": "Was noch fehlt",

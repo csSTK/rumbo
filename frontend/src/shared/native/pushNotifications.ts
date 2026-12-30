@@ -4,15 +4,13 @@ import {
   type NativePlatform,
 } from '../../features/notifications/api'
 import { isNative } from './platform'
+import { rumboShell } from './rumboShell'
 
-// Native push (FCM on Android, APNs on iOS) through @capacitor/push-notifications and Preferences, both imported
-// dynamically so the web bundle never loads them. The device token and the "switch on" flag live in Preferences:
-// the token is needed to unregister it later (the plugin cannot read it back).
+// Native push (FCM on Android, APNs on iOS) through @capacitor/push-notifications and the RumboShell plugin, both
+// imported dynamically so the web bundle never loads them. The device token and the "switch on" flag live in the
+// native shell (RumboShell.pushState/setPush/clearPush, fixed-purpose methods): the token is needed to unregister
+// it later (the plugin cannot read it back).
 
-/** Preferences key of the local "notifications on for this device" flag ("1" while on). */
-export const ENABLED_KEY = 'rumbo.push.enabled'
-/** Preferences key of the device token last sent to the server. */
-export const TOKEN_KEY = 'rumbo.push.token'
 /** How long to wait for the OS to hand out a token. */
 export const TOKEN_TIMEOUT_MS = 15_000
 
@@ -27,19 +25,15 @@ async function plugin() {
   return { push: (await import('@capacitor/push-notifications')).PushNotifications }
 }
 
-async function preferences() {
-  return { prefs: (await import('@capacitor/preferences')).Preferences }
-}
-
 function toPermission(receive: string): NativePermission {
   return receive === 'granted' ? 'granted' : receive === 'denied' ? 'denied' : 'prompt'
 }
 
 /** The OS permission and the local switch flag. */
 export async function nativePushState(): Promise<{ permission: NativePermission; enabled: boolean }> {
-  const [{ push }, { prefs }] = await Promise.all([plugin(), preferences()])
-  const [{ receive }, { value }] = await Promise.all([push.checkPermissions(), prefs.get({ key: ENABLED_KEY })])
-  return { permission: toPermission(receive), enabled: value === '1' }
+  const [{ push }, { shell }] = await Promise.all([plugin(), rumboShell()])
+  const [{ receive }, { enabled }] = await Promise.all([push.checkPermissions(), shell.pushState()])
+  return { permission: toPermission(receive), enabled: enabled === true }
 }
 
 /** Asks the OS for a token. The listeners are added before `register()` so the answer cannot be missed. */
@@ -65,12 +59,11 @@ async function fetchToken(): Promise<string> {
 
 /** Gets the token and sends it to the server (the server stores it once per token). */
 async function registerToken(platform: NativePlatform): Promise<void> {
-  const { prefs } = await preferences()
+  const { shell } = await rumboShell()
   const token = await fetchToken()
-  const { value: previous } = await prefs.get({ key: TOKEN_KEY })
+  const { token: previous } = await shell.pushState()
   await registerNativeSubscription({ platform, token })
-  await prefs.set({ key: TOKEN_KEY, value: token })
-  await prefs.set({ key: ENABLED_KEY, value: '1' })
+  await shell.setPush({ token })
   // The OS rotated the token: the old one would only collect failed deliveries.
   if (previous && previous !== token) await removeNativeSubscription(previous).catch(() => undefined)
 }
@@ -94,7 +87,7 @@ export async function enableNativePush(platform: NativePlatform): Promise<'enabl
 }
 
 /**
- * Removes the flag and the token first, each on its own (one failing removal must not stop the other), then
+ * Removes the flag and the token first (one native call, a failure does not stop the next step), then
  * unregisters with the OS as best effort. The order matters: an unregister that never answers must not leave the flag
  * on, or the next user of this device would be registered by resumeNativePush. Nothing after the unregister touches
  * the keys, so a late finish cannot wipe the state of a user who signed in and switched push on meanwhile. Limit: an
@@ -102,17 +95,17 @@ export async function enableNativePush(platform: NativePlatform): Promise<'enabl
  * resumeNativePush registers again while their switch is on.
  */
 async function clearLocal(): Promise<void> {
-  // Preferences first and alone: a push plugin whose import fails or hangs must not keep the flag on.
-  const { prefs } = await preferences()
-  await Promise.allSettled([prefs.remove({ key: ENABLED_KEY }), prefs.remove({ key: TOKEN_KEY })])
+  // The shell first and alone: a push plugin whose import fails or hangs must not keep the flag on.
+  const { shell } = await rumboShell()
+  await shell.clearPush().catch(() => undefined)
   const { push } = await plugin()
   await push.unregister().catch(() => undefined)
 }
 
 /** Turns notifications off: deletes the token on the server first (throws when that fails, the switch stays on), then clears it here. */
 export async function disableNativePush(): Promise<void> {
-  const { prefs } = await preferences()
-  const { value: token } = await prefs.get({ key: TOKEN_KEY })
+  const { shell } = await rumboShell()
+  const { token } = await shell.pushState()
   if (token) await removeNativeSubscription(token)
   await clearLocal()
 }

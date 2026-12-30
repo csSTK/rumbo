@@ -24,12 +24,14 @@ export function RowMenu({ label, items, triggerRef: outerRef }: { label: string;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const [up, setUp] = useState(false);
+  // null until the open menu has been measured.
+  const [up, setUp] = useState<boolean | null>(null);
+  const placed = up !== null;
 
   // Measure before paint: flip the list above the trigger when the scroll container or viewport has no room below.
   useLayoutEffect(() => {
     if (!open) {
-      setUp(false);
+      setUp(null);
       return;
     }
     const trigger = triggerRef.current;
@@ -43,9 +45,13 @@ export function RowMenu({ label, items, triggerRef: outerRef }: { label: string;
     setUp(bottom - t.bottom < h && t.top - top > bottom - t.bottom);
   }, [open]);
 
+  // Focus waits for the placement: focusing the menu before it flips would scroll the list to where it no longer is.
+  useEffect(() => {
+    if (open && placed) listRef.current?.querySelector<HTMLElement>(ITEMS)?.focus();
+  }, [open, placed]);
+
   useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>(ITEMS)?.focus();
     const onPointer = (e: PointerEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };

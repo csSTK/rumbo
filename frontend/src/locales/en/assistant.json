@@ -209,12 +209,32 @@
   "retry": "Try again",
   "continue": "Continue",
   "continuePrompt": "Please continue.",
-  "clear": {
-    "open": "Clear chat",
-    "title": "Delete this conversation?",
-    "confirm": "Delete conversation",
+  "tooLong": "This message is too long to send. Shorten it to {{max}} characters.",
+  "newChat": "New chat",
+  "list": {
+    "open": "Your chats",
+    "title": "Chats",
+    "back": {
+      "label": "Back to chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat from {{date}}",
+    "current": "Open now",
+    "opened": "Opened chat {{title}}",
+    "menu": "More for {{title}}",
+    "rename": "Rename",
+    "delete": "Delete",
+    "nameLabel": "Chat name",
+    "save": "Save",
     "cancel": "Cancel",
-    "failed": "Could not delete the conversation."
+    "confirmTitle": "Delete “{{title}}”?",
+    "confirm": "Delete chat",
+    "renameFailed": "Could not rename the chat.",
+    "deleteFailed": "Could not delete the chat.",
+    "loading": "Loading your chats…",
+    "loadFailed": "Could not load your chats.",
+    "empty": "No chats yet.",
+    "offline": "Renaming, deleting and switching chats need a connection."
   },
   "status": {
     "label": "What is still missing",

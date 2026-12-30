@@ -194,9 +194,6 @@ importers:
       '@capacitor/core':
         specifier: ^9.2.1
         version: 9.2.1
-      '@capacitor/preferences':
-        specifier: ^9.0.3
-        version: 9.0.3(@capacitor/core@9.2.1)
       '@capacitor/push-notifications':
         specifier: ^9.0.3
         version: 9.0.3(@capacitor/core@9.2.1)
@@ -841,11 +838,6 @@ packages:
     resolution: {integrity: sha512-+BuxY5Q/N85J4MRp94SoUx8F9hjwgWWMLatb+x4Bk9ElEAOGTqsYrWTj8NI8nX5MzAYAbBK66+c4Hhce7p7pGg==}
     peerDependencies:
       '@capacitor/core': ^9.2.0
-
-  '@capacitor/preferences@9.0.3':
-    resolution: {integrity: sha512-osnNB4vdpMF8bqiicvm1eZ7Aujhky0yO/XzKtEplluYU7kxRUsVWX8jrQXRuPhjVh3I6OPMaPbRwDtuPbeq7kA==}
-    peerDependencies:
-      '@capacitor/core': '>=9.0.0'
 
   '@capacitor/push-notifications@9.0.3':
     resolution: {integrity: sha512-ekG9QkIi4nigyMdmUGbmJWe4s7ANuupI2+RLnDd8qT5bM5mteB/Y31kAb9+Nj51BlU5mBbAn4hIVrcNTQ5vgXw==}
@@ -3982,10 +3974,6 @@ snapshots:
       tslib: 2.9.1
 
   '@capacitor/ios@9.2.1(@capacitor/core@9.2.1)':
-    dependencies:
-      '@capacitor/core': 9.2.1
-
-  '@capacitor/preferences@9.0.3(@capacitor/core@9.2.1)':
     dependencies:
       '@capacitor/core': 9.2.1
 

@@ -697,45 +697,6 @@ test('assistant: tapping a day link closes the chat and opens that day at half h
   await expect(detail.getByRole('heading', { name: 'Braga' })).toBeVisible()
 })
 
-test('assistant: Clear chat asks first, deletes the conversation and brings the starters back', async ({ page, api }) => {
-  api.signedIn()
-  backend(api)
-  await blockTiles(page)
-  let deleted = false
-  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
-  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
-    route.fulfill({ json: deleted ? [] : [storedMessage('u1', 'user', 'Hello there'), storedMessage('a1', 'assistant', 'Hi, how can I help?')] }),
-  )
-  let deleteCalls = 0
-  api.mock('DELETE', '/api/chat-sessions/sess-1', {
-    respond: () => {
-      deleteCalls += 1
-      deleted = true
-      return null
-    },
-    status: 204,
-  })
-
-  await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Ask the assistant' }).click()
-  const chat = page.getByRole('region', { name: 'Assistant' })
-  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
-  await expect(chat.getByRole('group', { name: 'Suggestions' })).toHaveCount(0)
-
-  await chat.getByRole('button', { name: 'Clear chat' }).click()
-  const confirm = chat.getByRole('group', { name: 'Delete this conversation?' })
-  await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await expect(confirm).toHaveCount(0)
-  expect(deleteCalls).toBe(0)
-  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
-
-  await chat.getByRole('button', { name: 'Clear chat' }).click()
-  await chat.getByRole('button', { name: 'Delete conversation' }).click()
-  await expect(bubbles(chat)).toHaveCount(0)
-  await expect(chat.getByRole('group', { name: 'Suggestions' }).getByRole('button').first()).toBeVisible()
-  expect(deleteCalls).toBe(1)
-})
-
 test('assistant: Copy puts the reply on the clipboard and shows Copied', async ({ page, context, api }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   api.signedIn()
@@ -959,36 +920,4 @@ test('assistant: a stay-shrink card names the photos and note that go before Con
   await expect(card.getByText('Change Porto from 3 to 2 nights')).toBeVisible()
   await expect(card).toContainText('This also removes 1 journal note and 2 photos.')
   await expect(card.getByRole('button', { name: 'Confirm' })).toBeVisible()
-})
-
-test('assistant: Clear chat deletes every session of the trip, listed by the session list', async ({ page, api }) => {
-  api.signedIn()
-  backend(api)
-  await blockTiles(page)
-  const deletedIds: string[] = []
-  const sessions = ['sess-1', 'sess-old-2', 'sess-old-3'].map((id) => ({ ...session, id }))
-  let listCalls = 0
-  await page.route(`**/api/trips/${TRIP_ID}/chat-sessions`, (route) => {
-    if (route.request().method() !== 'GET') return route.fallback()
-    listCalls += 1
-    return route.fulfill({ json: sessions.filter((s) => !deletedIds.includes(s.id)) })
-  })
-  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
-    route.fulfill({ json: deletedIds.includes('sess-1') ? [] : [storedMessage('u1', 'user', 'Hello there'), storedMessage('a1', 'assistant', 'Hi, how can I help?')] }),
-  )
-  for (const s of sessions) {
-    api.mock('DELETE', `/api/chat-sessions/${s.id}`, { status: 204, respond: () => { deletedIds.push(s.id); return null } })
-  }
-
-  await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Ask the assistant' }).click()
-  const chat = page.getByRole('region', { name: 'Assistant' })
-  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
-  const before = listCalls
-  await chat.getByRole('button', { name: 'Clear chat' }).click()
-  await chat.getByRole('button', { name: 'Delete conversation' }).click()
-  await expect(bubbles(chat)).toHaveCount(0)
-  await expect(chat.getByRole('group', { name: 'Suggestions' }).getByRole('button').first()).toBeVisible()
-  expect([...deletedIds].sort()).toEqual(['sess-1', 'sess-old-2', 'sess-old-3'])
-  expect(listCalls).toBeGreaterThan(before)
 })

@@ -86,14 +86,21 @@ export function NotificationsSheet({ onClose }: { onClose: () => void }) {
           </ul>
         )}
         {online && data?.has_more && (
-          <button
-            type="button"
-            className="notifications__action"
-            disabled={list.isFetchingNextPage}
-            onClick={() => void list.fetchNextPage()}
-          >
-            {t('showMore')}
-          </button>
+          <>
+            {list.isFetchNextPageError && (
+              <p role="alert" className="notifications__notice">
+                {t('moreError')}
+              </p>
+            )}
+            <button
+              type="button"
+              className="notifications__action"
+              disabled={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
+            >
+              {list.isFetchingNextPage ? t('showMoreLoading') : t('showMore')}
+            </button>
+          </>
         )}
       </div>
     </Sheet>

@@ -144,6 +144,10 @@ export const createSession = (tripId: string) =>
 export const listMessages = (sessionId: string) =>
   apiFetch<ChatMessage[]>(`/chat-sessions/${sessionId}/messages`)
 
+/** Renames a chat (1-200 characters; owner only). */
+export const renameSession = (sessionId: string, title: string) =>
+  apiFetch<ChatSession>(`/chat-sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ title }) })
+
 /** Deletes the chat session and its messages (owner only). */
 export const deleteSession = (sessionId: string) =>
   apiFetch<void>(`/chat-sessions/${sessionId}`, { method: 'DELETE' })

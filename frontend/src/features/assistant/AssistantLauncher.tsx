@@ -85,7 +85,9 @@ export function AssistantLauncher({
   useEffect(() => {
     if (skippedDead.current) return
     skippedDead.current = true
-    if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) window.history.back()
+    const state = window.history.state as { rumboChat?: boolean; rumboChatList?: boolean } | null
+    // The chat list's entry lies above the chat's: both are dead then.
+    if (state?.rumboChat && !entry.current) window.history.go(state.rumboChatList ? -2 : -1)
   }, [])
   // Once closed and idle the sheet unmounts.
   useEffect(() => {

@@ -217,12 +217,32 @@
   "retry": "Réessayer",
   "continue": "Continuer",
   "continuePrompt": "Continue, s’il te plaît.",
-  "clear": {
-    "open": "Effacer le chat",
-    "title": "Supprimer cette conversation ?",
-    "confirm": "Supprimer la conversation",
+  "tooLong": "Ce message est trop long pour être envoyé. Raccourcis-le à {{max}} caractères.",
+  "newChat": "Nouveau chat",
+  "list": {
+    "open": "Tes chats",
+    "title": "Chats",
+    "back": {
+      "label": "Retour au chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat du {{date}}",
+    "current": "Ouvert",
+    "opened": "Chat {{title}} ouvert",
+    "menu": "Plus pour {{title}}",
+    "rename": "Renommer",
+    "delete": "Supprimer",
+    "nameLabel": "Nom du chat",
+    "save": "Enregistrer",
     "cancel": "Annuler",
-    "failed": "Impossible de supprimer la conversation."
+    "confirmTitle": "Supprimer « {{title}} » ?",
+    "confirm": "Supprimer le chat",
+    "renameFailed": "Impossible de renommer le chat.",
+    "deleteFailed": "Impossible de supprimer le chat.",
+    "loading": "Chargement de tes chats…",
+    "loadFailed": "Impossible de charger tes chats.",
+    "empty": "Pas encore de chat.",
+    "offline": "Il faut une connexion pour renommer, supprimer ou changer de chat."
   },
   "status": {
     "label": "Ce qui manque encore",
