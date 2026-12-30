@@ -155,7 +155,10 @@
   }
 }
 
+/* Positioned so the visually hidden stop live region is placed inside this (scrolling) timeline,
+   not against the fixed day sheet (rumbo-zmi.288). */
 .day-timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
