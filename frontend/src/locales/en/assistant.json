@@ -53,6 +53,9 @@
       "day": "Day {{n}}",
       "note": "Note: {{note}}",
       "sharesLabel": "Shared with",
+      "someone": "Someone",
+      "payerYou": "you",
+      "payerSomeone": "someone",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: weight {{weight}}",
       "shareEqual": "{{name}}",
@@ -166,6 +169,7 @@
     "disabledLink": "Open AI settings",
     "unsupported": "Your AI provider has no web search, so you only get search links.",
     "search_failed": "The search did not work this time. Use the links below instead.",
+    "siteNotApplied": "Could not limit the search to {{site}}. Only results from that site are shown, so there may be few or none.",
     "search_limit": "That is the most travel searches for one message. Use the search links for the other places, or ask again in a new message.",
     "afterBooking": "After you book, import the confirmation in Bookings, or tell the assistant which one you booked so it can propose it for your plan."
   },
@@ -205,12 +209,32 @@
   "retry": "Try again",
   "continue": "Continue",
   "continuePrompt": "Please continue.",
-  "clear": {
-    "open": "Clear chat",
-    "title": "Delete this conversation?",
-    "confirm": "Delete conversation",
+  "tooLong": "This message is too long to send. Shorten it to {{max}} characters.",
+  "newChat": "New chat",
+  "list": {
+    "open": "Your chats",
+    "title": "Chats",
+    "back": {
+      "label": "Back to chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat from {{date}}",
+    "current": "Open now",
+    "opened": "Opened chat {{title}}",
+    "menu": "More for {{title}}",
+    "rename": "Rename",
+    "delete": "Delete",
+    "nameLabel": "Chat name",
+    "save": "Save",
     "cancel": "Cancel",
-    "failed": "Could not delete the conversation."
+    "confirmTitle": "Delete “{{title}}”?",
+    "confirm": "Delete chat",
+    "renameFailed": "Could not rename the chat.",
+    "deleteFailed": "Could not delete the chat.",
+    "loading": "Loading your chats…",
+    "loadFailed": "Could not load your chats.",
+    "empty": "No chats yet.",
+    "offline": "Renaming, deleting and switching chats need a connection."
   },
   "status": {
     "label": "What is still missing",

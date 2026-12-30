@@ -89,6 +89,35 @@ async def test_get_trip_of_a_short_trip_is_one_unpaged_result(db_session) -> Non
     assert len(data["days"]) == 6 and "more_days_from" not in data
 
 
+async def test_get_trip_from_day_beyond_the_end_names_the_last_day(db_session) -> None:
+    u = await _user(db_session)
+    t, _ = await _long_trip(db_session, u, 6)
+    ctx = _ctx(db_session, u, t, "owner")
+    r = await run_tool(ctx, "get_trip", {"from_day": 7})
+    assert r.is_error and "Day 6" in r.content and "6 days" in r.content
+    ok = await run_tool(ctx, "get_trip", {"from_day": 6})
+    assert not ok.is_error and len(json.loads(ok.content)["days"]) == 1
+
+
+async def test_get_trip_rejects_from_day_zero(db_session) -> None:
+    u = await _user(db_session)
+    t, _ = await _long_trip(db_session, u, 6)
+    r = await run_tool(_ctx(db_session, u, t, "owner"), "get_trip", {"from_day": 0})
+    assert r.is_error
+
+
+async def test_get_trip_page_lists_only_that_pages_days_in_a_lodging(db_session) -> None:
+    u = await _user(db_session)
+    t, days = await _long_trip(db_session, u, 6)  # lodging 1 covers days 1-3
+    r = await run_tool(_ctx(db_session, u, t, "owner"), "get_trip", {"from_day": 2})
+    data = json.loads(r.content)
+    page_ids = {d["id"] for d in data["days"]}
+    assert page_ids == {str(d.id) for d in days[1:]}
+    first = [x for x in data["lodgings"] if 3 in x["day_numbers"]][0]
+    assert set(first["day_ids"]) == {str(days[1].id), str(days[2].id)}
+    assert all(set(x["day_ids"]) <= page_ids for x in data["lodgings"])
+
+
 def test_oversized_tool_result_is_cut_to_valid_json() -> None:
     cut = _shorten('{"a":"' + "x" * (MAX_TOOL_RESULT_CHARS * 2) + '"}')
     assert len(cut) <= MAX_TOOL_RESULT_CHARS

@@ -191,8 +191,9 @@ def _drive_minutes_by_day(
 
 
 def _stop_minutes(stop: StopData) -> float:
-    if stop.duration_minutes is not None:
+    if stop.duration_minutes:
         return stop.duration_minutes
+    # 0 or None: the planned span when both times are set, else 0 (never the per-kind default)
     if stop.planned_arrival and stop.planned_departure:
         a = stop.planned_arrival.hour * 60 + stop.planned_arrival.minute
         d = stop.planned_departure.hour * 60 + stop.planned_departure.minute
@@ -404,14 +405,20 @@ def check_closed(
 def _visit_end(s: StopData, arrival: datetime) -> datetime | None:
     """End of the visit: arrival + duration_minutes, else planned_departure.
 
-    A duration of 0 means "no duration" (the same as None) and falls back to planned_departure.
+    A duration of 0 or None uses planned_departure; without one the visit has no end. The end
+    never moves past planned_departure.
     """
-    if s.duration_minutes:
-        return arrival + timedelta(minutes=s.duration_minutes) if s.duration_minutes > 0 else None
-    if s.planned_departure is not None:
-        end = datetime.combine(arrival.date(), s.planned_departure)
-        return end if end > arrival else None
-    return None
+    planned = (
+        datetime.combine(arrival.date(), s.planned_departure)
+        if s.planned_departure is not None
+        else None
+    )
+    if planned is not None and planned <= arrival:
+        planned = None
+    if s.duration_minutes and s.duration_minutes > 0:
+        end = arrival + timedelta(minutes=s.duration_minutes)
+        return min(end, planned) if planned is not None else end
+    return planned
 
 
 def check_closes_during_visit(

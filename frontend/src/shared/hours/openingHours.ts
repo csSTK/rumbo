@@ -103,7 +103,7 @@ function parseGroup(text: string): Group | null {
     if (!parsed || parsed === 'selector') return null
     pending.length = 0
     const last = group[group.length - 1]
-    if (/^\d/.test(part) && last) {
+    if (/^\d/.test(part) && part !== '24/7' && last) {
       // '09:00-12:00, 14:00-16:00': more time ranges of the previous sub-rule
       if (last.times.length === 0) return null
       last.times.push(...parsed.times)
@@ -161,14 +161,19 @@ function resolve(groups: Group[], weekday: number, holiday: boolean): Range[] {
     let matches = false
     for (const sub of group) {
       if (subMatches(sub, weekday, true, holiday)) {
-        matches = true
+        // only the leading rule of a ',' group replaces earlier rules; later ones add to them
+        if (sub === group[0] || sub.times.length === 0) matches = true
+        if (sub.times.length === 0) {
+          own.length = 0 // an additional 'off' rule drops what the earlier rules of the group gave
+          spill.length = 0
+        }
         for (const [s, e] of sub.times) own.push(e > s ? [s, e] : [s, DAY_END])
       }
       if (subMatches(sub, previous, false, holiday)) {
         for (const [s, e] of sub.times) if (e < s && e > 0) spill.push([0, e])
       }
     }
-    state = matches ? [...own, ...spill] : [...state, ...spill]
+    state = matches ? [...own, ...spill] : [...state, ...own, ...spill]
   }
   return merge(state)
 }

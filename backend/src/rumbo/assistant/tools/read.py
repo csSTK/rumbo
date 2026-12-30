@@ -289,6 +289,11 @@ async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
     trip = ctx.trip
     days = await _days(ctx)
     origin_name, origin_zone = await _origin(ctx)
+    if days and args.from_day > len(days):
+        raise ToolError(
+            f"from_day {args.from_day} is past the last day: this trip has {len(days)} days "
+            f"(the last is Day {len(days)})."
+        )
     stays = await stays_overview(ctx.db, trip.id, days)
     rest = [d for d in days if d.position + 1 >= args.from_day]
 

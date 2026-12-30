@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/apiFetch'
 import { apiErrorText, codeText } from '../../shared/api/errorText'
+import { useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
 import { useLive } from '../../shared/offline/useLive'
@@ -18,9 +19,9 @@ import { GlassSheet } from '../trips/day/GlassSheet'
 import {
   addPlaces,
   type ChatMessage,
+  type ChatSession,
   confirmProposal,
   createSession,
-  deleteSession,
   listMessages,
   listSessions,
   rejectProposal,
@@ -28,8 +29,9 @@ import {
   type StreamEvent,
   type ViewContext,
 } from './api'
+import { ChatList, chatTitle } from './ChatList'
 import { ContextChip } from './ContextChip'
-import { SendIcon, TrashIcon } from './icons'
+import { ChatsIcon, NewChatIcon, SendIcon } from './icons'
 import { BackChevron } from '../../shared/ui/BackControl'
 import { type ChatItem, MessageList } from './MessageList'
 import { setPlaceMarkers, setPreview } from './mapChannel'
@@ -43,6 +45,8 @@ import { toolStatusKey } from './toolStatus'
 import './chat.css'
 
 const EMPTY_DAYS: never[] = []
+/** The longest message the server takes, in characters (`ChatMessageIn`). */
+const MAX_MESSAGE = 8000
 
 /** Waits between checks while a reply is still being written elsewhere (about 45 s in all). */
 export const RECOVERY = { delays: [2000, 4000, 8000, 8000, 8000, 8000, 8000] }
@@ -61,16 +65,39 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', onAbort)
   })
 
+/**
+ * The chat on screen; every switch makes a new one. Async work keeps the one it started for, so it can
+ * tell that its results belong to a chat that is no longer shown.
+ */
+type Chat = {
+  sessionId: string | null
+  /** Started with New chat: there is no history to load, the session is created on the first send. */
+  fresh: boolean
+}
+
+export interface ChatSheetHandle {
+  /** Shows another chat of this trip, or a new empty one (null). A running reply is left to finish. */
+  switchChat: (sessionId: string | null) => void
+}
+
 function withDisplay(p: NonNullable<ChatMessage['proposal']>) {
   return p.ops.map((op, i) => ({ ...op, ...p.display?.[i] }))
 }
 
+/**
+ * Which stored messages are shown. THE visibility rule, mirrored by `_is_visible` in
+ * backend/src/rumbo/assistant/chat.py (the server reuses a question nothing visible follows, see
+ * `_dangling_question`; change both together, ChatSheet.visibility.test.tsx and
+ * tests/assistant/test_dangling_question.py pin the same cases): a message is shown when it is not
+ * a tool message and has non-whitespace text or a proposal. Places and travel results never make
+ * a message visible alone; they are computed for a reply that has text.
+ */
 function toItems(messages: ChatMessage[]): ChatItem[] {
   const items: ChatItem[] = []
   for (const m of messages) {
     if (m.role === 'tool') continue
     const text = m.content
-      .filter((b) => b.type === 'text' && b.text)
+      .filter((b) => b.type === 'text' && b.text?.trim())
       .map((b) => b.text)
       .join('\n')
     const proposal =
@@ -91,13 +118,14 @@ function toItems(messages: ChatMessage[]): ChatItem[] {
     const places = m.role === 'assistant' && m.places?.length ? m.places : undefined
     const travel = m.role === 'assistant' && m.travel_results?.length ? m.travel_results : undefined
     const cutOff = m.role === 'assistant' && m.content.some((b) => b.type === 'cut_off')
-    if (shown || proposal || places || travel) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
+    if (shown || proposal) items.push({ key: m.id, role: m.role, text: shown, proposal, messageId: m.id, places, travel, ...(cutOff ? { cutOff } : {}) })
   }
   return items
 }
 
 /** Chat with the trip assistant in a glass sheet. Replies stream in; changes need a confirm. */
 export function ChatSheet({
+  ref,
   tripId,
   canConfirm,
   view,
@@ -107,6 +135,7 @@ export function ChatSheet({
   onBusyChange,
   backTo = 'trip',
 }: {
+  ref?: Ref<ChatSheetHandle>
   tripId: string
   canConfirm: boolean
   view?: ViewContext
@@ -120,6 +149,7 @@ export function ChatSheet({
   backTo?: 'plan' | 'map' | 'trip'
 }) {
   const { t } = useTranslation('assistant')
+  const { formatNumber, formatDateTime } = useFormatters()
   const client = useQueryClient()
   const online = useOnlineStatus()
   const [items, setItems] = useState<ChatItem[]>([])
@@ -134,9 +164,12 @@ export function ChatSheet({
   const [announce, setAnnounce] = useState('')
   const [limitReached, setLimitReached] = useState(false) // the last reply hit the tool-call limit
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [confirmClear, setConfirmClear] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
+  const [opened, setOpened] = useState('') // announces the chat picked from the list
   const [restored, setRestored] = useState(false) // the failed message went back into the composer
-  const [stopped, setStopped] = useState(0) // counts stops, to put focus back in the input
+  const [focusRequest, setFocusRequest] = useState(0) // counts stops and switches, to put focus back in the input
+  const [chatKey, setChatKey] = useState(0) // counts switches: loads the history of the chat now shown
+  const [sends, setSends] = useState(0) // replies still being read, also those of chats switched away from
   // The chip of the open day or stop; removing it drops the view until another one opens.
   const viewKey = `${view?.day_id ?? ''}|${view?.stop_id ?? ''}`
   const [removedKey, setRemovedKey] = useState<string | null>(null)
@@ -149,7 +182,10 @@ export function ChatSheet({
   const transport = useTransportByDay(tripId, trip ?? undefined, days ?? EMPTY_DAYS)
   // Cached warnings only: the sheet never fetches them itself.
   const issues = useQuery({ ...feasibilityQuery(tripId), enabled: false }).data
-  const sessionId = useRef<string | null>(null)
+  const chatRef = useRef<Chat>({ sessionId: null, fresh: false })
+  const streams = useRef(
+    new Set<{ chat: Chat; controller: AbortController; key: string; message: string; giveBack: () => void }>(),
+  )
   const loadOk = useRef(false) // the sessions and the latest session's messages were loaded
   const loadingRef = useRef(false) // a history load is running: sends wait for it
   const [loading, setLoading] = useState(false)
@@ -160,9 +196,9 @@ export function ChatSheet({
   const input = useRef<HTMLInputElement>(null)
   const afterTool = useRef(false)
   const refocus = useRef(false)
-  const clearButton = useRef<HTMLButtonElement>(null)
+  const listButton = useRef<HTMLButtonElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
-  const confirmRef = useRef(false)
+  const listOpenRef = useRef(false)
   const turn = useRef(0) // bumped per send and per stop, so an aborted send never resets a newer turn
   const itemsRef = useRef<ChatItem[]>([])
   const canSendRef = useRef(false)
@@ -170,16 +206,20 @@ export function ChatSheet({
   const runningRef = useRef(false) // the loaded session has a turn running
   const restoreSettled = useRef(false) // the interrupted-question restore ran, or no longer applies
   const textRef = useRef('')
+  // A question the server stored for the shown chat, put back into the composer and not edited since.
+  const restoredQuestion = useRef<string | null>(null)
+  const storedKeys = useRef(new Set<string>()) // question bubbles added here that the server is known to hold
   const streamingRef = useRef(false)
   itemsRef.current = items
   textRef.current = text
   streamingRef.current = streaming
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
-  confirmRef.current = confirmClear
+  listOpenRef.current = listOpen
   const busyRef = useRef(onBusyChange)
   busyRef.current = onBusyChange
-  useEffect(() => busyRef.current?.(streaming), [streaming])
+  const busy = streaming || sends > 0
+  useEffect(() => busyRef.current?.(busy), [busy])
   // Markers and the proposal preview belong to the visible chat only; showing it again puts focus back in the input.
   const wasHidden = useRef(hidden)
   useEffect(() => {
@@ -195,10 +235,33 @@ export function ChatSheet({
     if (field && !field.disabled) field.focus()
     else backButton.current?.focus()
   }
-  const closeConfirm = () => {
-    setConfirmClear(false)
-    clearButton.current?.focus() // the focused confirm button unmounts
+  // The list owns a history entry above the chat's, so browser back closes it first.
+  const openList = () => {
+    window.history.pushState({ ...(window.history.state as object | null), rumboChat: true, rumboChatList: true }, '')
+    setListOpen(true)
+    setOpened('')
   }
+  /** Hides the list and drops its history entry; the caller places focus. */
+  const hideList = () => {
+    setListOpen(false)
+    if ((window.history.state as { rumboChatList?: boolean } | null)?.rumboChatList) window.history.back()
+  }
+  const closeList = () => {
+    hideList()
+    listButton.current?.focus()
+  }
+  const closeListRef = useRef(closeList)
+  closeListRef.current = closeList
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!listOpenRef.current) return
+      if ((window.history.state as { rumboChatList?: boolean } | null)?.rumboChatList) return
+      closeListRef.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   // Markers set by a place-card tap belong to the open chat.
   useEffect(
@@ -214,8 +277,14 @@ export function ChatSheet({
   }, [ready])
 
   useEffect(() => {
-    if (stopped > 0) input.current?.focus() // a stopped reply gives the input back
-  }, [stopped])
+    if (focusRequest > 0) input.current?.focus() // a stopped reply or a new chat hands over to the input
+  }, [focusRequest])
+
+  // Closing the sheet (or leaving the trip) stops every reply, also those of chats switched away from.
+  useEffect(() => {
+    const running = streams.current
+    return () => running.forEach((s) => s.controller.abort())
+  }, [tripId])
 
   useEffect(() => {
     if (!copiedKey) return
@@ -234,12 +303,23 @@ export function ChatSheet({
     if (hidden) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (confirmRef.current) closeConfirm() // Escape backs out of the confirm first
+      if (listOpenRef.current) closeListRef.current() // Escape closes the list first
       else onCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [hidden])
+
+  /**
+   * Puts a sent message back into the composer, after any draft typed meanwhile (a space, as the single-line
+   * input drops line breaks). One the server stored belongs to the shown chat and leaves with it (see
+   * switchChat); one it never took is the user's draft.
+   */
+  const putBack = (message: string, stored: boolean) => {
+    restoredQuestion.current = stored ? message : null
+    setText((current) => (current ? `${current} ${message}` : message))
+    setRestored(true)
+  }
 
   // The last visible item is the user's question: its turn was cut off. Give the text back, once per open sheet,
   // at the first moment the user can send (history load, or coming back online after a load offline).
@@ -248,8 +328,7 @@ export function ChatSheet({
     restoreSettled.current = true
     const last = list[list.length - 1]
     if (runningRef.current || streamingRef.current || textRef.current !== '' || last?.role !== 'user') return
-    setText(last.text)
-    setRestored(true)
+    putBack(last.text, true)
     setError(t('interrupted'))
   }
 
@@ -259,7 +338,10 @@ export function ChatSheet({
   }, [ready, online, canConfirm])
 
   useEffect(() => {
+    const chat = chatRef.current
+    if (chat.fresh) return
     let live = true
+    let controller: AbortController | null = null
     restoreSettled.current = false
     runningRef.current = false
     loadOk.current = false
@@ -272,11 +354,13 @@ export function ChatSheet({
       try {
         const sessions = await listSessions(tripId)
         const latest = [...sessions].sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))[0]
-        if (latest) {
-          sessionId.current = latest.id
-          running = latest.turn_running === true
+        const shown = sessions.find((s) => s.id === chat.sessionId) ?? latest
+        if (shown && live) {
+          chat.sessionId = shown.id
+          // A reply still being read for this chat counts too: the server may not have marked it yet.
+          running = shown.turn_running === true || [...streams.current].some((s) => s.chat.sessionId === shown.id)
           runningRef.current = running
-          const messages = await listMessages(latest.id)
+          const messages = await listMessages(shown.id)
           const loaded = toItems(messages)
           if (live) {
             setItems(loaded)
@@ -284,7 +368,7 @@ export function ChatSheet({
             restoreInterrupted(loaded)
           }
         }
-        loadOk.current = true
+        if (live) loadOk.current = true
       } catch {
         if (live) {
           setError(t('loadFailed'))
@@ -297,10 +381,10 @@ export function ChatSheet({
       setReady(true)
       if (!running) return
       // A reply is still being written (another tab, or a stream that dropped): wait for it.
-      const controller = new AbortController()
+      controller = new AbortController()
       abort.current = controller
       setStreaming(true)
-      const result = await recover(controller.signal)
+      const result = await recover(chat, controller.signal)
       if (controller.signal.aborted) return
       if (result.messages) setItems(toItems(result.messages))
       else setError(result.unreachable ? t('unreachable') : t('turnBusy'))
@@ -312,9 +396,9 @@ export function ChatSheet({
     })()
     return () => {
       live = false
-      abort.current?.abort() // closing the sheet stops the reply
+      controller?.abort() // only the wait: replies being read are not cancelled by a switch
     }
-  }, [tripId, reloadKey])
+  }, [tripId, reloadKey, chatKey])
 
   // A failed history load is tried again as soon as the device is back online.
   useEffect(() => {
@@ -337,6 +421,63 @@ export function ChatSheet({
     setLoading(true)
     setReloadKey((k) => k + 1)
   }
+
+  /** Shows another chat (null: a new one). The composer keeps the user's draft; everything else starts over. */
+  function switchChat(id: string | null) {
+    if (id !== null && id === chatRef.current.sessionId) return
+    const fresh = id === null
+    chatRef.current = { sessionId: id, fresh }
+    // Not aborted: the server cancels a turn whose client disconnects.
+    abort.current = null
+    // An unedited stored question stays with its chat. A draft can sit before it (putBack) or after it (giveBack).
+    const stored = restoredQuestion.current
+    if (stored !== null) {
+      const held = textRef.current
+      if (held === stored) textRef.current = ''
+      else if (held.startsWith(`${stored} `)) textRef.current = held.slice(stored.length + 1)
+      else if (held.endsWith(` ${stored}`)) textRef.current = held.slice(0, -(stored.length + 1))
+      setText(textRef.current)
+    }
+    restoredQuestion.current = null
+    // A question Stop left behind that the server is not known to hold is still the user's draft. A send still
+    // running is not one: it gives its text back itself if it fails.
+    const sending = new Set([...streams.current].filter((s) => !s.controller.signal.aborted).map((s) => s.key))
+    for (const item of itemsRef.current) {
+      if (item.role !== 'user' || item.messageId !== undefined || storedKeys.current.has(item.key) || sending.has(item.key)) continue
+      const held = textRef.current
+      if (held === item.text || held.startsWith(`${item.text} `) || held.endsWith(` ${item.text}`)) continue
+      textRef.current = held ? `${held} ${item.text}` : item.text
+      setText(textRef.current)
+    }
+    itemsRef.current = []
+    streamingRef.current = false
+    loadOk.current = fresh
+    loadingRef.current = !fresh
+    runningRef.current = false
+    restoreSettled.current = fresh
+    refocus.current = false
+    setItems([])
+    setReady(fresh)
+    setLoading(!fresh)
+    setLoadFailed(false)
+    setResend(null)
+    setStreaming(false)
+    setWaiting(false)
+    setRecovering(false)
+    setTool(null)
+    setError(null)
+    setRestored(false)
+    setAnnounce('')
+    setLimitReached(false)
+    setBusyId(null)
+    setCopiedKey(null)
+    setOpened('')
+    setPlaceMarkers(null)
+    setPreview(null)
+    setFocusRequest((n) => n + 1)
+    setChatKey((k) => k + 1)
+  }
+  useImperativeHandle(ref, () => ({ switchChat }))
 
   const patchProposal = useCallback((messageId: string, patch: Partial<NonNullable<ChatItem['proposal']>>) => {
     setItems((all) =>
@@ -392,7 +533,7 @@ export function ChatSheet({
    * Waits (with backoff) until the server has finished or dropped the turn, then returns the
    * stored messages. Null when the wait is capped. Keeps the working indicator on meanwhile.
    */
-  async function recover(signal: AbortSignal): Promise<{ messages: ChatMessage[] | null; unreachable: boolean }> {
+  async function recover(chat: Chat, signal: AbortSignal): Promise<{ messages: ChatMessage[] | null; unreachable: boolean }> {
     setWaiting(true)
     setRecovering(true)
     setAnnounce(t('recovering'))
@@ -400,8 +541,8 @@ export function ChatSheet({
     if (!navigator.onLine) return { messages: null, unreachable: true } // nothing to wait for
     let failures = 0
     for (const delay of RECOVERY.delays) {
-      if (!(await wait(delay, signal))) return { messages: null, unreachable: false }
-      const id = sessionId.current
+      if (!(await wait(delay, signal)) || chatRef.current !== chat) return { messages: null, unreachable: false }
+      const id = chat.sessionId
       if (!id) return { messages: null, unreachable: true }
       try {
         const sessions = await listSessions(tripId)
@@ -434,12 +575,17 @@ export function ChatSheet({
       return
     }
     restoreSettled.current = true
+    // Sent again unedited from the composer, where it came back as a stored question.
+    const sentAgain = restoredQuestion.current === message
+    restoredQuestion.current = null
     setText('')
     setError(null)
     setAnnounce('')
     setLimitReached(false)
-    setConfirmClear(false)
+    setOpened('')
     setRestored(false)
+    const chat = chatRef.current
+    const mine = () => chatRef.current === chat
     const myTurn = ++turn.current
     setStreaming(true)
     setWaiting(true)
@@ -447,9 +593,12 @@ export function ChatSheet({
     // A question left without a reply by an interrupted turn is reused by the server on a resend: show it once.
     const last = itemsRef.current[itemsRef.current.length - 1]
     const reuse = last?.role === 'user' && last.text === message
+    const questionKey = reuse ? last.key : `user-${draftKey}`
+    // A reused bubble proves storage only if it is from the history or its POST was accepted: Stop can leave one behind that never arrived.
+    const storedBefore = sentAgain || (reuse && (last.messageId !== undefined || storedKeys.current.has(last.key)))
     setItems((all) => [
       ...all,
-      ...(reuse ? [] : [{ key: `user-${draftKey}`, role: 'user' as const, text: message }]),
+      ...(reuse ? [] : [{ key: questionKey, role: 'user' as const, text: message }]),
       { key: draftKey, role: 'assistant', text: '' },
     ])
     const controller = new AbortController()
@@ -457,17 +606,34 @@ export function ChatSheet({
     let reply = ''
     let received = false
     let accepted = false // the server answered the POST, so it stored the question
+    let proven = false // the reloaded history holds the question
+    // Is this text stored for this chat? The one answer for every way it can come back.
+    const onServer = () => accepted || proven || storedBefore
+    if (storedBefore) storedKeys.current.add(questionKey) // Stop may leave this bubble behind
+    const onAccepted = () => {
+      accepted = true
+      storedKeys.current.add(questionKey)
+    }
+    // The chat is no longer shown: only a message the server never took comes back, after any draft.
+    const giveBack = () => {
+      if (!onServer()) setText((current) => (current ? `${current} ${message}` : message))
+    }
+    const stream = { chat, controller, key: questionKey, message, giveBack }
+    streams.current.add(stream)
+    setSends((n) => n + 1)
     let summary = ''
     const userCountBefore = itemsRef.current.filter((i) => i.role === 'user' && i.key !== `user-${draftKey}`).length
     afterTool.current = false
     try {
-      if (!sessionId.current) sessionId.current = (await createSession(tripId)).id
-      for await (const event of sendMessage(sessionId.current, message, activeView, controller.signal, () => (accepted = true))) {
+      if (!chat.sessionId) chat.sessionId = (await createSession(tripId)).id
+      for await (const event of sendMessage(chat.sessionId, message, activeView, controller.signal, onAccepted)) {
         received = true
+        // Switched away: read on to the end so the server finishes the reply, but show none of it here.
+        if (!mine()) continue
         if (event.type === 'text') reply += event.delta
         if (event.type === 'proposal') summary = event.summary
         apply(draftKey, event)
-        if (event.type === 'done') setAnnounce(markdownToSpeech(reply || summary))
+        if (event.type === 'done') setAnnounce(markdownToSpeech(reply.trim() || summary))
         // A reply without text or proposal would leave the question unanswered on screen.
         if (
           event.type === 'done' &&
@@ -480,27 +646,32 @@ export function ChatSheet({
           setError(t('emptyReply'))
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && !mine()) giveBack()
+      else if (!controller.signal.aborted) {
         const busy = err instanceof ApiError && err.status === 409 // another turn is running in this chat
-        if ((busy || !(err instanceof ApiError)) && !sessionId.current) {
+        if ((busy || !(err instanceof ApiError)) && !chat.sessionId) {
           // No chat was created, so there is nothing to wait for.
           setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
-          setText(message)
-          setRestored(true)
+          putBack(message, onServer())
           setError(t('unreachable'))
         } else if (busy || !(err instanceof ApiError)) {
           // The server may still be writing the reply: wait for it, then show what it stored.
-          const { messages: stored, unreachable } = await recover(controller.signal)
+          const { messages: stored, unreachable } = await recover(chat, controller.signal)
           if (controller.signal.aborted) return
-          refocus.current = true
-          if (stored) {
-            const next = toItems(stored)
-            setItems(next)
-            // Stored when the server answered the POST, or (normal send) the history now proves it: one more
-            // user message than before, and the last one is this text. Never on 409.
+          const next = stored ? toItems(stored) : null
+          if (next) {
+            // One more user message than the server is known to hold, and the last one is this text. A 409
+            // took nothing, so it only proves a question sent before.
             const users = next.filter((i) => i.role === 'user')
-            const proven = !reuse && users.length > userCountBefore && users[users.length - 1].text === message
-            const echoed = !busy && (accepted || proven)
+            const known = userCountBefore - (reuse ? 1 : 0)
+            proven = (reuse || !busy) && users.length > known && users[users.length - 1].text === message
+          }
+          if (!mine()) return giveBack()
+          refocus.current = true
+          if (next) {
+            setItems(next)
+            // Did this send arrive? Never on 409; a reused question in the history does not tell.
+            const echoed = !busy && (accepted || (!reuse && proven))
             const lastUser = next.map((i) => i.role).lastIndexOf('user')
             const reply = next
               .slice(lastUser + 1)
@@ -509,42 +680,57 @@ export function ChatSheet({
               .join(' ')
             setAnnounce(markdownToSpeech(reply))
             if (!echoed) {
-              setText(message)
-              setRestored(true)
+              putBack(message, onServer()) // busy, or neither answered nor in the history
               if (!busy) setError(t('unreachable')) // this send never arrived
             } else if (!reply) {
               // The turn was cut off before any reply was stored: send the message again.
-              setText(message)
-              setRestored(true)
+              putBack(message, onServer())
               setError(t('interrupted'))
             }
           } else {
             // Nothing to show: drop the question and the half-written reply, give the text back.
             setItems((all) => all.filter((i) => i.key !== `user-${draftKey}` && i.key !== draftKey))
-            setText(message)
-            setRestored(true)
+            putBack(message, onServer())
             setError(unreachable ? t('unreachable') : t('turnBusy'))
           }
         } else {
           if (!received) {
             // Nothing was sent or answered: take the message back so it can be retried.
             setItems((all) => all.filter((i) => i.key !== `user-${draftKey}`))
-            setText(message)
-            setRestored(true)
+            putBack(message, onServer())
           }
           setError(apiErrorText(err))
         }
       }
     } finally {
-      setItems((all) => all.filter((i) => i.key !== draftKey || i.text || i.proposal || i.places || i.travel || i.cutOff))
-      if (turn.current === myTurn) {
-        setTool(null)
-        setWaiting(false)
-        setRecovering(false)
-      }
+      streams.current.delete(stream)
+      setSends((n) => n - 1)
       if (abort.current === controller) abort.current = null
-      if (!controller.signal.aborted) setStreaming(false)
+      if (mine()) {
+        setItems((all) => all.filter((i) => i.key !== draftKey || i.text.trim() || i.proposal || i.places || i.travel || i.cutOff))
+        if (turn.current === myTurn) {
+          setTool(null)
+          setWaiting(false)
+          setRecovering(false)
+        }
+        if (!controller.signal.aborted) setStreaming(false)
+      }
     }
+  }
+
+  /**
+   * Aborts every reply being read for a chat. One started before the chat was left has no bubble in the
+   * reloaded history, so a text the server never accepted goes back to the composer (unless the history holds it).
+   */
+  function abortStreams(sessionId: string) {
+    const last = itemsRef.current[itemsRef.current.length - 1]
+    streams.current.forEach((s) => {
+      if (s.chat.sessionId !== sessionId || s.controller.signal.aborted) return
+      s.controller.abort()
+      if (s.chat === chatRef.current) return // its bubble is on screen: switchChat keeps the text
+      if (chatRef.current.sessionId === sessionId && last?.role === 'user' && last.messageId && last.text === s.message) return
+      s.giveBack()
+    })
   }
 
   /** Stops the running reply (or the wait for one): the stream is aborted, what arrived stays, input returns. */
@@ -552,11 +738,14 @@ export function ChatSheet({
     turn.current += 1
     abort.current?.abort() // the server cancels the turn when the client disconnects
     abort.current = null
+    // Also a reply of this chat that was started before switching away and back.
+    const id = chatRef.current.sessionId
+    if (id) abortStreams(id)
     setTool(null)
     setWaiting(false)
     setRecovering(false)
     setStreaming(false)
-    setStopped((n) => n + 1)
+    setFocusRequest((n) => n + 1)
   }
 
   async function copyReply(key: string, reply: string) {
@@ -570,39 +759,28 @@ export function ChatSheet({
     setTimeout(() => setAnnounce(t('copied')), 50)
   }
 
-  async function clearChat() {
-    setConfirmClear(false)
-    clearButton.current?.focus()
-    try {
-      // Every session of this trip goes, so no older conversation comes back on the next open.
-      const ids = new Set((await listSessions(tripId)).map((s) => s.id))
-      if (sessionId.current) ids.add(sessionId.current)
-      for (const id of ids) {
-        try {
-          await deleteSession(id)
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err
-        }
-      }
-    } catch {
-      setError(t('clear.failed'))
-      clearButton.current?.focus()
-      return
-    }
-    sessionId.current = null
-    setPlaceMarkers(null)
-    setPreview(null)
-    setItems([])
-    setError(null)
-    setAnnounce('')
-    setLimitReached(false)
-    input.current?.focus()
+  /** A chat was picked in the list: show it, say which, and keep focus somewhere until the composer is ready. */
+  function pickChat(session: ChatSession) {
+    hideList()
+    listButton.current?.focus() // the composer is disabled while the chat loads; it takes focus once ready
+    if (session.id !== chatRef.current.sessionId) switchChat(session.id)
+    else setFocusRequest((n) => n + 1)
+    setOpened(t('list.opened', { title: chatTitle(t, formatDateTime, session) }))
   }
 
-  async function currentStatus(messageId: string) {
-    if (!sessionId.current) return null
+  /** A chat was deleted. Its replies have nowhere to go; the open one hands over to the next most recent. */
+  function chatDeleted(id: string, next: ChatSession | undefined) {
+    abortStreams(id)
+    if (!next) backButton.current?.focus() // no row is left to take the focus
+    if (chatRef.current.sessionId !== id) return
+    switchChat(next?.id ?? null)
+    if (next) setOpened(t('list.opened', { title: chatTitle(t, formatDateTime, next) }))
+  }
+
+  async function currentStatus(chat: Chat, messageId: string) {
+    if (!chat.sessionId) return null
     try {
-      const all = await listMessages(sessionId.current)
+      const all = await listMessages(chat.sessionId)
       return all.find((m) => m.id === messageId)?.proposal_status ?? null
     } catch {
       return null
@@ -611,49 +789,60 @@ export function ChatSheet({
 
   /** Asks for the proposal and appends it as a card; errors go back to the place cards. */
   async function addPlacesToDay(messageId: string, placeIds: string[], dayId: string) {
+    const chat = chatRef.current
     const created = await addPlaces(messageId, placeIds, dayId)
+    if (chatRef.current !== chat) return // stored there; it shows when that chat is opened again
     const fresh = toItems([created]).filter((n) => !itemsRef.current.some((i) => i.key === n.key))
     setItems((all) => [...all, ...fresh.filter((n) => !all.some((i) => i.key === n.key))])
     const title = fresh.map((i) => i.text || (i.proposal ? proposalTitle(t, i.proposal) : '')).join(' ')
     setAnnounce('') // the same title twice must change the live region again
-    setTimeout(() => setAnnounce(title), 50)
+    setTimeout(() => {
+      if (chatRef.current === chat) setAnnounce(title)
+    }, 50)
   }
 
   async function answer(messageId: string, kind: 'confirm' | 'reject', opIndexes?: number[]) {
+    const chat = chatRef.current
+    // The map belongs to the chat on screen: a late answer must not wipe another chat's markers.
+    const clearMap = () => {
+      if (chatRef.current !== chat) return
+      setPlaceMarkers(null)
+      setPreview(null)
+    }
     setBusyId(messageId)
     patchProposal(messageId, { error: null })
     try {
       if (kind === 'confirm') {
         const confirmed = await confirmProposal(messageId, opIndexes)
-        setPlaceMarkers(null)
-        setPreview(null)
+        clearMap()
         patchProposal(messageId, { state: 'confirmed', applied: confirmed.proposal_applied ?? confirmed.message.proposal_applied ?? null })
         // The server changed the itinerary: pull it and refresh the warnings.
         await syncEngine.syncNow()
         void client.invalidateQueries({ queryKey: feasibilityQuery(tripId).queryKey })
       } else {
         await rejectProposal(messageId)
-        setPlaceMarkers(null)
-        setPreview(null)
+        clearMap()
         patchProposal(messageId, { state: 'rejected' })
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         // Already answered elsewhere, or the trip moved on: show what the server says.
-        const current = await currentStatus(messageId)
+        const current = await currentStatus(chat, messageId)
         if (current && current !== 'pending') patchProposal(messageId, { state: current })
         else patchProposal(messageId, { state: 'stale', error: apiErrorText(err) })
       } else {
         patchProposal(messageId, { error: err instanceof ApiError ? apiErrorText(err) : t('genericError') })
       }
     } finally {
-      setBusyId(null)
+      setBusyId((current) => (current === messageId ? null : current))
     }
   }
 
+  const tooLong = [...text.trim()].length > MAX_MESSAGE // code points, as the server counts
   const lastUserText = [...items].reverse().find((i) => i.role === 'user' && i.text)?.text
+  // Chosen by the load state, not by the error text: another error or a language change keeps the reload Retry.
   const reloadRetry =
-    loadFailed && !loading && online && error === t('loadFailed')
+    loadFailed && !loading && online
       ? () => {
           focusComposer() // the button unmounts with the error row
           reloadHistory()
@@ -675,163 +864,190 @@ export function ChatSheet({
     <GlassSheet label={t('title')}>
       <div className="chat">
         <div className="chat__header">
-          <button type="button" ref={backButton} className="back-control back-control--chat" aria-label={t(`back.${backTo}.label`)} onClick={onClose}>
+          <button
+            type="button"
+            ref={backButton}
+            className="back-control back-control--chat"
+            aria-label={listOpen ? t('list.back.label') : t(`back.${backTo}.label`)}
+            onClick={listOpen ? closeList : onClose}
+          >
             <BackChevron />
-            <span aria-hidden="true">{t(`back.${backTo}.text`)}</span>
+            <span aria-hidden="true">{listOpen ? t('list.back.text') : t(`back.${backTo}.text`)}</span>
           </button>
-          <h2 className="chat__title">{t('title')}</h2>
+          <h2 className="chat__title">{listOpen ? t('list.title') : t('title')}</h2>
           <div className="chat__header-actions">
-            {(items.length > 0 || sessionId.current) && (
-              <button
-                type="button"
-                className="chat__icon-button"
-                ref={clearButton}
-                aria-label={t('clear.open')}
-                disabled={streaming || !online}
-                onClick={() => setConfirmClear(true)}
-              >
-                <TrashIcon />
-              </button>
-            )}
-          </div>
-        </div>
-        {confirmClear && (
-          <div role="group" aria-label={t('clear.title')} className="chat__confirm">
-            <p className="chat__confirm-text">{t('clear.title')}</p>
-            <div className="proposal__actions">
-              <button type="button" className="chat__button" autoFocus onClick={closeConfirm}>
-                {t('clear.cancel')}
-              </button>
-              <button type="button" className="chat__button chat__button--primary" onClick={() => void clearChat()}>
-                {t('clear.confirm')}
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="chat__scroll" aria-busy={loading}>
-          <MessageList
-            items={items}
-            tool={tool}
-            working={waiting}
-            workingLabel={recovering ? t('recovering') : undefined}
-            canConfirm={canConfirm}
-            busyId={busyId}
-            onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
-            onReject={(id) => void answer(id, 'reject')}
-            tripId={tripId}
-            onOpenDay={onOpenDay}
-            openDayId={view?.day_id}
-            onAddPlaces={addPlacesToDay}
-            onCopy={(key, reply) => void copyReply(key, reply)}
-            copiedKey={copiedKey}
-            onRetry={error ? undefined : retry}
-            retryDisabled={!online}
-          />
-          {streaming && (
-            <button type="button" className="chat__button chat__stop" onClick={stop}>
-              {t('stop')}
-            </button>
-          )}
-          {limitReached && !streaming && (
             <button
               type="button"
-              disabled={!online}
-              className="chat__button chat__button--primary chat__continue"
-              onClick={() => void send(t('continuePrompt'))}
+              className="chat__icon-button"
+              ref={listButton}
+              aria-label={t('list.open')}
+              aria-expanded={listOpen}
+              onClick={listOpen ? closeList : openList}
             >
-              {t('continue')}
+              <ChatsIcon />
             </button>
-          )}
-          {items.length === 0 && ready && trip && days && stays && (
-            <TripStatusCard
-              days={days}
-              stays={stays}
-              transport={transport}
-              origin={trip.origin}
-              startDate={trip.start_date}
-              holidays={holidays ?? EMPTY_DAYS}
-              canEdit={canConfirm}
-              disabled={streaming || recovering || !online}
-              onOpenDay={onOpenDay}
-              onSend={(message) => {
-                focusComposer()
-                void send(message)
+            <button
+              type="button"
+              className="chat__icon-button"
+              aria-label={t('newChat')}
+              disabled={!online}
+              onClick={() => {
+                if (listOpen) hideList()
+                switchChat(null)
               }}
-            />
-          )}
-          {items.length === 0 && ready && trip && (
-            <Starters
-              starters={pickStarters({
-                style: trip.travel_style,
-                issues: issues ?? [],
-                openDay: openDay && { id: openDay.id, number: openDay.number },
-                days: dayInfo,
-                budgetSet: trip.daily_budget_minor != null,
-                bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
-              })}
-              disabled={streaming || recovering || !online}
-              onPick={(message) => {
-                focusComposer() // the tapped starter unmounts
-                void send(message)
-              }}
-            />
-          )}
-          {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
-          <div role="status" aria-live="polite" className="visually-hidden">
-            {announce}
+            >
+              <NewChatIcon />
+            </button>
           </div>
-          {loading && (
-            <p role="status" className="chat__hint">
-              {t('loadingHistory')}
+        </div>
+        {listOpen && (
+          <ChatList
+            tripId={tripId}
+            openId={chatRef.current.sessionId}
+            online={online}
+            onPick={pickChat}
+            onDeleted={chatDeleted}
+          />
+        )}
+        <div className="chat__body" hidden={listOpen}>
+          <div className="chat__scroll" aria-busy={loading}>
+            <MessageList
+              key={chatKey}
+              items={items}
+              tool={tool}
+              working={waiting}
+              workingLabel={recovering ? t('recovering') : undefined}
+              canConfirm={canConfirm}
+              busyId={busyId}
+              onConfirm={(id, indexes) => void answer(id, 'confirm', indexes)}
+              onReject={(id) => void answer(id, 'reject')}
+              tripId={tripId}
+              onOpenDay={onOpenDay}
+              openDayId={view?.day_id}
+              onAddPlaces={addPlacesToDay}
+              onCopy={(key, reply) => void copyReply(key, reply)}
+              copiedKey={copiedKey}
+              onRetry={error ? undefined : retry}
+              retryDisabled={!online}
+            />
+            {streaming && (
+              <button type="button" className="chat__button chat__stop" onClick={stop}>
+                {t('stop')}
+              </button>
+            )}
+            {limitReached && !streaming && (
+              <button
+                type="button"
+                disabled={!online}
+                className="chat__button chat__button--primary chat__continue"
+                onClick={() => void send(t('continuePrompt'))}
+              >
+                {t('continue')}
+              </button>
+            )}
+            {items.length === 0 && ready && trip && days && stays && (
+              <TripStatusCard
+                days={days}
+                stays={stays}
+                transport={transport}
+                origin={trip.origin}
+                startDate={trip.start_date}
+                holidays={holidays ?? EMPTY_DAYS}
+                canEdit={canConfirm}
+                disabled={streaming || recovering || !online}
+                onOpenDay={onOpenDay}
+                onSend={(message) => {
+                  focusComposer()
+                  void send(message)
+                }}
+              />
+            )}
+            {items.length === 0 && ready && trip && (
+              <Starters
+                starters={pickStarters({
+                  style: trip.travel_style,
+                  issues: issues ?? [],
+                  openDay: openDay && { id: openDay.id, number: openDay.number },
+                  days: dayInfo,
+                  budgetSet: trip.daily_budget_minor != null,
+                  bookingsToday: todaysBookings(bookings ?? [], localIsoDate(new Date()), null).length,
+                })}
+                disabled={streaming || recovering || !online}
+                onPick={(message) => {
+                  focusComposer() // the tapped starter unmounts
+                  void send(message)
+                }}
+              />
+            )}
+            {/* Announced once the reply is complete, so deltas don't flood screen readers. */}
+            <div role="status" aria-live="polite" className="visually-hidden">
+              {announce}
+            </div>
+            {loading && (
+              <p role="status" className="chat__hint">
+                {t('loadingHistory')}
+              </p>
+            )}
+            {error && (
+              <div className="chat__error-row">
+                <p role="alert" className="chat__error">
+                  {error}
+                </p>
+                {(reloadRetry ?? retry) && (
+                  <button type="button" className="chat__button" disabled={!online} onClick={reloadRetry ?? retry}>
+                    {t('retry')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {chipName && <ContextChip name={chipName} onRemove={() => {
+              setRemovedKey(viewKey)
+              focusComposer() // the focused remove button unmounts
+            }} />}
+          <form className="chat__composer" onSubmit={submit}>
+            <input
+              ref={input}
+              className="chat__input"
+              aria-label={t('messageLabel')}
+              placeholder={t('placeholder')}
+              value={text}
+              disabled={!ready || recovering}
+              onChange={(e) => {
+                restoredQuestion.current = null // edited: now the user's own draft
+                setText(e.target.value)
+              }}
+            />
+            <button
+              type="submit"
+              className="chat__send"
+              aria-label={t('send')}
+              disabled={!ready || loading || streaming || !online || text.trim() === '' || tooLong}
+            >
+              <SendIcon />
+            </button>
+          </form>
+          {tooLong && (
+            <p role="status" className="chat__offline">
+              {t('tooLong', { max: formatNumber(MAX_MESSAGE) })}
             </p>
           )}
-          {error && (
-            <div className="chat__error-row">
-              <p role="alert" className="chat__error">
-                {error}
-              </p>
-              {(reloadRetry ?? retry) && (
-                <button type="button" className="chat__button" disabled={!online} onClick={reloadRetry ?? retry}>
-                  {t('retry')}
-                </button>
-              )}
-            </div>
+          {!online && (
+            <p role="status" className="chat__offline">
+              {t('offline')}
+            </p>
           )}
         </div>
-        {chipName && <ContextChip name={chipName} onRemove={() => {
-            setRemovedKey(viewKey)
-            focusComposer() // the focused remove button unmounts
-          }} />}
-        <form className="chat__composer" onSubmit={submit}>
-          <input
-            ref={input}
-            className="chat__input"
-            aria-label={t('messageLabel')}
-            placeholder={t('placeholder')}
-            value={text}
-            disabled={!ready || recovering}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="chat__send"
-            aria-label={t('send')}
-            disabled={!ready || loading || streaming || !online || text.trim() === ''}
-          >
-            <SendIcon />
-          </button>
-        </form>
-        {!online && (
-          <p role="status" className="chat__offline">
-            {t('offline')}
-          </p>
-        )}
+        {/* Outside the body above, which is hidden while the list is open: a region that just reappeared is not read. */}
+        <div aria-live="polite" className="visually-hidden" data-announce="chat">
+          {opened}
+        </div>
       </div>
     </GlassSheet>
   )
   return (
     <div className="chat-host" hidden={hidden}>
-      <PreviewGate.Provider value={!hidden}>{sheet}</PreviewGate.Provider>
+      <PreviewGate.Provider value={!hidden && !listOpen}>{sheet}</PreviewGate.Provider>
     </div>
   )
 }

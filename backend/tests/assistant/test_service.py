@@ -47,6 +47,30 @@ async def test_rejects_bad_role_and_empty_or_malformed_content(db_session) -> No
             await service.append_message(db_session, s, "user", content)  # type: ignore[arg-type]
 
 
+async def test_rejects_unknown_block_types_and_keeps_the_ones_the_server_stores(
+    db_session,  # type: ignore[no-untyped-def]
+) -> None:
+    s = await _session(db_session)
+    for bad in (
+        [{"type": "thinking", "thinking": "x"}],
+        [{"type": "image"}],
+        [{"type": "document"}],
+        [{"text": "no type"}],
+        [{"type": 5}],
+        [*TEXT, {"type": "evil"}],
+    ):
+        with pytest.raises(service.InvalidMessage):
+            await service.append_message(db_session, s, "assistant", bad)
+    ok = [
+        {"type": "text", "text": "hi"},
+        {"type": "tool_use", "id": "t1", "name": "x", "input": {}},
+        {"type": "tool_result", "tool_use_id": "t1", "content": "{}"},
+        {"type": "opaque", "provider": "anthropic", "data": {"type": "thinking"}},
+        {"type": "cut_off"},
+    ]
+    await service.append_message(db_session, s, "assistant", ok)
+
+
 async def test_rejects_oversized_message(db_session) -> None:  # type: ignore[no-untyped-def]
     s = await _session(db_session)
     big = [{"type": "text", "text": "x" * (service.MAX_CONTENT_BYTES + 1)}]

@@ -13,7 +13,8 @@ from rumbo.common.auth import hash_token
 from rumbo.config import Settings
 from tests.auth.conftest import FakeMailer
 
-NONCE_COOKIE = "rumbo_login_nonce"
+NONCE_COOKIE = "__Host-rumbo_login_nonce"
+LEGACY_NONCE_COOKIE = "rumbo_login_nonce"
 BARE = "B" * 43
 
 
@@ -24,7 +25,7 @@ async def _ask(
     whatever the browser holds."""
     if cookie is not None:
         client.cookies.clear()
-        client.cookies.set(NONCE_COOKIE, cookie, path="/api/auth")
+        client.cookies.set(NONCE_COOKIE, cookie, path="/")
     r = await client.post("/api/auth/link", json={"email": email})
     assert r.status_code == 202
     header = next(c for c in r.headers.get_list("set-cookie") if c.startswith(NONCE_COOKIE))
@@ -146,12 +147,12 @@ async def test_a_bare_nonce_cookie_from_the_previous_version_still_signs_in(
     if way == "code":
         opened = await auth_client.post("/api/auth/verify", json=body)
         body = {"code": opened.json()["code"]}
-    auth_client.cookies.set(NONCE_COOKIE, BARE, path="/api/auth")
+    auth_client.cookies.set(NONCE_COOKIE, BARE, path="/")
     path = "/api/auth/code" if way == "code" else "/api/auth/verify"
     assert (await auth_client.post(path, json=body)).status_code == 204
 
 
-async def test_a_kept_cookie_without_a_link_row_does_not_use_up_the_instance_wide_code_limit(
+async def test_a_kept_cookie_without_a_link_row_is_charged_to_the_instance_wide_code_limit(
     auth_client: AsyncClient,
     mailer: FakeMailer,
     restricted: None,
@@ -163,4 +164,4 @@ async def test_a_kept_cookie_without_a_link_row_does_not_use_up_the_instance_wid
         (await auth_client.post("/api/auth/code", json={"code": "000000"})).status_code
         for _ in range(5)
     ]
-    assert statuses == [400] * 5
+    assert statuses == [400, 400, 429, 429, 429]

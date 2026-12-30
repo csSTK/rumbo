@@ -56,6 +56,10 @@ export interface TravelSearch {
   mode: 'web' | 'links'
   reason: 'disabled' | 'unsupported' | null
   error: 'search_failed' | 'search_limit' | null
+  /** The booking site the user named; absent on results stored before this field. */
+  site?: string | null
+  /** False = the provider could not limit the search to `site`; null/absent = no claim. */
+  site_filter_applied?: boolean | null
   results: TravelResult[]
 }
 
@@ -139,6 +143,10 @@ export const createSession = (tripId: string) =>
 
 export const listMessages = (sessionId: string) =>
   apiFetch<ChatMessage[]>(`/chat-sessions/${sessionId}/messages`)
+
+/** Renames a chat (1-200 characters; owner only). */
+export const renameSession = (sessionId: string, title: string) =>
+  apiFetch<ChatSession>(`/chat-sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ title }) })
 
 /** Deletes the chat session and its messages (owner only). */
 export const deleteSession = (sessionId: string) =>

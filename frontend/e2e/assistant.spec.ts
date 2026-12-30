@@ -697,45 +697,6 @@ test('assistant: tapping a day link closes the chat and opens that day at half h
   await expect(detail.getByRole('heading', { name: 'Braga' })).toBeVisible()
 })
 
-test('assistant: Clear chat asks first, deletes the conversation and brings the starters back', async ({ page, api }) => {
-  api.signedIn()
-  backend(api)
-  await blockTiles(page)
-  let deleted = false
-  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
-  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
-    route.fulfill({ json: deleted ? [] : [storedMessage('u1', 'user', 'Hello there'), storedMessage('a1', 'assistant', 'Hi, how can I help?')] }),
-  )
-  let deleteCalls = 0
-  api.mock('DELETE', '/api/chat-sessions/sess-1', {
-    respond: () => {
-      deleteCalls += 1
-      deleted = true
-      return null
-    },
-    status: 204,
-  })
-
-  await page.goto(`/trips/${TRIP_ID}`)
-  await page.getByRole('button', { name: 'Ask the assistant' }).click()
-  const chat = page.getByRole('region', { name: 'Assistant' })
-  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
-  await expect(chat.getByRole('group', { name: 'Suggestions' })).toHaveCount(0)
-
-  await chat.getByRole('button', { name: 'Clear chat' }).click()
-  const confirm = chat.getByRole('group', { name: 'Delete this conversation?' })
-  await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await expect(confirm).toHaveCount(0)
-  expect(deleteCalls).toBe(0)
-  await expect(bubble(chat, 'Hi, how can I help?')).toBeVisible()
-
-  await chat.getByRole('button', { name: 'Clear chat' }).click()
-  await chat.getByRole('button', { name: 'Delete conversation' }).click()
-  await expect(bubbles(chat)).toHaveCount(0)
-  await expect(chat.getByRole('group', { name: 'Suggestions' }).getByRole('button').first()).toBeVisible()
-  expect(deleteCalls).toBe(1)
-})
-
 test('assistant: Copy puts the reply on the clipboard and shows Copied', async ({ page, context, api }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   api.signedIn()
@@ -893,4 +854,70 @@ test('assistant: a reply that ends cut off shows the cut-off note', async ({ pag
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.getByText('This answer was cut off. Ask it to continue.')).toBeVisible()
   await expect(bubble(chat, 'A long answer that stops mid')).toBeVisible()
+})
+
+test('assistant: a reply with no text shows the no-reply error, also when it is only whitespace', async ({ page, api }) => {
+  api.signedIn()
+  backend(api)
+  await blockTiles(page)
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', { body: [] })
+  const replies = [
+    sse('done', { message_id: 'm1', limit_reached: false, places: [], travel_results: [] }),
+    sse('text', { delta: ' \n  ' }) + sse('done', { message_id: 'm2', limit_reached: false, places: [], travel_results: [] }),
+  ]
+  await page.route('**/api/chat-sessions/sess-1/messages', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 200, contentType: 'text/event-stream', body: replies.shift() ?? '' })
+      : route.fallback(),
+  )
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const chat = page.getByRole('region', { name: 'Assistant' })
+  for (const question of ['First question', 'Second question']) {
+    await chat.getByRole('textbox', { name: 'Message' }).fill(question)
+    await chat.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(chat.getByRole('alert')).toHaveText('The assistant sent no reply. Try again or rephrase.')
+    await expect(bubble(chat, question)).toBeVisible()
+    // Neither a reply without text nor a whitespace-only one leaves an assistant bubble.
+    await expect(chat.getByRole('button', { name: 'Copy reply' })).toHaveCount(0)
+  }
+})
+
+test('assistant: a stay-shrink card names the photos and note that go before Confirm', async ({ page, api }) => {
+  api.signedIn()
+  const server = backend(api)
+  await blockTiles(page)
+  server.addStay('s1', TRIP_ID, 0, 'p-porto', 3)
+  server.addDay('d2', TRIP_ID, 1, 's1')
+  server.addDay('d3', TRIP_ID, 2, 's1')
+  server.addDay('d4', TRIP_ID, 3, 's1')
+  server.journal_entries.push({
+    id: 'j1', version: 1, day_id: 'd4', author_user_id: 'u1', text: 'Sunset at the harbour',
+    created_at: NOW, updated_at: NOW, deleted_at: null,
+  })
+  await page.route(/\/api\/trips\/[^/]+\/days\/([^/]+)\/photos$/, (route) =>
+    route.fulfill({ json: route.request().url().endsWith('/d4/photos') ? [{ id: 'ph1', day_id: 'd4' }, { id: 'ph2', day_id: 'd4' }] : [] }),
+  )
+  api.mock('GET', `/api/trips/${TRIP_ID}/track-days`, { body: { day_ids: [] } })
+  api.mock('GET', `/api/trips/${TRIP_ID}/chat-sessions`, { body: [session] })
+  const proposal = {
+    summary: 'Shorter Porto',
+    ops: [{ op: 'set_stay_nights', label: 'Change Porto from 3 to 2 nights', code: 'set_stay_nights_shrinks', params: { name: 'Porto', old: 3, new: 2 }, stay_id: 's1' }],
+  }
+  api.mock('GET', '/api/chat-messages/m1/preview', { body: emptyPreview([0]) })
+  api.mock('GET', '/api/chat-sessions/sess-1/messages', {
+    body: [
+      storedMessage('u1', 'user', 'Make Porto shorter'),
+      { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Porto could be two nights.' }], proposal, proposal_status: 'pending', created_at: NOW },
+    ],
+  })
+
+  await page.goto(`/trips/${TRIP_ID}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  const card = page.getByRole('region', { name: 'Assistant' }).getByRole('group', { name: 'Proposed changes' })
+  await expect(card.getByText('Change Porto from 3 to 2 nights')).toBeVisible()
+  await expect(card).toContainText('This also removes 1 journal note and 2 photos.')
+  await expect(card.getByRole('button', { name: 'Confirm' })).toBeVisible()
 })

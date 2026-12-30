@@ -33,6 +33,26 @@ describe('RowMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
+  it('focuses the first item only once the menu has flipped, so the list does not scroll to where it was', async () => {
+    // No room below: the trigger sits at the bottom of the viewport.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const list = this.getAttribute('role') === 'menu'
+      const top = window.innerHeight - 44
+      return { top, bottom: list ? top + 100 : window.innerHeight, height: list ? 100 : 44 } as DOMRect
+    })
+    setup()
+    const classAtFocus: string[] = []
+    const onFocus = (e: FocusEvent) => {
+      const menu = (e.target as HTMLElement).closest('[role="menu"]')
+      if (menu) classAtFocus.push(menu.className)
+    }
+    document.addEventListener('focusin', onFocus)
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    document.removeEventListener('focusin', onFocus)
+    expect(classAtFocus).toEqual(['row-menu__list row-menu__list--up'])
+    vi.restoreAllMocks()
+  })
+
   it('closes on Escape and returns focus to the trigger', async () => {
     setup()
     const trigger = screen.getByRole('button', { name: 'More actions' })

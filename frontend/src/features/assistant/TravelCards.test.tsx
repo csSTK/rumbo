@@ -255,6 +255,26 @@ describe('TravelCards', () => {
     expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
   })
 
+  it('says when the named site could not be filtered', async () => {
+    await show([search({ site: 'trip.com', site_filter_applied: false })])
+    expect(screen.getByText('Could not limit the search to trip.com. Only results from that site are shown, so there may be few or none.')).toBeInTheDocument()
+  })
+
+  it('shows no site hint when the search failed', async () => {
+    await show([search({ mode: 'links', error: 'search_failed', site: 'trip.com', site_filter_applied: null })])
+    expect(screen.queryByText(/Could not limit/)).toBeNull()
+  })
+
+  it('shows no site hint on a failed search stored with site_filter_applied false', async () => {
+    await show([search({ mode: 'links', error: 'search_failed', site: 'trip.com', site_filter_applied: false })])
+    expect(screen.queryByText(/Could not limit/)).toBeNull()
+  })
+
+  it('shows no site hint when the filter applied or the result predates the field', async () => {
+    await show([search({ site: 'trip.com', site_filter_applied: true }), search({ site_filter_applied: null }), search()])
+    expect(screen.queryByText(/Could not limit/)).toBeNull()
+  })
+
   it('explains a disabled web search with a link to the AI settings', async () => {
     await show([search({ mode: 'links', reason: 'disabled' })])
     expect(screen.getByText(/Web search is off/)).toBeInTheDocument()

@@ -51,4 +51,19 @@ describe('ConfirmDialog', () => {
     )
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
   })
+
+  it('renders children inside the dialog and disables Confirm on request', async () => {
+    const onConfirm = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <ConfirmDialog title="t" message="m" confirmLabel="Delete" confirmDisabled onConfirm={onConfirm} onCancel={() => {}}>
+        <p role="status">Extra content</p>
+      </ConfirmDialog>,
+    )
+    expect(screen.getByRole('alertdialog')).toContainElement(screen.getByRole('status'))
+    const del = screen.getByRole('button', { name: 'Delete' })
+    expect(del).toBeDisabled()
+    await user.click(del)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
 })

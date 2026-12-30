@@ -72,6 +72,7 @@
     "error": {
       "calendar_gone": "The calendar you chose is no longer available. Turn sync off, then switch it on again with another calendar.",
       "provider_error": "Your calendar keeps refusing some changes, so this trip is not fully synced. Rumbo tries again automatically. You can try again now, or turn sync off and pick another calendar.",
+      "calendar_read_only": "You do not have permission to change the calendar you chose, so it is read-only for Rumbo. Turn sync off, then switch it on again with a calendar you can edit.",
       "retry": "Try again",
       "turnOff": "Turn sync off"
     }

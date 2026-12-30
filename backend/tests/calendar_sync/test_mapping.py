@@ -96,7 +96,11 @@ async def test_maps_a_fixture_trip_to_exactly_the_expected_events(db_session: As
         end_place_id=berlin.id,
         price_minor=98765431,
         currency="EUR",
-        details={"seat": "PRICE-SENTINEL", "note": "BOOKING-NOTE-SENTINEL"},
+        details={
+            "seat": "PRICE-SENTINEL",
+            "note": "BOOKING-NOTE-SENTINEL",
+            "flight_number": "LH714",
+        },
         attachment_key="ATTACHMENT-SENTINEL/key.bin",
     )
     hotel_booking = Booking(  # accommodation bookings are not mapped themselves
@@ -136,7 +140,7 @@ async def test_maps_a_fixture_trip_to_exactly_the_expected_events(db_session: As
     assert stop.event.end == datetime(2026, 3, 29, 11, 30, tzinfo=BERLIN)
     assert (stop.subject_kind, stop.subject_id, stop.version) == ("stop", timed.id, 1)
     fl = by_id[f"booking:{flight.id}"].event
-    assert fl.title == "Flight: TAP"
+    assert fl.title == "LH714 · Lisbon Airport → Hotel Berlin"
     assert (fl.tz, fl.end_tz) == ("Europe/Lisbon", "Europe/Berlin")
     assert fl.start == datetime(2026, 3, 28, 6, 0, tzinfo=UTC)
     assert fl.end == datetime(2026, 3, 28, 9, 30, tzinfo=UTC)
@@ -273,6 +277,21 @@ def test_booking_without_zone_uses_booking_zone_then_day_zone_then_utc() -> None
     assert events[from_day.id].tz == "Europe/Lisbon"
     assert events[from_day.id].title == "Train: DB"
     assert events[off_trip.id].tz == "UTC"
+
+
+def test_transport_title_has_number_and_route_with_fallbacks() -> None:
+    full = _booking(
+        type="flight", number="LH714", start_place_name="Berlin", end_place_name="Tokyo"
+    )
+    no_number = _booking(type="train", start_place_name="Lisboa", end_place_name="Porto")
+    one_place = _booking(type="bus", provider="FlixBus", start_place_name="Lisboa")
+    bare = _booking(type="ferry")
+    built = build_events(_content(bookings=[full, no_number, one_place, bare]))
+    titles = {e.subject_id: e.event.title for e in built}
+    assert titles[full.id] == "LH714 · Berlin → Tokyo"
+    assert titles[no_number.id] == "Lisboa → Porto"
+    assert titles[one_place.id] == "Bus: FlixBus"
+    assert titles[bare.id] == "Ferry"
 
 
 def test_booking_without_valid_end_lasts_one_hour_and_non_transport_is_skipped() -> None:
