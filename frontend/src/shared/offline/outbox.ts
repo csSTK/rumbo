@@ -93,6 +93,21 @@ async function voidColumns(db: RumboDb, entry: OutboxEntry): Promise<void> {
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
+/** The tables the server allows one live row per target in, and the columns naming that target. */
+const UNIQUE_TARGETS: Partial<Record<SyncTableName, readonly string[]>> = {
+  day_absences: ['day_id', 'user_id'],
+  expenses: ['booking_id'],
+  private_notes: ['trip_id', 'day_id', 'stop_id'],
+}
+
+/** What a create of `data` occupies on the server, or undefined when other rows may share it. */
+export function uniqueTarget(table: SyncTableName, data: Record<string, unknown>): string | undefined {
+  const columns = UNIQUE_TARGETS[table]
+  // An expense without a booking has no target.
+  if (!columns || (table === 'expenses' && !data.booking_id)) return undefined
+  return [table, ...columns.map((c) => data[c] ?? '')].join(':')
+}
+
 /** Per table the columns with something the user typed. A refused create with any of them is kept on the device. */
 export const WRITTEN_COLUMNS: Partial<Record<SyncTableName, readonly string[]>> = {
   trips: ['title'],
@@ -149,6 +164,13 @@ export async function enqueueChange(
     const local = await rows.get(id)
     const existing = await db.outbox.get(key)
 
+    if (existing && existing.base_version === null && deleted && existing.sent && !existing.refused && !existing.quarantined && !existing.failures) {
+      // The create went out at least once, so the server may have it without us knowing: keep it queued (same rev, so an
+      // answer of a push in flight still counts) and delete the row once the resend is answered.
+      await db.outbox.put({ ...existing, deleteOnArrival: true, frees: uniqueTarget(table, existing.data) })
+      await rows.delete(id)
+      return
+    }
     if (existing && existing.base_version === null && deleted) {
       // Not confirmed by the server yet: forget it. The create may be in flight (in any tab): the marker makes
       // the sync engine queue a delete follow-up when its result arrives.
@@ -177,6 +199,8 @@ export async function enqueueChange(
           data: { ...existing.data, ...data },
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,
+          // Written again after a delete that waited for the answer: the row is wanted again.
+          ...(!deleted && existing.deleteOnArrival ? { deleteOnArrival: undefined, frees: undefined } : {}),
           ...(undo ? { undo } : {}),
         }
       : {
@@ -198,7 +222,7 @@ export async function enqueueChange(
       if (local) await rows.put({ ...local, deleted_at: local.deleted_at ?? new Date().toISOString() })
     } else {
       // A refused create has no local row any more: rebuild it from what the entry kept.
-      await rows.put({ version: 0, ...(existing?.refused ? existing.data : {}), ...local, ...data, id } as SyncedRow)
+      await rows.put({ version: 0, ...local, ...(existing?.refused ? existing.data : {}), ...data, id } as SyncedRow)
     }
   })
   // A listener starts async work (the sync engine's push). Inside a caller's transaction that work would

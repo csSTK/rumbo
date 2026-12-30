@@ -4,5 +4,6 @@
   "placeholder": "Nur für dich: Ideen, Erinnerungen, Überraschungen",
   "onlyYou": "Nur du siehst das",
   "saving": "Speichern …",
-  "saved": "Auf diesem Gerät gespeichert"
+  "saved": "Auf diesem Gerät gespeichert",
+  "saveFailed": "Auf diesem Gerät konnte nicht gespeichert werden. Dein Text steht noch hier."
 }

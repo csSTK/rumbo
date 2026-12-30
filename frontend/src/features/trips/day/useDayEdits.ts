@@ -13,6 +13,7 @@ import {
   writeMoveDay,
   writeMoveStay,
   writePatchStop,
+  writeReorderStops,
   writeSetDayTitle,
   writeStepStayNights,
   writeUpdateLodging,
@@ -55,11 +56,7 @@ export function useDayEdits(tripId: string) {
       }),
     /** Puts the day's stops in `orderedIds` order through the same position writes as manual moves. */
     reorder: (orderedIds: string[]) =>
-      run(async () => {
-        for (const [i, id] of orderedIds.entries()) {
-          if ((await db.stops.get(id))?.position !== i) await writePatchStop(db, id, { position: i });
-        }
-      }),
+      run(() => writeReorderStops(db, orderedIds)),
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
     addStay: (place: PlaceResult, nights: number) => run(() => writeCreateStay(db, tripId, place, nights)),

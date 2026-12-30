@@ -202,3 +202,33 @@ test("the preview starts at the previous night's lodging, not at the stay, and t
   await expect(dialog.getByRole('list', { name: 'Proposed order' }).getByRole('listitem')).toHaveText([/Sintra/, /Lisbon/, /Porto/])
   expect((await matrixRequest).postDataJSON()).toEqual({ stop_ids: ['s1', 's2', 's3'], start_place_id: 'p-cascais' })
 })
+
+test('applying a proposed order of five stops lands exactly that order on the server, without a conflict', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = new FakeSyncServer({ trip, role: 'owner' })
+  server.addDay('d1', TRIP_ID, 0)
+  // On one line: A at 0, B at 4, C at 1, D at 3, E at 2 degrees east. From A the nearest-neighbour order is A, C, E, D, B.
+  const names = ['Alba', 'Bora', 'Cala', 'Dena', 'Eira']
+  const east = [0, 4, 1, 3, 2]
+  names.forEach((name, i) => {
+    server.addPlace(`p${i + 1}`, name, east[i], 40)
+    server.addStop(`s${i + 1}`, 'd1', i, `p${i + 1}`)
+  })
+  serveSync(api, server)
+  await page.route(`**/api/trips/${TRIP_ID}/feasibility`, (route) => route.fulfill({ json: [] }))
+  api.mock('POST', `/api/trips/${TRIP_ID}/days/d1/travel-matrix`, { status: 503, body: { code: 'routing_unavailable', message: 'x' } })
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'More for this day' }).click()
+  await sheet.getByRole('button', { name: 'Optimise order' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Optimise stop order' })
+  await expect(dialog.getByRole('list', { name: 'Proposed order' }).getByRole('listitem')).toHaveText([/Alba/, /Cala/, /Eira/, /Dena/, /Bora/])
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => server.liveStops('d1').map((s) => s.id)).toEqual(['s1', 's3', 's5', 's4', 's2'])
+  await expect(sheet.getByRole('button', { name: /^Details for / })).toHaveText([/Alba/, /Cala/, /Eira/, /Dena/, /Bora/])
+  await expect(page.getByText(/changed elsewhere|clashes with a newer version/i)).toHaveCount(0)
+})

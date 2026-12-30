@@ -25,6 +25,7 @@ EXTERNAL_TESTS_PKG = {
     ".github/workflows/native.yml": SCRIPTS_TESTS_PKG,
     ".github/workflows/release.yml": SCRIPTS_TESTS_PKG,
     "frontend/nginx/app-links.sh": "deploy",
+    "frontend/src/shared/offline/syncLabels.ts": "sync",
 }
 FULL_FILES = {
     "backend/pyproject.toml",

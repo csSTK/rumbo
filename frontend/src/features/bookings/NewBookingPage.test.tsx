@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
 import { db } from '../../shared/offline/db'
@@ -38,6 +39,18 @@ function renderNew() {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+describe('NewBookingPage save failure', () => {
+  it('stays open with an alert when the local store rejects the write', async () => {
+    await setup({ currency: 'CHF' })
+    renderNew()
+    await userEvent.type(await screen.findByLabelText('Provider', undefined, { timeout: LAZY_CHUNK_TIMEOUT }), 'Hotel Alfama')
+    vi.spyOn(db.outbox, 'get').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save on this device')
+    expect(screen.getByRole('button', { name: 'Save booking' })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 2)
 })
 
 describe('NewBookingPage currency', () => {

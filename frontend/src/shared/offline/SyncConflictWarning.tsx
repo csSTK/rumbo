@@ -14,7 +14,7 @@ import '../../features/trips/create-trip-sheet.css'
 import { syncEngine } from './instance'
 import { isHeldDeletion, UNDO_REFUSALS, writtenValues } from './outbox'
 import type { SyncEngine } from './sync'
-import { refusalReason, tableLabel } from './syncLabels'
+import { refusalReason, tableLabel, TEMPORARY_REFUSALS } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
@@ -118,7 +118,8 @@ function focusPage() {
 }
 
 /** Why a kept create was refused; "it no longer exists" would contradict "it is kept". */
-const keptReason = (code: string, t: T) => (code === 'not_found' ? t('keptRefusals.not_found') : refusalReason(code, t))
+const KEPT_REASONS = ['not_found', 'note_exists']
+const keptReason = (code: string, t: T) => (KEPT_REASONS.includes(code) ? t(`keptRefusals.${code}`) : refusalReason(code, t))
 
 /** Vertical margins of the panel (its box height excludes them). */
 const panelMargins = (el: HTMLElement) => {
@@ -282,12 +283,57 @@ export function SyncConflictWarning({
   const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null)
   const copy = (id: string, text: string) => {
     setCopied(null) // so that a second try is announced too
+    setStillRefused(null) // its message shares the line with the copy result
     return Promise.resolve()
       .then(() => navigator.clipboard.writeText(text))
       .then(
         () => setCopied({ id, ok: true }),
         () => setCopied({ id, ok: false }),
       )
+  }
+  /** Kept changes being sent again, and the one whose last Try again was refused once more. */
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set())
+  const [stillRefused, setStillRefused] = useState<string | null>(null)
+  const retryRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  /** Kept changes whose Try again button takes the focus back once it is enabled again (a disabled button cannot be focused). */
+  const refocus = useRef(new Set<string>())
+  /** Where focus was parked while a retried row was out of the list (the row is gone for a moment, so its button cannot keep it). */
+  const parked = useRef<Element | null>(null)
+  useEffect(() => {
+    const active = document.activeElement
+    // Only where focus was left by the disabled button: nowhere, the panel itself or this row; never over the user's own move.
+    const free = (row: Element | null) => !active || active === document.body || active === panelRef.current || active === parked.current || (!!row && row.contains(active))
+    for (const key of [...refocus.current]) {
+      if (retrying.has(key)) continue
+      refocus.current.delete(key)
+      const button = retryRefs.current.get(key)
+      if (button && free(button.closest('[data-row]'))) button.focus()
+      parked.current = null
+    }
+  }, [retrying])
+  const retry = async (key: string) => {
+    if (retrying.has(key)) return
+    setStillRefused(null)
+    setRetrying((r) => new Set(r).add(key))
+    leave(`quarantined:${key}`)
+    try {
+      await engine.retryChange(key)
+      if ((await db.outbox.get(key))?.refused) {
+        // Back again: the row stays, so nothing is leaving and the focus stays on the button.
+        leaving.current = null
+        setStillRefused(key)
+      }
+    } catch (error) {
+      leaving.current = null
+      console.error('Could not try a kept change again', { key }, error)
+    } finally {
+      setRetrying((r) => {
+        const next = new Set(r)
+        next.delete(key)
+        return next
+      })
+      refocus.current.add(key)
+    }
   }
   /** The row about to leave the list, and what takes the focus once it has (else the row then at its place). */
   const leaving = useRef<{ row: string; index: number; to?: string } | null>(null)
@@ -390,6 +436,15 @@ export function SyncConflictWarning({
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+  // An entry of the sheet left behind by a reload is dead: step over it so one back leaves the page (or closes what is below).
+  const skippedDead = useRef(false)
+  useEffect(() => {
+    if (skippedDead.current) return
+    skippedDead.current = true
+    // An entry that also carries the chat's flag is stepped over by the chat launcher, together with the chat entries below.
+    const state = window.history.state as { rumboKeptText?: boolean; rumboChat?: boolean } | null
+    if (state?.rumboKeptText && !state.rumboChat && !readingPushed.current) window.history.back()
+  }, [])
   // Its entry left (discarded elsewhere, signed out): the sheet and its history entry go too.
   useEffect(() => {
     if (reading !== null && !readingEntry) closeReading()
@@ -436,6 +491,7 @@ export function SyncConflictWarning({
     const target = next?.querySelector<HTMLElement>('button') ?? panelRef.current
     if (target) target.focus()
     else focusPage()
+    if (retrying.size > 0) parked.current = document.activeElement
   })
 
   if (!visible) return null
@@ -510,7 +566,7 @@ export function SyncConflictWarning({
             {entry.refused && (
               // Always there, so that a change of its text is announced.
               <p role="status" className="sync-warning__text">
-                {result && t(result.ok ? 'copied' : 'copyFailed')}
+                {stillRefused === entry.key ? t('stillRefused') : result && t(result.ok ? 'copied' : 'copyFailed')}
               </p>
             )}
             <div className="sync-warning__actions">
@@ -572,6 +628,19 @@ export function SyncConflictWarning({
                       onClick={() => openReading(entry.key)}
                     >
                       {t('showAll')}
+                    </button>
+                  )}
+                  {entry.refused && TEMPORARY_REFUSALS.includes(entry.refused.code) && (
+                    <button
+                      ref={(el) => void retryRefs.current.set(entry.key, el)}
+                      type="button"
+                      disabled={retrying.has(entry.key)}
+                      aria-busy={retrying.has(entry.key)}
+                      aria-describedby={textId(`q:${entry.key}`)}
+                      className="sync-warning__button"
+                      onClick={() => void retry(entry.key)}
+                    >
+                      {t('tryAgain')}
                     </button>
                   )}
                   {text !== null && (

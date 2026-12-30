@@ -99,9 +99,20 @@ async def test_day_and_stop_targets_and_uniqueness(make_actor, db_session) -> No
     assert trip_note["day_id"] is None and trip_note["stop_id"] is None
     assert day_note["day_id"] == s["day"] and stop_note["stop_id"] == s["s1"]
     # One live note per author and target.
-    for extra in ({}, {"day_id": s["day"]}, {"stop_id": s["s1"]}):
-        res = (await push(a, note_change(_id(), s["trip"], **extra))).json()["results"][0]
-        assert res["status"] == "rejected" and res["code"] == "invalid", res
+    # A clashing create ends as a conflict carrying the existing row, never a silent refusal.
+    for extra, existing in (
+        ({}, trip_note),
+        ({"day_id": s["day"]}, day_note),
+        ({"stop_id": s["s1"]}, stop_note),
+    ):
+        res = (
+            await push(a, note_change(_id(), s["trip"], text="Typed on the other device", **extra))
+        ).json()["results"][0]
+        assert res["status"] == "conflict", res
+        assert res["row"]["id"] == existing["id"]
+        assert res["row"]["text"] == "Pack sunscreen"
+        assert res["row"]["version"] == existing["version"]
+    assert len(row_ids((await pull(a))["private_notes"])) == 3
     # After a delete, a new note for the target is fine again.
     gone = change("private_notes", day_note["id"], {}, day_note["version"], deleted=True)
     res = (await push(a, gone)).json()["results"][0]
@@ -152,3 +163,23 @@ async def test_retried_create_is_idempotent_and_stale_update_conflicts(  # type:
     assert ok["status"] == "applied" and ok["row"]["version"] == 2
     stale = (await push(a, note_change(nid, s["trip"], 1, text="v3"))).json()["results"][0]
     assert stale["status"] == "conflict" and stale["row"]["text"] == "v2"
+
+
+async def test_clash_check_ignores_other_members_notes(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, b, t, _ = await _two_user_trip(make_actor, db_session)
+    theirs = await _create(b, t, text="B secret")
+    mine = (await push(a, note_change(_id(), t, text="A text"))).json()["results"][0]
+    assert mine["status"] == "applied" and mine["row"]["id"] != theirs["id"]
+
+
+async def test_keep_mine_after_clash_updates_existing_note(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    s = await seed(a)
+    existing = await _create(a, s["trip"], day_id=s["day"], text="Phone")
+    res = (await push(a, note_change(_id(), s["trip"], day_id=s["day"], text="Laptop"))).json()[
+        "results"
+    ][0]
+    assert res["status"] == "conflict" and res["row"]["id"] == existing["id"]
+    update = change("private_notes", existing["id"], {"text": "Laptop"}, res["row"]["version"])
+    mine = (await push(a, update)).json()["results"][0]
+    assert mine["status"] == "applied" and mine["row"]["text"] == "Laptop"

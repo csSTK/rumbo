@@ -218,8 +218,8 @@ describe('SyncConflictWarning unlabelled columns', () => {
       key: 'bookings:b1',
       table: 'bookings',
       id: 'b1',
-      data: { confirmation_code: 'AAA' },
-      conflict: { row: { id: 'b1', version: 3, confirmation_code: 'BBB' } },
+      data: { legacy_ref: 'AAA' },
+      conflict: { row: { id: 'b1', version: 3, legacy_ref: 'BBB' } },
     })
     const engine = { resolveConflict: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
     render(<SyncConflictWarning db={db} engine={engine} />)
@@ -227,6 +227,32 @@ describe('SyncConflictWarning unlabelled columns', () => {
     expect(alert).toHaveTextContent(/Another detail: yours “AAA”, newer “BBB”/)
     await new Promise((r) => setTimeout(r, 30))
     expect(engine.resolveConflict).not.toHaveBeenCalled()
+    await db.delete()
+  })
+
+  it('labels stop times by their synced columns and a packing item’s checked time', async () => {
+    const db = new RumboDb('warn-stop-times')
+    await db.outbox.put({
+      ...base,
+      key: 'stops:s1',
+      table: 'stops',
+      id: 's1',
+      data: { planned_arrival: '17:00:00' },
+      conflict: { row: { id: 's1', version: 3, planned_arrival: '18:30:00' } },
+    })
+    await db.outbox.put({
+      ...base,
+      key: 'checklist_items:c1',
+      table: 'checklist_items',
+      id: 'c1',
+      data: { checked_at: '2026-12-21T20:27:00Z' },
+      conflict: { row: { id: 'c1', version: 3, checked_at: null } },
+    })
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine} />)
+    const alert = await screen.findByRole('region', { name: 'Sync problems' })
+    expect(alert).toHaveTextContent('Arrival: yours')
+    expect(alert).toHaveTextContent('Checked: yours')
+    expect(alert.textContent).not.toMatch(/Another detail/)
     await db.delete()
   })
 
@@ -325,7 +351,8 @@ describe('SyncConflictWarning auto-resolve', () => {
     await put(db, { stay_id: '11111111-1111-4111-8111-111111111111', details: { a: 1 } }, { stay_id: null, details: { a: 2 } })
     render(<SyncConflictWarning db={db} engine={mockEngine() as unknown as SyncEngine} />)
     const alert = await screen.findByRole('region', { name: 'Sync problems' })
-    expect(alert).toHaveTextContent('Another detail: changed')
+    expect(alert).toHaveTextContent('Stay: changed')
+    expect(alert).toHaveTextContent('Details: changed')
     expect(alert.textContent).not.toMatch(/1111|stay_id|details|\{/)
     await db.delete()
   })
@@ -1085,6 +1112,26 @@ describe('SyncConflictWarning kept creates: reasons, collapsing and focus', () =
     expect(catalog.keptRefusals.not_found).toBe(reason)
   })
 
+  it.each([
+    ['en', 'you already have a note here from another device'],
+    ['de', 'Du hast hier schon eine Notiz von einem anderen Gerät'],
+    ['es', 'ya tienes una nota aquí desde otro dispositivo'],
+    ['fr', 'tu as déjà une note ici depuis un autre appareil'],
+  ])('gives a kept note that clashed with the own note its reason in %s', (locale, reason) => {
+    const catalog = JSON.parse(readFileSync(`src/locales/${locale}/offline.json`, 'utf8')) as {
+      keptRefusals: { note_exists: string }
+    }
+    expect(catalog.keptRefusals.note_exists).toBe(reason)
+  })
+
+  it('names the own-note clash as the reason of a kept note, with no Try again', async () => {
+    const db = new RumboDb('warn-kept-note-exists')
+    await db.outbox.put(note('n1', { table: 'private_notes', key: 'private_notes:n1', refused: { code: 'note_exists' } }))
+    render(<SyncConflictWarning db={db} engine={removing(db)} />)
+    expect(await screen.findByText(/you already have a note here from another device/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull()
+  })
+
   it('collapses a kept text into a labelled button that opens it again', async () => {
     const db = new RumboDb('warn-kept-collapse')
     await db.outbox.put(note('j1'))
@@ -1231,6 +1278,143 @@ describe('SyncConflictWarning kept text in full', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(back).toHaveBeenCalledTimes(1)
     back.mockRestore()
+    await db.delete()
+  })
+
+  it('steps over its own dead history entry after a reload, so one back leaves the page', async () => {
+    window.history.replaceState(null, '')
+    window.history.pushState({ rumboKeptText: true }, '')
+    const db = new RumboDb('warn-full-dead')
+    await db.outbox.put(kept)
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await screen.findByRole('button', { name: /^show all$/i })
+    await waitFor(() => expect(window.history.state).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning kept refused edits', () => {
+  const edit = {
+    key: 'stops:s1',
+    table: 'stops' as const,
+    id: 's1',
+    base_version: 3,
+    deleted: false,
+    data: { notes: 'Ask for Ana at the desk' },
+    rev: 1,
+    before: null,
+    quarantined: true,
+  }
+
+  it('shows the typed text of a refused edit with Copy and Discard', async () => {
+    const db = new RumboDb('warn-kept-edit')
+    await db.outbox.put({ ...edit, refused: { code: 'forbidden' } })
+    const engine = { discardChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+
+    expect(await screen.findByRole('group', { name: 'Unsaved text' })).toHaveTextContent('Ask for Ana at the desk')
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^try again$/i })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^discard$/i }))
+    await userEvent.click(screen.getAllByRole('button', { name: /^discard$/i }).at(-1)!)
+    expect(engine.discardChange).toHaveBeenCalledWith('stops:s1')
+    await db.delete()
+  })
+
+  it('offers Try again for a temporary refusal, and not for a permanent one', async () => {
+    const db = new RumboDb('warn-kept-retry')
+    await db.outbox.put({ ...edit, refused: { code: 'FX_RATE_UNAVAILABLE' } })
+    const engine = { retryChange: vi.fn().mockResolvedValue(undefined) } as unknown as SyncEngine
+    render(<SyncConflictWarning db={db} engine={engine} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /^try again$/i }))
+
+    expect(engine.retryChange).toHaveBeenCalledWith('stops:s1')
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning Try again feedback', () => {
+  const entry = {
+    key: 'expenses:e1',
+    table: 'expenses' as const,
+    id: 'e1',
+    base_version: null,
+    deleted: false,
+    data: { note: 'Ferry snacks', amount_minor: 500, currency: 'EUR' },
+    rev: 1,
+    before: null,
+    quarantined: true,
+    refused: { code: 'FX_RATE_UNAVAILABLE' },
+  }
+
+  it('disables the button while sending, ignores a second tap and says when it is refused again', async () => {
+    const db = new RumboDb('warn-retry-busy')
+    await db.outbox.put(entry)
+    let finish: () => void = () => undefined
+    const retryChange = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(<SyncConflictWarning db={db} engine={{ retryChange } as unknown as SyncEngine} />)
+
+    const button = await screen.findByRole('button', { name: /^try again$/i })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    await userEvent.click(button)
+    expect(retryChange).toHaveBeenCalledTimes(1)
+
+    finish() // the row is still refused in the outbox
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(await screen.findByText('Still not possible, try again later.')).toBeInTheDocument()
+    await waitFor(() => expect(button).toHaveFocus())
+    await db.delete()
+  })
+
+  it.each([
+    ['succeeded', true, 'Copied'],
+    ['failed', false, 'Couldn’t copy. Select the text and copy it yourself.'],
+  ])('says that Copy %s after a refused Try again', async (_name, ok, message) => {
+    const user = userEvent.setup()
+    if (!ok) vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    const db = new RumboDb(`warn-retry-then-copy-${String(ok)}`)
+    await db.outbox.put(entry)
+    render(<SyncConflictWarning db={db} engine={{ retryChange: vi.fn(async () => undefined) } as unknown as SyncEngine} />)
+
+    await user.click(await screen.findByRole('button', { name: /^try again$/i }))
+    await screen.findByText('Still not possible, try again later.')
+    await user.click(screen.getByRole('button', { name: /^copy$/i }))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message))
+    await db.delete()
+  })
+})
+
+describe('SyncConflictWarning Try again focus', () => {
+  it('does not pull focus back when the user focused another control while the retry ran', async () => {
+    const db = new RumboDb('warn-retry-focus-moved')
+    await db.outbox.put({
+      key: 'expenses:e1', table: 'expenses' as const, id: 'e1', base_version: null, deleted: false,
+      data: { note: 'Ferry snacks', amount_minor: 500, currency: 'EUR' }, rev: 1, before: null,
+      quarantined: true, refused: { code: 'FX_RATE_UNAVAILABLE' },
+    })
+    let finish: () => void = () => undefined
+    const retryChange = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <SyncConflictWarning db={db} engine={{ retryChange } as unknown as SyncEngine} />
+      </>,
+    )
+    const button = await screen.findByRole('button', { name: /^try again$/i })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+    elsewhere.focus()
+
+    finish()
+    await waitFor(() => expect(button).toBeEnabled())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(elsewhere).toHaveFocus()
     await db.delete()
   })
 })

@@ -125,8 +125,14 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   const travellers = names === null ? null : names || (booking.traveller_ids?.length ? t('detail.travellerCount', { count: booking.traveller_ids.length }) : t('detail.everyone'))
 
   async function save(input: BookingInput) {
-    await writePatchBooking(db, bookingId, input, opened ?? undefined)
-    setEditing(false)
+    setError(null)
+    try {
+      await writePatchBooking(db, bookingId, input, opened ?? undefined)
+      setEditing(false)
+    } catch (e) {
+      // Signed out or switched users elsewhere: nothing to tell this screen's user.
+      if (!(e instanceof StaleStoreError)) setError(t('form.saveFailed'))
+    }
   }
 
   async function addExpense() {

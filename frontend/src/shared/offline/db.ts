@@ -5,6 +5,17 @@ import { DEVICE_META_KEYS, USER_KEY, WIPE_KEY } from './userKey'
 export const SYNC_TABLES = ['trips', 'places', 'stays', 'lodgings', 'days', 'day_absences', 'stops', 'bookings', 'route_legs', 'expenses', 'settlements', 'checklist_items', 'wishlist_items', 'journal_entries', 'private_notes', 'transport_status'] as const
 export type SyncTableName = (typeof SYNC_TABLES)[number]
 
+/** Synced tables without a trip of their own: trips (keyed by id) and the shared places. */
+const UNSCOPED_TABLES: readonly string[] = ['trips', 'places']
+/** Synced tables scoped by `day_id` (their trip is the day's). */
+export const DAY_SCOPED_TABLES: readonly SyncTableName[] = ['stops', 'journal_entries']
+/** Every other synced table is scoped by `trip_id`: a new SYNC_TABLES entry is dropped with its trip by default. */
+export const TRIP_SCOPED_TABLES: readonly SyncTableName[] = SYNC_TABLES.filter(
+  (t) => !UNSCOPED_TABLES.includes(t) && !DAY_SCOPED_TABLES.includes(t),
+)
+export const isTripScoped = (table: string): boolean => (TRIP_SCOPED_TABLES as readonly string[]).includes(table)
+export const isDayScoped = (table: string): boolean => (DAY_SCOPED_TABLES as readonly string[]).includes(table)
+
 /** A server row as stored locally: same shape as the API (`version`, `deleted_at` tombstone). */
 export interface SyncedRow {
   id: string
@@ -36,6 +47,12 @@ export interface OutboxEntry {
   rev: number
   /** Identity of this queue entry, kept while edits coalesce into it: `rev` starts at 1 again for the next entry of the row. Missing on entries queued before it existed. */
   uid?: string
+  /** A create that was posted at least once: the server may have it although no answer came. Set by the sync engine before the post. */
+  sent?: boolean
+  /** The user deleted this sent create before an answer came: when the resend is answered, the row is deleted on the server too. */
+  deleteOnArrival?: boolean
+  /** Set with `deleteOnArrival` and kept on the delete that follows: the target (outbox.ts `uniqueTarget`) a new create waits for until this entry is gone. */
+  frees?: string
   /** The local row before the first edit (null = none), restored if the server refuses the change. */
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */
@@ -56,7 +73,7 @@ export interface OutboxEntry {
   quarantined?: boolean
   /** true: held because an entry it waits for (`after`) was refused or dropped; false: quarantined by its own 4xx answers. Missing on entries stored by older versions: those count as held when they have `after`. Dropped by a new edit that releases the entry. */
   heldByRefusal?: boolean
-  /** A create the server refused that holds something the user wrote: kept (with `quarantined`, so it is not pushed) until the user discards it; its local row is gone. */
+  /** A create or edit the server refused that holds something the user wrote: kept (with `quarantined`, so it is not pushed) until the user discards it or tries again. A refused create's local row is gone; a refused edit's row shows the old values. */
   refused?: { code: string }
 }
 

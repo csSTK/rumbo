@@ -74,7 +74,7 @@ describe('useDayEdits reorder', () => {
     expect(result.current.failed).toBe(false)
   })
 
-  it('reorders stops with non-contiguous positions and queues only the moved stop', async () => {
+  it('reorders stops with non-contiguous positions and queues every stop whose slot changed', async () => {
     await db.places.put({ id: 'p-h', version: 1, deleted_at: null, name: 'Hotel', longitude: 0, latitude: 0, country_code: 'PT' })
     await db.stops.put(stop('a', 0))
     await db.stops.put(stop('b', 5))
@@ -87,7 +87,7 @@ describe('useDayEdits reorder', () => {
     expect(order).toEqual(['a', 'c', 'b'])
     expect(await db.outbox.get('stops:c')).toBeDefined() // the moved stop
     expect(await db.outbox.get('stops:a')).toBeUndefined() // already first: no write
-    expect(await db.outbox.get('stops:b')).toBeUndefined() // the server renumbers the others itself
+    expect(await db.outbox.get('stops:b')).toMatchObject({ data: { position: 2 } }) // its slot changed (5 to 2): the push lands it there
     expect(result.current.failed).toBe(false)
   })
 })
