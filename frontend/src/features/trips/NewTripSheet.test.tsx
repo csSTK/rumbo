@@ -537,6 +537,74 @@ describe("NewTripSheet", () => {
       await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.any(String), { importPlan: true }));
     });
 
+    it("does not write the days and first stop again when the import is retried after a failed sync", async () => {
+      syncNow.mockResolvedValueOnce("retry");
+      const { user, onCreated } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.type(within(dialog).getByLabelText("From"), "2030-05-01");
+      await user.type(within(dialog).getByLabelText("To"), "2030-05-03");
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await within(dialog).findByRole("alert");
+      expect(await db.days.count()).toBe(3);
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(await db.days.count()).toBe(3);
+      expect(await stops()).toHaveLength(1);
+    });
+
+    it("does not write a second stay when a city trip import is retried", async () => {
+      syncNow.mockResolvedValueOnce("retry");
+      const { user, onCreated } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Lis");
+      await user.click(await within(dialog).findByRole("button", { name: /Lisbon/ }));
+      await user.click(within(dialog).getByRole("radio", { name: "City trip" }));
+      await user.type(within(dialog).getByLabelText("From"), "2030-05-01");
+      await user.type(within(dialog).getByLabelText("To"), "2030-05-03");
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await within(dialog).findByRole("alert");
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(await db.days.count()).toBe(3);
+      expect(await db.stays.count()).toBe(1);
+    });
+
+    it("opens the trip without writing again when Create trip follows a failed import sync", async () => {
+      syncNow.mockResolvedValueOnce("retry");
+      const { user, onCreated } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.type(within(dialog).getByLabelText("From"), "2030-05-01");
+      await user.type(within(dialog).getByLabelText("To"), "2030-05-03");
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await within(dialog).findByRole("alert");
+      await user.click(within(dialog).getByRole("button", { name: "Create trip" }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(await db.days.count()).toBe(3);
+      expect(await stops()).toHaveLength(1);
+    });
+
+    it("locks the form and the template picker after a failed import sync but keeps retry and cancel usable", async () => {
+      templates = [TEMPLATE];
+      syncNow.mockResolvedValueOnce("retry");
+      const { user } = setup();
+      const dialog = screen.getByRole("dialog", { name: "Where to?" });
+      await user.type(within(dialog).getByRole("searchbox", { name: "Where to?" }), "Por");
+      await user.click(await within(dialog).findByRole("button", { name: /Porto/ }));
+      await user.click(within(dialog).getByRole("button", { name: "Import a plan" }));
+      await within(dialog).findByRole("alert");
+      expect(within(dialog).getByRole("searchbox", { name: "Where to?" })).toBeDisabled();
+      expect(within(dialog).getByLabelText("From")).toBeDisabled();
+      expect(within(dialog).getByRole("radio", { name: "City trip" })).toBeDisabled();
+      expect(await within(dialog).findByRole("button", { name: "Start from a template" })).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name: "Import a plan" })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Create trip" })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    });
+
     it("is disabled while the trip is being created", async () => {
       let release: (v: string) => void = () => undefined;
       syncNow.mockImplementationOnce(() => new Promise<string>((r) => (release = r)));

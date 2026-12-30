@@ -42,6 +42,8 @@ export interface OutboxEntry {
   conflict?: { row: SyncedRow | null }
   /** Outbox keys that must be gone (acknowledged) before this entry is pushed: the server applies one push in table order, so a change that needs another table's change first waits for the next round. Set by writers that know the dependency (split-drive Undo). */
   after?: string[]
+  /** Set on a stay the user moved (`writeMoveStay`): sent as `move_days`, so the server moves its days too. */
+  moveDays?: boolean
   /** Column values only true if every `after` entry is applied: when one is refused or dropped they are taken out of `data` and the local row, instead of holding the entry (split-drive Undo's stay nights and trip end date). */
   voidIfRefused?: Record<string, unknown>
   /** Set on a day whose `lodging_id` this entry clears so the lodging stays on consecutive days; the value is the day's position then. sync.ts pushes these first, farthest day first. */

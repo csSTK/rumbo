@@ -7,7 +7,7 @@ import { renderWithI18n } from '../../../test/renderWithI18n'
 import { LOCAL_WRITE_TIMEOUT } from '../../../test/waits'
 import { readDays, readLegs } from '../local'
 import { seedItinerary, type SeedDay, type SeedStop } from '../testSeed'
-import { DaySheet } from './DaySheet'
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 import { formatBudget, formatDistance, formatDuration } from './stats'
 import { etaLabel, stopMeta } from './StopRow'
 

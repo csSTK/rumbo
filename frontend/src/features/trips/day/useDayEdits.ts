@@ -14,7 +14,7 @@ import {
   writeMoveStay,
   writePatchStop,
   writeSetDayTitle,
-  writeSetStayNights,
+  writeStepStayNights,
   writeUpdateLodging,
   type LodgingEdit,
 } from "../local";
@@ -63,8 +63,8 @@ export function useDayEdits(tripId: string) {
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
     addStay: (place: PlaceResult, nights: number) => run(() => writeCreateStay(db, tripId, place, nights)),
-    setNights: (stayId: string, nights: number, keepDays?: boolean) =>
-      run(() => writeSetStayNights(db, stayId, nights, keepDays)),
+    stepNights: (stayId: string, delta: number, keepDays?: boolean) =>
+      run(() => writeStepStayNights(db, stayId, delta, keepDays)),
     moveStay: (stayId: string, position: number) => run(() => writeMoveStay(db, stayId, position)),
     removeStay: (stayId: string, deleteDays: boolean) => run(() => writeDeleteStay(db, stayId, deleteDays)),
     addLodging: (place: PlaceResult, dayIds: string[], options?: { notes?: string | null; bookingId?: string | null }) =>

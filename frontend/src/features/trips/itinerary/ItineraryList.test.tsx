@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
@@ -8,7 +8,7 @@ import { useDays } from "../hooks";
 import { readDays, readStays, writeSetStayNights } from "../local";
 import { seedItinerary, type SeedDay, type SeedStop } from "../testSeed";
 import { i18n } from "../../../shared/i18n";
-import { DaySheet } from "../day/DaySheet";
+import { StatefulDaySheet as DaySheet } from "./statefulPlan";
 import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
 import type { Issue } from "../api";
 import { readPlanView, type PlanView, writePlanView } from "./planView";
@@ -222,6 +222,15 @@ describe("stays in the itinerary", () => {
     await setup();
     await userEvent.click(within(await header("Porto")).getByRole("button", { name: "More nights in Porto" }));
     await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 2, 2]]), {
+      timeout: LOCAL_WRITE_TIMEOUT,
+    });
+  });
+
+  it("counts five quick taps on + without waiting for a re-render", async () => {
+    await setup();
+    const more = within(await header("Porto")).getByRole("button", { name: "More nights in Porto" });
+    for (let i = 0; i < 5; i++) fireEvent.click(more);
+    await vi.waitFor(async () => expect(await nightsOf()).toEqual([["Lisbon", 2, 2], ["Porto", 6, 6]]), {
       timeout: LOCAL_WRITE_TIMEOUT,
     });
   });
@@ -723,6 +732,23 @@ describe("trip origin in the itinerary", () => {
     const bar = screen.getByRole("group", { name: "Transfer from Porto to Hamburg" });
     expect(bar).toHaveTextContent("No transport booked");
     expect(bar).not.toHaveTextContent("F1");
+  });
+
+  it("shows a travel day's transport once, in the transfer bar it belongs to, not again under Travel days", async () => {
+    await setup("owner", { origin: true });
+    await db.places.bulkPut([{ ...place("p-ham", "Hamburg"), timezone: "Europe/Lisbon" }, { ...place("p-porto", "Porto"), timezone: "Europe/Lisbon" }] as never[]);
+    // Leaves Porto on the detached travel day after the last stay: it is the return transfer to the origin.
+    await db.bookings.put({
+      id: "b-back", version: 1, trip_id: T, stop_id: null, type: "flight", provider: null, confirmation_code: null,
+      starts_at: "2026-12-04T09:00:00Z", ends_at: "2026-12-04T11:00:00Z", start_place_id: "p-porto", end_place_id: "p-ham",
+      price_minor: null, currency: null, details: { flight_number: "TP 9" }, has_attachment: false, source: "manual", deleted_at: null,
+    } as never);
+    const bar = await screen.findByRole("group", { name: "Transfer from Porto to Hamburg" });
+    await within(bar).findByText(/Flight TP 9/);
+    expect(bar).toHaveTextContent("Departs 09:00");
+    expect(screen.getByRole("group", { name: "Travel days" })).toBeInTheDocument();
+    expect(screen.getAllByText(/TP 9/)).toHaveLength(1);
+    expect(screen.getAllByText(/Departs 09:00/)).toHaveLength(1);
   });
 
   it("opens the lodging picker on the first open night when it lies outside every stay", async () => {

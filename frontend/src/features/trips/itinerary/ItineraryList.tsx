@@ -10,10 +10,10 @@ import { dateOfPosition, gapDefaults, type TransportDefaults } from "../day/tran
 import type { useDayEdits } from "../day/useDayEdits";
 import { computeReadiness, gapBounds, transferRows } from "../plan/readiness";
 import { ReadinessLine } from "../plan/ReadinessLine";
-import { resolveOpenStay, useActiveStay } from "./activeStay";
+import { useActiveStay } from "./activeStay";
 import { dateAt, dayMeta } from "./dayMeta";
 import { DayRow } from "./DayRow";
-import { type PlanView, usePlanView } from "./planView";
+import { type PlanView } from "./planView";
 import { PlanViewSwitch } from "./PlanViewSwitch";
 import { RouteHint } from "./RouteHint";
 import { AddStay, DeleteStayDialog, useFewerNights } from "./stayDialogs";
@@ -55,15 +55,12 @@ interface Props {
   onStayInView?: (stayId: string | null) => void;
   /** Opens Quick setup (editors only; none: no entry). */
   onQuickSetup?: () => void;
-  /**
-   * The unfolded city of the Cities view (a stay id; null: all folded). Give it with `onOpenStay` to control it from
-   * the parent; without it the list keeps the state itself (the only stay of a trip starts unfolded).
-   */
-  openStayId?: string | null;
-  onOpenStay?: (stayId: string | null) => void;
-  /** The plan view when the parent owns it (with `onPlanViewChange`); else the list keeps the stored choice itself. */
-  planView?: PlanView;
-  onPlanViewChange?: (view: PlanView) => void;
+  /** The resolved unfolded city of the Cities view (null: all folded); the parent owns it (`useOpenStay`). */
+  openStayId: string | null;
+  onOpenStay: (stayId: string | null) => void;
+  /** How the plan lists the stays; the parent owns it (`usePlanView`). */
+  planView: PlanView;
+  onPlanViewChange: (view: PlanView) => void;
   /** A city asked for from the map (a stay pin): unfolded in the Cities view and scrolled into view; `nonce` makes the same city requestable again. */
   revealStay?: { stayId: string; nonce: number } | null;
   onRevealHandled?: () => void;
@@ -82,32 +79,12 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const city = travelStyle === "city_trip";
   const root = useRef<HTMLDivElement>(null);
   // All days of a trip share its id; without days there is no night to remove.
-  const fewer = useFewerNights(days[0]?.trip_id ?? "", (stay, keepDay) => edits.setNights(stay.id, stay.nights - 1, keepDay));
+  const fewer = useFewerNights(days[0]?.trip_id ?? "", (stay, keepDay) => edits.stepNights(stay.id, -1, keepDay));
   useActiveStay(root, stays.map((s) => s.id), onStayInView);
   const readiness = computeReadiness({ days, stays, transport: transport ?? new Map(), origin, startDate });
-  const tripId = stays[0]?.trip_id ?? days[0]?.trip_id ?? "";
-  const [storedView, setStoredView] = usePlanView(tripId);
-  const view: PlanView = planView ?? storedView ?? "cities";
   // Folding only exists with stays; a trip without any lists its days as before and has no switch.
-  const folding = stays.length > 0 && view === "cities";
-  // The open city belongs to one trip: another trip's list starts untouched again.
-  const [own, setOwn] = useState<{ tripId: string; open: string | null } | null>(null);
-  const ownOpen = own && own.tripId === tripId ? own.open : undefined;
-  const chosenOpen = openStayId !== undefined ? openStayId : ownOpen;
-  // Untouched: a trip's only city starts unfolded, several start folded.
-  const openStay = resolveOpenStay(chosenOpen, stays, selectedId);
-  // A trip's only city is unfolded because nothing was chosen; once it is unfolded it stays so when a second city arrives.
-  useEffect(() => {
-    if (chosenOpen === undefined && stays.length === 1) {
-      setOwn({ tripId, open: stays[0].id });
-      onOpenStay?.(stays[0].id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosenOpen, stays.length, tripId]);
-  const setOpenStay = (id: string | null) => {
-    setOwn({ tripId, open: id });
-    onOpenStay?.(id);
-  };
+  const folding = stays.length > 0 && planView === "cities";
+  const setOpenStay = onOpenStay;
   const shown = new Set(stays.flatMap((s) => s.days.map((d) => d.id)));
   // With stays, days of no stay (or of a stay whose place is not on this device) stay reachable here.
   const unplaced = days.filter((d) => !shown.has(d.id));
@@ -149,22 +126,37 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
     );
   };
 
+  // The bookings the transfer bar before `next` (null: after the last stay) lists; none where no bar is rendered (see `transfer`).
+  const barBookings = (next: Stay | null) => {
+    const { from } = gapBounds(stays, next);
+    const rendered = next === null ? !!origin && stays.some((s) => s.days.length > 0) : from !== null || !!origin;
+    if (!rendered) return new Set<string>();
+    return new Set(transferItems(transferRows(days, transport ?? new Map(), stays, next), days, startDate).map((item) => item.booking.id));
+  };
+
   const travelSection = (stay: Stay | null) => {
     const list = travelBefore(stay);
+    // A booking the transfer bar of this gap already shows is not repeated under the travel days.
+    const inBar = barBookings(stay);
     return list.length === 0 ? null : (
       <section key={`travel-${stay?.id ?? "end"}`} className="stay stay--travel" role="group" aria-label={t("transport.travelDays")}>
         <h3 className="stay__name">{t("transport.travelDays")}</h3>
         <ul className="itinerary__days">
-          {list.map((d) => (
-            <Fragment key={d.id}>
-              {row(d, true)}
-              <li className="day-row__transport stay__meta">
-                {(transport?.get(d.id) ?? []).map((r) => (
-                  <span key={`${r.booking.id}-${r.role}`}>{rowLabel(t, r)}{r.role !== "overnight" && r.number ? ` · ${r.number}` : ""}</span>
-                ))}
-              </li>
-            </Fragment>
-          ))}
+          {list.map((d) => {
+            const rows = (transport?.get(d.id) ?? []).filter((r) => !inBar.has(r.booking.id));
+            return (
+              <Fragment key={d.id}>
+                {row(d, true)}
+                {rows.length > 0 && (
+                  <li className="day-row__transport stay__meta">
+                    {rows.map((r) => (
+                      <span key={`${r.booking.id}-${r.role}`}>{rowLabel(t, r)}{r.role !== "overnight" && r.number ? ` · ${r.number}` : ""}</span>
+                    ))}
+                  </li>
+                )}
+              </Fragment>
+            );
+          })}
         </ul>
       </section>
     );
@@ -206,18 +198,21 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   const stayOfDay = (id: string) => stays.find((s) => s.days.some((d) => d.id === id));
 
   // Whatever opens a day (chat links, ?day=, Add day, readiness buttons, the map) unfolds its city and brings the row in view.
-  // The city is compared with the choice, not with `openStay` (which already follows the open day): the unfold records
-  // the city as the choice (so it stays unfolded when the day closes) and asks for the scroll once per new selection.
+  // The city is compared with the one unfolded before this selection (the resolved city already follows the open day):
+  // the unfold asks for the scroll once per new selection (the open day's city is recorded as the choice by `useOpenStay`).
   const selectedStayId = selectedId ? (stayOfDay(selectedId)?.id ?? null) : null;
-  const chosenStay = resolveOpenStay(chosenOpen, stays);
+  const unfoldedBefore = useRef<string | null>(stays.length === 1 ? stays[0].id : null);
   useEffect(() => {
-    if (!selectedId || !selectedStayId || selectedStayId === chosenStay) return;
-    setOpenStay(selectedStayId);
+    if (!selectedId || !selectedStayId || selectedStayId === unfoldedBefore.current) return;
     // The row mounts open when its city unfolds, which scrolls nothing by itself.
     if (folding) setCreated(selectedId);
     // Only a new selection (or its stay becoming known) unfolds; a later fold is the user's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedStayId]);
+
+  useEffect(() => {
+    unfoldedBefore.current = openStayId;
+  });
 
   // A stay pin of the map: the city unfolds (Cities view; another city's open day closes) and its section scrolls to the top.
   const [scrollStay, setScrollStay] = useState<string | null>(null);
@@ -244,7 +239,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   }, [scrollStay]);
 
   const toggleStay = (stay: Stay) => {
-    const next = openStay === stay.id ? null : stay.id;
+    const next = openStayId === stay.id ? null : stay.id;
     setOpenStay(next);
     // Folding a city closes its open day.
     const openDayStay = selectedId ? stayOfDay(selectedId) : undefined;
@@ -272,7 +267,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
           onSetUp={canEdit ? onQuickSetup : undefined}
         />
       )}
-      {stays.length > 0 && <PlanViewSwitch view={view} onChange={onPlanViewChange ?? setStoredView} />}
+      {stays.length > 0 && <PlanViewSwitch view={planView} onChange={onPlanViewChange} />}
       {originRow("start")}
       {stays.map((stay, i) => (
         <Fragment key={stay.id}>
@@ -289,14 +284,14 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
             city={city}
             lodgings={lodgings.filter((l) => l.days[0]?.stay_id === stay.id)}
             fold={folding ? {
-              open: openStay === stay.id,
+              open: openStayId === stay.id,
               onToggle: () => toggleStay(stay),
               openNights: readiness.openNights.find((o) => o.stay.id === stay.id)?.days.length ?? 0,
               issues: issues.filter((issue) => issue.day_id !== null && stay.days.some((d) => d.id === issue.day_id)).length,
             } : undefined}
             pending={fewer.pending.has(stay.id)}
             onFewer={() => fewer.request(stay)}
-            onMore={() => void edits.setNights(stay.id, stay.nights + 1)}
+            onMore={() => void edits.stepNights(stay.id, 1)}
             onMove={(to) => void edits.moveStay(stay.id, to === "up" ? i - 1 : i + 1)}
             onDelete={() => setDeleting(stay)}
             onLodging={onLodging}

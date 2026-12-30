@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../shared/offline/db";
 import { readDays } from "../local";
 import { seedItinerary, type SeedDay } from "../testSeed";
-import { DaySheet } from "./DaySheet";
+import { StatefulDaySheet as DaySheet } from "../itinerary/statefulPlan";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, params, className }: { children: React.ReactNode; to: string; params?: Record<string, string>; className?: string }) => (

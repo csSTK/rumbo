@@ -247,10 +247,13 @@ async def update_stay(
     body: StayUpdate,
     *,
     days: bool = True,
+    move_days: bool = False,
     commit: bool = True,
 ) -> StayOut:
     """`days=False` changes the stay row (and stay order) only: no days added, removed or
-    shifted, no end date change (sync: the client sends day changes as own rows)."""
+    shifted, no end date change (sync: the client sends day changes as own rows). `move_days`
+    (with `days=False`: the user moved this stay, not a renumbering of a neighbour) puts its
+    day block where its position says, in one step, so a multi-night lodging is never split."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -269,6 +272,8 @@ async def update_stay(
         if position is not None:
             await _move(db, trip_id, stay, position)
         await _sync_end_date(db, access)
+    elif move_days:
+        await _move(db, trip_id, stay, stay.position if position is None else position)
     elif position is not None:
         order = [s for s in await live_stays(db, trip_id) if s.id != stay.id]
         insert_at(order, stay, position)

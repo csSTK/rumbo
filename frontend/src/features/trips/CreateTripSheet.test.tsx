@@ -539,6 +539,33 @@ describe("CreateTripSheet fuel cost", () => {
   });
 });
 
+describe("CreateTripSheet concurrent edits", () => {
+  it("queues only the fields the user edited when the trip prop changes while the form is open", async () => {
+    await db.clearAll();
+    await db.trips.put({ id: trip.id, version: 2, title: "Algarve loop", start_date: "2027-05-01", end_date: "2027-05-15", travel_style: "road_trip", deleted_at: null });
+    await db.memberships.put({ trip_id: trip.id, role: "owner" });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({}, { status: 404 }))));
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (edit: Trip) => (
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} trip={edit} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(noBudgetTrip));
+    rerender(ui({ ...noBudgetTrip, end_date: "2027-05-15", version: 2 } as unknown as Trip));
+    const user = userEvent.setup();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Algarve 2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const data = (await db.outbox.get(`trips:${trip.id}`))?.data;
+    expect(data).toMatchObject({ title: "Algarve 2" });
+    expect(data).not.toHaveProperty("end_date");
+  });
+});
+
 describe("decimalSeparator", () => {
   it("is a comma for languages that write decimals with one and a point for en", () => {
     expect(decimalSeparator("de")).toBe(",");

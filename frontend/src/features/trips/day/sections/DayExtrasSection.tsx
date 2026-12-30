@@ -4,12 +4,6 @@ import { CityExplore } from "../../../pois/CityExplore";
 import { PoiSearch } from "../../../pois/PoiSearch";
 import { PrivateNote } from "../../../notes/PrivateNote";
 import { DayJournal } from "../../../journal/DayJournal";
-import { AddStop } from "../AddStop";
-
-/** Search box to add a stop to the open day; editors only (the caller gates it). */
-export function AddStopSection(props: ComponentProps<typeof AddStop>) {
-  return <AddStop {...props} />;
-}
 
 /** Budget ideas for the open day. Mount with `key={`hints-${day.id}`}`. */
 export function BudgetIdeasSection(props: ComponentProps<typeof BudgetIdeas>) {

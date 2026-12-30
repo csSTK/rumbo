@@ -432,8 +432,10 @@ async def _follow_day_stay_change(
     if new_stay is not None:
         stay = await db.get(Stay, new_stay)
         if stay is not None and stay.trip_id == trip_id and stay.deleted_at is None:
-            stay.nights = sum(1 for d in days if d.stay_id == new_stay)
-            await db.flush()
+            nights = sum(1 for d in days if d.stay_id == new_stay)
+            if stay.nights != nights:
+                stay.nights = nights
+                await db.flush()
 
 
 async def _shrink_stay(
@@ -446,8 +448,9 @@ async def _shrink_stay(
         return
     left = sum(1 for d in rest if d.stay_id == stay_id)
     if left > 0:
-        stay.nights = left
-        await db.flush()
+        if stay.nights != left:  # an equal assignment would still bump the version
+            stay.nights = left
+            await db.flush()
         return
     stay.deleted_at = now
     await db.flush()

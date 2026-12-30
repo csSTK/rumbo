@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from pydantic import TypeAdapter, ValidationError
+from pydantic import StrictBool, TypeAdapter, ValidationError
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -149,6 +149,9 @@ class SyncTable:
     # Pull only: the row as this user receives it (default: `to_row`). Checklist items send other
     # members' private rows as blank tombstones, so a shared item turned private disappears.
     render: Callable[[Any, uuid.UUID], AnyRow] | None = None
+    # Keys of an update that ask for an action and are not stored: they reach the handler even
+    # when nothing else differs, and never make a change conflict on a stale base_version.
+    directives: frozenset[str] = frozenset()
     # Keys sent along with another key that stay in an update although they equal the row's value:
     # {"position": "day_id"} keeps a stop's position when it also changes day (the move would
     # otherwise append it at the end of the target day).
@@ -165,6 +168,7 @@ class SyncTable:
 PULL_OVERLAP = timedelta(seconds=2)
 
 _UUID = TypeAdapter(uuid.UUID)
+_BOOL = TypeAdapter(StrictBool)
 _MISSING = object()
 
 
@@ -366,7 +370,16 @@ async def _create_stay(ctx: Ctx, id: uuid.UUID, data: Data) -> None:
 async def _update_stay(ctx: Ctx, row: Stay, access: TripAccess, data: Data) -> None:
     if "trip_id" in data:
         raise SyncRejected(422, "invalid", "A stay cannot move to another trip")
-    await stays.update_stay(ctx.db, access, ctx.routing, row.id, StayUpdate(**data), days=False)
+    move_days = _BOOL.validate_python(data.pop("move_days", False))
+    await stays.update_stay(
+        ctx.db,
+        access,
+        ctx.routing,
+        row.id,
+        StayUpdate(**data),
+        days=False,
+        move_days=move_days,
+    )
 
 
 async def _delete_stay(ctx: Ctx, row: Stay, access: TripAccess) -> None:
@@ -1086,6 +1099,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_stay,
             update=_update_stay,
             delete=_delete_stay,
+            directives=frozenset({"move_days"}),
         ),
         SyncTable(
             "lodgings",

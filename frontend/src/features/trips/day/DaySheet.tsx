@@ -37,10 +37,11 @@ import { stopKindFromPlace } from "./stopKindFromPlace";
 import { dayName } from "./dayName";
 import { DayTimeline } from "../itinerary/DayTimeline";
 import { ItineraryList } from "../itinerary/ItineraryList";
-import { type PlanView, usePlanView } from "../itinerary/planView";
+import { type PlanView } from "../itinerary/planView";
 import { ItinerarySkeleton } from "../itinerary/ItinerarySkeleton";
 import { inBbox, searchArea } from "./searchArea";
-import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, AddStopSection, ExploreSection } from "./sections";
+import { CalendarNotesSection, DayHeaderSection, DayWarningsSection, OverviewHint, TripSection, PrivateNoteSection, ExploreSection } from "./sections";
+import { AddStop } from "./AddStop";
 
 const ignoreMarkers = () => {};
 
@@ -88,11 +89,11 @@ interface Props {
   onOpenStopChange?: (stopId: string | null) => void;
   /** The stay whose section is in view changed (null: none), for the map highlight. */
   onStayInView?: (stayId: string | null) => void;
-  /** The plan view and the unfolded city, when the page owns them (the map needs both); else the sheet keeps them itself. */
-  planView?: PlanView;
-  onPlanViewChange?: (view: PlanView) => void;
-  openStayId?: string | null;
-  onOpenStay?: (stayId: string | null) => void;
+  /** The plan view and the resolved unfolded city (null: all folded); the page owns both (the map needs them). */
+  planView: PlanView;
+  onPlanViewChange: (view: PlanView) => void;
+  openStayId: string | null;
+  onOpenStay: (stayId: string | null) => void;
   /** A city asked for from a map pin: unfolded and scrolled into view. */
   revealStay?: { stayId: string; nonce: number } | null;
   onRevealHandled?: () => void;
@@ -164,7 +165,7 @@ export function DaySheet({
   onFocusHandled,
   onOpenStopChange,
   onStayInView,
-  planView: planViewProp,
+  planView,
   onPlanViewChange,
   openStayId,
   onOpenStay,
@@ -231,10 +232,6 @@ export function DaySheet({
   const transport = useTransportByDay(tripId, tripData, days);
   // The day whose 'More for this day' menu is open; the Ideas button opens it and scrolls to the budget ideas.
   const [moreFor, setMoreFor] = useState<string | null>(null);
-  // How the plan lists the stays; shared with the itinerary so the switch and the trip section always agree.
-  const [storedView, setStoredView] = usePlanView(tripId);
-  const planView: PlanView = planViewProp ?? storedView ?? "cities";
-  const setPlanView = onPlanViewChange ?? setStoredView;
   // Trip section (warnings, votes, trip note): open on the overview, collapsed while a day is open until the user
   // opens it, and collapsed on the overview too while the plan shows its cities, so the cities come first. The
   // user's own open or fold wins until the selection changes; the default is derived, not set in an effect.
@@ -448,7 +445,7 @@ export function DaySheet({
             slot={
               <>
                 {canEdit && (
-                  <AddStopSection
+                  <AddStop
                     key={`add-${selected.id}`}
                     near={near}
                     bbox={bbox}
@@ -550,7 +547,7 @@ export function DaySheet({
           selectedId={selectedId}
           onSelect={select}
           planView={planView}
-          onPlanViewChange={setPlanView}
+          onPlanViewChange={onPlanViewChange}
           openStayId={openStayId}
           onOpenStay={onOpenStay}
           revealStay={revealStay}

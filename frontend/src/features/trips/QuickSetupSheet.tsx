@@ -36,7 +36,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const [deleting, setDeleting] = useState<Stay | null>(null);
   const fewer = useFewerNights(tripId, (stay, keepDay) => {
     if (stay.nights - 1 <= 1) handoff.current = { id: stay.id, from: "fewer" };
-    return edits.setNights(stay.id, stay.nights - 1, keepDay);
+    return edits.stepNights(stay.id, -1, keepDay);
   });
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -82,7 +82,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
 
   function raise(stay: Stay) {
     if (stay.nights + 1 >= MAX_STAY_NIGHTS) handoff.current = { id: stay.id, from: "more" };
-    void edits.setNights(stay.id, stay.nights + 1);
+    void edits.stepNights(stay.id, 1);
   }
 
   function menu(stay: Stay, i: number, count: number): RowMenuItem[] {
