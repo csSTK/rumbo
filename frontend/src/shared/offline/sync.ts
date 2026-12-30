@@ -700,7 +700,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       else await countFailure(unit, error)
     }
     // Entries that failed but are not quarantined yet: retry with backoff so they can be counted.
-    if (!failure && retryRows) failure = new ApiError(500, { code: INTERNAL_ERROR, message: 'The server failed on a change' })
+    if (!failure && retryRows) failure = new ApiError(500, { code: INTERNAL_ERROR, message: INTERNAL_ERROR })
     if (failure) throw failure
     return followUps
   }
