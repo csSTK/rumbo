@@ -332,6 +332,11 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
         </select>
       </label>
       )}
+      {tripError && trips.length === 0 && (
+        <p role="alert" className="bookings__notice">
+          {t('noTrip.alert')}
+        </p>
+      )}
       {tripError && trips.length > 0 && (
         <p id={tripErrorId} role="alert" className="bookings__notice">
           {t('chooseTripFirst')}

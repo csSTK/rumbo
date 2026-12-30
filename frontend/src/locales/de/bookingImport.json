@@ -20,7 +20,8 @@
   "noTrip": {
     "text": "Du hast noch keine Reise, die du bearbeiten kannst.",
     "hint": "Lege eine an und komm dann zurück zum Buchungsimport: Diese Buchung wartet hier, bis du sie hinzufügst.",
-    "create": "Reise anlegen"
+    "create": "Reise anlegen",
+    "alert": "Lege zuerst eine Reise an, um das hinzuzufügen."
   },
   "failure": {
     "handled": "Das wurde schon bearbeitet. Lade die Liste neu.",

@@ -1574,6 +1574,7 @@ describe('no editable trip', () => {
     expect(screen.getByText(/Mail e1/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('Create a trip first to add this.')
   })
 })
 

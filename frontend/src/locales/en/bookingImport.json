@@ -20,7 +20,8 @@
   "noTrip": {
     "text": "You have no trip you can edit yet.",
     "hint": "Create one, then come back to Booking import: this booking waits here until you add it.",
-    "create": "Create a trip"
+    "create": "Create a trip",
+    "alert": "Create a trip first to add this."
   },
   "failure": {
     "handled": "This has already been handled. Reload the list.",

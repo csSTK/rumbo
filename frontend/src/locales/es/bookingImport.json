@@ -20,7 +20,8 @@
   "noTrip": {
     "text": "Todavía no tienes ningún viaje que puedas editar.",
     "hint": "Crea uno y vuelve a la importación de reservas: esta reserva espera aquí hasta que la añadas.",
-    "create": "Crear un viaje"
+    "create": "Crear un viaje",
+    "alert": "Crea primero un viaje para añadir esto."
   },
   "failure": {
     "handled": "Esto ya se ha gestionado. Recarga la lista.",
