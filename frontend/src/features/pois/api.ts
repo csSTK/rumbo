@@ -34,6 +34,16 @@ for (const c of new Set([...CAMPER_POI_CATEGORIES, ...POI_CATEGORIES, ...CITY_PO
   Object.defineProperty(POI_CHIP_LABEL, c, { enumerable: true, get: () => i18n.t(`pois:chips.${c}`) });
 }
 
+/** Kinds the chat's nearby search can return that no Explore chip offers. */
+const LODGING_KINDS = new Set(["hotel", "hostel", "guest_house"]);
+
+/** Label of a place's category in the active language; null for an unknown value. */
+export function poiCategoryLabel(category: string | null): string | null {
+  if (!category) return null;
+  if (LODGING_KINDS.has(category)) return i18n.t(`day:lodging.kind.${category}`);
+  return Object.hasOwn(POI_CHIP_LABEL, category) ? POI_CHIP_LABEL[category as PoiCategory] : null;
+}
+
 /** The stop kind a POI category becomes when added to a day. */
 export const POI_STOP_KIND: Record<PoiCategory, StopKind> = {
   campsite: "sleep",

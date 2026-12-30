@@ -6,13 +6,41 @@ import { db, type SyncedRow } from '../../shared/offline/db'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { seedItinerary, type SeedDay, type SeedStop } from '../trips/testSeed'
+import { useSyncExternalStore } from 'react'
 import { StoryPage } from './StoryPage'
 import { snapshotRoute } from './routeSnapshot'
+import { layoutDay } from './photobookLayout'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
+// Lets a test hold the legs back (as if the local read were still running) and release them later.
+const legsGate = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const gate = {
+    held: false,
+    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } },
+    snapshot: () => gate.held,
+    set(held: boolean) { gate.held = held; listeners.forEach((l) => l()) },
+  }
+  return gate
+})
+vi.mock('../trips/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../trips/hooks')>()
+  return {
+    ...actual,
+    useLegs: (tripId: string) => {
+      const legs = actual.useLegs(tripId)
+      const held = useSyncExternalStore(legsGate.subscribe, legsGate.snapshot)
+      return held ? undefined : legs
+    },
+  }
+})
 vi.mock('./routeSnapshot', () => ({ snapshotRoute: vi.fn(() => Promise.resolve('data:image/png;base64,AAAA')) }))
+vi.mock('./photobookLayout', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./photobookLayout')>()
+  return { ...actual, layoutDay: vi.fn(actual.layoutDay) }
+})
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const trip = {
@@ -36,7 +64,7 @@ const pagesOf = (container: Element) => Array.from(container.querySelectorAll('.
 interface Backend { tracks?: Record<string, unknown>; photos?: Record<string, unknown[]> }
 function stubFetch({ tracks = {}, photos = {} }: Backend = {}) {
   vi.stubGlobal('fetch', vi.fn((url: string) => {
-    if (/\/track-days$/.test(url)) return Promise.resolve(Response.json({ day_ids: Object.keys(tracks) }))
+    if (url.endsWith('/track-days')) return Promise.resolve(Response.json({ day_ids: Object.keys(tracks) }))
     const m = /days\/([^/]+)\/(photos|track)$/.exec(url)
     if (m?.[2] === 'photos') return Promise.resolve(Response.json(photos[m[1]] ?? []))
     if (m?.[2] === 'track' && tracks[m[1]]) return Promise.resolve(Response.json(tracks[m[1]]))
@@ -126,6 +154,29 @@ describe('StoryPage', () => {
     expect(overview[0].lines.some((l) => l.coordinates[1][0] === -8.5)).toBe(true)
     // The planned leg of the day with a track is never drawn, not even before the track query settled.
     expect(calls.some((c) => c.lines.some((l) => l.coordinates.some((pt) => pt[0] === -9.2)))).toBe(false)
+  })
+
+  it('snapshots the cover overview once, with the full input, when the legs load after the tracks', async () => {
+    const days = [day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7), stop('s2', 1, 'Sintra', -9.4, 38.8)]), day('d2', 1, [stop('s3', 0, 'Porto', -8.6, 41.1), stop('s4', 1, 'Braga', -8.4, 41.5)])]
+    const legs = [
+      { from_stop_id: 's1', to_stop_id: 's2', geometry: [[-9.1, 38.7], [-9.2, 38.75], [-9.4, 38.8]] },
+      { from_stop_id: 's3', to_stop_id: 's4', geometry: [[-8.6, 41.1], [-8.5, 41.3], [-8.4, 41.5]] },
+    ]
+    const overviews = () => vi.mocked(snapshotRoute).mock.calls.map(([c]) => c).filter((c) => c.points.length === 4)
+    legsGate.set(true)
+    try {
+      await renderStory(days, { tracks: { d1: TRACK } }, legs)
+      // The tracks are in once the day with a track has drawn its map; the legs are still held back.
+      await waitFor(() => expect(vi.mocked(snapshotRoute).mock.calls.some(([c]) => c.lines.length === 1 && c.lines[0].coordinates[0][0] === 1)).toBe(true), { timeout: LOCAL_WRITE_TIMEOUT })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(overviews()).toHaveLength(0)
+    } finally {
+      legsGate.set(false)
+    }
+    await waitFor(() => expect(overviews().length).toBeGreaterThan(0), { timeout: LOCAL_WRITE_TIMEOUT })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(overviews()).toHaveLength(1)
+    expect(overviews()[0].lines).toHaveLength(2)
   })
 
   it('renders without a map image when the snapshot fails', async () => {
@@ -299,5 +350,26 @@ describe('StoryPage print rules', () => {
     expect(printStyles()).toHaveLength(0)
     await renderStory(days)
     expect(printStyles()).toHaveLength(1)
+  })
+
+  it('does not lay out the photos again on an unrelated re-render', async () => {
+    const days = [day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)]), day('d2', 1, [stop('s2', 0, 'Porto', -8.6, 41.1)])]
+    const backend = { photos: { d1: [photo('p1', 'd1', null, 2, 1)], d2: [photo('p2', 'd2', null, 1, 1)] } }
+    await seedItinerary(trip, 'owner', days, [])
+    stubFetch(backend)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = () => (
+      <QueryClientProvider client={client}>
+        <StoryPage tripId={TRIP} />
+      </QueryClientProvider>
+    )
+    const view = await renderWithI18n(ui(), { language: 'en' })
+    await waitFor(() => expect(document.querySelector('.story__hero')).not.toBeNull())
+    // Overview plus one map per day: the snapshots have resolved, so no later state change comes from them.
+    await waitFor(() => expect(document.querySelectorAll('img.story__map')).toHaveLength(3))
+    const before = vi.mocked(layoutDay).mock.calls.length
+    expect(before).toBeGreaterThan(0)
+    view.rerender(ui())
+    expect(vi.mocked(layoutDay).mock.calls.length).toBe(before)
   })
 })

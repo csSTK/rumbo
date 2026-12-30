@@ -11,6 +11,18 @@ class ChatSessionCreate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
 
 
+class ChatSessionRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # No NUL: the database cannot store it.
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]*$"
+        ),
+    ]
+
+
 class ChatSessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,6 +76,10 @@ class TravelSearchOut(BaseModel):
     reason: Literal["disabled", "unsupported"] | None = None
     error: str | None = None
     results: list[TravelResultOut] = []
+    # The booking site the user named and whether the provider limited the search to it
+    # (None = no sub-call ran; absent on results stored before these fields).
+    site: str | None = None
+    site_filter_applied: bool | None = None
 
 
 class UndoChange(BaseModel):

@@ -32,6 +32,7 @@ import {
   writeDeleteStay,
   writeMoveStay,
   writeSetStayNights,
+  writeStepStayNights,
   readAbsences,
   writeSetAbsent,
   readLodgings,
@@ -796,6 +797,23 @@ describe('stays', () => {
     expect(seen.every((inside) => !inside)).toBe(true)
   })
 
+  it('steps the nights by a delta against the stored stay, so taps before a re-render each count', async () => {
+    await seedStays()
+    await Promise.all([1, 2, 3, 4, 5].map(() => writeStepStayNights(db, 'A', 1)))
+    expect((await readStays(db, T))[0].nights).toBe(7)
+    expect((await readDays(db, T)).filter((d) => d.stay_id === 'A')).toHaveLength(7)
+    await Promise.all([1, 2, 3].map(() => writeStepStayNights(db, 'A', -1)))
+    expect((await readStays(db, T))[0].nights).toBe(4)
+  })
+
+  it('clamps stepped nights to 1..max', async () => {
+    await seedStays()
+    await Promise.all([1, 2, 3, 4].map(() => writeStepStayNights(db, 'A', -1)))
+    expect((await readStays(db, T))[0].nights).toBe(1)
+    await writeStepStayNights(db, 'A', 10_000)
+    expect((await readStays(db, T))[0].nights).toBe(365)
+  })
+
   it('nights + adds days after the stay last day; nights - removes its last days with their unsynced stops', async () => {
     await seedStays()
     await writeSetStayNights(db, 'A', 3)
@@ -887,6 +905,29 @@ describe('stays', () => {
     await writeMoveStay(db, 'B', 1)
     // B's block goes before the next stay's days, else at the end (after the detached d4), like the server.
     expect((await order()).map((r) => r[0])).toEqual(['d1', 'd2', 'd4', 'd3'])
+  })
+
+  it('moving a lodged stay queues stay and day positions only and leaves the lodgings unchanged', async () => {
+    await seedStays()
+    for (const id of ['d1', 'd2']) await db.days.update(id, { lodging_id: 'L' })
+    await writeMoveStay(db, 'B', 0)
+    const queued = (await db.outbox.toArray()).map((e) => [e.key, e.data]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    expect(queued).toEqual([
+      ['days:d1', { position: 1 }],
+      ['days:d2', { position: 2 }],
+      ['days:d3', { position: 0 }],
+      ['stays:A', { position: 1 }],
+      ['stays:B', { position: 0 }],
+    ])
+    expect(await lodgingOfDays()).toEqual([null, 'L', 'L', null])
+  })
+
+  it('moving a stay makes its day position entries wait on the stay entry', async () => {
+    await seedStays()
+    await writeMoveStay(db, 'B', 0)
+    const days = (await db.outbox.toArray()).filter((e) => e.table === 'days')
+    expect(days.length).toBe(3)
+    for (const e of days) expect(e.after).toEqual(['stays:B'])
   })
 
   it('deleting a stay without its days detaches them', async () => {

@@ -394,6 +394,37 @@ function UsageSection() {
   const { t } = useTranslation('settings')
   const { formatNumber } = useFormatters()
   const { data, isError } = useQuery(aiUsageQuery)
+  const showSearches = (data?.totals.web_searches ?? 0) > 0
+  const columns = [
+    ['calls', 'calls'],
+    ['input', 'input_tokens'],
+    ['output', 'output_tokens'],
+  ] as const
+  const usageRows = (
+    group: string,
+    name: string,
+    counts: { calls: number; input_tokens: number; output_tokens: number; web_searches?: number },
+  ) => (
+    <>
+      <tr>
+        <th id={`ai-usage-${group}`} className="ai-settings__group" scope="rowgroup" colSpan={columns.length}>
+          {name}
+          {showSearches && (
+            <span className="ai-settings__searches">
+              {t('ai.webSearches', { value: formatNumber(counts.web_searches ?? 0) })}
+            </span>
+          )}
+        </th>
+      </tr>
+      <tr>
+        {columns.map(([key, field]) => (
+          <td key={key} headers={`ai-usage-${group} ai-usage-${key}`}>
+            {formatNumber(counts[field])}
+          </td>
+        ))}
+      </tr>
+    </>
+  )
   return (
     <section className="ai-settings__card" aria-labelledby="ai-usage-title">
       <h2 id="ai-usage-title" className="ai-settings__heading">
@@ -406,33 +437,21 @@ function UsageSection() {
       ) : !data ? null : data.totals.calls === 0 ? (
         <p className="ai-settings__text">{t('ai.noUsage')}</p>
       ) : (
+        // Each feature is a row group: its name spans the table, the numbers sit below, so it fits narrow phones.
         <table className="ai-settings__table">
           <thead>
             <tr>
-              <th scope="col">{t('ai.feature')}</th>
-              <th scope="col">{t('ai.calls')}</th>
-              <th scope="col">{t('ai.input')}</th>
-              <th scope="col">{t('ai.output')}</th>
+              {columns.map(([key]) => (
+                <th key={key} id={`ai-usage-${key}`} scope="col">
+                  {t(`ai.${key}`)}
+                </th>
+              ))}
             </tr>
           </thead>
-          <tbody>
-            {data.by_feature.map((f) => (
-              <tr key={f.feature}>
-                <th scope="row">{t(`ai.features.${f.feature}`)}</th>
-                <td>{formatNumber(f.calls)}</td>
-                <td>{formatNumber(f.input_tokens)}</td>
-                <td>{formatNumber(f.output_tokens)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row">{t('ai.total')}</th>
-              <td>{formatNumber(data.totals.calls)}</td>
-              <td>{formatNumber(data.totals.input_tokens)}</td>
-              <td>{formatNumber(data.totals.output_tokens)}</td>
-            </tr>
-          </tfoot>
+          {data.by_feature.map((f) => (
+            <tbody key={f.feature}>{usageRows(f.feature, t(`ai.features.${f.feature}`), f)}</tbody>
+          ))}
+          <tfoot>{usageRows('total', t('ai.total'), data.totals)}</tfoot>
         </table>
       )}
       <p className="ai-settings__text">{t('ai.tokensNote')}</p>

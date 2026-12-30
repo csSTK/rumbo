@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -50,6 +50,7 @@ class StopCreate(BaseModel):
     duration_minutes: Minutes | None = None
     notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
     position: Position | None = None
+    hours_confirmed_for: date | None = None
 
     def model_post_init(self, __context: object) -> None:
         _check_times(self.planned_arrival, self.planned_departure)
@@ -68,6 +69,7 @@ class StopUpdate(BaseModel):
     planned_departure: time | None = None
     duration_minutes: Minutes | None = None
     notes: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    hours_confirmed_for: date | None = None
 
     def model_post_init(self, __context: object) -> None:
         for field in ("day_id", "place_id", "kind"):
@@ -100,6 +102,7 @@ class StopOut(BaseModel):
     duration_minutes: int | None
     notes: str | None
     source: str
+    hours_confirmed_for: date | None
     version: int
     created_at: datetime
     updated_at: datetime

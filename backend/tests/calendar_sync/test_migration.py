@@ -170,3 +170,20 @@ def test_trip_calendar_link_error_columns_migration_upgrades_and_downgrades(
 
     command.upgrade(config, "head")
     assert asyncio.run(_run(url, cols_sql)) == ["3"]
+
+
+def test_calendar_read_only_error_code_migration_upgrades_and_downgrades(
+    database_url: str,
+) -> None:
+    config, url = _config(database_url)
+    check_sql = (
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'ck_trip_calendar_links_error_code'"
+    )
+    command.upgrade(config, "0085")
+    assert "calendar_read_only" not in asyncio.run(_run(url, check_sql))[0]
+    command.upgrade(config, "0086")
+    assert "calendar_read_only" in asyncio.run(_run(url, check_sql))[0]
+    command.downgrade(config, "0085")
+    assert "calendar_read_only" not in asyncio.run(_run(url, check_sql))[0]
+    command.upgrade(config, "head")

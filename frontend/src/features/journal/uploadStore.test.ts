@@ -153,6 +153,19 @@ describe('a rate-limited upload', () => {
   })
 })
 
+describe('a batch dropped by a wipe during a 429 wait', () => {
+  it('ends the wait so a later upload starts at once', async () => {
+    uploadPhoto.mockRejectedValueOnce(new UploadError(429, 60)).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg'))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1')[0]?.waiting).toBe(true))
+    await other.clearAll()
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    await other.setMeta(USER_KEY, 'u1') // signed in again
+    enqueueUploads(client, 't1', 'd1', 'photo', files('c.jpg'))
+    await vi.waitFor(() => expect(sent()).toEqual(['a.jpg', 'c.jpg']))
+  })
+})
+
 describe('retry', () => {
   it('uploads the same file again after a network error', async () => {
     uploadPhoto.mockRejectedValueOnce(new UploadError(0)).mockResolvedValue(undefined)
@@ -163,5 +176,40 @@ describe('retry', () => {
     await vi.waitFor(() => expect(names()).toEqual([]))
     expect(uploadPhoto).toHaveBeenCalledTimes(2)
     expect(uploadPhoto.mock.calls[1][2]).toBe(first)
+  })
+})
+
+describe('dismissing a queued upload', () => {
+  it('removes it from the queue and never sends its file', async () => {
+    let finish!: () => void
+    uploadPhoto.mockReturnValueOnce(new Promise<void>((r) => (finish = r))).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('1.jpg', '2.jpg', '3.jpg'))
+    await vi.waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(1))
+    dismissUpload('t1', 'd1', getUploads('t1', 'd1')[1].key)
+    finish()
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(sent()).toEqual(['1.jpg', '3.jpg'])
+  })
+})
+
+describe('the user an upload belongs to', () => {
+  it('is sent with every file, as the user the local data belongs to', async () => {
+    uploadPhoto.mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(2))
+    expect(uploadPhoto.mock.calls.map((c) => c[4])).toEqual(['u1', 'u1'])
+  })
+
+  it('drops the whole batch when the server says the session belongs to somebody else', async () => {
+    uploadPhoto.mockRejectedValue(new UploadError(409, null, 'upload_user_mismatch'))
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(names()).toEqual([]))
+    expect(uploadPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a file listed as failed for any other 409', async () => {
+    uploadPhoto.mockRejectedValue(new UploadError(409, null, 'something_else'))
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg'))
+    await vi.waitFor(() => expect(getUploads('t1', 'd1')[0]?.failure?.status).toBe(409))
   })
 })

@@ -35,6 +35,7 @@ from rumbo.assistant.tools.proposals import (
     TransportProblem,
     dedupe_items,
     doomed_days,
+    doomed_targets,
     expense_problem,
     live_titles,
     lodging_problem,
@@ -42,7 +43,6 @@ from rumbo.assistant.tools.proposals import (
     plan_stays,
     plan_transport,
     stay_place_problem,
-    touches,
     transport_display,
 )
 from rumbo.auth.models import User
@@ -171,6 +171,13 @@ def _shown_params(item: Any) -> dict[str, Any] | None:
     return params if isinstance(params, dict) else None
 
 
+def _left_removed_day(
+    params: dict[str, Any] | None, day_id: uuid.UUID, doomed: set[uuid.UUID]
+) -> bool:
+    """True when the card showed the op's stop on a removed day and it is no longer on one."""
+    return params is not None and "shrink_op" in params and day_id not in doomed
+
+
 async def _validate(
     db: AsyncSession,
     trip_id: uuid.UUID,
@@ -186,9 +193,9 @@ async def _validate(
     touched: set[uuid.UUID] = set()
     stay_rows = {s.id: s for s in await stays_service.list_stays(db, trip_id)}
     stay_ids = set(stay_rows)
-    # A shrink soft-deletes the stay's last days: no other op may use them (stale).
-    doomed = doomed_days(stay_rows, days.values(), ops)
-    if any(touches(op, days, stops) & doomed for op in ops):
+    # A shrink soft-deletes the stay's last days: no op may target them (stale).
+    doomed = doomed_days(days.values(), ops)
+    if doomed_targets(ops, stops, doomed):
         raise StaleProposal
     stay_touched: set[uuid.UUID] = set()
     if mixes_skeleton(ops):
@@ -217,8 +224,13 @@ async def _validate(
                 if lodging_problem(op, days, lodgings, allowed) is not None:
                     raise StaleProposal
                 # A removal shown for one place must not delete whatever the row holds now.
-                if op.remove and shown_params is not None and "name" in shown_params:
-                    if lodgings[op.lodging_id].place.name != shown_params["name"]:  # type: ignore[index]
+                # Compare the place id when the card carries it, else the name (old proposals).
+                if op.remove and shown_params is not None:
+                    live_place = lodgings[op.lodging_id].place  # type: ignore[index]
+                    if "place_id" in shown_params:
+                        if shown_params["place_id"] != str(live_place.id):
+                            raise StaleProposal
+                    elif "name" in shown_params and live_place.name != shown_params["name"]:
                         raise StaleProposal
             case AddStay() | AddTransport():
                 pass  # checked above (`_validate_stays`, `_validate_transport`)
@@ -227,11 +239,21 @@ async def _validate(
                     raise StaleProposal
                 stay_touched.add(op.stay_id)
                 live = stay_rows[op.stay_id].nights
+                gone = doomed_days(days.values(), [op])
                 if shown_params is not None and "old" in shown_params:
                     if shown_params["old"] != live:
                         raise StaleProposal  # the stay changed since the card was shown
-                elif op.nights < live:
+                elif op.nights < live or gone:
                     raise StaleProposal  # nothing shown to compare: never shrink blindly
+                # A card that announced no removal must not remove days.
+                if gone and shown_ops and shown_ops[op_index].get("code") == "set_stay_nights":
+                    raise StaleProposal
+                # A card that lists the stops of the removed days must list all they hold now.
+                # (Older proposals have no list: their card said the stops are removed.)
+                if shown_params is not None and "listed_stops" in shown_params:
+                    held = {str(s.id) for s in stops.values() if s.day_id in gone}
+                    if not held <= set(shown_params["listed_stops"]):
+                        raise StaleProposal
             case AddStop():
                 if op.day_id not in days:
                     raise StaleProposal
@@ -248,10 +270,14 @@ async def _validate(
                 touched.add(op.stop_id)
                 if op.day_id is not None and op.day_id not in days:
                     raise StaleProposal
+                if _left_removed_day(shown_params, stops[op.stop_id].day_id, doomed):
+                    raise StaleProposal
             case RemoveStop():
                 if op.stop_id not in stops or op.stop_id in touched:
                     raise StaleProposal
                 touched.add(op.stop_id)
+                if _left_removed_day(shown_params, stops[op.stop_id].day_id, doomed):
+                    raise StaleProposal
             case RenameDay():
                 if op.day_id not in days:
                     raise StaleProposal
@@ -263,7 +289,8 @@ async def _apply_ops(
     db: AsyncSession, access: TripAccess, ops: list[Any], created: undo.Created | None = None
 ) -> None:
     created = created or undo.Created()
-    for index, op in enumerate(ops):
+    # Nights changes go last: stops must be off a stay's last days before a shrink deletes them.
+    for index, op in sorted(enumerate(ops), key=lambda p: isinstance(p[1], SetStayNights)):
         match op:
             case AddStay():
                 await stays_service.create_stay(
@@ -346,7 +373,7 @@ async def _apply_ops(
                 )
                 created.add(index, expense.id)
             case AddChecklistItems():
-                fresh = dedupe_items(
+                fresh, _ = dedupe_items(
                     op.items, await live_titles(db, access.trip.id, access.user.id)
                 )
                 for item in fresh:
@@ -432,6 +459,13 @@ async def load_ops(
     )
     display = proposal.get("display")
     shown = [display[i] for i in indexes if i < len(display)] if isinstance(display, list) else []
+    for item in shown:  # a move off a removed day only makes sense with its stay change
+        params = _shown_params(item)
+        if params is not None and "shrink_op" in params and params["shrink_op"] not in indexes:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "A move off a removed day needs its stay change selected too.",
+            )
     known = place_ids_in_tool_results(await service.list_messages(db, session))
     await _validate(db, access.trip.id, ops, known, user.id, access, shown)
     return ops

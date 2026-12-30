@@ -125,11 +125,11 @@ def user_turn(trip: dict[str, Any], request: str) -> str:
 
 
 # Warnings about opening hours that the model should repair (opens_later is device-only).
-OPENING_HOURS_CODES = frozenset({"closes_during_visit", "closed_all_day"})
+OPENING_HOURS_CODES = frozenset({"closed", "closes_during_visit", "closed_all_day"})
 
 OPENING_HOURS_HINT = (
-    "A closes_during_visit or closed_all_day issue means a stop is closed during the planned "
-    "visit: move the visit earlier, shorten it, or pick another day or place."
+    "A closed, closes_during_visit or closed_all_day issue means a stop may be closed during "
+    "the planned visit: move the visit earlier, shorten it, or pick another day or place."
 )
 
 
@@ -156,6 +156,8 @@ with EXACTLY ONE day: the corrected day.
 - Reorder, drop, shorten or add stops so the day is realistic. Keep what already works.
 - A stop that exists in the current day is referenced with "keep": its index. Its place stays \
 as it is, so a kept stop needs no new location. Use each index at most once.
+- A stop with "confirmed_open": true was confirmed by the traveller to be open (or booked) on \
+this date. Never move, drop or replace it because of its opening hours.
 - A new stop has "keep": null and a short searchable location_hint such as \
 "Praia da Ursa, Sintra" (only used for a map search). Never output ids or coordinates.
 - Each stop has name, kind (sight, food, sleep, fuel, charging, transport, other), \

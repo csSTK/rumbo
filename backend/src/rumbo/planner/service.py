@@ -399,6 +399,7 @@ def _stop_data(stop: Stop, place: Place | None) -> f.StopData:
         lon=place.location[0] if place else None,
         lat=place.location[1] if place else None,
         timezone=place.timezone if place else None,
+        hours_confirmed_for=stop.hours_confirmed_for,
     )
 
 

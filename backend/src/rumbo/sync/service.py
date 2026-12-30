@@ -505,12 +505,27 @@ async def _apply_undo(
         raise SyncRejected(409, "undo_has_content", "Content was added; the undo was not applied")
 
     if live:
+        # The deletes of other undos in this push (a second stay's appended days) are renumbered by
+        # this one: nobody else changed them, so their base versions move along too.
+        pending = []
+        for c in changes:
+            if not _is_undo_delete(c) or _key(c) in keys or c.base_version is None:
+                continue
+            row = await _find(ctx, TABLES[c.table], c.id)
+            if (
+                row is not None
+                and await TABLES[c.table].trip_id_of(ctx, row) == trip_id  # type: ignore[misc]
+                and await _version(db, c) == c.base_version
+            ):
+                pending.append(c)
         for _, change in live:
             delete = itinerary.delete_day if change.table == "days" else itinerary.delete_stop
             await delete(db, access, ctx.routing, change.id, commit=False, keep_private_notes=True)
         for change in unchanged:
             change.base_version = await _version(db, change)
         await itinerary.finish(db, access, ctx.routing, before)
+        for change in pending:
+            change.base_version = await _version(db, change)
     for index, change in deletes:
         table = TABLES[change.table]
         results[index] = _result(table, await _load(db, table, change.id), "applied")
@@ -697,6 +712,15 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         if row.version != change.base_version and not _own_bump(ctx, change, row.version):
             return _result(table, row, "conflict")
         access = await get_trip_access(db, ctx.user, trip_id, needed)
+        if change.table == "days" and change.data.get("undo_guard") is True:
+            # Undo of 'Split this drive': the device cannot see photos and tracks of the day.
+            await db.execute(select(Day.id).where(Day.id == row.id).with_for_update())
+            if await itinerary.has_uploaded_content(db, row.id):
+                raise SyncRejected(
+                    409,
+                    "split_undo_has_content",
+                    "Days with photos or tracks were kept; the rest of the undo may have applied",
+                )
         before = await _versions_before(ctx, change, trip_id)
         await handler(ctx, row, access)  # type: ignore[call-arg,arg-type]
         await _record_bumps(ctx, change, trip_id, before)

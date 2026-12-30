@@ -8,7 +8,7 @@ import "./hours.css";
 interface Props {
   tripId: string;
   /** The open day's stops in order. */
-  stops: { planned_arrival: string | null; place: { name: string; opening_hours?: string | null } }[];
+  stops: { planned_arrival: string | null; hours_confirmed_for?: string | null; place: { name: string; opening_hours?: string | null } }[];
   /** The day's date (YYYY-MM-DD); null for a trip without dates, which gets no hint. */
   date: string | null;
 }

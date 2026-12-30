@@ -122,7 +122,7 @@ export function MessageList({
           {items.map((item, index) => (
             <div key={item.key} role="listitem" className={`chat__message chat__message--${item.role}`}>
               <span className="visually-hidden">{t(`author.${item.role}`)}</span>
-              {item.text &&
+              {item.text.trim() &&
                 (item.role === 'assistant' ? (
                   <div className="chat__bubble chat__bubble--md">
                     <Markdown text={item.text} renderText={renderText} />
@@ -145,7 +145,7 @@ export function MessageList({
                 />
               )}
               {item.travel && item.travel.length > 0 && <TravelCards searches={item.travel} />}
-              {item.role === 'assistant' && item.text && !working && (onCopy || (onRetry && index === items.length - 1)) && (
+              {item.role === 'assistant' && item.text.trim() && !working && (onCopy || (onRetry && index === items.length - 1)) && (
                 <div className="chat__actions">
                   {onCopy && (
                     <button type="button" className="chat__action" aria-label={t('copyLabel')} onClick={() => onCopy(item.key, item.text)}>

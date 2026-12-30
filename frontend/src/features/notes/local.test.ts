@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RumboDb } from '../../shared/offline/db'
-import { NOTE_TEXT_MAX, readNote, writeSaveNote, type NoteTarget } from './local'
+import { NOTE_TEXT_MAX, hideNotesOfTargets, readNote, writeSaveNote, type NoteTarget } from './local'
 
 const TRIP = 't1'
 const DAY: NoteTarget = { kind: 'day', id: 'd1' }
@@ -14,6 +14,18 @@ beforeEach(() => {
 })
 
 describe('local private notes', () => {
+  it('reads a note an undo moved off its deleted day as the trip note and edits it in place', async () => {
+    await db.private_notes.put({ id: 'n1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', stop_id: null, text: 'secret' })
+    await hideNotesOfTargets(db, { dayIds: ['d1'] })
+    expect(await readNote(db, TRIP, TRIP_TARGET)).toBeNull()
+    // The server kept the note and pulled it back as the author's trip note.
+    await db.private_notes.put({ id: 'n1', version: 2, deleted_at: null, trip_id: TRIP, day_id: null, stop_id: null, text: 'secret' })
+    expect((await readNote(db, TRIP, TRIP_TARGET))?.text).toBe('secret')
+    expect(await readNote(db, TRIP, DAY)).toBeNull()
+    expect(await writeSaveNote(db, TRIP, TRIP_TARGET, 'secret 2')).toBe('n1')
+    expect((await db.outbox.get('private_notes:n1'))?.data).toEqual({ text: 'secret 2' })
+  })
+
   it('creates a trimmed note for each target, queued with trip and target ids', async () => {
     const trip = await writeSaveNote(db, TRIP, TRIP_TARGET, '  Pack warm  ')
     const day = await writeSaveNote(db, TRIP, DAY, 'Day idea')

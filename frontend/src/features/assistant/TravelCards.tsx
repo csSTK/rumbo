@@ -119,6 +119,8 @@ function Search({ s }: { s: TravelSearch }) {
           ))}
         </ul>
       )}
+      {/* Only web results are filtered; old stored failed searches also carry `false`. */}
+      {s.mode === 'web' && s.site && s.site_filter_applied === false && <p className="travel__hint">{t('travel.siteNotApplied', { site: s.site })}</p>}
       {s.error && s.error !== 'search_limit' && <p className="travel__hint">{t(`travel.${s.error}`)}</p>}
       {s.mode === 'links' && s.reason === 'disabled' && (
         <p className="travel__hint">

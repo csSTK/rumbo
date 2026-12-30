@@ -11,6 +11,10 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../features/notifications/api', () => api)
 
+// Stand-ins for what the native shell stores.
+const SERVER = 'server'
+const ENABLED = 'enabled'
+const TOKEN = 'token'
 const store = new Map<string, string>()
 const calls: string[] = []
 type Win = { Capacitor?: unknown; androidBridge?: unknown }
@@ -26,8 +30,15 @@ function installBridge() {
     isNativePlatform: () => true,
     getPlatform: () => 'android',
     PluginHeaders: [
-      header('Preferences', [['get', 'promise'], ['set', 'promise'], ['remove', 'promise']]),
-      header('RumboShell', [['restart', 'promise']]),
+      header('RumboShell', [
+        ['restart', 'promise'],
+        ['server', 'promise'],
+        ['setServer', 'promise'],
+        ['clearServer', 'promise'],
+        ['pushState', 'promise'],
+        ['setPush', 'promise'],
+        ['clearPush', 'promise'],
+      ]),
       header('PushNotifications', [
         ['checkPermissions', 'promise'],
         ['requestPermissions', 'promise'],
@@ -37,12 +48,21 @@ function installBridge() {
         ['removeListener', 'promise'],
       ]),
     ],
-    nativePromise: async (plugin: string, method: string, options: { key?: string; value?: string } = {}) => {
+    nativePromise: async (plugin: string, method: string, options: { url?: string; token?: string } = {}) => {
       calls.push(`${plugin}.${method}`)
-      if (plugin === 'Preferences') {
-        if (method === 'get') return { value: store.get(options.key!) ?? null }
-        if (method === 'set') store.set(options.key!, options.value!)
-        if (method === 'remove') store.delete(options.key!)
+      if (plugin === 'RumboShell') {
+        if (method === 'server') return { value: store.get(SERVER) ?? null }
+        if (method === 'setServer') store.set(SERVER, options.url!)
+        if (method === 'clearServer') store.delete(SERVER)
+        if (method === 'pushState') return { enabled: store.get(ENABLED) === '1', token: store.get(TOKEN) ?? null }
+        if (method === 'setPush') {
+          store.set(TOKEN, options.token!)
+          store.set(ENABLED, '1')
+        }
+        if (method === 'clearPush') {
+          store.delete(TOKEN)
+          store.delete(ENABLED)
+        }
         return {}
       }
       if (method === 'checkPermissions' || method === 'requestPermissions') return { receive: 'granted' }
@@ -90,7 +110,8 @@ describe('serverUrl with the real plugin proxies', () => {
     expect(await settles(getServerUrl())).toBe('https://rumbo.example.org')
     await settles(clearServerUrl())
     expect(await settles(getServerUrl())).toBeNull()
-    expect(calls.filter((c) => c === 'RumboShell.restart')).toHaveLength(2)
+    expect(calls).toContain('RumboShell.setServer')
+    expect(calls).toContain('RumboShell.clearServer')
   })
 })
 
@@ -99,16 +120,16 @@ describe('native push with the real plugin proxies', () => {
     const push = await import('./pushNotifications')
     expect(await settles(push.enableNativePush('android'))).toBe('enabled')
     expect(api.registerNativeSubscription).toHaveBeenCalledWith({ platform: 'android', token: 'tok-1' })
-    expect(store.get(push.TOKEN_KEY)).toBe('tok-1')
+    expect(store.get(TOKEN)).toBe('tok-1')
     expect(await settles(push.nativePushState())).toEqual({ permission: 'granted', enabled: true })
 
     // Resume after the OS rotated the token: the old one is removed from the server.
-    store.set(push.TOKEN_KEY, 'old')
+    store.set(TOKEN, 'old')
     await settles(push.resumeNativePush('android'))
     expect(api.removeNativeSubscription).toHaveBeenCalledWith('old')
 
     await settles(push.disableNativePush())
-    expect(store.has(push.ENABLED_KEY)).toBe(false)
+    expect(store.has(ENABLED)).toBe(false)
     expect(calls).toContain('PushNotifications.unregister')
   })
 })

@@ -16,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from rumbo.auth import service
 from rumbo.auth.limits import WINDOW_SECONDS, code_limiters, link_limiters
 from rumbo.auth.models import Session, User
-from rumbo.auth.nonce import NONCE_COOKIE, issue_cookie, read_nonce
+from rumbo.auth.nonce import (
+    clear_nonce_cookie,
+    issue_cookie,
+    presented_cookie,
+    read_nonce,
+    set_nonce_cookie,
+)
 from rumbo.auth.schemas import (
     AuthConfig,
     CodeOut,
@@ -62,16 +68,8 @@ async def request_link(
     # The nonce cookie binds the link to this browser. It is set whatever the address is (known,
     # unknown, not allowed, limited) and whether it keeps its nonce depends on the cookie alone,
     # so the response reveals nothing about the address.
-    nonce, cookie = issue_cookie(settings, request.cookies.get(NONCE_COOKIE))
-    response.set_cookie(
-        NONCE_COOKIE,
-        cookie,
-        max_age=int(service.MAGIC_LINK_TTL.total_seconds()),
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/api/auth",
-    )
+    nonce, cookie = issue_cookie(settings, presented_cookie(settings, request.cookies))
+    set_nonce_cookie(response, settings, request.cookies, cookie)
     limiters = link_limiters(request, settings)
     ip_key = client_limit_key(request, settings)
     # IP first, and a refused IP never charges the address: otherwise one client past its own
@@ -118,16 +116,6 @@ def require_same_origin(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site request refused")
 
 
-def _clear_nonce(response: Response, settings: Settings) -> None:
-    response.delete_cookie(
-        NONCE_COOKIE,
-        path="/api/auth",
-        secure=settings.cookie_secure,
-        httponly=True,
-        samesite="lax",
-    )
-
-
 @router.post(
     "/verify",
     dependencies=[Depends(require_same_origin)],
@@ -141,7 +129,7 @@ async def confirm_link(
 ) -> Response:
     """Sign in with the link's token when this is the browser that requested it (or `force`);
     from any other browser answer 200 with a code to type on the requesting device instead."""
-    nonce = read_nonce(settings, request.cookies.get(NONCE_COOKIE))
+    nonce = read_nonce(settings, presented_cookie(settings, request.cookies))
     result = await service.open_link(db, settings, body.token, nonce, force=body.force)
     if result is None:
         # Same answer for unknown, used and expired tokens.
@@ -156,7 +144,7 @@ async def confirm_link(
     session_token = await service.create_session(db, result, request.cookies.get(SESSION_COOKIE))
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
-    _clear_nonce(response, settings)
+    clear_nonce_cookie(response, settings)
     return response
 
 
@@ -172,7 +160,7 @@ async def sign_in_with_code(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
     limiters = code_limiters(request)
-    nonce = read_nonce(settings, request.cookies.get(NONCE_COOKIE))
+    nonce = read_nonce(settings, presented_cookie(settings, request.cookies))
     limited = CodedHTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
         "rate_limited",
@@ -182,9 +170,9 @@ async def sign_in_with_code(
     # Refused per IP first: no database work and no charge to the instance-wide cap.
     if not limiters.by_ip.allow(client_limit_key(request, settings)):
         raise limited
-    # The instance-wide cap only counts tries of a real requester, so noise from many addresses
-    # cannot lock everyone out of code sign-in.
-    if await service.nonce_is_live(db, nonce) and not limiters.instance.allow("instance"):
+    # Charged for every try, live nonce or not: once the cap is full, a request must not answer
+    # differently for a real requester than for a made-up one.
+    if not limiters.instance.allow("instance"):
         raise limited
     user = await service.verify_code(db, settings, nonce, body.code)
     if user is None:
@@ -195,7 +183,7 @@ async def sign_in_with_code(
     session_token = await service.create_session(db, user, request.cookies.get(SESSION_COOKIE))
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, settings, session_token)
-    _clear_nonce(response, settings)
+    clear_nonce_cookie(response, settings)
     return response
 
 

@@ -1,12 +1,12 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { CloseIcon, SendIcon, SparklesIcon, TrashIcon } from './icons'
+import { CloseIcon, SendIcon, SparklesIcon, ChatsIcon } from './icons'
 
 const ICONS = [
   ['SparklesIcon', SparklesIcon, '20'],
   ['SendIcon', SendIcon, '20'],
   ['CloseIcon', CloseIcon, '20'],
-  ['TrashIcon', TrashIcon, '20'],
+  ['ChatsIcon', ChatsIcon, '20'],
 ] as const
 
 describe('assistant icons (Lucide)', () => {

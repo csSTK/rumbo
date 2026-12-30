@@ -134,20 +134,6 @@ describe('ChatSheet polish', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0))
   })
 
-  it('Clear chat deletes the session only after confirming, then starts empty', async () => {
-    const calls = stubApi({ ...loaded, 'DELETE /api/chat-sessions/s1': () => new Response(null, { status: 204 }) })
-    renderSheet()
-    await screen.findByText('Plan day 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    expect(calls.some((c) => c.key === 'DELETE /api/chat-sessions/s1')).toBe(false)
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByText('Plan day 1')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
-    await waitFor(() => expect(calls.some((c) => c.key === 'DELETE /api/chat-sessions/s1')).toBe(true))
-    await waitFor(() => expect(screen.queryByText('Plan day 1')).not.toBeInTheDocument())
-  })
-
   it('offers no Continue when the answer did not hit the limit', async () => {
     const live = liveStream()
     stubApi({ ...loaded, 'POST /api/chat-sessions/s1/messages': () => live.response })
@@ -209,38 +195,6 @@ describe('ChatSheet polish', () => {
     await waitFor(() => expect(region).toHaveTextContent(''))
     live.push('done', { message_id: 'a1', limit_reached: false })
     live.close()
-  })
-
-  it('Escape closes only the clear confirm, and Cancel returns focus to the Clear button', async () => {
-    stubApi(loaded)
-    const onClose = vi.fn()
-    const client = new QueryClient()
-    render(
-      <QueryClientProvider client={client}>
-        <ChatSheet tripId={TRIP} canConfirm onClose={onClose} />
-      </QueryClientProvider>,
-    )
-    await screen.findByText('Plan day 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.keyboard('{Escape}')
-    expect(onClose).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Delete conversation' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Clear chat' })).toHaveFocus()
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByRole('button', { name: 'Clear chat' })).toHaveFocus()
-    await userEvent.keyboard('{Escape}')
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('returns focus to the Clear button when deleting fails', async () => {
-    stubApi({ ...loaded, 'DELETE /api/chat-sessions/s1': () => json({ code: 'x', message: 'no' }, 500) })
-    renderSheet()
-    await screen.findByText('Plan day 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
-    expect(await screen.findByText('Could not delete the conversation.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Clear chat' })).toHaveFocus()
   })
 
   it('announces Copied again on a second copy', async () => {

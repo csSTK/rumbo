@@ -8,6 +8,7 @@ existing place and are not geocoded; new stops are resolved like in a draft.
 """
 
 import uuid
+from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import HTTPException, status
@@ -75,6 +76,7 @@ async def snapshot_job(
             .execution_options(populate_existing=True)
         )
     ).all()
+    date_ = trip.start_date + timedelta(days=day.position) if trip.start_date else None
     index_of = {stop.id: i for i, (stop, _) in enumerate(rows)}
     issues = [
         {
@@ -98,6 +100,11 @@ async def snapshot_job(
                 "planned_departure": stop.planned_departure,
                 "duration_minutes": stop.duration_minutes,
                 "notes": stop.notes,
+                **(
+                    {"confirmed_open": True}
+                    if date_ is not None and stop.hours_confirmed_for == date_
+                    else {}
+                ),
             }
             for i, (stop, place) in enumerate(rows)
         ],
@@ -119,6 +126,7 @@ async def snapshot_job(
             planned_arrival=stop.planned_arrival,
             stop_id=stop.id,
             timezone=place.timezone,
+            hours_confirmed_for=stop.hours_confirmed_for,
         )
         for i, (stop, place) in enumerate(rows)
     }

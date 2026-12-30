@@ -22,7 +22,8 @@ import {
 } from "./api";
 import { canEditTrip, useDays, useLegs, useOriginLegs, useStays, useSyncablePendingChanges, useTrip } from "./hooks";
 import { lodgingMarkers, mergeMarkers, stayMarkers } from "./mergeMarkers";
-import { highlightedStay, resolveOpenStay } from "./itinerary/activeStay";
+import { highlightedStay } from "./itinerary/activeStay";
+import { useOpenStay } from "./itinerary/useOpenStay";
 import { usePlanView, type PlanView } from "./itinerary/planView";
 import { useWishlist } from "../wishlist/hooks";
 import { wishlistMarkers } from "../wishlist/wishlistMarkers";
@@ -128,16 +129,7 @@ export function TripPage({
   // How the plan lists the stays and which city is unfolded in the Cities view: the map highlights and frames that city.
   const [storedView, setPlanView] = usePlanView(tripId);
   const planView: PlanView = storedView ?? "cities";
-  // Untouched (undefined) is not "all folded" (null): a trip's only city starts unfolded. It belongs to one trip.
-  const [openChoice, setOpenChoice] = useState<{ tripId: string; open: string | null } | null>(null);
-  const chosenOpen = openChoice && openChoice.tripId === tripId ? openChoice.open : undefined;
-  const openStayId = resolveOpenStay(chosenOpen, stayList ?? [], selectedId);
-  const onOpenStay = useCallback((id: string | null) => setOpenChoice({ tripId, open: id }), [tripId]);
-  // The only city is unfolded because nothing was chosen; make that a choice so a second city does not fold it (also while the list is not mounted).
-  const onlyStayId = stayList?.length === 1 ? stayList[0].id : null;
-  useEffect(() => {
-    if (chosenOpen === undefined && onlyStayId) onOpenStay(onlyStayId);
-  }, [chosenOpen, onlyStayId, onOpenStay]);
+  const { openStayId, onOpenStay } = useOpenStay(tripId, stayList, selectedId);
   // A stay pin asks the plan to open that city; `nonce` lets the same pin be tapped again.
   const [revealStay, setRevealStay] = useState<{ stayId: string; nonce: number } | null>(null);
   const clearRevealStay = useCallback(() => setRevealStay(null), []);
@@ -537,7 +529,7 @@ export function TripPage({
           onStayInView={setActiveStayId}
           planView={planView}
           onPlanViewChange={setPlanView}
-          openStayId={openChoice && openChoice.tripId === tripId ? openChoice.open : undefined}
+          openStayId={openStayId}
           onOpenStay={onOpenStay}
           revealStay={revealStay}
           onRevealHandled={clearRevealStay}

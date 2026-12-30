@@ -82,6 +82,17 @@ export function NewTripSheet({
   const [importSyncFailed, setImportSyncFailed] = useState(false);
   /** Created once, so a retry after a failed write reuses it. */
   const [tripId] = useState(() => crypto.randomUUID());
+  /** Set once the trip is in the local store: a retry then only syncs and never writes days, stops or stays again, and the form is locked. */
+  const [written, setWritten] = useState(false);
+  const writtenRef = useRef(false);
+  const lockRef = useRef<HTMLFieldSetElement>(null);
+  const syncAlertRef = useRef<HTMLParagraphElement>(null);
+  const syncAlertId = useId();
+
+  useEffect(() => {
+    // A control that just got locked must not keep the focus.
+    if (written && importSyncFailed && lockRef.current?.contains(document.activeElement)) syncAlertRef.current?.focus();
+  }, [written, importSyncFailed]);
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
@@ -178,11 +189,15 @@ export function NewTripSheet({
       daily_budget_currency: null,
       ...(home ? { currency: home } : {}),
     };
-    (multi
-      ? writeCreateTripWithStays(db, body, cities, origin.place)
-      : writeCreateTripWithDestination(db, body, place, origin.place)
+    (writtenRef.current
+      ? Promise.resolve()
+      : multi
+        ? writeCreateTripWithStays(db, body, cities, origin.place)
+        : writeCreateTripWithDestination(db, body, place, origin.place)
     ).then(
       async () => {
+        writtenRef.current = true;
+        setWritten(true);
         if (!importPlan) return onCreated(id);
         // The import runs on the server, so the new trip has to be there first; a failed sync
         // leaves the trip on this device and the import sheet reports what it gets.
@@ -227,7 +242,7 @@ export function NewTripSheet({
         </h2>
 
         {templates && templates.length > 0 && (
-          <button type="button" className="sheet__button sheet__button--quiet" onClick={() => setPicking(true)}>
+          <button type="button" className="sheet__button sheet__button--quiet" disabled={written} onClick={() => setPicking(true)}>
             {tt("picker.entry")}
           </button>
         )}
@@ -241,11 +256,17 @@ export function NewTripSheet({
         </button>
         {!online && <p className="sheet__text">{t("page.importPlanOffline")}</p>}
         {importSyncFailed && (
-          <p role="alert" className="sheet__notice">
+          <p ref={syncAlertRef} id={syncAlertId} tabIndex={-1} role="alert" className="sheet__notice">
             {t("new.importSyncFailed")}
           </p>
         )}
 
+        <fieldset
+          ref={lockRef}
+          className="new-trip__lock"
+          disabled={written}
+          aria-describedby={written && importSyncFailed ? syncAlertId : undefined}
+        >
         <div className="new-trip__search">
           <input
             ref={searchRef}
@@ -421,6 +442,7 @@ export function NewTripSheet({
         )}
 
         <p className="sheet__text">{t("new.later")}</p>
+        </fieldset>
 
         {message && (
           <p role="alert" className="sheet__notice">

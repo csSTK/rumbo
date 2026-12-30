@@ -323,6 +323,28 @@ describe('AiSettingsPage', () => {
     expect(within(section).getAllByText('1,200')).toHaveLength(2)
   })
 
+  it('shows the web search count per feature and in total when searches ran', async () => {
+    const t = { calls: 4, input_tokens: 10, output_tokens: 10, cache_read_tokens: 0, web_searches: 3 }
+    stubApi({
+      usage: { days: 30, by_feature: [{ feature: 'chat', ...t }], totals: t },
+    })
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    // One line under the feature name and one under the total, each in a row-group header of the same table.
+    expect(await within(section).findAllByText('Web searches: 3')).toHaveLength(2)
+    expect(within(section).getByRole('rowheader', { name: /^Assistant chat.*Web searches: 3$/ })).toBeInTheDocument()
+    expect(within(section).getByRole('rowheader', { name: /^Total.*Web searches: 3$/ })).toBeInTheDocument()
+    expect(within(section).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Calls', 'Input', 'Output'])
+  })
+
+  it('hides the web search count when no search ran', async () => {
+    stubApi()
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Usage, last 30 days' })
+    await within(section).findByText('Itinerary drafts')
+    expect(within(section).queryByText(/Web searches/)).not.toBeInTheDocument()
+  })
+
   it('labels every stored feature in the usage table', async () => {
     const row = (feature: string) => ({ feature, calls: 1, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0 })
     stubApi({

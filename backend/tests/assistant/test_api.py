@@ -138,7 +138,7 @@ async def test_messages_returned_in_order_with_blocks_and_proposal(make_actor, d
     sess = await db_session.get(ChatSession, uuid.UUID(s["id"]))
     assert sess is not None
     await service.append_message(db_session, sess, "user", TEXT)
-    blocks = [{"type": "thinking", "thinking": "hm", "signature": "sig"}, *TEXT]
+    blocks = [{"type": "opaque", "provider": "anthropic", "data": {"type": "thinking"}}, *TEXT]
     prop = {"changes": [{"op": "add_stop"}]}
     await service.append_message(db_session, sess, "assistant", blocks, proposal=prop)
     msgs = (await a.get(f"/api/chat-sessions/{s['id']}/messages")).json()

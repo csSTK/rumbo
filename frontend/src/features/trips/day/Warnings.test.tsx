@@ -40,6 +40,35 @@ const openChip = () => userEvent.click(screen.getByRole('button', { name: 'Warni
 const details = () => screen.getByRole('region', { name: 'Warning details' })
 
 describe('Warnings', () => {
+  it.each([
+    ['en', 'closed', 'Check with the place'],
+    ['en', 'closes_during_visit', 'Check with the place'],
+    ['en', 'closed_all_day', 'Check with the place'],
+    ['de', 'closed', 'Frag direkt dort nach'],
+    ['de', 'closes_during_visit', 'Frag direkt dort nach'],
+    ['de', 'closed_all_day', 'Frag direkt dort nach'],
+    ['es', 'closed', 'Confírmalo con el lugar'],
+    ['es', 'closes_during_visit', 'Confírmalo con el lugar'],
+    ['es', 'closed_all_day', 'Confírmalo con el lugar'],
+    ['fr', 'closed', 'Vérifie auprès du lieu'],
+    ['fr', 'closes_during_visit', 'Vérifie auprès du lieu'],
+    ['fr', 'closed_all_day', 'Vérifie auprès du lieu'],
+  ] as const)('suggests checking with the place (%s, %s)', async (lang, code, expected) => {
+    await i18n.changeLanguage(lang)
+    try {
+      const client = new QueryClient()
+      render(
+        <QueryClientProvider client={client}>
+          <Warnings issues={[{ severity: 'warning', day_id: 'd1', stop_id: null, code, message: 'Museum.' }]} />
+        </QueryClientProvider>,
+      )
+      await userEvent.click(document.querySelector<HTMLElement>('.warnings__chip')!)
+      expect(document.querySelector('.warnings__fix')).toHaveTextContent(expected)
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
   it('renders a weather warning with its own suggested fix', async () => {
     setup({}, undefined)
     await openChip()
@@ -152,6 +181,47 @@ describe('Warnings', () => {
       expect(details()).toHaveTextContent('Suggested fix: Add a place to sleep')
       await userEvent.click(screen.getByRole('button', { name: 'Show 6 more' }))
       expect(screen.getByRole('button', { name: 'Warning: Other closed.' })).toBeInTheDocument()
+    })
+
+    it('shows an error line without expanding even when it comes last', () => {
+      const issues: Issue[] = [
+        ...(['closed', 'budget', 'ev_range', 'weather', 'day_overfull'] as const).map(
+          (code, n): Issue => ({ severity: 'warning', day_id: `w${n}`, stop_id: null, code, message: `Other ${code}.` }),
+        ),
+        { severity: 'error', day_id: 'e1', stop_id: null, code: 'drive_time_exceeded', message: 'Day 9 drives too long.' },
+      ]
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <Warnings issues={issues} />
+        </QueryClientProvider>,
+      )
+      expect(screen.getByRole('button', { name: 'Error: Day 9 drives too long.' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
+    })
+
+    it('links the group chip to its list only while the list is rendered', async () => {
+      render27()
+      const group = screen.getByRole('button', { name: '19 warnings: no place to sleep' })
+      expect(group).not.toHaveAttribute('aria-controls')
+      await userEvent.click(group)
+      const listId = group.getAttribute('aria-controls')
+      expect(listId).toBeTruthy()
+      expect(document.getElementById(listId!)).toHaveClass('warnings__members')
+      await userEvent.click(group)
+      expect(group).not.toHaveAttribute('aria-controls')
+    })
+
+    it('points Show more and Show fewer at the chips container', async () => {
+      render27()
+      const more = screen.getByRole('button', { name: 'Show 6 more' })
+      const chipsId = more.getAttribute('aria-controls')
+      expect(chipsId).toBeTruthy()
+      expect(document.getElementById(chipsId!)).toHaveClass('warnings__chips')
+      await userEvent.click(more)
+      const fewer = screen.getByRole('button', { name: 'Show fewer' })
+      expect(fewer).toHaveAttribute('aria-controls', chipsId)
+      expect(document.getElementById(chipsId!)).toHaveClass('warnings__chips')
     })
 
     it('renders a lone warning of a kind as before', () => {

@@ -97,6 +97,32 @@ def _tool_result(llm) -> str:  # type: ignore[no-untyped-def]
     return json.dumps(llm.requests[-1].messages[-1].content[0].model_dump())
 
 
+def _tool_data(llm) -> dict:  # type: ignore[no-untyped-def, type-arg]
+    raw = llm.requests[-1].messages[-1].content[0].content
+    return json.loads(raw.removeprefix("<tool_data>").removesuffix("</tool_data>"))
+
+
+async def test_tool_result_lists_added_and_skipped_titles(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add(db_session, tid, "Passport", 0)
+    titles = ["Sunscreen", "passport", "Towel", "towel"]
+    assert await _propose(a, llm, sid, [{"title": t} for t in titles]) is not None
+    data = _tool_data(llm)
+    assert data["added"] == ["Sunscreen", "Towel"]
+    assert data["skipped"] == ["passport", "towel"]
+
+
+async def test_identical_repeats_in_one_call_are_listed_as_skipped(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, _tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    assert await _propose(a, llm, sid, [{"title": "Towel"}, {"title": "Towel"}]) is not None
+    data = _tool_data(llm)
+    assert data["added"] == ["Towel"] and data["skipped"] == ["Towel"]
+
+
 async def test_rejects_invalid_tool_input(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
     bad = [
@@ -121,8 +147,9 @@ async def test_rejects_invalid_tool_input(make_actor, db_session, llm) -> None: 
 async def test_all_duplicates_creates_no_proposal(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
     a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
     await _add(db_session, tid, "Passport", 0)
-    assert await _propose(a, llm, sid, [{"title": "passport"}]) is None
-    assert "All of these items are already on the packing list." in _tool_result(llm)
+    await _add(db_session, tid, "Towel", 1)
+    assert await _propose(a, llm, sid, [{"title": "passport"}, {"title": "TOWEL"}]) is None
+    assert "already on the packing list: passport, TOWEL" in _tool_result(llm)
     msgs = (
         await db_session.scalars(
             select(ChatMessage).where(ChatMessage.session_id == uuid.UUID(sid))
@@ -170,6 +197,12 @@ def test_system_prompt_mentions_the_packing_list_tool() -> None:
     from rumbo.assistant.prompts import SYSTEM_PROMPT
 
     assert "propose_checklist_items" in SYSTEM_PROMPT
+
+
+def test_system_prompt_says_to_name_only_the_added_items() -> None:
+    from rumbo.assistant.prompts import SYSTEM_PROMPT
+
+    assert "name only the items listed in added as proposed" in SYSTEM_PROMPT
 
 
 async def _add_private(db, tid, owner_email, title, position):  # type: ignore[no-untyped-def]
@@ -221,7 +254,29 @@ async def test_own_private_items_dedupe_proposals(make_actor, db_session, llm) -
     a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
     await _add_private(db_session, tid, "a@example.com", "My meds", 0)
     assert await _propose(a, llm, sid, [{"title": "my meds"}]) is None
-    assert "All of these items are already on the packing list." in _tool_result(llm)
+    assert "already on the packing list: my meds" in _tool_result(llm)
+    assert await _propose(a, llm, sid, [{"title": "my meds"}, {"title": "Towel"}]) is not None
+    data = _tool_data(llm)
+    assert data["added"] == ["Towel"] and data["skipped"] == ["my meds"]
+
+
+async def test_other_members_private_item_leaves_the_result_unchanged(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await _add_member(make_actor, db_session, tid, "b@example.com")
+    await _add(db_session, tid, "Passport", 0)
+    items = [{"title": "Secret diary"}, {"title": "passport"}]
+
+    card = await _propose(a, llm, sid, items)
+    without = _tool_data(llm)
+    await _add_private(db_session, tid, "b@example.com", "Secret diary", 1)
+    card_with = await _propose(a, llm, sid, items)
+
+    assert card is not None and card_with is not None
+    assert _tool_data(llm) == without
+    assert without["added"] == ["Secret diary"] and without["skipped"] == ["passport"]
+    assert {**card_with, "message_id": None} == {**card, "message_id": None}
 
 
 async def test_tool_result_has_the_season_of_the_trips_main_place(  # type: ignore[no-untyped-def]

@@ -221,6 +221,15 @@ describe('AssistantLauncher', () => {
       expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     })
 
+    it('steps over a dead chat list entry and the chat entry below it', async () => {
+      window.history.replaceState(null, '')
+      window.history.pushState({ rumboChat: true }, '')
+      window.history.pushState({ rumboChat: true, rumboChatList: true }, '')
+      setup(settings('anthropic', 'valid'))
+      await waitFor(() => expect(window.history.state).toBeNull())
+      expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
+    })
+
     it('steps over a stale chat entry that sits under a stale kept-text entry', async () => {
       window.history.replaceState(null, '')
       window.history.pushState({ rumboChat: true }, '')
@@ -230,7 +239,6 @@ describe('AssistantLauncher', () => {
       await waitFor(() => expect(window.history.state).toBeNull())
       expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     })
-
 
     describe('with the kept-text sheet mounted too', () => {
       const mountBoth = async () => {

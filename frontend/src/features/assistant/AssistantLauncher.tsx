@@ -92,6 +92,7 @@ export function AssistantLauncher({
   useEffect(() => {
     if (skippedDead.current) return
     skippedDead.current = true
+    // A chat list entry carries `rumboChat` too, so stepping one entry at a time passes both.
     if ((window.history.state as { rumboChat?: boolean } | null)?.rumboChat && !entry.current) {
       skipping.current = true
       window.history.back()

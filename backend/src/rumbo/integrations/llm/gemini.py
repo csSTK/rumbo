@@ -29,6 +29,7 @@ from google.genai import types as gt
 from rumbo.integrations.llm.base import (
     LLM_MAX_RESPONSE_BYTES,
     MALFORMED_ANSWER,
+    UNEXPECTED_ANSWER,
     AnswerBudget,
     LlmClient,
     add_citation,
@@ -156,6 +157,7 @@ class GeminiClient(LlmClient):
                 delta = acc.add(chunk)
                 if delta:
                     yield TextDelta(text=delta)
+            acc.require_final()
             answer = acc.response()
         except (genai_errors.APIError, httpx.HTTPError, UnsafeUrlError) as exc:
             error = _map_error(exc, request)
@@ -166,6 +168,8 @@ class GeminiClient(LlmClient):
                 raise  # nothing received: a bug in building the request
             error = unexpected_answer(PROVIDER, exc)
         if error is not None:
+            if error.usage is None:
+                error.usage = acc.partial_usage(request.web_search_max_uses)
             # The SDK's nested generators can keep the answer open (in a reference cycle), so
             # close the responses of this stream ourselves.
             for response in responses:
@@ -360,6 +364,23 @@ class _Accumulator:
                     data={"tool_use_id": call_id, "thought_signature": signature},
                 )
             )
+
+    def partial_usage(self, max_searches: int | None) -> Usage | None:
+        """What the stream reported before it failed; a malformed count means no usage."""
+        if self.usage is None:
+            return None
+        searches = len(self.queries)
+        if max_searches is not None:
+            searches = min(searches, max_searches)
+        try:
+            return _usage(self.usage).model_copy(update={"web_searches": searches})
+        except MALFORMED_ANSWER:
+            return None
+
+    def require_final(self) -> None:
+        """A stream that ended without a finish reason or block was empty or cut off."""
+        if self.finish is None and not self.blocked:
+            raise LlmProviderError(UNEXPECTED_ANSWER)
 
     def response(self) -> LlmResponse:
         self._end_text()

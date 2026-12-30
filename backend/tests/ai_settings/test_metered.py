@@ -15,6 +15,7 @@ from rumbo.integrations.llm.types import (
     LlmAuthError,
     LlmConnectionError,
     LlmOutputError,
+    LlmProviderError,
     LlmRateLimitError,
     LlmRefusalError,
     LlmRequest,
@@ -320,3 +321,26 @@ async def test_check_limit_with_a_reservation_is_rejected(  # type: ignore[no-un
             pass
     # the passed reservation was not replaced by a second one
     assert len((await db_session.scalars(select(AiUsage))).all()) == 1
+
+
+@pytest.mark.parametrize("via_stream", [False, True])
+@pytest.mark.parametrize("error_cls", [LlmConnectionError, LlmProviderError])
+async def test_stream_broken_after_partial_usage_books_that_usage(  # type: ignore[no-untyped-def]
+    db_session, make_actor, fake_factory, settings, error_cls, via_stream
+) -> None:
+    uid = await _user_id(db_session, make_actor, fake_factory)
+    error = error_cls("x", usage=Usage(input_tokens=4, output_tokens=2, web_searches=1))
+    async with metered_client(
+        db_session,
+        Access(uid, FailingSearchClient(error)),
+        "chat",
+        settings,  # type: ignore[arg-type]
+    ) as c:
+        with pytest.raises(error_cls):
+            if via_stream:
+                async for _ in c.stream(SEARCH_REQ):
+                    pass
+            else:
+                await c.complete(SEARCH_REQ)
+    row = (await db_session.scalars(select(AiUsage))).one()
+    assert (row.input_tokens, row.output_tokens, row.web_searches) == (4, 2, 1)

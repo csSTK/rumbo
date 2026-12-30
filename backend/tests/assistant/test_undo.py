@@ -263,6 +263,28 @@ async def test_undo_of_stay_growth_restores_the_nights_and_drops_the_added_days(
     assert (await a.get(f"/api/trips/{tid}")).json()["end_date"] == trip["end_date"]
 
 
+async def test_undo_of_two_stay_extensions_in_one_proposal(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from tests.assistant.test_stays import _stay
+
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    first = await _stay(a, tid, other, 2)
+    second = await _stay(a, tid, place, 1)
+    days_before = [d["id"] for d in await days_of(a, tid)]
+    ops = [
+        {"op": "set_stay_nights", "stay_id": first["id"], "nights": 3},
+        {"op": "set_stay_nights", "stay_id": second["id"], "nights": 3},
+    ]
+    applied = await confirm(a, db_session, sid, ops)
+    assert await _nights(a, tid) == [3, 3]
+    rows = [(c["table"], c["id"]) for c in applied["undo"]]
+    assert len(rows) == len(set(rows)), rows  # each added day is deleted once
+    await undo(a, applied)
+    assert await _nights(a, tid) == [2, 1]
+    assert [d["id"] for d in await days_of(a, tid)] == days_before
+
+
 async def test_stay_shrink_is_not_undoable(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, tid, sid, stay = await _stay_chat(make_actor, db_session)
     op = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
@@ -273,6 +295,24 @@ async def test_stay_shrink_is_not_undoable(make_actor, db_session) -> None:  # t
     applied = r.json()["proposal_applied"]
     assert applied["undo"] is None and applied["op_indexes"] == [0]
     assert await _nights(a, tid) == [1]
+
+
+async def test_stay_shrink_with_moved_stops_has_no_undo(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    from tests.assistant.test_stays import _stay
+
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 2)
+    days = await days_of(a, tid)
+    await a.post(f"/api/trips/{tid}/days/{days[-1]['id']}/stops", {"place_id": str(place.id)})
+    op = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
+    card, _ = await _propose_ops(a, llm, sid, [op])
+    assert card is not None and [o["op"] for o in card["ops"]] == ["set_stay_nights", "move_stop"]
+    r = await a.post(confirm_url(card["message_id"]))
+    assert r.status_code == 200, r.text
+    assert r.json()["proposal_applied"]["undo"] is None
+    assert len((await days_of(a, tid))[2]["stops"]) == 1
 
 
 async def test_add_stay_is_not_undoable(make_actor, db_session, llm) -> None:  # type: ignore[no-untyped-def]
@@ -484,3 +524,14 @@ async def test_removing_a_booked_stop_is_not_undoable(make_actor, db_session) ->
     assert applied["undo"] is None
     assert (await days_of(a, tid))[0]["stops"] == []  # the confirm itself still ran
     assert [d["day_id"] for d in applied["days"]] == [d1["id"]]
+
+
+async def test_undo_of_remove_stop_keeps_the_open_confirmation(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    url = f"/api/trips/{tid}/stops/{s1['id']}"
+    r = await a.patch(url, {"hours_confirmed_for": "2026-11-09"})
+    assert r.status_code == 200, r.text
+    applied = await confirm(a, db_session, sid, [{"op": "remove_stop", "stop_id": s1["id"]}])
+    await undo(a, applied)
+    (recreated,) = (await days_of(a, tid))[0]["stops"]
+    assert recreated["hours_confirmed_for"] == "2026-11-09"

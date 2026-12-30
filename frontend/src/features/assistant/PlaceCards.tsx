@@ -5,7 +5,7 @@ import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import type { PlaceResult } from '../trips/api'
-import { POI_CHIP_LABEL } from '../pois/api'
+import { poiCategoryLabel } from '../pois/api'
 import { haversine, dayStartPoint } from '../trips/day/optimiseOrder'
 import { formatDistance } from '../trips/day/stats'
 import { useDays, useLodgings, useStays } from '../trips/hooks'
@@ -35,10 +35,6 @@ function CategoryIcon({ category }: { category: string | null }) {
   if (category && SLEEP.test(category)) return <BedDouble {...props} />
   return <MapPin {...props} />
 }
-
-/** The label of a known POI category in the active language; unknown raw values are hidden rather than shown untranslated. */
-const categoryLabel = (category: string | null): string | null =>
-  category && Object.hasOwn(POI_CHIP_LABEL, category) ? POI_CHIP_LABEL[category as keyof typeof POI_CHIP_LABEL] : null
 
 /** The place as the local store needs it for a wishlist item (the server knows the rest; the next pull fills it in). */
 function toPlaceResult(p: ChatPlace): PlaceResult {
@@ -158,7 +154,7 @@ export function PlaceCards({ tripId, places, canEdit, openDayId, onAdd }: PlaceC
                 <span className="places__text">
                   <span className="places__name">{p.name}</span>
                   <span className="places__meta">
-                    {categoryLabel(p.category) && <span>{categoryLabel(p.category)}</span>}
+                    {poiCategoryLabel(p.category) && <span>{poiCategoryLabel(p.category)}</span>}
                     {anchor && <span>{formatDistance(haversine(anchor, { id: p.place_id, longitude: p.lon, latitude: p.lat }))}</span>}
                   </span>
                   {p.opening_hours && <span className="places__hours">{p.opening_hours}</span>}

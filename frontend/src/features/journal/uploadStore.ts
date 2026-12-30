@@ -107,7 +107,14 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
   const scope = scopeOf(tripId, dayId)
   const mine = epoch
   const batch = new Set<number>()
-  const drop = () => set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => !batch.has(i.key)))
+  const drop = () => {
+    // Also ends a 429 wait in progress, so the global chain moves on.
+    batch.forEach((key) => {
+      fileOf.delete(key)
+      cancels.get(key)?.()
+    })
+    set(scope, (scopes.get(scope) ?? EMPTY).filter((i) => !batch.has(i.key)))
+  }
   // The store as it is now: a wipe or user switch, also in another tab, ends this batch.
   const wipeAtQueue = db.seenWipe
   let unwatch: (() => void) | undefined
@@ -136,15 +143,20 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
         if (error instanceof StaleStoreError) return drop()
         return patch(scope, key, { failure: { status: 0, retryAfter: null, code: null } })
       }
-      if (mine !== epoch) return
+      // Dismissed while it waited in the queue: never send it.
+      if (mine !== epoch || !fileOf.has(key)) return
+      // The user the local data belongs to (checked just now): the server refuses a session of another user.
+      const userId = db.owner ?? db.seenUser
       try {
         const onProgress = (progress: number) => mine === epoch && patch(scope, key, { progress })
         for (let waits = 0; ; waits++) {
           try {
-            if (kind === 'photo') await uploadPhoto(tripId, dayId, file, onProgress)
-            else await uploadTrack(tripId, dayId, file, onProgress)
+            if (kind === 'photo') await uploadPhoto(tripId, dayId, file, onProgress, userId)
+            else await uploadTrack(tripId, dayId, file, onProgress, userId)
             break
           } catch (error) {
+            // Queued for a user whose session is gone (another tab signed in as somebody else): drop it like after a user switch.
+            if (error instanceof UploadError && error.status === 409 && error.code === 'upload_user_mismatch') return drop()
             // A 429 is a pause, not a failure: wait for Retry-After and send the same file again.
             if (!(error instanceof UploadError) || error.status !== 429 || waits >= MAX_RATE_WAITS) throw error
             patch(scope, key, { waiting: true, progress: 0 })

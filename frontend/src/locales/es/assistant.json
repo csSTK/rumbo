@@ -25,6 +25,7 @@
     "get_trip": "Leyendo el viaje…",
     "get_day": "Leyendo el día…",
     "search_places": "Buscando lugares…",
+    "search_nearby": "Buscando cerca…",
     "search_accommodation": "Buscando estancias…",
     "search_travel": "Buscando opciones de viaje…",
     "get_route_leg": "Comprobando la ruta…",
@@ -52,6 +53,9 @@
       "day": "Día {{n}}",
       "note": "Nota: {{note}}",
       "sharesLabel": "Compartido con",
+      "someone": "Alguien",
+      "payerYou": "ti",
+      "payerSomeone": "alguien",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: peso {{weight}}",
       "shareEqual": "{{name}}",
@@ -69,6 +73,7 @@
     "op": {
       "set_stay_nights": "Cambiar {{name}} de {{old}} a {{new}} noches",
       "set_stay_nights_shrinks": "Cambiar {{name}} de {{old}} a {{new}} noches (se eliminan los últimos días y sus paradas)",
+      "set_stay_nights_shrinks_moves": "Cambiar {{name}} de {{old}} a {{new}} noches (se eliminan los últimos días; sus paradas aparecen abajo)",
       "add_stop": "Añadir {{name}} al día {{day}}",
       "move_stop": "Mover {{name}} al día {{day}}",
       "remove_stop": "Quitar {{name}}",
@@ -105,7 +110,17 @@
     "undoCant": "Ya no se puede deshacer.",
     "undoFailed": "No se pudo deshacer.",
     "undoRefused": "No se ha deshecho. Desde entonces se ha añadido o cambiado algo.",
-    "notApplied": "No aplicado"
+    "undoRefusedForbidden": "No se ha deshecho. Ya no puedes editar este viaje. No se ha eliminado nada.",
+    "undoRefusedNotFound": "No se ha deshecho. Una parte de este cambio ya no existe.",
+    "moves": {
+      "label": "Paradas de los días eliminados",
+      "removed": "Esta parada se eliminará con su día.",
+      "nothingElse_one": "No se elimina nada más con este día.",
+      "nothingElse_many": "No se elimina nada más con estos días.",
+      "nothingElse_other": "No se elimina nada más con estos días."
+    },
+    "notApplied": "No aplicado",
+    "removedWithDay": "Eliminada con su día"
   },
   "preview": {
     "added": "{{name}} (sugerido)",
@@ -164,6 +179,7 @@
     "disabledLink": "Abrir ajustes de IA",
     "unsupported": "Tu proveedor de IA no tiene búsqueda web, así que solo verás enlaces de búsqueda.",
     "search_failed": "La búsqueda no funcionó esta vez. Usa los enlaces de abajo.",
+    "siteNotApplied": "No se pudo limitar la búsqueda a {{site}}. Solo se muestran resultados de ese sitio, así que puede haber pocos o ninguno.",
     "search_limit": "Es el máximo de búsquedas de viaje para un mensaje. Usa los enlaces de búsqueda para los demás lugares o vuelve a preguntar en un mensaje nuevo.",
     "afterBooking": "Después de reservar, importa la confirmación en Reservas o dile al asistente cuál reservaste para que la proponga en tu plan."
   },
@@ -203,12 +219,32 @@
   "retry": "Reintentar",
   "continue": "Continuar",
   "continuePrompt": "Por favor, continúa.",
-  "clear": {
-    "open": "Borrar chat",
-    "title": "¿Eliminar esta conversación?",
-    "confirm": "Eliminar conversación",
+  "tooLong": "El mensaje es demasiado largo para enviarlo. Acórtalo a {{max}} caracteres.",
+  "newChat": "Nuevo chat",
+  "list": {
+    "open": "Tus chats",
+    "title": "Chats",
+    "back": {
+      "label": "Volver al chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat del {{date}}",
+    "current": "Abierto",
+    "opened": "Chat {{title}} abierto",
+    "menu": "Más sobre {{title}}",
+    "rename": "Cambiar nombre",
+    "delete": "Eliminar",
+    "nameLabel": "Nombre del chat",
+    "save": "Guardar",
     "cancel": "Cancelar",
-    "failed": "No se pudo eliminar la conversación."
+    "confirmTitle": "¿Eliminar «{{title}}»?",
+    "confirm": "Eliminar chat",
+    "renameFailed": "No se pudo cambiar el nombre del chat.",
+    "deleteFailed": "No se pudo eliminar el chat.",
+    "loading": "Cargando tus chats…",
+    "loadFailed": "No se pudieron cargar tus chats.",
+    "empty": "Todavía no hay chats.",
+    "offline": "Para cambiar el nombre, eliminar o cambiar de chat necesitas conexión."
   },
   "status": {
     "label": "Lo que aún falta",

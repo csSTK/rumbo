@@ -756,6 +756,9 @@ async function removeDay(db: RumboDb, dayId: string): Promise<void> {
     }
   }
   await enqueueChange(db, "days", dayId, {}, { deleted: true });
+  // A deleted day no longer waits for its stay's move (`numberDays`): deletes go first.
+  const queuedDay = await db.outbox.get(outboxKey("days", dayId));
+  if (queuedDay?.after) await db.outbox.update(queuedDay.key, { after: undefined });
   // A lodging that loses its last day goes too (the server detaches days; it does not delete empty lodgings).
   const lodgingId = day.lodging_id as string | null | undefined;
   const lodging = lodgingId ? await db.lodgings.get(lodgingId) : undefined;
@@ -830,9 +833,16 @@ function blockIndex(following: SyncedRow[], days: SyncedRow[]): number {
 }
 
 /** Queues the position of every day whose slot in `order` differs from its stored one. */
-async function numberDays(db: RumboDb, order: SyncedRow[]): Promise<void> {
+async function numberDays(db: RumboDb, order: SyncedRow[], after?: string[]): Promise<void> {
   for (const [i, d] of order.entries()) {
-    if (d.position !== i) await enqueueChange(db, "days", d.id, { position: i });
+    if (d.position === i) continue;
+    await enqueueChange(db, "days", d.id, { position: i });
+    // The day moves only together with its stay: a refused stay change holds these (`holdAfterDependents`).
+    if (after?.length) {
+      const key = outboxKey("days", d.id);
+      const entry = await db.outbox.get(key);
+      if (entry) await db.outbox.update(key, { after: [...new Set([...(entry.after ?? []), ...after])] });
+    }
   }
 }
 
@@ -964,8 +974,17 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
   const stay = await db.stays.get(stayId);
   if (!stay || !live(stay)) return;
   if (!isValidStayNights(nights)) throw new RangeError(`A stay needs 1 to ${MAX_STAY_NIGHTS} nights.`);
-  const tripId = stay.trip_id as string;
   await db.transaction("rw", [...db.tables], async () => {
+    await setStayNightsIn(db, stayId, nights, keepDays);
+  });
+}
+
+/** The unguarded write of `writeSetStayNights`: runs inside a transaction whose role check was done before it opened. */
+async function setStayNightsIn(db: RumboDb, stayId: string, nights: number, keepDays: boolean): Promise<void> {
+  const stay = await db.stays.get(stayId);
+  if (!stay || !live(stay)) return;
+  const tripId = stay.trip_id as string;
+  {
     const days = await orderedDays(db, tripId);
     const own = days.filter((d) => d.stay_id === stayId);
     const diff = nights - own.length;
@@ -988,6 +1007,22 @@ export async function writeSetStayNights(db: RumboDb, stayId: string, nights: nu
       await numberDays(db, days.filter((d) => !gone.has(d.id)));
     }
     await syncEndDate(db, tripId);
+  }
+}
+
+/**
+ * Steps a stay's nights by `delta` (clamped to 1..MAX_STAY_NIGHTS) against the stored stay inside the
+ * transaction, so taps made before the list re-renders each count (like the packing list's quantity step).
+ * `keepDays` is as in `writeSetStayNights`.
+ */
+export async function writeStepStayNights(db: RumboDb, stayId: string, delta: number, keepDays = false): Promise<void> {
+  await requireRole(db, await tripOfStay(db, stayId));
+  await db.transaction("rw", [...db.tables], async () => {
+    const stay = await db.stays.get(stayId);
+    if (!stay || !live(stay)) return;
+    const current = stay.nights as number;
+    const next = Math.max(1, Math.min(MAX_STAY_NIGHTS, current + delta));
+    if (next !== current) await setStayNightsIn(db, stayId, next, keepDays);
   });
 }
 
@@ -1007,7 +1042,7 @@ export async function writeMoveStay(db: RumboDb, stayId: string, position: numbe
     const index = blockIndex(order.slice(at + 1), rest);
     await numberStays(db, order, stayId);
     await enqueueChange(db, "stays", stayId, { position: at });
-    await numberDays(db, [...rest.slice(0, index), ...block, ...rest.slice(index)]);
+    await numberDays(db, [...rest.slice(0, index), ...block, ...rest.slice(index)], [outboxKey("stays", stayId)]);
   });
 }
 

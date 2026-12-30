@@ -25,6 +25,7 @@
     "get_trip": "Lecture du voyage…",
     "get_day": "Lecture du jour…",
     "search_places": "Recherche de lieux…",
+    "search_nearby": "Recherche à proximité…",
     "search_accommodation": "Recherche d’hébergements…",
     "search_travel": "Recherche d’options de transport…",
     "get_route_leg": "Vérification de l’itinéraire…",
@@ -52,6 +53,9 @@
       "day": "Jour {{n}}",
       "note": "Note : {{note}}",
       "sharesLabel": "Partagé avec",
+      "someone": "Quelqu’un",
+      "payerYou": "toi",
+      "payerSomeone": "quelqu’un",
       "shareAmount": "{{name}} : {{amount}}",
       "shareWeight": "{{name}} : poids {{weight}}",
       "shareEqual": "{{name}}",
@@ -69,6 +73,7 @@
     "op": {
       "set_stay_nights": "Passer {{name}} de {{old}} à {{new}} nuits",
       "set_stay_nights_shrinks": "Passer {{name}} de {{old}} à {{new}} nuits (les derniers jours et leurs étapes sont supprimés)",
+      "set_stay_nights_shrinks_moves": "Passer {{name}} de {{old}} à {{new}} nuits (les derniers jours sont supprimés ; leurs étapes figurent ci-dessous)",
       "add_stop": "Ajouter {{name}} au jour {{day}}",
       "move_stop": "Déplacer {{name}} au jour {{day}}",
       "remove_stop": "Supprimer {{name}}",
@@ -105,7 +110,17 @@
     "undoCant": "Cette action ne peut plus être annulée.",
     "undoFailed": "Impossible d’annuler.",
     "undoRefused": "Annulation impossible. Quelque chose a été ajouté ou modifié depuis.",
-    "notApplied": "Non appliqué"
+    "undoRefusedForbidden": "Annulation impossible. Tu ne peux plus modifier ce voyage. Rien n’a été supprimé.",
+    "undoRefusedNotFound": "Annulation impossible. Une partie de cette modification n’existe plus.",
+    "moves": {
+      "label": "Étapes des jours supprimés",
+      "removed": "Cette étape sera supprimée avec son jour.",
+      "nothingElse_one": "Rien d’autre n’est supprimé avec ce jour.",
+      "nothingElse_many": "Rien d’autre n’est supprimé avec ces jours.",
+      "nothingElse_other": "Rien d’autre n’est supprimé avec ces jours."
+    },
+    "notApplied": "Non appliqué",
+    "removedWithDay": "Supprimée avec son jour"
   },
   "preview": {
     "added": "{{name}} (suggestion)",
@@ -164,6 +179,7 @@
     "disabledLink": "Ouvrir les réglages IA",
     "unsupported": "Ton fournisseur d’IA n’a pas de recherche web, tu n’obtiens donc que des liens de recherche.",
     "search_failed": "La recherche a échoué cette fois. Utilise plutôt les liens ci-dessous.",
+    "siteNotApplied": "Impossible de limiter la recherche à {{site}}. Seuls les résultats de ce site sont affichés, il peut donc y en avoir peu ou aucun.",
     "search_limit": "C’est le maximum de recherches de voyage pour un message. Utilise les liens de recherche pour les autres lieux, ou redemande dans un nouveau message.",
     "afterBooking": "Après ta réservation, importe la confirmation dans Réservations, ou dis à l’assistant laquelle tu as réservée pour qu’il la propose pour ton programme."
   },
@@ -203,12 +219,32 @@
   "retry": "Réessayer",
   "continue": "Continuer",
   "continuePrompt": "Continue, s’il te plaît.",
-  "clear": {
-    "open": "Effacer le chat",
-    "title": "Supprimer cette conversation ?",
-    "confirm": "Supprimer la conversation",
+  "tooLong": "Ce message est trop long pour être envoyé. Raccourcis-le à {{max}} caractères.",
+  "newChat": "Nouveau chat",
+  "list": {
+    "open": "Tes chats",
+    "title": "Chats",
+    "back": {
+      "label": "Retour au chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat du {{date}}",
+    "current": "Ouvert",
+    "opened": "Chat {{title}} ouvert",
+    "menu": "Plus pour {{title}}",
+    "rename": "Renommer",
+    "delete": "Supprimer",
+    "nameLabel": "Nom du chat",
+    "save": "Enregistrer",
     "cancel": "Annuler",
-    "failed": "Impossible de supprimer la conversation."
+    "confirmTitle": "Supprimer « {{title}} » ?",
+    "confirm": "Supprimer le chat",
+    "renameFailed": "Impossible de renommer le chat.",
+    "deleteFailed": "Impossible de supprimer le chat.",
+    "loading": "Chargement de tes chats…",
+    "loadFailed": "Impossible de charger tes chats.",
+    "empty": "Pas encore de chat.",
+    "offline": "Il faut une connexion pour renommer, supprimer ou changer de chat."
   },
   "status": {
     "label": "Ce qui manque encore",

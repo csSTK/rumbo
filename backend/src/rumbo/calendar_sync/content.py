@@ -11,6 +11,7 @@ from sqlalchemy.orm import aliased
 
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
+from rumbo.calendar_feeds.content import _number as number_of
 from rumbo.calendar_sync.mapping import (
     TRANSPORT_TYPES,
     SyncBooking,
@@ -154,6 +155,8 @@ async def load_sync_content(
             end_zone=r[7],
             booking_zone=r[8],
             version=r[9],
+            number=number_of(r[1], r[10], r[11], r[12], r[13]),
+            end_place_name=r[14],
         )
         for r in await db.execute(
             select(
@@ -167,6 +170,11 @@ async def load_sync_content(
                 end_place.timezone,
                 Booking.timezone,
                 Booking.version,
+                Booking.details["flight_number"].as_string(),
+                Booking.details["train_number"].as_string(),
+                Booking.details["line"].as_string(),
+                Booking.details["route_number"].as_string(),
+                end_place.name,
             )
             .outerjoin(
                 start_place,

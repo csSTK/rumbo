@@ -211,3 +211,42 @@ async def test_stale_no_op_update_keeps_the_role_and_visibility_checks(  # type:
     r = await push(outsider, *stale)
     assert [x["status"] for x in r.json()["results"]] == ["rejected", "rejected"], r.text
     assert {x["code"] for x in r.json()["results"]} == {"not_found"}
+
+
+async def test_second_nights_decrement_on_the_first_pushs_version_has_no_conflict(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """'One night fewer' pushes the stay (nights N-1) and the day delete; the server's day delete
+    must not bump the stay again, or the next tap (based on the version in the push result,
+    before any pull) is refused."""
+    a = await make_actor("a@example.com")
+    place = await _place(db_session)
+    t, s = _id(), _id()
+    d = [_id() for _ in range(3)]
+    r = await push(
+        a,
+        trip_change(t, start_date="2027-05-01", end_date="2027-05-03"),
+        change("stays", s, {"trip_id": t, "place_id": place, "nights": 3, "position": 0}),
+        *(change("days", d[i], {"trip_id": t, "stay_id": s, "position": i}) for i in range(3)),
+    )
+    assert set(_statuses(r)) == {"applied"}, r.text
+    v = await _versions(a)
+    r = await push(
+        a,
+        change("trips", t, {"end_date": "2027-05-02"}, v[t]),
+        change("stays", s, {"nights": 2}, v[s]),
+        change("days", d[2], None, v[d[2]], deleted=True),
+    )
+    assert set(_statuses(r)) == {"applied"}, r.text
+    results = {x["id"]: x for x in r.json()["results"]}
+    stay_version = results[s]["row"]["version"]
+    trip_version = results[t]["row"]["version"]
+    r = await push(
+        a,
+        change("trips", t, {"end_date": "2027-05-01"}, trip_version),
+        change("stays", s, {"nights": 1}, stay_version),
+        change("days", d[1], None, v[d[1]], deleted=True),
+    )
+    assert set(_statuses(r)) == {"applied"}, r.text
+    body = await pull(a)
+    assert [x["nights"] for x in body["stays"] if x["id"] == s] == [1]

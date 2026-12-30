@@ -277,4 +277,83 @@ describe('NotificationsSheet', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
     expect(requested.every((u) => Number(new URL(u, 'http://x').searchParams.get('limit')) <= 100)).toBe(true)
   })
+
+  describe('next page', () => {
+    const many = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `${prefix}${i}`,
+        kind: 'transport_delay',
+        trip_id: 't1',
+        payload: { label: `Train ${prefix}${i}`, minutes: 5, trip: 'Italy 2026' },
+        read_at: null,
+        created_at: '2026-11-10T08:00:00Z',
+      }))
+    const offsetOf = (url: string) => Number(new URL(url, 'http://x').searchParams.get('offset') ?? 0)
+
+    it('shows a disabled Show more with a loading label while the next page loads', async () => {
+      const all = many(31, 'm')
+      let releaseSecond: (() => void) | undefined
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          if (offsetOf(url) === 0)
+            return Promise.resolve(Response.json({ items: all.slice(0, 30), unread_count: 31, has_more: true }))
+          return new Promise<Response>((resolve) => {
+            releaseSecond = () => resolve(Response.json({ items: all.slice(30), unread_count: 31, has_more: false }))
+          })
+        }),
+      )
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Show more' }))
+      const loading = await screen.findByRole('button', { name: 'Loading more…' })
+      expect(loading).toBeDisabled()
+      releaseSecond?.()
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(31))
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    })
+
+    it('shows an inline error when the next page fails and Show more works again', async () => {
+      const all = many(45, 'm')
+      let failSecond = true
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          if (offsetOf(url) === 0)
+            return Promise.resolve(Response.json({ items: all.slice(0, 30), unread_count: 45, has_more: true }))
+          if (failSecond) return Promise.resolve(Response.json({ code: 'x', message: 'x' }, { status: 500 }))
+          return Promise.resolve(Response.json({ items: all.slice(30), unread_count: 45, has_more: false }))
+        }),
+      )
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: 'Show more' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more notifications. Try again.')
+      expect(screen.getAllByRole('listitem')).toHaveLength(30)
+      const again = screen.getByRole('button', { name: 'Show more' })
+      expect(again).toBeEnabled()
+      failSecond = false
+      await user.click(again)
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(45))
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('shows an entry repeated across two pages once', async () => {
+      const first = many(30, 'p')
+      const second = [first[29], ...many(5, 'q')]
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          Promise.resolve(
+            offsetOf(url) === 0
+              ? Response.json({ items: first, unread_count: 36, has_more: true })
+              : Response.json({ items: second, unread_count: 36, has_more: false }),
+          ),
+        ),
+      )
+      renderInApp(<NotificationsSheet onClose={() => undefined} />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Show more' }))
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(35))
+      expect(screen.getAllByText('Train p29 is about 5 min late (Italy 2026).')).toHaveLength(1)
+    })
+  })
 })
