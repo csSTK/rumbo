@@ -246,6 +246,8 @@ function ProviderCard({
       setApiKey('')
       setNotice(keepingKey ? t('ai.settingsSaved') : t('ai.keySaved'))
       applyState(next)
+      // The server may have made this provider active and changed web search support; refetch them.
+      void client.invalidateQueries({ queryKey: aiSettingsQuery.queryKey })
     },
     onError: (error) => setFormError(errorMessage(error, t)),
   })

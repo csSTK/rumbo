@@ -30,11 +30,12 @@ const usage = {
 afterEach(() => vi.unstubAllGlobals())
 
 function stubApi(
-  opts: { webSearchGate?: Promise<void>; webSearch?: boolean; supported?: boolean; webSearchStatus?: number; providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown; usageStatus?: number } = {},
+  opts: { webSearchGate?: Promise<void>; webSearch?: boolean; supported?: boolean; webSearchStatus?: number; providers?: P[]; active?: string | null; saveStatus?: number; usage?: unknown; usageStatus?: number; activateOnSave?: boolean } = {},
 ) {
   let providers = opts.providers ?? empty
   let active = opts.active ?? null
   let webSearch = opts.webSearch ?? false
+  let supported = opts.supported ?? true
   const fn = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const view = () =>
@@ -42,7 +43,7 @@ function stubApi(
         active_provider: active,
         providers,
         web_search_enabled: webSearch,
-        web_search_supported: opts.supported ?? true,
+        web_search_supported: supported,
       })
     if (url === '/api/ai-settings' && method === 'GET') return Promise.resolve(view())
     if (url === '/api/ai-settings/usage') {
@@ -68,6 +69,11 @@ function stubApi(
         default_model: providers.find((p) => p.provider === put[1])?.default_model ?? null,
       }
       providers = providers.map((p) => (p.provider === saved.provider ? saved : p))
+      // Like the server: the first saved provider becomes active, and web search follows the active provider.
+      if (opts.activateOnSave && active === null) {
+        active = saved.provider
+        supported = true
+      }
       return Promise.resolve(Response.json(saved))
     }
     if (put && method === 'DELETE') {
@@ -312,6 +318,19 @@ describe('AiSettingsPage', () => {
     })
     await userEvent.click(screen.getByRole('button', { name: 'Turn AI off' }))
     await waitFor(() => expect(JSON.parse(calls(fn, 'PUT', '/api/ai-settings/active')[1][1]!.body as string)).toEqual({ provider: null }))
+  })
+
+  it('shows the server active provider and web search support after the first save without a reload', async () => {
+    stubApi({ active: null, supported: false, activateOnSave: true })
+    renderPage()
+    const anthropic = await screen.findByRole('group', { name: 'Anthropic' })
+    await userEvent.type(within(anthropic).getByLabelText('API key'), 'sk-ant-secret')
+    await userEvent.click(within(anthropic).getByRole('button', { name: 'Save and check' }))
+    expect(await within(card('Anthropic')).findByText('Key saved and checked')).toBeInTheDocument()
+    await waitFor(() => expect(within(card('Anthropic')).getByText('Active')).toBeInTheDocument())
+    expect(within(card('Anthropic')).queryByRole('button', { name: 'Use this provider' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn AI off' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Use web search in chat' })).toBeEnabled())
   })
 
   it('shows usage for the last 30 days per feature', async () => {
