@@ -31,6 +31,10 @@ class RateLimited(CalendarError):
         self.retry_after = retry_after
 
 
+class Forbidden(CalendarError):
+    """The provider refused the call for this account (403): e.g. a read-only calendar."""
+
+
 class NotFound(CalendarError):
     """The calendar or event does not exist (any more)."""
 

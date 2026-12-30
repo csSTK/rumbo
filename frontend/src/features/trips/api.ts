@@ -118,6 +118,8 @@ export interface Stop {
   duration_minutes: number | null;
   notes: string | null;
   source: string;
+  /** The date a member confirmed the place is open; it counts only while the stop is on that date. */
+  hours_confirmed_for?: string | null;
   version: number;
 }
 
@@ -258,6 +260,7 @@ export interface StopPatch {
   planned_arrival?: string | null;
   planned_departure?: string | null;
   notes?: string | null;
+  hours_confirmed_for?: string | null;
 }
 
 export interface Leg {

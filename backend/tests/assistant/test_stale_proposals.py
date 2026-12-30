@@ -3,6 +3,10 @@
 import json
 import uuid
 
+import pytest
+from sqlalchemy import select, update
+
+from rumbo.assistant.models import ChatMessage
 from tests.helpers.assistant import send_message, setup_chat, store_proposal
 from tests.helpers.llm import reply, tool
 
@@ -101,3 +105,62 @@ async def test_lodging_removal_is_stale_when_the_lodging_place_changed(
     r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
     assert r.status_code == 409, r.text
     assert len((await a.get(f"/api/trips/{tid}/lodgings")).json()) == 1
+
+
+async def test_lodging_removal_is_stale_when_moved_to_another_place_with_the_same_name(
+    make_actor, db_session, llm
+) -> None:  # type: ignore[no-untyped-def]
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    r = await a.post(
+        f"/api/trips/{tid}/lodgings", {"place_id": str(place.id), "day_ids": [d1["id"]]}
+    )
+    assert r.status_code == 201, r.text
+    lid = r.json()["id"]
+    llm.script = [
+        reply(tool("set_lodging", "l1", summary="Drop it", lodging_id=lid, remove=True)),
+        reply("Please confirm."),
+    ]
+    card = _card(await send_message(a, sid, "remove the hotel"))
+    assert card is not None
+    other.name = place.name  # a chain hotel: same name, another place
+    other.external_ref = other.external_ref or f"osm:{uuid.uuid4()}"
+    await db_session.commit()
+    r = await a.patch(f"/api/trips/{tid}/lodgings/{lid}", {"place_id": str(other.id)})
+    assert r.status_code == 200, r.text
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 409, r.text
+    assert len((await a.get(f"/api/trips/{tid}/lodgings")).json()) == 1
+
+
+@pytest.mark.parametrize(("renamed", "status"), [(True, 409), (False, 200)])
+async def test_old_lodging_removal_without_place_id_compares_the_name(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, renamed, status
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    r = await a.post(
+        f"/api/trips/{tid}/lodgings", {"place_id": str(place.id), "day_ids": [d1["id"]]}
+    )
+    assert r.status_code == 201, r.text
+    lid = r.json()["id"]
+    llm.script = [
+        reply(tool("set_lodging", "l1", summary="Drop it", lodging_id=lid, remove=True)),
+        reply("Please confirm."),
+    ]
+    card = _card(await send_message(a, sid, "remove the hotel"))
+    assert card is not None
+    message_id = uuid.UUID(card["message_id"])
+    proposal = await db_session.scalar(
+        select(ChatMessage.proposal).where(ChatMessage.id == message_id)
+    )
+    del proposal["display"][0]["params"]["place_id"]  # a card from before the id was carried
+    await db_session.execute(
+        update(ChatMessage).where(ChatMessage.id == message_id).values(proposal=proposal)
+    )
+    other.name = "Another hotel" if renamed else place.name
+    other.external_ref = other.external_ref or f"osm:{uuid.uuid4()}"
+    await db_session.commit()
+    r = await a.patch(f"/api/trips/{tid}/lodgings/{lid}", {"place_id": str(other.id)})
+    assert r.status_code == 200, r.text
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == status, r.text
+    assert len((await a.get(f"/api/trips/{tid}/lodgings")).json()) == int(renamed)

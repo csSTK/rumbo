@@ -178,13 +178,17 @@
 
 .ai-settings__table th,
 .ai-settings__table td {
-  padding: var(--space-3) 0;
+  padding: var(--space-1) 0;
   text-align: right;
   font-weight: var(--text-body-weight);
 }
 
-.ai-settings__table th:first-child {
-  text-align: left;
+.ai-settings__table tr > * + * {
+  padding-left: var(--space-3);
+}
+
+.ai-settings__table td {
+  font-size: var(--text-label-size);
 }
 
 .ai-settings__table thead th {
@@ -193,9 +197,26 @@
   color: var(--color-ink-muted);
 }
 
+.ai-settings__table th.ai-settings__group {
+  padding-top: var(--space-5);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ai-settings__searches {
+  display: block;
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  color: var(--color-ink-muted);
+}
+
 .ai-settings__table tfoot th,
 .ai-settings__table tfoot td {
   font-weight: var(--text-title-weight);
+}
+
+.ai-settings__table tfoot .ai-settings__searches {
+  font-weight: var(--text-caption-weight);
 }
 
 @keyframes ai-settings-in {

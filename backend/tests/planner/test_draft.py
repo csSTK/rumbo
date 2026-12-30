@@ -904,7 +904,7 @@ async def test_draft_flags_a_stop_closed_on_a_stored_public_holiday(  # type: ig
     await db_session.commit()
     a, job, rid = await _start(make_actor, db_session, llm, extra=DATES)
     same = reply(draft_json(days=2, arrival_time="11:00"))
-    llm.script = [same, same]  # the closed error triggers the repair round
+    llm.script = [same, same]  # the closed warning triggers the repair round
     run = await _run(db_session, job, _PhGeocoder(), FakeRouter(), rid)
     closed = [i for i in _proposal(run).issues if i.code == "closed"]
     assert closed and {i.day_index for i in closed} == {0}  # only the holiday's day
@@ -975,7 +975,7 @@ class _ShortHoursGeocoder(FakeGeocoder):
 
 
 def test_repair_codes_include_the_opening_hours_warnings_but_not_opens_later() -> None:
-    assert {"closes_during_visit", "closed_all_day"} <= draft_mod.REPAIR_CODES
+    assert {"closed", "closes_during_visit", "closed_all_day"} <= draft_mod.REPAIR_CODES
     assert "opens_later" not in draft_mod.REPAIR_CODES
 
 
@@ -992,6 +992,20 @@ async def test_closes_during_visit_runs_one_repair_round_naming_stop_and_closing
     turn = str(llm.requests[1].messages[2].content)
     assert "closes_during_visit" in turn and "Sight a0" in turn and "17:00" in turn
     assert "move the visit earlier" in turn
+
+
+async def test_closed_stop_still_runs_exactly_one_repair_round(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, job, rid = await _start(make_actor, db_session, llm, extra=DATES)
+    same = reply(draft_json(days=2, arrival_time="18:00"))  # hours are 09:00-17:00
+    llm.script = [same, same]
+    run = await _run(db_session, job, _ShortHoursGeocoder(), FakeRouter(), rid)
+    closed = [i for i in _proposal(run).issues if i.code == "closed"]
+    assert closed and {i.severity for i in closed} == {"warning"}
+    assert len(llm.requests) == 2  # exactly one repair round
+    turn = str(llm.requests[1].messages[2].content)
+    assert '"closed"' in turn and "move the visit earlier" in turn
 
 
 async def test_no_opening_hours_hint_in_the_repair_turn_without_such_an_issue(  # type: ignore[no-untyped-def]

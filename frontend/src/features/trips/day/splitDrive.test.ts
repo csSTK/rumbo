@@ -269,6 +269,8 @@ describe('after the apply synced', () => {
     for (const id of ['b', 'c', 'd', 'e']) expect(out.get(`stops:${id}`)!.data).toEqual({ day_id: 'd1', position: 1 })
     // The new days go (the push may meet a bumped version: rebase once), their lodgings too (after the days); day 1 gets its overnight stop back and the old lodging row its data.
     for (const id of [n1, n2]) expect(out.get(`days:${id}`)).toMatchObject({ deleted: true, rebaseOnConflict: true })
+    // Photos and tracks are online only: the server judges them, so the delete is marked for its refusal.
+    for (const id of [n1, n2]) expect(out.get(`days:${id}`)!.data).toEqual({ undo_guard: true })
     expect(out.get('days:d1')!.data).toEqual({ overnight_stop_id: 'e' })
     expect(out.get('lodgings:L1')!.data).toEqual({ place_id: 'sp-a', booking_id: null, notes: null })
     // Steps: the stops first; the day entries after the stops; the lodging deletes after the days.

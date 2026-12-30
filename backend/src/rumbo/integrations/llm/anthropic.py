@@ -116,6 +116,7 @@ class _StreamedMessage:
         self._message: Any = None
         self._parts: dict[tuple[int, str], list[str]] = {}
         self._budget = AnswerBudget()
+        self._stopped = False
 
     def add(self, event: Any) -> str:
         """Take one event in; return the text it adds to the answer."""
@@ -137,6 +138,8 @@ class _StreamedMessage:
                 self._message.model = block.to.model
         elif event.type == "content_block_delta":
             return self._delta(event.index, event.delta)
+        elif event.type == "message_stop":
+            self._stopped = True
         elif event.type == "message_delta":
             self._message.stop_reason = event.delta.stop_reason
             # Usage counts here are totals; an absent one keeps the message_start value.
@@ -163,9 +166,19 @@ class _StreamedMessage:
             block.signature = delta.signature
         return ""
 
+    def partial_usage(self) -> Usage | None:
+        """What the provider already reported (message_start, message_delta), else None."""
+        usage = getattr(self._message, "usage", None)
+        if usage is None:
+            return None
+        try:
+            return _usage(usage)
+        except AttributeError, TypeError, ValueError:
+            return None
+
     def finish(self) -> Any:
         error = LlmProviderError(UNEXPECTED_ANSWER)  # a stream without a message
-        if self._message is not None:
+        if self._message is not None and self._stopped:
             try:
                 for (index, name), parts in self._parts.items():
                     _join(self._message.content[index], name, "".join(parts))
@@ -223,9 +236,9 @@ class AnthropicClient(LlmClient):
         self.check_web_search(request)
         params = self._params(request)  # outside the try: our errors stay ours
         responses = start_call()
+        collected = _StreamedMessage()
         try:
             if request.max_tokens > STREAM_ABOVE_MAX_TOKENS:
-                collected = _StreamedMessage()
                 async for _ in self._read_stream(params, collected):
                     pass
                 message = collected.finish()
@@ -237,6 +250,8 @@ class AnthropicClient(LlmClient):
             response = _to_response(message, request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request
@@ -245,6 +260,7 @@ class AnthropicClient(LlmClient):
             return finalize_response(response, request)
         # Raised outside the except block so the SDK error (its request carries the API key
         # header) is neither __cause__ nor __context__ of the mapped error.
+        _bill_partial(error, collected)
         raise error
 
     def stream(self, request: LlmRequest) -> LlmStream:
@@ -262,6 +278,8 @@ class AnthropicClient(LlmClient):
             response = _to_response(collected.finish(), request)
         except (anthropic.AnthropicError, httpx.HTTPError) as exc:
             error = _map_error(exc, request)
+        except LlmError as exc:  # the answer is too large or ended without its final event
+            error = exc
         except MALFORMED_ANSWER as exc:
             if not responses:
                 raise  # nothing received: a bug in building the request
@@ -269,6 +287,7 @@ class AnthropicClient(LlmClient):
         if error is not None:
             # Raised outside the except block so the SDK error (its request carries the API key
             # header) is neither __cause__ nor __context__ of the mapped error.
+            _bill_partial(error, collected)
             raise error
         yield Completed(response=finalize_response(response, request))
 
@@ -391,20 +410,29 @@ def _to_response(message: Any, request: LlmRequest) -> LlmResponse:
             content.append(
                 OpaquePart(provider=PROVIDER, data=block.model_dump(mode="json", exclude_none=True))
             )
-    usage = message.usage
     return LlmResponse(
         content=content,
         stop_reason=_STOP_REASONS.get(message.stop_reason or "", "other"),
-        usage=Usage(
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            cache_read_tokens=usage.cache_read_input_tokens or 0,
-            cache_write_tokens=usage.cache_creation_input_tokens or 0,
-            web_searches=_web_searches(usage),
-        ),
+        usage=_usage(message.usage),
         model=message.model,
         citations=citations,
         web_search_filter_applied=bool(request.web_search_allowed_domains),
+    )
+
+
+def _bill_partial(error: LlmError, collected: _StreamedMessage) -> None:
+    """Attach what the stream reported before it failed, unless the error already has a count."""
+    if error.usage is None:
+        error.usage = collected.partial_usage()
+
+
+def _usage(usage: Any) -> Usage:
+    return Usage(
+        input_tokens=usage.input_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        cache_read_tokens=usage.cache_read_input_tokens or 0,
+        cache_write_tokens=usage.cache_creation_input_tokens or 0,
+        web_searches=_web_searches(usage),
     )
 
 
@@ -442,6 +470,10 @@ def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequ
             return LlmProviderError("The AI provider failed.")
         if stream_error == "rate_limit_error":
             return LlmRateLimitError("The AI provider rate limit was reached.")
+        if stream_error in ("authentication_error", "permission_error"):
+            return LlmAuthError("The AI provider rejected the API key.")
+        if stream_error == "billing_error":
+            return LlmQuotaError("The AI account is out of credit.")
         if rejects_image_input(request, status, str(exc)):
             return LlmUnsupportedInputError("The AI model cannot read image input.")
         if status == 401:
@@ -452,5 +484,7 @@ def _map_error(exc: anthropic.AnthropicError | httpx.HTTPError, request: LlmRequ
             return LlmQuotaError("The AI account is out of credit.")
         if status >= 500:
             return LlmProviderError(f"The AI provider failed (HTTP {status}).")
+        if stream_error == "invalid_request_error":
+            return LlmRequestError("The AI provider rejected the request.")
         return LlmRequestError(f"The AI provider rejected the request (HTTP {status}).")
     return LlmProviderError("Unexpected AI provider error.")

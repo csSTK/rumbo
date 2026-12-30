@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../../shared/i18n'
 import { ApiError } from '../../shared/api/apiFetch'
 import * as api from './api'
+import { authConfigQuery } from './api'
 import { LoginPage } from './LoginPage'
 
 afterEach(() => {
@@ -13,8 +14,9 @@ afterEach(() => {
 })
 
 function setup(invalidLink = false, devLogin = false, onSignedIn?: () => void) {
-  vi.spyOn(api, 'fetchAuthConfig').mockResolvedValue({ dev_login: devLogin, transit_plans: false, transit_sources_url: '' })
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+  // The page reads the shared auth config entry; seed it instead of spying on the fetch.
+  client.setQueryData(authConfigQuery.queryKey, { dev_login: devLogin, transit_plans: false, transit_sources_url: '' })
   render(
     <QueryClientProvider client={client}>
       <LoginPage invalidLink={invalidLink} onSignedIn={onSignedIn} />
@@ -78,7 +80,6 @@ describe('LoginPage', () => {
   it('shows no dev sign-in button when the backend has dev login off', async () => {
     setup(false, false)
     await screen.findByLabelText('Email')
-    await waitFor(() => expect(api.fetchAuthConfig).toHaveBeenCalled())
     expect(screen.queryByRole('button', { name: /^sign in instantly \(dev\)$/i })).not.toBeInTheDocument()
   })
 

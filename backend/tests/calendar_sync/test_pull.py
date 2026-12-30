@@ -123,6 +123,22 @@ async def test_a_calendar_move_applies_after_the_day_was_reordered(world: World)
     assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
 
 
+async def test_a_calendar_move_applies_after_a_notes_edit_with_no_push_in_between(
+    world: World,
+) -> None:
+    _, stop, remote = await setup(world)
+    await world.edit(Stop, stop.id, notes="bring cash")
+    world.cal.move_event(CAL, remote, at(10, 30), at(12, 0))
+    assert await asyncio.wait_for(pull(world), 30) == 1
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 30) and s.duration_minutes == 90
+    assert (await row(world, stop.id)).note_code is None
+    before = len(world.cal.calls)
+    assert await asyncio.wait_for(world.push(), 30) == 0  # no revert is pushed
+    assert [c for c in world.cal.calls[before:] if c[0] != "list_changes"] == []
+    assert (await world.cal.get_event(CAL, remote)).start == at(10, 30)
+
+
 async def test_a_time_edited_in_rumbo_after_a_notes_edit_still_wins_over_the_calendar_move(
     world: World,
 ) -> None:

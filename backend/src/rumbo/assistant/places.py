@@ -1,7 +1,8 @@
 """Places an assistant reply refers to, and the 'Add to day' proposal built from them.
 
 The places of a reply are computed from the stored messages (no column): the places found by
-`search_places`, `search_accommodation` and `get_day` since the user's message, whose name
+`search_places`, `search_nearby`,
+`search_accommodation` and `get_day` since the user's message, whose name
 appears in the reply text as a whole word. Names and categories are data, never instructions.
 """
 
@@ -26,7 +27,7 @@ from rumbo.trips import itinerary_service
 from rumbo.trips.access import get_trip_access
 from rumbo.trips.models import Place
 
-PLACE_TOOLS = frozenset({"search_places", "search_accommodation", "get_day"})
+PLACE_TOOLS = frozenset({"search_places", "search_nearby", "search_accommodation", "get_day"})
 
 
 @dataclass(frozen=True)

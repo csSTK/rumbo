@@ -327,3 +327,180 @@ def _scope(session: AsyncSession):  # type: ignore[no-untyped-def]
         yield session
 
     return scope
+
+
+LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
+STORED = "Tu-Su 17:00-22:30"
+NEWER = "Mo-Su 17:00-22:00"
+
+
+async def _stored(
+    db: AsyncSession, checked_days_ago: int | None = 31, ref: str | None = "osm:node/1", **extra
+) -> Place:  # type: ignore[no-untyped-def]
+    """A place with stored hours used by a stop of a current trip."""
+    checked = None if checked_days_ago is None else NOW - timedelta(days=checked_days_ago)
+    p = await _place(
+        db,
+        ref=ref,
+        opening_hours=STORED,
+        opening_hours_checked_at=checked,
+        updated_at=LONG_AGO,
+        **extra,
+    )
+    await _trip_with_stop(db, p, NOW.date(), None)
+    return p
+
+
+async def _job(db: AsyncSession, src: FakeHours, batch: int = 200, cap: int = 100) -> int:
+    return await fill_current_trips(_scope(db), src, NOW, batch=batch, cap=DailyCap(cap))
+
+
+@pytest.mark.parametrize("checked_days_ago", [31, None], ids=["stale", "never-checked"])
+@pytest.mark.parametrize("ref", ["osm:node/1", None], ids=["by-id", "by-name"])
+async def test_job_replaces_stored_hours_with_the_new_rule(
+    db_session: AsyncSession, checked_days_ago: int | None, ref: str | None
+) -> None:
+    p = await _stored(db_session, checked_days_ago, ref=ref)
+    before = p.version
+    src = FakeHours()
+    src.by_ids = {"node/1": NEWER}
+    src.near = [_cand("Museu", 10.0, hours=NEWER)]
+    assert await _job(db_session, src) == 1
+    await _reload(db_session, p)
+    assert p.opening_hours == NEWER and p.opening_hours_checked_at == NOW
+    assert p.version == before + 1
+    assert p.updated_at > LONG_AGO
+
+
+async def test_unchanged_rule_only_updates_the_stamp(db_session: AsyncSession) -> None:
+    p = await _stored(db_session)
+    before = p.version
+    src = FakeHours()
+    src.by_ids = {"node/1": STORED}
+    assert await _job(db_session, src) == 0
+    assert src.id_calls == [["node/1"]]
+    await _reload(db_session, p)
+    assert p.opening_hours == STORED and p.opening_hours_checked_at == NOW
+    assert p.version == before and p.updated_at == LONG_AGO
+
+
+async def test_stored_hours_checked_recently_are_not_looked_up(db_session: AsyncSession) -> None:
+    await _stored(db_session, 29, ref="osm:node/1")
+    await _stored(db_session, 31, ref="osm:node/2")
+    src = FakeHours()
+    await _job(db_session, src)
+    assert src.id_calls == [["node/2"]]
+
+
+@pytest.mark.parametrize(
+    ("ref", "by_ids", "near"),
+    [
+        ("osm:node/1", {}, []),
+        ("osm:node/1", {"node/1": None}, []),
+        ("osm:node/1", {"node/1": ""}, []),
+        (None, {}, [_cand("Other", 10.0, hours=NEWER)]),
+        (None, {}, [_cand("Museu", 10.0, hours=NEWER), _cand("Museu", 20.0, hours=NEWER)]),
+        (None, {}, [_cand("Museu", 10.0, hours=None)]),
+    ],
+    ids=["missing-object", "no-tag", "empty-tag", "no-name-match", "two-matches", "match-no-tag"],
+)
+async def test_unclear_answer_keeps_the_stored_hours(
+    db_session: AsyncSession,
+    ref: str | None,
+    by_ids: dict[str, str | None],
+    near: list[HoursCandidate],
+) -> None:
+    p = await _stored(db_session, ref=ref)
+    before = p.version
+    src = FakeHours()
+    src.by_ids, src.near = by_ids, near
+    assert await _job(db_session, src) == 0
+    assert len(src.id_calls) + len(src.near_calls) == 1
+    await _reload(db_session, p)
+    assert p.opening_hours == STORED and p.opening_hours_checked_at == NOW
+    assert p.version == before and p.updated_at == LONG_AGO
+
+
+@pytest.mark.parametrize(
+    ("error", "cap"),
+    [(PoiRateLimitedError("slow down", 30), 100), (PoiError("invalid"), 100), (None, 0)],
+    ids=["rate-limit", "provider-error", "daily-cap"],
+)
+async def test_cut_short_run_keeps_the_stored_hours(
+    db_session: AsyncSession, error: Exception | None, cap: int
+) -> None:
+    p = await _stored(db_session)
+    src = FakeHours()
+    src.by_ids = {"node/1": NEWER}
+    src.error = error
+    assert await _job(db_session, src, cap=cap) == 0
+    assert len(src.id_calls) == (0 if cap == 0 else 1)
+    await _reload(db_session, p)
+    assert p.opening_hours == STORED and p.opening_hours_checked_at == NOW - timedelta(days=31)
+    assert p.updated_at == LONG_AGO
+
+
+async def test_places_without_hours_come_before_stored_ones_in_the_batch(
+    db_session: AsyncSession,
+) -> None:
+    await _stored(db_session, None, ref="osm:node/1")
+    missing = await _place(
+        db_session, ref="osm:node/2", opening_hours_checked_at=NOW - timedelta(days=40)
+    )
+    await _trip_with_stop(db_session, missing, NOW.date(), None)
+    src = FakeHours()
+    await _job(db_session, src, batch=1)
+    assert src.id_calls == [["node/2"]]
+
+
+async def test_places_without_hours_are_looked_up_before_stored_ones(
+    db_session: AsyncSession,
+) -> None:
+    await _stored(db_session, ref="osm:node/1")
+    missing = await _place(db_session, name="B", ref=None)
+    await _trip_with_stop(db_session, missing, NOW.date(), None)
+    src = FakeHours()
+    await _job(db_session, src, cap=1)
+    assert len(src.near_calls) == 1 and src.id_calls == []
+
+
+async def test_stored_hours_of_past_and_deleted_trips_are_not_refreshed(
+    db_session: AsyncSession,
+) -> None:
+    today = NOW.date()
+    old = {"opening_hours": STORED}
+    past = await _place(db_session, ref="osm:node/1", **old)
+    deleted = await _place(db_session, ref="osm:node/2", **old)
+    live = await _place(db_session, ref="osm:node/3", **old)
+    await _trip_with_stop(db_session, past, today - timedelta(days=9), today - timedelta(days=1))
+    (await _trip_with_stop(db_session, deleted, today, None)).deleted_at = NOW
+    await _trip_with_stop(db_session, live, today, None)
+    src = FakeHours()
+    await _job(db_session, src)
+    assert src.id_calls == [["node/3"]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"opening_hours": "Sa 08:00-09:00"}, {"name": "Renamed", "version": Place.version + 1}],
+    ids=["hours", "other-field"],
+)
+async def test_refresh_does_not_overwrite_a_concurrently_changed_row(
+    db_session: AsyncSession, change: dict[str, object]
+) -> None:
+    p = await _stored(db_session)
+    pid = p.id
+    src = FakeHours()
+    src.by_ids = {"node/1": NEWER}
+
+    async def concurrent_write() -> None:
+        await db_session.execute(update(Place).where(Place.id == pid).values(**change))
+
+    src.before_return = concurrent_write
+    assert await _job(db_session, src) == 0
+    assert src.id_calls == [["node/1"]]
+    db_session.expire_all()
+    p = await db_session.get(Place, pid)
+    assert p.opening_hours == change.get("opening_hours", STORED)
+    # Nothing was concluded about the changed row: it stays due.
+    assert p.opening_hours_checked_at == NOW - timedelta(days=31)

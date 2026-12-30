@@ -72,6 +72,7 @@
     "error": {
       "calendar_gone": "L’agenda choisi n’est plus disponible. Désactive la synchronisation, puis réactive-la avec un autre agenda.",
       "provider_error": "Ton agenda refuse sans cesse certaines modifications, donc ce voyage n’est pas entièrement synchronisé. Rumbo réessaie automatiquement. Tu peux réessayer maintenant, ou désactiver la synchronisation et choisir un autre agenda.",
+      "calendar_read_only": "Tu n’as pas le droit de modifier l’agenda choisi, il est donc en lecture seule pour Rumbo. Désactive la synchronisation, puis réactive-la avec un agenda que tu peux modifier.",
       "retry": "Réessayer",
       "turnOff": "Désactiver la synchronisation"
     }

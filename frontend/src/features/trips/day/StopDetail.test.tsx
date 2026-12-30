@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../../shared/offline/db'
 import { renderWithI18n } from '../../../test/renderWithI18n'
@@ -69,5 +71,104 @@ describe('StopDetail focus', () => {
     stubMotion(true)
     await view('Mo-Su 10:00-18:00')
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' })
+  })
+})
+
+describe('StopDetail open confirmation', () => {
+  async function detail(opts: { confirmed?: string | null; canEdit?: boolean; date?: string | null; rule?: string | null }) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onSave = vi.fn()
+    const value = { ...stop(opts.rule === undefined ? 'Mo off' : opts.rule), hours_confirmed_for: opts.confirmed ?? null }
+    await renderWithI18n(
+      <QueryClientProvider client={client}>
+        <StopDetail tripId="t1" date={opts.date === undefined ? '2026-12-14' : opts.date} stop={value} canEdit={opts.canEdit ?? true} onBack={vi.fn()} onSave={onSave} onRemove={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    return onSave
+  }
+  const action = () => screen.queryByRole('button', { name: "It's open / I've booked" })
+  const undo = () => screen.queryByRole('button', { name: 'Undo confirmation that Museum is open' })
+
+  it('confirms the stop for its date', async () => {
+    const onSave = await detail({})
+    await userEvent.click(action()!)
+    expect(onSave).toHaveBeenCalledWith({ hours_confirmed_for: '2026-12-14' })
+  })
+
+  it('keeps the hours, says it was confirmed and undoes it', async () => {
+    const onSave = await detail({ confirmed: '2026-12-14' })
+    expect(screen.getByText('Confirmed as open')).toBeInTheDocument()
+    expect(await screen.findByText('Closed on Mondays')).toBeInTheDocument()
+    expect(action()).not.toBeInTheDocument()
+    await userEvent.click(undo()!)
+    expect(onSave).toHaveBeenCalledWith({ hours_confirmed_for: null })
+  })
+
+  it('offers the action again when the confirmation is for another date', async () => {
+    await detail({ confirmed: '2026-12-13' })
+    expect(action()).toBeInTheDocument()
+    expect(screen.queryByText('Confirmed as open')).not.toBeInTheDocument()
+  })
+
+  it('moves focus to the replacing button and announces the note in a region that was already there', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    function Detail() {
+      const [confirmed, setConfirmed] = useState<string | null>(null)
+      const value = { ...stop('Mo off'), hours_confirmed_for: confirmed }
+      return <StopDetail tripId="t1" date="2026-12-14" stop={value} canEdit onBack={vi.fn()} onSave={(body) => setConfirmed(body.hours_confirmed_for ?? null)} onRemove={vi.fn()} />
+    }
+    await renderWithI18n(
+      <QueryClientProvider client={client}>
+        <Detail />
+      </QueryClientProvider>,
+    )
+    const region = document.querySelector('.open-confirmation [role=status]')!
+    expect(region).toBeEmptyDOMElement()
+    expect(screen.getByRole('heading', { name: 'Museum' })).toHaveFocus()
+    await userEvent.click(action()!)
+    expect(region).toHaveTextContent('Confirmed as open')
+    expect(undo()).toHaveFocus()
+    await userEvent.click(undo()!)
+    expect(region).toBeEmptyDOMElement()
+    expect(action()).toHaveFocus()
+  })
+
+  it('does not take focus when the confirmation arrives from elsewhere', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let sync: (value: string) => void = () => {}
+    function Detail() {
+      const [confirmed, setConfirmed] = useState<string | null>(null)
+      sync = setConfirmed
+      const value = { ...stop('Mo off'), hours_confirmed_for: confirmed }
+      return <StopDetail tripId="t1" date="2026-12-14" stop={value} canEdit onBack={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} />
+    }
+    await renderWithI18n(
+      <QueryClientProvider client={client}>
+        <Detail />
+      </QueryClientProvider>,
+    )
+    act(() => sync('2026-12-14'))
+    expect(screen.getByText('Confirmed as open')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Museum' })).toHaveFocus()
+  })
+
+  it('shows a viewer the state but no control', async () => {
+    await detail({ confirmed: '2026-12-14', canEdit: false })
+    expect(screen.getByText('Confirmed as open')).toBeInTheDocument()
+    expect(undo()).not.toBeInTheDocument()
+    expect(action()).not.toBeInTheDocument()
+  })
+
+  it('offers nothing without a date or without opening hours', async () => {
+    await detail({ date: null })
+    expect(action()).not.toBeInTheDocument()
+  })
+
+  it('offers nothing for a place without a rule', async () => {
+    await detail({ rule: null })
+    expect(action()).not.toBeInTheDocument()
   })
 })

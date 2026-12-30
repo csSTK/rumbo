@@ -114,3 +114,55 @@
   color: var(--color-ink);
   font-weight: 600;
 }
+
+.open-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-leading);
+  color: var(--color-ink-muted);
+}
+
+.open-confirmation__button {
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: inherit;
+  font-weight: var(--text-label-weight);
+  color: var(--color-accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.open-confirmation__button:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.open-confirmation__button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .open-confirmation__button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Empty status regions stay in the accessibility tree, but take no place (and no gap). */
+.open-confirmation > [role="status"]:empty,
+.hours-notice:empty,
+.hours-notice--quiet {
+  position: absolute;
+}
+
+.hours-notice:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}

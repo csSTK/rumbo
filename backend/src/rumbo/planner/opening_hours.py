@@ -199,12 +199,62 @@ def week_hours(rule: str, monday: date, holidays: Collection[date] = ()) -> list
     ]
 
 
+_NO_FOLD = datetime.min  # sentinel: no folded answer
+_SCAN_DAYS = 8
+
+
+def _day_spans(rule: str, day: date, holiday: bool) -> list[tuple[datetime, datetime]] | None:
+    """Open spans of `day` as `day_hours` sees them (spill rule included); None when unknown."""
+    hours = day_hours(rule, day, holiday)
+    if hours.kind == "unknown":
+        return None
+    spans = []
+    for lo, hi in hours.intervals:
+        end = datetime.combine(day, time.min) + timedelta(days=1) if hi == "24:00" else None
+        spans.append(
+            (
+                datetime.combine(day, time.fromisoformat(lo)),
+                end or datetime.combine(day, time.fromisoformat(hi)),
+            )
+        )
+    return spans
+
+
+def _next_change_folded(rule: str, moment: datetime, holiday: bool) -> datetime | None:
+    """next_change on the same spill rule as `day_hours`, for rules with several ';' groups.
+
+    Returns `_NO_FOLD` when the rule needs no folding or a scanned day is unknown (the library's
+    answer is used then), else the next instant the open/closed state changes (None: never within
+    the scanned days)."""
+    effective = _rewritten(rule, moment.weekday(), holiday)
+    if effective is None or _folded_spans(effective, moment.date()) is None:
+        return _NO_FOLD
+    spans: list[tuple[datetime, datetime]] = []
+    for offset in range(_SCAN_DAYS):
+        day = moment.date() + timedelta(days=offset)
+        day_spans = _day_spans(rule, day, holiday and offset == 0)
+        if day_spans is None:
+            return _NO_FOLD
+        spans.extend(day_spans)
+    scan_end = datetime.combine(moment.date() + timedelta(days=_SCAN_DAYS), time.min)
+    merged = _merge(spans)
+    for lo, hi in merged:
+        if lo <= moment < hi:
+            return hi if hi < scan_end else _NO_FOLD
+        if lo > moment:
+            return lo
+    return _NO_FOLD
+
+
 def next_change(rule: str, moment: datetime, holiday: bool = False) -> datetime | None:
     """The next place-local naive instant the open/closed state changes; None when it never does
     or the rule is unsupported."""
     parsed = _parse(rule, moment.weekday(), holiday)
     if parsed is None:
         return None
+    folded = _next_change_folded(rule, moment, holiday)
+    if folded is not _NO_FOLD:
+        return folded
     try:
         changed = parsed.next_change(moment)
     except ParserError, ValueError, OverflowError:
@@ -217,6 +267,11 @@ def opening_state(
 ) -> Literal["open", "unknown", "closed"]:
     """Whether a place is open at any moment of `day`: 'open', 'closed' or 'unknown' (an
     unreadable rule, a PH offset on a holiday, or only unclear intervals)."""
+    hours = day_hours(rule, day, holiday)
+    if hours.kind in ("open", "always"):
+        return "open"
+    if hours.kind == "closed":
+        return "closed"
     parsed = _parse(rule, day.weekday(), holiday)
     if parsed is None:
         return "unknown"

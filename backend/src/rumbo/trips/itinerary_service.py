@@ -319,7 +319,8 @@ async def delete_day(
     commit: bool = True,
     keep_private_notes: bool = False,
 ) -> None:
-    """`keep_private_notes` (undo deletes, see `has_added_content`): notes stay untouched."""
+    """`keep_private_notes` (undo deletes, see `has_added_content`): notes move to their
+    author's trip note, so the author still reads them and nobody learns they existed."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -332,6 +333,8 @@ async def delete_day(
     day.overnight_stop_id = None
     if not keep_private_notes:
         await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
+    else:
+        await private_notes.move_to_trip_notes(db, [day.id], [s.id for s in stops])
     await journal_entries.tombstone_for_days(db, [day.id])
     await journal_media.purge_for_days(db, [day.id])
     await unlink_bookings_from_stops(db, [s.id for s in stops])
@@ -350,6 +353,19 @@ async def delete_day(
         if trip.end_date != end:
             trip.end_date = end
     await finish(db, access, routing, before, commit=commit)
+
+
+async def has_uploaded_content(db: AsyncSession, day_id: uuid.UUID) -> bool:
+    """Whether a photo or a GPX track hangs on the day (both are online only, so a device that
+    undoes an apply cannot see them). The caller holds FOR UPDATE on the day row, so nothing
+    can be uploaded to it before its delete commits."""
+    for query in (
+        select(JournalPhoto.id).where(JournalPhoto.day_id == day_id),
+        select(TripTrack.id).where(TripTrack.day_id == day_id),
+    ):
+        if await db.scalar(query.limit(1)) is not None:
+            return True
+    return False
 
 
 async def has_added_content(
@@ -490,6 +506,9 @@ async def update_stop(
     position = changes.pop("position", None)
     if "place_id" in changes:
         await _require_place(db, trip_id, changes["place_id"])
+        # The confirmation was for the old place; one sent along is for the new place.
+        if changes["place_id"] != stop.place_id:
+            changes.setdefault("hours_confirmed_for", None)
     old_day = await _get_day(db, trip_id, stop.day_id)
     target_day = await _get_day(db, trip_id, target_day_id)
     for field, value in changes.items():
@@ -532,6 +551,8 @@ async def delete_stop(
         day.overnight_stop_id = None
     if not keep_private_notes:
         await private_notes.tombstone_for_targets(db, [], [stop.id])
+    else:
+        await private_notes.move_to_trip_notes(db, [], [stop.id])
     await unlink_bookings_from_stops(db, [stop.id])
     await db.flush()
     rest = [s for s in await live_stops(db, day.id) if s.id != stop.id]

@@ -73,7 +73,7 @@ describe("DaySheet overnight parking as lodging", () => {
     await setup("editor");
     await userEvent.selectOptions(screen.getByLabelText("Add to"), "d2");
     await userEvent.click(screen.getByRole("button", { name: "Use as lodging" }));
-    await screen.findByRole("status");
+    await vi.waitFor(async () => expect(await db.lodgings.count()).toBe(1));
     const lodgings = (await db.lodgings.toArray()).filter((l) => !l.deleted_at);
     expect(lodgings).toHaveLength(1);
     expect(lodgings[0].place_id).toBe("poi-p");

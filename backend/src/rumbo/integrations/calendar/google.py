@@ -27,6 +27,7 @@ from rumbo.integrations.calendar.base import (
     CalendarInfo,
     CalendarUnavailable,
     ChangeSet,
+    Forbidden,
     FullResyncRequired,
     NotFound,
     PreconditionFailed,
@@ -112,7 +113,7 @@ def _raise_for_status(response: httpx.Response, *, gone: type[CalendarError] = N
             raise RateLimited(_retry_after(response))
         if reason in _AUTH_REASONS:
             raise AuthRevoked("calendar access was revoked")
-        raise CalendarError("calendar request was refused")
+        raise Forbidden("calendar request was refused")
     if status == 404:
         raise NotFound("calendar or event not found")
     if status == 410:

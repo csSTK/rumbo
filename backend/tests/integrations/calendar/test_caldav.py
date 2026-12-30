@@ -12,6 +12,7 @@ from rumbo.integrations.calendar.base import (
     AuthRevoked,
     CalendarEvent,
     CalendarUnavailable,
+    Forbidden,
     FullResyncRequired,
     NotFound,
     PreconditionFailed,
@@ -998,3 +999,11 @@ async def test_a_token_written_by_the_previous_version_still_works() -> None:
     )
     changes = await p.list_changes(CAL_URL, old)
     assert (changes.changed, changes.deleted) == ([], [])
+
+
+async def test_403_on_create_and_update_raises_forbidden() -> None:
+    p = provider_with(lambda request: httpx.Response(403))
+    with pytest.raises(Forbidden):
+        await p.create_event(CAL_URL, day_event())
+    with pytest.raises(Forbidden):
+        await p.update_event(CAL_URL, f"{CAL_URL}x.ics", day_event(), None)

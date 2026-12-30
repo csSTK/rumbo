@@ -38,6 +38,12 @@ export const MAX_CHANGES = 500
 /** Meta key saying the server refused the undo delete of this outbox key. */
 export const undoRefusedKey = (key: string) => `undoRefused:${key}`
 
+/**
+ * Meta key saying the server refused an undo, whatever the code (a guarded delete, `forbidden` after a demotion,
+ * `not_found`). The group is the chat message id. The card reads it as 'refused' once the rows are back.
+ */
+export const undoRefusedGroupKey = (group: string) => `undoRefusedGroup:${group}`
+
 /** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
   !!entry.quarantined && !!entry.after?.length && entry.heldByRefusal !== false && (entry.deleted || deleting)

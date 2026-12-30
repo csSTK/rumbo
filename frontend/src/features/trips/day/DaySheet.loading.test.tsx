@@ -71,7 +71,7 @@ describe("itinerary loading placeholder", () => {
     staysState.value = [];
     view.rerender(tree(role, days));
     expect(screen.queryByTestId("itinerary-skeleton-rows")).not.toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   });
 
   it("never shows the skeleton when stays are already known (empty trip, viewer)", async () => {

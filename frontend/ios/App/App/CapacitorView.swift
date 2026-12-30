@@ -58,18 +58,70 @@ enum ServerDomains {
     }
 }
 
-/// Capacitor Preferences keeps iOS values in UserDefaults under "<group>.<key>" (group "CapacitorStorage").
-enum StoredServerURL {
-    static let defaultsKey = "CapacitorStorage.rumbo.serverUrl"
+/// What the shell stores for the web layer: the server URL and the native push switch and token, in UserDefaults under
+/// the keys Capacitor Preferences used before it was removed ("<group>.<key>", group "CapacitorStorage"), so existing
+/// installs keep their values. Only these fixed keys are ever touched; the web layer never names a key. Mirrors
+/// ShellStore.java and its JVM test (no XCTest target exists yet).
+enum ShellStore {
+    static let serverKey = "CapacitorStorage.rumbo.serverUrl"
+    static let pushEnabledKey = "CapacitorStorage.rumbo.push.enabled"
+    static let pushTokenKey = "CapacitorStorage.rumbo.push.token"
+    static let maxTokenLength = 4096
 
-    static func read() -> String? {
+    static var debuggable: Bool {
         #if DEBUG
-        let debuggable = true
+        return true
         #else
-        let debuggable = false
+        return false
         #endif
-        return ServerOrigin.normalize(UserDefaults.standard.string(forKey: defaultsKey), debuggable: debuggable,
-                                    allowedDomains: ServerDomains.configured())
+    }
+
+    /// The stored server origin, or nil when none is stored or it is not acceptable.
+    static func server() -> String? {
+        ServerOrigin.normalize(UserDefaults.standard.string(forKey: serverKey), debuggable: debuggable,
+                               allowedDomains: ServerDomains.configured())
+    }
+
+    /// scheme://host[:port] of `url`, for comparing the calling page with the bundled app origin.
+    static func originKey(_ url: URL?) -> String? {
+        guard let url, let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        return scheme + "://" + host + (url.port.map { ":\($0)" } ?? "")
+    }
+
+    /// True when `caller` (the calling WebView's current URL) is the bundled app origin `bundled` (Capacitor's
+    /// localURL: capacitor://localhost, or the configured ios scheme). A page served by a server is not.
+    static func isBundledOrigin(caller: URL?, bundled: URL?) -> Bool {
+        guard let callerKey = originKey(caller), let bundledKey = originKey(bundled) else { return false }
+        return callerKey == bundledKey
+    }
+
+    /// Stores the server only for the bundled app and only an acceptable value that is not the bundled origin itself.
+    static func setServer(caller: URL?, bundled: URL?, value: String?) -> Bool {
+        guard isBundledOrigin(caller: caller, bundled: bundled),
+              let origin = ServerOrigin.normalize(value, debuggable: debuggable, allowedDomains: ServerDomains.configured()),
+              originKey(URL(string: origin)) != originKey(bundled) else { return false }
+        UserDefaults.standard.set(origin, forKey: serverKey)
+        return true
+    }
+
+    /// Allowed from any origin: it only returns to the first-run screen.
+    static func clearServer() {
+        UserDefaults.standard.removeObject(forKey: serverKey)
+    }
+
+    static func pushEnabled() -> Bool { UserDefaults.standard.string(forKey: pushEnabledKey) == "1" }
+    static func pushToken() -> String? { UserDefaults.standard.string(forKey: pushTokenKey) }
+
+    static func setPush(token: String?) -> Bool {
+        guard let token, !token.isEmpty, token.count <= maxTokenLength else { return false }
+        UserDefaults.standard.set(token, forKey: pushTokenKey)
+        UserDefaults.standard.set("1", forKey: pushEnabledKey)
+        return true
+    }
+
+    static func clearPush() {
+        UserDefaults.standard.removeObject(forKey: pushEnabledKey)
+        UserDefaults.standard.removeObject(forKey: pushTokenKey)
     }
 }
 
@@ -210,7 +262,7 @@ class RumboViewController: CAPBridgeViewController {
     override func instanceDescriptor() -> InstanceDescriptor {
         let descriptor = super.instanceDescriptor()
         let fallbackHost = LoadFallback.take()
-        let serverURL = StoredServerURL.read()
+        let serverURL = ShellStore.server()
         // Set on every launch, so only the fallback launch reports unreachable and the next one is normal again.
         LoadFallback.unreachableHost = serverURL != nil ? fallbackHost : nil
         if let serverURL, fallbackHost == nil {
@@ -231,32 +283,85 @@ class RumboViewController: CAPBridgeViewController {
     }
 }
 
-/// Native call used by the web layer after it changed the stored server URL: reloads the WebView on the new start URL.
+/// Native calls of the app shell. The bridge is exposed to whatever origin the WebView shows, so every method has one
+/// fixed purpose: none takes a free key or store name, and setServer answers only the bundled app.
+
 @objc(RumboShellPlugin)
 public class RumboShellPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RumboShellPlugin"
     public let jsName = "RumboShell"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "restart", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "server", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pushState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPush", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearPush", returnType: CAPPluginReturnPromise)
     ]
 
-    @objc func restart(_ call: CAPPluginCall) {
+    private func postRestart() {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: ShellState.restartNotification, object: nil)
         }
+    }
+
+    /// The stored server (origin) or null, as the native start code reads it.
+    @objc func server(_ call: CAPPluginCall) {
+        call.resolve(["value": ShellStore.server() ?? NSNull()])
+    }
+
+    /// Stores the server and restarts on it. Rejects unless the calling WebView currently shows the bundled app.
+    @objc func setServer(_ call: CAPPluginCall) {
+        let url = call.getString("url")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, ShellStore.setServer(caller: self.bridge?.webView?.url, bundled: self.bridge?.config.localURL, value: url) else {
+                call.reject("Only the bundled app can set the server")
+                return
+            }
+            call.resolve()
+            self.postRestart()
+        }
+    }
+
+    /// Forgets the server and restarts on the bundled app. Allowed from any origin: it cannot point anywhere.
+    @objc func clearServer(_ call: CAPPluginCall) {
+        ShellStore.clearServer()
+        call.resolve()
+        postRestart()
+    }
+
+    /// The device's push switch and the token last sent to the server.
+    @objc func pushState(_ call: CAPPluginCall) {
+        call.resolve(["enabled": ShellStore.pushEnabled(), "token": ShellStore.pushToken() ?? NSNull()])
+    }
+
+    /// Stores the device token and turns the push switch on.
+    @objc func setPush(_ call: CAPPluginCall) {
+        guard ShellStore.setPush(token: call.getString("token")) else {
+            call.reject("Invalid token")
+            return
+        }
+        call.resolve()
+    }
+
+    /// Removes the push switch and the token.
+    @objc func clearPush(_ call: CAPPluginCall) {
+        ShellStore.clearPush()
+        call.resolve()
+    }
+
+    /// Reloads the WebView on the stored start URL.
+    @objc func restart(_ call: CAPPluginCall) {
+        postRestart()
         call.resolve()
     }
 
     /// Build facts for the first-run screen: debug build, and the server domains this build may connect to
     /// (Info.plist RumboServerDomains, filled from the RUMBO_IOS_SERVER_DOMAINS build setting, comma separated).
     @objc func info(_ call: CAPPluginCall) {
-        #if DEBUG
-        let debuggable = true
-        #else
-        let debuggable = false
-        #endif
-        var result: [String: Any] = ["debuggable": debuggable, "domains": ServerDomains.configured()]
+        var result: [String: Any] = ["debuggable": ShellStore.debuggable, "domains": ServerDomains.configured()]
         // True only for the fallback launch after the stored server failed to load; the next launch tries it again.
         if let host = LoadFallback.unreachableHost {
             result["unreachable"] = true

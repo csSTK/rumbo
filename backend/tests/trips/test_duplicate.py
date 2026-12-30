@@ -9,6 +9,7 @@ from rumbo.checklist.models import ChecklistItem
 from rumbo.config import get_settings
 from rumbo.integrations.routing import get_router
 from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip, TripMember
+from rumbo.trips.snapshot import build_snapshot
 from rumbo.wishlist.models import WishlistItem
 from tests.helpers.routing import FakeRouter
 from tests.helpers.trips import _trip
@@ -225,3 +226,22 @@ async def test_duplicate_is_rate_limited_per_user(make_actor, db_session) -> Non
     r = await _post(owner, t)
     assert r.status_code == 429 and r.json()["code"] == "rate_limited"
     assert "retry-after" in r.headers
+
+
+async def test_copy_and_share_page_do_not_carry_the_open_confirmation(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    trip, _ = await _world(make_actor, db_session)
+    days = select(Day.id).where(Day.trip_id == trip.id)
+    for stop in await db_session.scalars(select(Stop).where(Stop.day_id.in_(days))):
+        stop.hours_confirmed_for = date(2027, 5, 1)
+    await db_session.commit()
+    member = await _as(make_actor, MEMBER)
+    r = await _post(member, trip.id, {"start_date": "2027-05-01"})
+    assert r.status_code == 201, r.text
+    new_days = select(Day.id).where(Day.trip_id == uuid.UUID(r.json()["id"]))
+    copied = list(await db_session.scalars(select(Stop).where(Stop.day_id.in_(new_days))))
+    assert copied and all(s.hours_confirmed_for is None for s in copied)
+    for profile in ("member", "share"):
+        snapshot = await build_snapshot(db_session, trip, profile)
+        assert "hours_confirmed" not in snapshot.model_dump_json()

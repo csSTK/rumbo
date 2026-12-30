@@ -175,6 +175,12 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+/* Show more while the next page loads: dimmed, progress cursor, no press feedback (apple-design: state is visible). */
+.notifications__action:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: progress;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .notification-bell,
   .notifications__item,

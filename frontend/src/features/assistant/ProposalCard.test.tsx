@@ -550,6 +550,7 @@ describe('ProposalCard applied ops and Undo', () => {
   })
   const seed = async () => {
     await db.clearAll()
+    await db.memberships.put({ trip_id: TRIP_ID, role: 'editor' })
     await db.trips.put({ id: TRIP_ID, version: 1, deleted_at: null } as SyncedRow)
     await db.days.put({ id: 'd1', trip_id: TRIP_ID, version: 3, lodging_id: null, position: 0, deleted_at: null } as SyncedRow)
     await db.stops.put({ id: 's2', day_id: 'd1', version: 5, position: 0, deleted_at: null } as SyncedRow)
@@ -607,9 +608,52 @@ describe('ProposalCard applied ops and Undo', () => {
     await seed()
     await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
     await db.setMeta('undoRefused:stops:s2', true)
+    await db.bookings.put({ id: 'b1', stop_id: 's2', version: 1, deleted_at: null } as never)
     await view(applied())
     expect(await screen.findByText('Not undone. Something was added or changed since.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('shows the refusal and offers Undo again once the added content is gone', async () => {
+    await seed()
+    await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
+    await db.setMeta(`undoRefusedGroup:m${messageSeq + 1}`, true)
+    await db.setMeta('undoRefused:stops:s2', true)
+    await view(applied())
+    const retry = await screen.findByRole('button', { name: 'Undo' }, { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(screen.getByText('Not undone. Something was added or changed since.')).toBeInTheDocument()
+    await userEvent.click(retry)
+    expect(await screen.findByText(/^Undone/)).toBeInTheDocument()
+    expect(await db.outbox.get('stops:s2')).toMatchObject({ deleted: true })
+  })
+
+  const refusedWith = async (code: unknown) => {
+    await seed()
+    await db.setMeta(`assistantUndo:m${messageSeq + 1}`, true)
+    await db.setMeta(`undoRefusedGroup:m${messageSeq + 1}`, code)
+  }
+
+  it('says the member can no longer edit after a forbidden refusal and offers no Undo', async () => {
+    await refusedWith('forbidden')
+    await view(applied())
+    expect(await screen.findByText('Not undone. You can no longer edit this trip. Nothing was removed.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('says part of the change no longer exists after a not_found refusal and offers no Undo', async () => {
+    await refusedWith('not_found')
+    await view(applied())
+    expect(await screen.findByText('Not undone. Part of this change no longer exists.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('offers no Undo to a viewer even when the refusal was about added content', async () => {
+    await refusedWith('undo_has_content')
+    await db.memberships.put({ trip_id: TRIP_ID, role: 'viewer' })
+    await view(applied())
+    expect(await screen.findByText('Not undone. Something was added or changed since.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 
   it('says the undo waits for a connection when offline', async () => {

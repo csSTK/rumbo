@@ -206,7 +206,8 @@ async def create_poll(db: AsyncSession, access: TripAccess, body: PollCreate) ->
 
 async def clear_open_votes(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Drop a leaving or removed member's votes in the trip's open polls (closed polls keep
-    their result). The caller holds the trip lock and commits."""
+    their result). The caller holds the trip lock and the
+    member row lock (no vote of the member is in flight) and commits."""
     open_polls = select(Poll.id).where(Poll.trip_id == trip_id, Poll.status == "open")
     await db.execute(
         delete(PollVote).where(PollVote.user_id == user_id, PollVote.poll_id.in_(open_polls))
@@ -219,10 +220,26 @@ async def delete_poll(db: AsyncSession, access: TripAccess, poll_id: uuid.UUID) 
     await db.commit()
 
 
+async def _hold_membership(db: AsyncSession, access: TripAccess) -> None:
+    """Re-check, under the poll lock, that the caller is still a member and keep that row
+    shared-locked until commit. A removal deletes the member row (after clearing the open
+    votes) under the trip lock, so it either waits for this vote to commit and then clears
+    it, or has committed already and the vote is refused: no vote outlives its member."""
+    member = await db.scalar(
+        select(TripMember.user_id)
+        .where(TripMember.trip_id == access.trip.id, TripMember.user_id == access.user.id)
+        .with_for_update(read=True)
+    )
+    if member is None:
+        await db.rollback()
+        raise _not_found()
+
+
 async def vote(
     db: AsyncSession, access: TripAccess, poll_id: uuid.UUID, option_id: uuid.UUID
 ) -> PollOut:
     poll = await _get_poll(db, access.trip.id, poll_id, lock=True)
+    await _hold_membership(db, access)
     if poll.status != "open":
         await db.rollback()
         raise _conflict("This poll is closed")
@@ -252,6 +269,7 @@ async def vote(
 
 async def unvote(db: AsyncSession, access: TripAccess, poll_id: uuid.UUID) -> PollOut:
     poll = await _get_poll(db, access.trip.id, poll_id, lock=True)
+    await _hold_membership(db, access)
     if poll.status != "open":
         await db.rollback()
         raise _conflict("This poll is closed")

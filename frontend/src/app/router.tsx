@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  isRedirect,
   Outlet,
   redirect,
   useNavigate,
@@ -321,8 +322,9 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
       try {
         await redirectIfSignedIn(queryClient)
       } catch (redirected) {
-        // A session exists: nobody is waiting for a code any more.
-        clearCodePending()
+        // Only a redirect away from /login (a session exists) ends the wait for a code;
+        // any other failure leaves the pending flag in place.
+        if (isRedirect(redirected)) clearCodePending()
         throw redirected
       }
     },

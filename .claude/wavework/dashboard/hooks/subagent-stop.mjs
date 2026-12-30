@@ -48,13 +48,15 @@ export function summarizeTranscript(text, pricing = loadPricing()) {
     if (!o || typeof o !== 'object') continue;
     const t = Date.parse(o.timestamp);
     if (Number.isFinite(t)) {
-      if (first === null || t < first) first = t;
+      if (first === null || (!seenPrompt && t < first)) first = t;
       if (last === null || t > last) last = t;
     }
     if (!cwd && typeof o.cwd === 'string') cwd = o.cwd;
     const m = o.message;
     if (o.type === 'user' && !seenPrompt && m) {
       seenPrompt = true; // only the first user prompt names the bead and the role
+      // The agent starts with its prompt: messages queued in the parent session come before it with older times.
+      if (Number.isFinite(t)) first = t;
       const prompt = promptText(m.content);
       bead = BEAD.exec(prompt)?.[1] ?? null;
       role = ROLE.exec(prompt)?.[1]?.toLowerCase() ?? null;

@@ -41,6 +41,7 @@ export function Warnings({
   const issueText = useIssueText();
   useEmissionStickers(issues.some((i) => i.code === "low_emission_zone")); // the warning names the sticker per country
   const detailsId = useId();
+  const chipsId = useId();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [openGroup, setOpenGroup] = useState<IssueCode | null>(null);
@@ -62,6 +63,10 @@ export function Warnings({
       entries.push({ group: i.code, members });
     }
   });
+  // Errors come first (the sort is stable), so the cap below never hides the most serious problem.
+  const rank = (e: (typeof entries)[number]) =>
+    ("single" in e ? [e.single] : e.members).some((n) => issues[n].severity === "error") ? 0 : 1;
+  entries.sort((a, b) => rank(a) - rank(b));
   // A long list of kinds shows its first few lines; the rest waits behind one button so the itinerary stays in reach.
   const collapsed = entries.length > VISIBLE_ENTRIES + 1 && !showAll;
   const chip = (n: number) => (
@@ -69,6 +74,8 @@ export function Warnings({
       type="button"
       className="warnings__chip"
       data-severity={issues[n].severity}
+      data-code={issues[n].code}
+      data-stops={issues[n].stop_id ?? undefined}
       aria-label={t("warnings.chip", { severity: t(issues[n].severity === "error" ? "warnings.error" : "warnings.warning"), message: issueText(issues[n]) })}
       aria-expanded={open === n}
       aria-controls={open === n ? detailsId : undefined}
@@ -108,7 +115,7 @@ export function Warnings({
   );
   return (
     <div className="warnings">
-      <div className="warnings__chips">
+      <div id={chipsId} className="warnings__chips">
         {(collapsed ? entries.slice(0, VISIBLE_ENTRIES) : entries).map((e) => {
           if ("single" in e) return item(e.single);
           const expanded = openGroup === e.group || e.members.includes(open);
@@ -120,8 +127,10 @@ export function Warnings({
                 type="button"
                 className="warnings__chip"
                 data-severity={severity}
+                data-code={e.group}
+                data-stops={e.members.map((n) => issues[n].stop_id).join(" ")}
                 aria-expanded={expanded}
-                aria-controls={listId}
+                aria-controls={expanded ? listId : undefined}
                 onClick={() => {
                   if (expanded) setOpenKey(null);
                   setOpenGroup(expanded ? null : e.group);
@@ -140,7 +149,7 @@ export function Warnings({
           );
         })}
         {entries.length > VISIBLE_ENTRIES + 1 && (
-          <button type="button" className="warnings__more" aria-expanded={!collapsed} onClick={() => setShowAll(!showAll)}>
+          <button type="button" className="warnings__more" aria-expanded={!collapsed} aria-controls={chipsId} onClick={() => setShowAll(!showAll)}>
             {collapsed ? t("warnings.showMore", { count: entries.length - VISIBLE_ENTRIES }) : t("warnings.showLess")}
           </button>
         )}
