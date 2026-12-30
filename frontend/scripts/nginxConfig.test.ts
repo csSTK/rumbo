@@ -96,7 +96,6 @@ describe('nginx token-route error log', () => {
 
 describe('nginx security headers', () => {
   const headers = readFileSync(resolve(__dirname, '../nginx/security-headers.conf'), 'utf8')
-  const mapStyle = readFileSync(resolve(__dirname, '../src/features/map/mapStyle.ts'), 'utf8')
 
   const header = (name: string) => new RegExp(`add_header\\s+${name}\\s+"([^"]*)"\\s+always;`).exec(headers)?.[1]
   const csp = header('Content-Security-Policy') ?? ''
@@ -164,7 +163,7 @@ describe('nginx security headers', () => {
     const tileConstants = readFileSync(resolve(__dirname, '../src/features/map/tileConstants.ts'), 'utf8')
     const tileHost = new URL(/TILEJSON_URL = '([^']+)'/.exec(tileConstants)![1]!).origin
     expect(directive('connect-src')).toEqual(expect.arrayContaining(["'self'", tileHost]))
-    expect(new URL(/GLYPHS_URL = '([^']+)'/.exec(mapStyle)![1]!).origin).toBe(tileHost)
+    expect(new URL(/GLYPHS_URL = '([^']+)'/.exec(tileConstants)![1]!).origin).toBe(tileHost)
   })
 
   it('lets the app show its own photos, tickets and PDFs', () => {

@@ -8,9 +8,9 @@ import { TripShell } from './TripShell'
 import { seedItinerary } from './testSeed'
 
 vi.mock('../map/LazyTripMap', () => ({ default: () => <div data-testid="map" /> }))
-vi.mock('./useOverviewMap', () => ({
-  useOverviewMap: () => ({ markers: [], routes: [], transport: [], inset: { bottom: 0, left: 0 }, fitBbox: null }),
-}))
+// Stable like the real (memoized) hook: the shell reports the result in an effect, a fresh object per render would loop.
+const overview = vi.hoisted(() => ({ markers: [], routes: [], transport: [], inset: { bottom: 0, left: 0 }, fitBbox: null }))
+vi.mock('./useOverviewMap', () => ({ useOverviewMap: () => overview }))
 
 const TRIP_ID = 't1'
 const trip = {
