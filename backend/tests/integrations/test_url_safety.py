@@ -763,3 +763,61 @@ async def test_deadline_counts_the_time_spent_processing_parts(
                     seen += 1
                     time.sleep(0.03)  # noqa: ASYNC251 - a reader that is busy, not waiting
     assert seen <= 3
+
+
+class _SilentThenAnswer(httpx.AsyncBaseTransport):
+    """Like a provider generating a long answer: nothing for `silence`, then the answer. Raises
+    ReadTimeout when the read timeout httpx passes down is shorter, as httpcore would."""
+
+    def __init__(self, silence: float) -> None:
+        self.silence = silence
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        read = request.extensions["timeout"]["read"]
+        await asyncio.sleep(min(self.silence, read))
+        if self.silence > read:
+            raise httpx.ReadTimeout("silent", request=request)
+        return httpx.Response(200, content=b"answer")
+
+
+async def test_non_streamed_answer_may_stay_silent_longer_than_the_idle_timeout() -> None:
+    async with create_safe_client(
+        resolver=PUBLIC,
+        inner=_SilentThenAnswer(0.2),
+        timeout=0.05,
+        answer_read_timeout=1.0,
+        total_timeout=2.0,
+    ) as client:
+        response = await client.post("https://api.example.com/v1", json={"max_tokens": 3000})
+    assert response.content == b"answer"
+
+
+async def test_silent_non_streamed_answer_still_ends_at_the_total_time() -> None:
+    async with create_safe_client(
+        resolver=PUBLIC,
+        inner=_SilentThenAnswer(5.0),
+        timeout=0.05,
+        answer_read_timeout=30.0,
+        total_timeout=0.2,
+    ) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await client.post("https://api.example.com/v1", json={})
+
+
+async def test_streamed_answer_keeps_the_idle_timeout() -> None:
+    async with create_safe_client(
+        resolver=PUBLIC,
+        inner=_SilentThenAnswer(0.2),
+        timeout=0.05,
+        answer_read_timeout=1.0,
+    ) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await client.post("https://api.example.com/v1", json={"stream": True})
+
+
+async def test_client_with_its_own_timeout_keeps_it() -> None:
+    async with create_safe_client(
+        resolver=PUBLIC, inner=_SilentThenAnswer(0.2), timeout=0.05
+    ) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await client.get("https://api.example.com/v1")

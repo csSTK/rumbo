@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { isLanguage } from '../../shared/i18n/languages'
-import { devLogin, fetchAuthConfig, meQuery, requestLink, submitCode } from './api'
+import { authConfigQuery, devLogin, meQuery, requestLink, submitCode } from './api'
 import { clearCodePending, isCodePending, markCodePending } from './confirmToken'
 import './login.css'
 
@@ -38,12 +38,7 @@ export function LoginPage({ invalidLink = false, onSignedIn }: LoginPageProps) {
     },
   })
 
-  const config = useQuery({
-    queryKey: ['auth', 'config'],
-    queryFn: fetchAuthConfig,
-    retry: false,
-    staleTime: Infinity,
-  })
+  const config = useQuery(authConfigQuery)
   const instant = useMutation({
     mutationFn: (address: string) => devLogin(address),
     onSuccess: async () => {

@@ -31,3 +31,13 @@ For each area that exists, with the project's own package manager:
 - If they pass, commit only the dependency files (manifests and lockfiles) as `Update dependencies (patch/minor)`.
 - If they fail, revert the updates (`git checkout -- <files>`), keep the plain install, and mention it in the report.
 - **Major updates** and framework parent bumps are listed in the report, never applied here. Offer to file a bead for them.
+
+## Check that the tools run
+
+Before anything is planned or implemented, find out whether this machine can verify the work: a gate that cannot run stops the finished branch hours later.
+
+- For each area the open children touch (from their descriptions), run its **Lint** command (`next-task-test`; without one, the version command of its test runner) once on the unchanged tree. Only whether it **runs** matters: findings in existing code don't stop the run, a crash or a missing tool does.
+- Check what the area's **Full** command needs beyond that: a container runtime (`docker info`), a database, the browser of the e2e runner.
+- A child whose description needs an outside host (an API, a download): one `curl -sSI -m 20 <url>`.
+
+Something is missing: install it if the project's own setup or package manager provides it. Otherwise the children that need it are parked as blocked with what is missing (`next-task` step 6, dependents skipped) and the others go on. If that leaves no child, or the missing tool belongs to the full gate of every child, stop with `needs_env` and name exactly what to install or allow.

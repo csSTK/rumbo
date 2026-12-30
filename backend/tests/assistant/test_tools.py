@@ -1,21 +1,26 @@
 import dataclasses
 import json
 import uuid
+from datetime import date
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.assistant.tools import ToolContext, run_tool, specs_for_role, tools_for_role
 from rumbo.auth.models import User
-from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError
+from rumbo.integrations.geocoding import GeocodedPlace, GeocodingError, get_geocoder
 from rumbo.integrations.llm.types import ToolSpec
 from rumbo.trips.access import TripAccess
-from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip, TripMember
+from rumbo.trips.models import Day, Place, RouteLeg, Stay, Stop, Trip, TripMember
+from tests.helpers.ai import KEY
+from tests.helpers.assistant import send_message
+from tests.helpers.llm import reply, tool
 
 READ = {
     "get_trip",
     "get_day",
     "search_places",
+    "search_nearby",
     "get_route_leg",
     "run_feasibility",
     "search_accommodation",
@@ -458,3 +463,239 @@ async def test_search_places_country_is_normalised_or_left_out(db_session) -> No
     assert data["places"][0]["country"] == "PT"
     assert "country" not in data["places"][1]
     assert "ZZ" not in r.content
+
+
+# Porto, the US and Latvia; the Porto box is a city, the neighbourhood box is about 1 km.
+PORTO = (-8.61, 41.15)
+PORTO_BOX = [-8.70, 41.10, -8.50, 41.20]
+NEIGHBOURHOOD_BOX = [-8.615, 41.145, -8.605, 41.155]
+LISBON = (-9.14, 38.72)
+LISBON_BOX = [-9.25, 38.65, -9.05, 38.82]
+
+
+class AreaGeocoder:
+    """Returns the given (name, lon, lat) hits whatever the bias or bbox, like a provider that
+    only favours them."""
+
+    def __init__(self, *hits: tuple[str, float, float]) -> None:
+        self.hits = hits
+        self.calls: list[tuple[tuple[float, float] | None, object]] = []
+
+    async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+        self.calls.append((near, bbox))
+        return [
+            GeocodedPlace(
+                name=name,
+                longitude=lon,
+                latitude=lat,
+                address=None,
+                country_code="",
+                timezone="Europe/Lisbon",
+                category="museum",
+                external_ref=f"ext-{uuid.uuid4().hex}",
+            )
+            for name, lon, lat in self.hits
+        ]
+
+
+US = ("Porto Museum US", -75.0, 40.0)
+LATVIA = ("Porto Museum LV", 24.1, 56.9)
+IN_PORTO = ("Porto Museum", -8.62, 41.16)
+EDGE_OF_PORTO = ("Sea Sight", -8.68, 41.17)  # about 6 km out: beyond a neighbourhood box
+IN_LISBON = ("Lisbon Museum", -9.15, 38.71)
+
+
+async def _city(db, name, point, bbox=None) -> Place:  # type: ignore[no-untyped-def]
+    p = Place(name=name, location=point, bbox=bbox, country_code="PT", timezone="Europe/Lisbon")
+    db.add(p)
+    await db.flush()
+    return p
+
+
+async def _empty_trip(db, user, destination=None, stays=()):  # type: ignore[no-untyped-def]
+    """A trip without stops: one day per stay (at least one day), stays on those days."""
+    t = Trip(
+        title="City",
+        travel_style="city_trip",
+        destination_place_id=destination.id if destination else None,
+    )
+    db.add(t)
+    await db.flush()
+    db.add(TripMember(trip_id=t.id, user_id=user.id, role="owner"))
+    rows = []
+    for i, place in enumerate(stays):
+        stay = Stay(trip_id=t.id, position=i, place_id=place.id, nights=1)
+        db.add(stay)
+        rows.append(stay)
+    await db.flush()
+    days = [
+        Day(trip_id=t.id, position=i, stay_id=rows[i].id if i < len(rows) else None)
+        for i in range(max(len(rows), 1))
+    ]
+    db.add_all(days)
+    await db.flush()
+    return t, days, rows
+
+
+def _names(data) -> list[str]:  # type: ignore[no-untyped-def]
+    return [p["name"] for p in data["places"]]
+
+
+async def test_search_places_returns_only_hits_in_the_area_of_a_stay_without_stops(
+    db_session,
+) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    t, _, _ = await _empty_trip(db_session, u, stays=[porto])
+    geo = AreaGeocoder(US, IN_PORTO, LATVIA)
+    ctx = _ctx(db_session, u, t, "owner", geo)
+    r, data = await _run(ctx, "search_places", {"query": "museum"})
+    assert _names(data) == ["Porto Museum"]
+    assert "outside_area" not in r.content
+    assert ctx.known_place_ids == {uuid.UUID(data["places"][0]["place_id"])}
+    assert geo.calls == [(PORTO, tuple(PORTO_BOX))]
+
+
+async def test_search_places_uses_the_destination_without_stays_or_stops(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    t, _, _ = await _empty_trip(db_session, u, destination=porto)
+    geo = AreaGeocoder(US, IN_PORTO, LATVIA)
+    _, data = await _run(_ctx(db_session, u, t, "owner", geo), "search_places", {"query": "x"})
+    assert _names(data) == ["Porto Museum"]
+    assert geo.calls[0][0] == PORTO
+
+
+async def test_search_places_uses_the_right_city_on_a_multi_stay_trip(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    lisbon = await _city(db_session, "Lisbon", LISBON, LISBON_BOX)
+    t, days, stays = await _empty_trip(db_session, u, destination=porto, stays=[porto, lisbon])
+    geo = AreaGeocoder(IN_PORTO, IN_LISBON)
+    ctx = _ctx(db_session, u, t, "owner", geo)
+    # nothing open: the first stay
+    _, data = await _run(ctx, "search_places", {"query": "x"})
+    assert _names(data) == ["Porto Museum"]
+    # an explicit stay
+    _, data = await _run(ctx, "search_places", {"query": "x", "stay_id": str(stays[1].id)})
+    assert _names(data) == ["Lisbon Museum"]
+    # the open day's stay
+    open_day = dataclasses.replace(ctx, view_day_id=days[1].id)
+    _, data = await _run(open_day, "search_places", {"query": "x"})
+    assert _names(data) == ["Lisbon Museum"]
+
+
+async def test_search_places_anchors_on_the_open_stop_before_the_first_stay(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    lisbon = await _city(db_session, "Lisbon", LISBON, LISBON_BOX)
+    t, days, _ = await _empty_trip(db_session, u, stays=[porto, lisbon])
+    sight = await _city(db_session, "Belem", (-9.21, 38.70))
+    stop = Stop(day_id=days[1].id, position=0, place_id=sight.id, kind="sight")
+    db_session.add(stop)
+    await db_session.flush()
+    geo = AreaGeocoder(IN_PORTO, IN_LISBON)
+    ctx = dataclasses.replace(_ctx(db_session, u, t, "owner", geo), view_stop_id=stop.id)
+    _, data = await _run(ctx, "search_places", {"query": "x"})
+    assert _names(data) == ["Lisbon Museum"]
+    assert geo.calls[0] == ((-9.21, 38.70), tuple(LISBON_BOX))
+
+
+async def test_search_places_flags_wider_hits_when_the_area_has_none(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    t, _, _ = await _empty_trip(db_session, u, stays=[porto])
+    geo = AreaGeocoder(US, LATVIA)
+    ctx = _ctx(db_session, u, t, "owner", geo)
+    _, data = await _run(ctx, "search_places", {"query": "x"})
+    assert sorted(_names(data)) == ["Porto Museum LV", "Porto Museum US"]
+    assert all(p["outside_area"] is True and p["distance_km"] > 1000 for p in data["places"])
+    assert len(ctx.known_place_ids) == 2
+    assert [bbox for _, bbox in geo.calls] == [tuple(PORTO_BOX), None]
+
+
+async def test_search_places_wide_searches_without_the_area_limit(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    t, _, _ = await _empty_trip(db_session, u, stays=[porto])
+    geo = AreaGeocoder(IN_PORTO, IN_LISBON)
+    _, data = await _run(
+        _ctx(db_session, u, t, "owner", geo), "search_places", {"query": "Lisbon", "wide": True}
+    )
+    assert sorted(_names(data)) == ["Lisbon Museum", "Porto Museum"]
+    assert [bbox for _, bbox in geo.calls] == [None]
+    by_name = {p["name"]: p for p in data["places"]}
+    assert "outside_area" not in by_name["Porto Museum"]
+    assert by_name["Lisbon Museum"]["outside_area"] is True
+
+
+@pytest.mark.parametrize("bbox", [NEIGHBOURHOOD_BOX, None])
+async def test_search_places_widens_a_small_or_missing_bbox_to_city_size(  # type: ignore[no-untyped-def]
+    db_session, bbox
+) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, bbox)
+    t, _, _ = await _empty_trip(db_session, u, stays=[porto])
+    geo = AreaGeocoder(EDGE_OF_PORTO, US)
+    r, data = await _run(_ctx(db_session, u, t, "owner", geo), "search_places", {"query": "x"})
+    assert _names(data) == ["Sea Sight"]
+    assert "outside_area" not in r.content
+    west, south, east, north = geo.calls[0][1]  # type: ignore[misc]
+    assert east - west > 0.2 and north - south > 0.15
+
+
+async def test_search_places_refuses_a_stay_of_another_trip(db_session) -> None:
+    u = await _user(db_session)
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    t, _, _ = await _empty_trip(db_session, u, stays=[porto])
+    _, _, other_stays = await _empty_trip(db_session, u, stays=[porto])
+    geo = AreaGeocoder(IN_PORTO)
+    ctx = _ctx(db_session, u, t, "owner", geo)
+    r, _ = await _run(ctx, "search_places", {"query": "x", "stay_id": str(other_stays[0].id)})
+    assert r.is_error and "not found" in r.content.lower()
+    assert geo.calls == []
+
+
+async def test_the_open_day_of_the_chat_turn_anchors_the_search(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a = await make_actor("a@example.com")
+    r = await a.client.put(
+        "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
+    )
+    assert r.status_code == 200, r.text
+    porto = await _city(db_session, "Porto", PORTO, PORTO_BOX)
+    lisbon = await _city(db_session, "Lisbon", LISBON, LISBON_BOX)
+    await db_session.commit()
+    body = {"title": "Portugal", "travel_style": "road_trip"}
+    tid = (await a.post("/api/trips", body)).json()["id"]
+    days = [(await a.post(f"/api/trips/{tid}/days", {})).json() for _ in range(2)]
+    stays = [
+        Stay(trip_id=uuid.UUID(tid), position=i, place_id=p.id, nights=1)
+        for i, p in enumerate([porto, lisbon])
+    ]
+    db_session.add_all(stays)
+    await db_session.flush()
+    for day, stay in zip(days, stays, strict=True):
+        row = await db_session.get(Day, uuid.UUID(day["id"]))
+        row.stay_id = stay.id
+    await db_session.commit()
+    geo = AreaGeocoder(IN_PORTO, IN_LISBON)
+    a.client._transport.app.dependency_overrides[get_geocoder] = lambda: geo
+    sid = (await a.post(f"/api/trips/{tid}/chat-sessions", {})).json()["id"]
+    llm.script = [reply(tool("search_places", "s1", query="x")), reply("Found.")]
+    r = await send_message(a, sid, view={"day_id": days[1]["id"]})
+    assert r.status_code == 200, r.text
+    assert geo.calls == [(LISBON, tuple(LISBON_BOX))]
+
+
+async def test_get_day_flags_a_stop_confirmed_open_for_its_current_date(db_session) -> None:
+    u = await _user(db_session)
+    t, days, stops, p = await _trip(db_session, u)
+    t.start_date, t.end_date = date(2026, 11, 9), date(2026, 11, 10)
+    stops[0].hours_confirmed_for = date(2026, 11, 9)
+    stops[1].hours_confirmed_for = date(2026, 11, 10)  # not this stop's date
+    await db_session.flush()
+    ctx = _ctx(db_session, u, t, "viewer")
+    _, day = await _run(ctx, "get_day", {"day_id": str(days[0].id)})
+    assert [s.get("confirmed_open") for s in day["stops"]] == [True, None]

@@ -88,6 +88,7 @@ async def snapshot(db: AsyncSession, trip_id: uuid.UUID) -> Snapshot:
             "planned_departure": s.planned_departure,
             "duration_minutes": s.duration_minutes,
             "notes": s.notes,
+            "hours_confirmed_for": s.hours_confirmed_for,
         }
         for s in stop_rows
     }
@@ -157,7 +158,7 @@ def _stop_data(row: dict[str, Any]) -> dict[str, Any]:
         "duration_minutes": row["duration_minutes"],
         "notes": row["notes"],
     }
-    for key in ("planned_arrival", "planned_departure"):
+    for key in ("planned_arrival", "planned_departure", "hours_confirmed_for"):
         out[key] = row[key].isoformat() if row[key] is not None else None
     return out
 
@@ -253,7 +254,8 @@ async def build(
     plan: list[UndoChange] | None = None
     lodging_days: set[uuid.UUID] = set()
     versions: dict[str, dict[uuid.UUID, int]] = {}
-    if undoable(ops, before):
+    # A removed day cannot come back, whatever the stay row's nights said before.
+    if undoable(ops, before) and before.days.keys() <= after.days.keys():
         wanted: dict[Any, set[uuid.UUID]] = {Stop: set(), Day: set(), Stay: set(), Lodging: set()}
         wanted[Expense] = set()
         wanted[ChecklistItem] = set()
@@ -282,7 +284,7 @@ async def build(
                 case _:
                     pass
         versions = {m.__name__: await _versions(db, m, found) for m, found in wanted.items()}
-        trip_end_undone = False
+        growth_undone = False
         deletes: list[UndoChange] = []  # created rows first: nothing renumbers the rest
         changes: list[UndoChange] = []
         creates: list[UndoChange] = []  # recreated rows last
@@ -343,6 +345,9 @@ async def build(
                             {"nights": before.stay_nights[stay_id]},
                         )
                     )
+                    if growth_undone:  # the days of every extended stay go once, last first
+                        continue
+                    growth_undone = True
                     appended = sorted(
                         set(after.days) - set(before.days),
                         key=lambda d: after.days[d]["position"],
@@ -351,9 +356,8 @@ async def build(
                     changes += [
                         _change("days", d, versions["Day"][d], deleted=True) for d in appended
                     ]
-                    if appended and before.end_date != after.end_date and not trip_end_undone:
+                    if appended and before.end_date != after.end_date:
                         # growth extended the end date; deleting days never shrinks it again
-                        trip_end_undone = True
                         trip_version = (await _versions(db, Trip, {trip_id}))[trip_id]
                         end = before.end_date.isoformat() if before.end_date else None
                         changes.append(_change("trips", trip_id, trip_version, {"end_date": end}))

@@ -218,6 +218,16 @@ describe('AssistantLauncher', () => {
       expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
     })
 
+    it('steps over a dead chat list entry and the chat entry below it', async () => {
+      const go = vi.spyOn(window.history, 'go').mockImplementation(() => {})
+      window.history.replaceState({ rumboChat: true, rumboChatList: true }, '')
+      setup(settings('anthropic', 'valid'))
+      await screen.findByRole('button', { name: 'Ask the assistant' })
+      expect(go).toHaveBeenCalledWith(-2)
+      go.mockRestore()
+      window.history.replaceState(null, '')
+    })
+
     it('keeps the trip page when the launcher unmounts with the chat open and returns on the same page', async () => {
       window.history.pushState(null, '', '/before-trip')
       window.history.pushState(null, '', '/trip')

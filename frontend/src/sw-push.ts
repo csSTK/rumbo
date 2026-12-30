@@ -8,6 +8,8 @@
 
 export const FALLBACK_TITLE = 'Rumbo'
 const ICON = '/icon-192.png'
+// Android draws the badge as a mask (status bar), so it must be monochrome on transparent.
+const BADGE = '/badge-96.png'
 
 export interface PushPayload {
   kind: string
@@ -86,7 +88,7 @@ export function handlePush(event: PushEventLike, scope: PushScope): void {
   const options: NotificationOptions = {
     body: text(payload.body),
     icon: ICON,
-    badge: ICON,
+    badge: BADGE,
     data,
     ...(text(payload.tag) ? { tag: text(payload.tag) } : {}),
   }

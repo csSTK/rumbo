@@ -79,10 +79,10 @@
     "usageTitle": "Nutzung, letzte 30 Tage",
     "usageError": "Die Nutzung konnte nicht geladen werden. Versuche es später erneut.",
     "noUsage": "Noch keine KI-Nutzung.",
-    "feature": "Funktion",
     "calls": "Aufrufe",
     "input": "Eingabe",
     "output": "Ausgabe",
+    "webSearches": "Websuchen: {{value}}",
     "total": "Gesamt",
     "tokensNote": "Tokens werden pro Anfrage an deinen Anbieter gezählt.",
     "webSearch": {

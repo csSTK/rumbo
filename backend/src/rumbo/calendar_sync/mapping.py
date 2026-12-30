@@ -2,8 +2,9 @@
 clock, so identical input gives identical output.
 
 Allow-list: the input types below carry only what may leave Rumbo (titles, place names and
-addresses, times, zones, booking type and provider). Confirmation codes, prices, travellers,
-notes (also private notes), attachments, journal, wishlist and packing items are not in the
+addresses, times, zones, booking type, provider, flight/train/line number). Confirmation codes,
+prices, travellers, notes (also private notes), attachments, journal, wishlist and packing
+items are not in the
 input, so they cannot reach an event. Untimed stops get no event.
 
 Subjects: one all-day event per dated day (`day:<id>`), a timed stop with a planned arrival
@@ -37,6 +38,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from rumbo.calendar_feeds.ics import transport_title
 from rumbo.calendar_sync.texts import booking_type_label, text
 from rumbo.integrations.calendar.base import CalendarEvent
 
@@ -93,6 +95,10 @@ class SyncBooking:
     end_zone: str | None
     booking_zone: str | None
     version: int
+    # Transport only: the flight/train/line/route number and the To place name (the From name is
+    # `start_place_name`). Nothing else of the booking's details.
+    number: str | None = None
+    end_place_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,7 +202,12 @@ def _booking_event(
     ends_at = b.ends_at if b.ends_at and b.ends_at > b.starts_at else b.starts_at + DEFAULT_DURATION
     end = ends_at.astimezone(end_zone)
     label = booking_type_label(loc, b.type)
-    title = text(loc, "booking", type=label, provider=b.provider) if b.provider else label
+    if b.start_place_name and b.end_place_name:
+        title = transport_title(b.number, b.start_place_name, b.end_place_name)
+    elif b.provider:
+        title = text(loc, "booking", type=label, provider=b.provider)
+    else:
+        title = label
     return _make(
         "booking",
         b.id,

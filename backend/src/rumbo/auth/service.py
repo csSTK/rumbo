@@ -58,22 +58,6 @@ def device_hint(user_agent: str | None) -> str | None:
     return browser or system
 
 
-async def nonce_is_live(db: AsyncSession, nonce: str | None) -> bool:
-    """Whether the nonce belongs to an unused, unexpired link (a real requester, not noise)."""
-    if not nonce:
-        return False
-    found = await db.scalar(
-        select(MagicLinkToken.id)
-        .where(
-            MagicLinkToken.nonce_hash == hash_token(nonce),
-            MagicLinkToken.used_at.is_(None),
-            MagicLinkToken.expires_at > datetime.now(UTC),
-        )
-        .limit(1)
-    )
-    return found is not None
-
-
 def _code_hash(settings: Settings, row_id: uuid.UUID, code: str) -> str:
     """Keyed hash of a login code, bound to its row: a leaked database cannot brute-force the
     six digits offline without the server secret."""
@@ -127,12 +111,15 @@ async def request_magic_link(
     which addresses have an account. `mail_cap` is the instance-wide hourly limit on login mails;
     over it, or for an address the allowlist rejects, nothing is stored or sent. `nonce` is the
     secret set as a cookie on the requesting browser (only its hash is stored)."""
+    # Charged before the lookup, for every address: near the cap, whether the next mail arrives
+    # must not show if this address is known. The per-IP and per-address limits bound how much of
+    # the quota one outsider can use.
+    if mail_cap is not None and not mail_cap.allow("instance"):
+        logger.warning("Login link not sent: the instance-wide hourly mail cap is reached")
+        return
     user = await db.scalar(select(User).where(User.email == email))
     if user is None and not await _may_sign_up(db, settings, email):
         logger.info("Login link not sent: address is not on the signup allowlist")
-        return
-    if mail_cap is not None and not mail_cap.allow("instance"):
-        logger.warning("Login link not sent: the instance-wide hourly mail cap is reached")
         return
     mail_locale = user.locale if user is not None else resolve_locale(locale)
     token = secrets.token_urlsafe(32)

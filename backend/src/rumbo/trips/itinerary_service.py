@@ -503,6 +503,9 @@ async def update_stop(
     position = changes.pop("position", None)
     if "place_id" in changes:
         await _require_place(db, trip_id, changes["place_id"])
+        # The confirmation was for the old place; one sent along is for the new place.
+        if changes["place_id"] != stop.place_id:
+            changes.setdefault("hours_confirmed_for", None)
     old_day = await _get_day(db, trip_id, stop.day_id)
     target_day = await _get_day(db, trip_id, target_day_id)
     for field, value in changes.items():

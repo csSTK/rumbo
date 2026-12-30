@@ -10,6 +10,8 @@
   "offline": "You're offline. This is the last list that was loaded.",
   "markAllRead": "Mark all as read",
   "showMore": "Show more",
+  "showMoreLoading": "Loading more…",
+  "moreError": "Could not load more notifications. Try again.",
   "neutral": "your trip",
   "documentKind": { "passport": "passport", "visa": "visa", "insurance": "insurance", "id_card": "ID card", "other": "document" },
   "modes": { "flight": "flight", "train": "train", "bus": "bus", "ferry": "ferry", "unknown": "departure" },

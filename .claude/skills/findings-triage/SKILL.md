@@ -11,7 +11,7 @@ description: Clean up the findings backlog. Read-only checker sub-agents go thro
 
 ## 1. Collect
 
-- `bd dolt pull` (stop on a failure or conflict) and `git fetch origin dev`.
+- `node .claude/scripts/beads-sync.mjs pull` (stop on any failure) and `git fetch origin dev`.
 - The category epics: `bd list --type epic --status open --label fcat:<slug>` per category (four, see `next-task-findings`). Their open children: `bd list --parent <epic> --status open`. Skip children that are `in_progress` (a run is working on them).
 - Nothing open: say so and stop.
 
@@ -56,7 +56,7 @@ Only the approved rows:
 - REPRIORITIZE: `bd update <id> --priority <n>`
 - NOT RUNNABLE with a proposed fix: `bd update <id> --description "<...>"`, `--acceptance "<...>"` and the label `bd update <id> --add-label model:<haiku|sonnet>`
 
-Never close a category epic, even when it ends up empty (`next-task-findings`). Then `bd dolt push` (on a rejection: `bd dolt pull`, then push again; report if it still fails). Don't commit.
+Never close a category epic, even when it ends up empty (`next-task-findings`). Then `node .claude/scripts/beads-sync.mjs push` (report it if it fails). Don't commit.
 
 ## Report
 

@@ -127,7 +127,7 @@ class FcmSender(NativePushSender):
             return PushResult.OK
         if status == 401:
             self._access_token = None  # a revoked token is minted again on the next send
-        if status == 404 or _error_code(response) == "UNREGISTERED":
+        if _error_code(response) == "UNREGISTERED":
             logger.info("fcm token gone")
             return PushResult.GONE
         logger.warning("fcm delivery failed (status=%s)", status)
@@ -138,13 +138,13 @@ class FcmSender(NativePushSender):
 
 
 def _error_code(response: httpx.Response) -> str | None:
+    """The errorCode in the error details; a bare 404 (e.g. a wrong project_id) has none."""
     try:
         error = response.json()["error"]
         for detail in error.get("details", []):
             code = detail.get("errorCode")
             if isinstance(code, str):
                 return code
-        status = error.get("status")
-        return status if isinstance(status, str) else None
+        return None
     except ValueError, KeyError, TypeError, AttributeError:
         return None

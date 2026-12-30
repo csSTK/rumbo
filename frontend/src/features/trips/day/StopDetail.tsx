@@ -8,6 +8,7 @@ import {
   type StopPatch,
 } from "../api";
 import { StopHours } from "../hours/StopHours";
+import { OpenConfirmation } from "../hours/OpenConfirmation";
 import { PrivateNote } from "../../notes/PrivateNote";
 import { ChevronLeftIcon, TrashIcon } from "./icons";
 import { timeLabel } from "./StopRow";
@@ -121,6 +122,7 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
             <dt>{t("hours:label")}</dt>
             <dd>
               <StopHours tripId={tripId} name={stop.place.name} rule={stop.place.opening_hours} date={date ?? null} />
+              <OpenConfirmation stop={stop} date={date ?? null} canEdit={canEdit} onChange={(value) => onSave({ hours_confirmed_for: value })} />
             </dd>
             {times && (
               <>

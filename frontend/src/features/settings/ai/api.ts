@@ -43,6 +43,7 @@ export interface UsageTotals {
   input_tokens: number
   output_tokens: number
   cache_read_tokens: number
+  web_searches: number
 }
 
 export interface UsageSummary {

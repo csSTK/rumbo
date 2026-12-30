@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
 
 import pytest
 
@@ -401,12 +401,12 @@ def test_closed_on_a_named_holiday_carries_the_holiday_param_and_text() -> None:
     out = f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: "Tag der Arbeit"})
     assert codes(out) == ["closed"]
     assert out[0].params["holiday"] == "Tag der Arbeit"
-    assert out[0].message.endswith("(Tag der Arbeit).") and "at " not in out[0].message
+    assert "(Tag der Arbeit)" in out[0].message and " at " not in out[0].message
 
 
 def test_closed_on_an_unnamed_holiday_keeps_the_plain_text() -> None:
     out = f.check_closed(trip(), days(D0), _ph_stop(), holidays={D0: True})
-    assert "holiday" not in out[0].params and " at 11:00." in out[0].message
+    assert "holiday" not in out[0].params and " at 11:00," in out[0].message
 
 
 def test_closed_by_a_weekly_rule_on_a_holiday_has_no_holiday_param() -> None:
@@ -587,3 +587,113 @@ def test_closes_during_visit_when_the_visit_runs_past_midnight() -> None:
     s = _visit("Mo-Su 09:00-22:00", planned_arrival=time(21), duration_minutes=300)
     out = f.check_closes_during_visit(trip(), days(D0), s)
     assert codes(out) == ["closes_during_visit"] and out[0].params["closes"] == "22:00"
+
+
+# wording: OSM hours are often old, so a closure is possible, never certain (rumbo-p6k6.2)
+
+
+def test_closed_is_a_warning_not_an_error() -> None:
+    s = [stop(0, D0, 0, planned_arrival=time(20), opening_hours="Mo-Fr 09:00-17:00")]
+    assert f.check_closed(trip(), days(D0), s)[0].severity == "warning"
+
+
+@pytest.mark.parametrize(
+    ("check", "stops", "holidays", "expected"),
+    [
+        (
+            f.check_closed,
+            _visit("Tu-Su 10:00-18:00", name="Museum", planned_arrival=time(11)),
+            None,
+            "Museum may be closed on Mon 09 Nov at 11:00, according to OpenStreetMap.",
+        ),
+        (
+            f.check_closed,
+            _visit("Mo-Su 10:00-18:00; PH off", name="Museum", planned_arrival=time(11)),
+            {D0: "Neujahr"},
+            "Museum may be closed on Mon 09 Nov (Neujahr), according to OpenStreetMap.",
+        ),
+        (
+            f.check_closed_all_day,
+            _visit("Tu-Su 10:00-18:00", name="Museum"),
+            None,
+            "Museum may be closed all day on Mon 09 Nov, according to OpenStreetMap.",
+        ),
+        (
+            f.check_closed_all_day,
+            _visit("Mo-Su 10:00-18:00; PH off", name="Museum"),
+            {D0: "Neujahr"},
+            "Museum may be closed all day on Mon 09 Nov (Neujahr), according to OpenStreetMap.",
+        ),
+        (
+            f.check_closes_during_visit,
+            _visit(
+                "Mo-Su 10:00-17:00",
+                name="Museum",
+                planned_arrival=time(16, 30),
+                duration_minutes=60,
+            ),
+            None,
+            "Museum may close at 17:00, before the visit ends on Mon 09 Nov, "
+            "according to OpenStreetMap.",
+        ),
+    ],
+)
+def test_opening_hours_messages_name_openstreetmap_and_are_hedged(  # type: ignore[no-untyped-def]
+    check, stops, holidays, expected
+) -> None:
+    out = check(trip(), days(D0), stops, holidays=holidays)
+    assert [i.message for i in out] == [expected]
+
+
+# --- "it's open" confirmation (stops.hours_confirmed_for) ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("check", "rule", "kw"),
+    [
+        (f.check_closed, "Mo-Su 12:00-18:00", {"planned_arrival": time(9, 0)}),
+        (
+            f.check_closes_during_visit,
+            "Mo-Su 09:00-17:00",
+            {"planned_arrival": time(16, 30), "duration_minutes": 60},
+        ),
+        (f.check_closed_all_day, "Tu-Su 09:00-17:00", {}),
+    ],
+)
+def test_confirmed_stop_is_skipped_only_for_its_own_date(check, rule, kw) -> None:  # type: ignore[no-untyped-def]
+    def issues(confirmed: date | None) -> list[str]:
+        s = stop(0, D0, 0, opening_hours=rule, hours_confirmed_for=confirmed, **kw)
+        return codes(check(trip(), days(D0), [s]))
+
+    assert len(issues(None)) == 1
+    assert len(issues(date(2026, 11, 10))) == 1  # confirmed for another date
+    assert issues(START) == []
+
+
+def test_confirmation_leaves_other_warnings_and_other_stops() -> None:
+    rule = "Mo-Su 12:00-18:00"
+    stops = [
+        stop(i, D0, i, opening_hours=rule, planned_arrival=time(9, 0), hours_confirmed_for=c)
+        for i, c in enumerate([START, None])
+    ]
+    found = f.run_checks(trip(), days(D0, D1), stops, [])
+    assert [i.stop_id for i in found if i.code == "closed"] == [S[1]]
+    assert "no_overnight" in codes(found)
+
+
+def test_zero_duration_uses_planned_span_in_day_overfull() -> None:
+    long = [stop(0, D0, 0, duration_minutes=0, planned_arrival=time(6), planned_departure=time(23))]
+    assert codes(f.check_day_overfull(trip(), days(D0), long, [])) == ["day_overfull"]
+    no_times = [stop(0, D0, 0, duration_minutes=0)]
+    assert f.check_day_overfull(trip(), days(D0), no_times, []) == []
+
+
+def test_visit_end_never_passes_planned_departure() -> None:
+    arrival = datetime(2026, 11, 9, 16, 30)
+    s = stop(
+        0, D0, 0, duration_minutes=240, planned_arrival=time(16, 30), planned_departure=time(18)
+    )
+    assert f._visit_end(s, arrival) == datetime(2026, 11, 9, 18)
+    zero = stop(0, D0, 0, duration_minutes=0, planned_departure=time(18))
+    assert f._visit_end(zero, arrival) == datetime(2026, 11, 9, 18)
+    assert f._visit_end(stop(0, D0, 0, duration_minutes=0), arrival) is None

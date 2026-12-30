@@ -411,6 +411,9 @@ class Stop(SyncMixin, Base):
     duration_minutes: Mapped[int | None] = mapped_column(default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     source: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
+    # The trip date a member confirmed the place is open ("it's open" / "I've booked"). It counts
+    # only while it equals the stop's current date; a new place clears it. Never copied or shared.
+    hours_confirmed_for: Mapped[date | None] = mapped_column(Date, default=None)
 
 
 class RouteLeg(SyncMixin, Base):

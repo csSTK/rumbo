@@ -374,7 +374,11 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
     # member commits (and is cleared below) before the member row is deleted.
     await lock_trip(db, access.trip.id)
     owners = await _lock_owners(db, access.trip.id)
-    member = await db.get(TripMember, (access.trip.id, user_id), populate_existing=True)
+    # Exclusive row lock before the clears: a vote holding the member row (share lock) commits
+    # first and is cleared below; a later one finds no member and is refused.
+    member = await db.get(
+        TripMember, (access.trip.id, user_id), populate_existing=True, with_for_update=True
+    )
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     if member.role == "owner" and owners <= 1:

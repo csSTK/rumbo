@@ -25,6 +25,7 @@
     "get_trip": "Reise wird gelesen…",
     "get_day": "Tag wird gelesen…",
     "search_places": "Orte werden gesucht…",
+    "search_nearby": "In der Nähe wird gesucht…",
     "search_accommodation": "Unterkünfte werden gesucht…",
     "search_travel": "Reiseoptionen werden gesucht…",
     "get_route_leg": "Route wird geprüft…",
@@ -52,6 +53,9 @@
       "day": "Tag {{n}}",
       "note": "Notiz: {{note}}",
       "sharesLabel": "Geteilt mit",
+      "someone": "Jemand",
+      "payerYou": "dir",
+      "payerSomeone": "jemandem",
       "shareAmount": "{{name}}: {{amount}}",
       "shareWeight": "{{name}}: Gewicht {{weight}}",
       "shareEqual": "{{name}}",
@@ -68,6 +72,7 @@
     "op": {
       "set_stay_nights": "{{name}} von {{old}} auf {{new}} Nächte ändern",
       "set_stay_nights_shrinks": "{{name}} von {{old}} auf {{new}} Nächte ändern (die letzten Tage und ihre Stopps werden entfernt)",
+      "set_stay_nights_shrinks_moves": "{{name}} von {{old}} auf {{new}} Nächte ändern (die letzten Tage werden entfernt; ihre Stopps stehen darunter)",
       "add_stop": "{{name}} zu Tag {{day}} hinzufügen",
       "move_stop": "{{name}} auf Tag {{day}} verschieben",
       "remove_stop": "{{name}} entfernen",
@@ -102,7 +107,14 @@
     "undoRefused": "Nicht rückgängig gemacht. Seitdem wurde etwas hinzugefügt oder geändert.",
     "undoRefusedForbidden": "Nicht rückgängig gemacht. Du kannst diese Reise nicht mehr bearbeiten. Es wurde nichts entfernt.",
     "undoRefusedNotFound": "Nicht rückgängig gemacht. Ein Teil dieser Änderung existiert nicht mehr.",
-    "notApplied": "Nicht angewendet"
+    "moves": {
+      "label": "Stopps an den entfernten Tagen",
+      "removed": "Dieser Stopp wird mit seinem Tag entfernt.",
+      "nothingElse_one": "Mit diesem Tag wird sonst nichts entfernt.",
+      "nothingElse_other": "Mit diesen Tagen wird sonst nichts entfernt."
+    },
+    "notApplied": "Nicht angewendet",
+    "removedWithDay": "Mit seinem Tag entfernt"
   },
   "preview": {
     "added": "{{name}} (Vorschlag)",
@@ -159,6 +171,7 @@
     "disabledLink": "KI-Einstellungen öffnen",
     "unsupported": "Dein KI-Anbieter hat keine Websuche, deshalb bekommst du nur Suchlinks.",
     "search_failed": "Die Suche hat diesmal nicht geklappt. Nutze stattdessen die Links unten.",
+    "siteNotApplied": "Die Suche konnte nicht auf {{site}} beschränkt werden. Angezeigt werden nur Ergebnisse von dieser Seite, daher können es wenige oder keine sein.",
     "search_limit": "Mehr Reisesuchen pro Nachricht gibt es nicht. Nutze die Suchlinks für die anderen Orte oder frag in einer neuen Nachricht erneut.",
     "afterBooking": "Nach der Buchung importierst du die Bestätigung unter Buchungen oder sagst dem Assistenten, welche du gebucht hast, damit er sie für deinen Plan vorschlägt."
   },
@@ -198,12 +211,32 @@
   "retry": "Nochmal versuchen",
   "continue": "Weiter",
   "continuePrompt": "Bitte mach weiter.",
-  "clear": {
-    "open": "Chat leeren",
-    "title": "Dieses Gespräch löschen?",
-    "confirm": "Gespräch löschen",
+  "tooLong": "Die Nachricht ist zu lang zum Senden. Kürze sie auf {{max}} Zeichen.",
+  "newChat": "Neuer Chat",
+  "list": {
+    "open": "Deine Chats",
+    "title": "Chats",
+    "back": {
+      "label": "Zurück zum Chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat vom {{date}}",
+    "current": "Geöffnet",
+    "opened": "Chat {{title}} geöffnet",
+    "menu": "Mehr zu {{title}}",
+    "rename": "Umbenennen",
+    "delete": "Löschen",
+    "nameLabel": "Name des Chats",
+    "save": "Speichern",
     "cancel": "Abbrechen",
-    "failed": "Das Gespräch konnte nicht gelöscht werden."
+    "confirmTitle": "„{{title}}“ löschen?",
+    "confirm": "Chat löschen",
+    "renameFailed": "Der Chat konnte nicht umbenannt werden.",
+    "deleteFailed": "Der Chat konnte nicht gelöscht werden.",
+    "loading": "Deine Chats werden geladen…",
+    "loadFailed": "Deine Chats konnten nicht geladen werden.",
+    "empty": "Noch keine Chats.",
+    "offline": "Zum Umbenennen, Löschen und Wechseln brauchst du eine Verbindung."
   },
   "status": {
     "label": "Was noch fehlt",

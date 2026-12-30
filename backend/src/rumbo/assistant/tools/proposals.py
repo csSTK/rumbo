@@ -23,8 +23,8 @@ from pydantic import (
 from sqlalchemy import or_, select
 
 from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
-from rumbo.assistant.tools.budget import member_names
 from rumbo.assistant.tools.read import Args
+from rumbo.auth.models import User
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.schemas import Provider
 from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
@@ -48,6 +48,7 @@ from rumbo.trips.stay_order import live_stays
 
 MAX_OPS = 30
 MAX_STAY_NIGHTS = 60
+MAX_STORED_OPS = 200  # with the server's moves; confirm takes no more indexes (`ConfirmIn`)
 
 
 class _Op(BaseModel):
@@ -57,7 +58,9 @@ class _Op(BaseModel):
 class AddStop(_Op):
     op: Literal["add_stop"]
     day_id: uuid.UUID
-    place_id: uuid.UUID = Field(description="A place_id from search_places or used in this trip.")
+    place_id: uuid.UUID = Field(
+        description="A place_id from search_places or search_nearby, or used in this trip."
+    )
     kind: StopKind = "other"
     position: Position | None = Field(default=None, description="0-based; default: append.")
     duration_minutes: Minutes | None = None
@@ -481,6 +484,16 @@ class ProposeExpenseArgs(Args):
     shares: list[ShareIn] = Field(default_factory=list, max_length=100)
 
 
+async def _display_names(ctx: ToolContext) -> dict[uuid.UUID, str | None]:
+    """Trip member id -> display name (None without one); the card resolves who is who by id."""
+    rows = await ctx.db.execute(
+        select(User.id, User.display_name)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == ctx.trip.id)
+    )
+    return {uid: name or None for uid, name in rows}
+
+
 async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
     try:
         op = AddExpense(op="add_expense", **args.model_dump(exclude={"summary"}, exclude_none=True))
@@ -495,9 +508,11 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
     item = op.model_dump(mode="json", exclude_none=True)
     item["label"] = f"Add expense: {amount} {op.currency} ({op.category})"
     payer_id = op.paid_by_user_id or ctx.access.user.id
-    payer = (await member_names(ctx)).get(payer_id, "Member")
-    item["label"] += f" on {op.spent_on.isoformat()}, paid by {payer}"
-    names = await member_names(ctx)
+    # Display names only (None without one): the card resolves who is who from the user ids with the
+    # trip members, so no English placeholder is stored.
+    names = await _display_names(ctx)
+    payer = names.get(payer_id)
+    item["label"] += f" on {op.spent_on.isoformat()}" + (f", paid by {payer}" if payer else "")
     extra: dict[str, Any] = {}
     if op.note:
         extra["note"] = op.note
@@ -511,7 +526,7 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
         extra["shares"] = [
             {
                 "user_id": str(s.user_id),
-                "name": names.get(s.user_id, "Member"),
+                **({"name": names[s.user_id]} if names.get(s.user_id) else {}),
                 **(
                     {"amount": format_amount(s.amount_minor, op.currency)}
                     if s.amount_minor is not None
@@ -527,7 +542,8 @@ async def propose_expense(ctx: ToolContext, args: ProposeExpenseArgs) -> Output:
         currency=op.currency,
         category=op.category,
         date=op.spent_on.isoformat(),
-        payer=payer,
+        payer_id=str(payer_id),
+        **({"payer": payer} if payer else {}),
         split=op.split_method,
         **extra,
     )
@@ -548,31 +564,75 @@ class ProposeChangesArgs(Args):
     ops: list[ItineraryOp] = Field(min_length=1, max_length=MAX_OPS)
 
 
-def doomed_days(
-    stays: dict[uuid.UUID, Any], days: Iterable[Any], ops: Iterable[Any]
-) -> set[uuid.UUID]:
-    """Ids of the days that the proposal's nights decreases soft-delete (the last days of a
-    stay). Other ops must not touch them: the rows are gone once the shrink is applied."""
+def doomed_days(days: Iterable[Any], ops: Iterable[Any]) -> set[uuid.UUID]:
+    """Ids of the days that the proposal's nights changes soft-delete: a stay's live days
+    beyond its new nights (as `stays_service` does, whatever the stay row's nights say).
+    Other ops must not target them: the rows are gone once the change is applied."""
     gone: set[uuid.UUID] = set()
     for op in ops:
-        stay = stays.get(op.stay_id) if isinstance(op, SetStayNights) else None
-        if stay is not None and op.nights < stay.nights:
+        if isinstance(op, SetStayNights):
             own = [d.id for d in days if d.stay_id == op.stay_id]
             gone.update(own[op.nights :])
     return gone
 
 
-def touches(op: Any, days: dict[uuid.UUID, Any], stops: dict[uuid.UUID, Any]) -> set[uuid.UUID]:
-    """Day ids a day or stop op works on (source and target)."""
+def doomed_targets(
+    ops: Iterable[Any], stops: dict[uuid.UUID, Any], doomed: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The removed days that some op targets (adds, renames, reorders or moves a stop to).
+    Moving or removing a stop FROM a removed day targets nothing and is allowed."""
     out: set[uuid.UUID] = set()
-    if isinstance(op, AddStop | RenameDay):
-        out.add(op.day_id)
-    elif isinstance(op, MoveStop | RemoveStop):
-        if op.stop_id in stops:
-            out.add(stops[op.stop_id].day_id)
-        if isinstance(op, MoveStop) and op.day_id is not None:
+    for op in ops:
+        if isinstance(op, AddStop | RenameDay):
             out.add(op.day_id)
-    return out
+        elif isinstance(op, MoveStop):
+            if op.day_id is not None:
+                out.add(op.day_id)
+            elif op.stop_id in stops:
+                out.add(stops[op.stop_id].day_id)
+    return out & doomed
+
+
+async def _resulting_stays(
+    ctx: ToolContext, days: dict[uuid.UUID, Any], stays: list[Any], ops: list[Any]
+) -> tuple[list[dict[str, Any]], dict[uuid.UUID, int], int]:
+    """Dry run of the proposal's nights changes: per stay its new nights, day range and dates,
+    the new number of every kept day and the new number of days."""
+    order = [Day(id=d.id, stay_id=d.stay_id) for d in days.values()]  # copies, never saved
+    for op in ops:
+        if not isinstance(op, SetStayNights):
+            continue
+        own = [i for i, d in enumerate(order) if d.stay_id == op.stay_id]
+        if op.nights < len(own):
+            gone = set(own[op.nights :])
+            order = [d for i, d in enumerate(order) if i not in gone]
+            continue
+        if own:
+            at = own[-1] + 1
+        else:  # where `stays_service.update_stay` puts the days of a stay without any
+            position = next(i for i, s in enumerate(stays) if s.id == op.stay_id)
+            at = stays_service._block_index(stays[position + 1 :], order)
+        order[at:at] = [
+            Day(id=uuid.uuid4(), stay_id=op.stay_id) for _ in range(op.nights - len(own))
+        ]
+    start = ctx.trip.start_date
+    out: list[dict[str, Any]] = []
+    for stay in stays:
+        numbers = [i + 1 for i, d in enumerate(order) if d.stay_id == stay.id]
+        if not numbers:
+            continue
+        place = await ctx.db.get(Place, stay.place_id)
+        row: dict[str, Any] = {
+            "name": place.name if place else None,
+            "nights": len(numbers),
+            "first_day": numbers[0],
+            "last_day": numbers[-1],
+        }
+        if start is not None:  # leave: the morning after the last night
+            row["arrive"] = (start + timedelta(days=numbers[0] - 1)).isoformat()
+            row["leave"] = (start + timedelta(days=numbers[-1])).isoformat()
+        out.append(row)
+    return out, {d.id: i + 1 for i, d in enumerate(order)}, len(order)
 
 
 async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
@@ -624,9 +684,10 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 place = await ctx.db.get(Place, current.place_id)
                 name = place.name if place else "the stay"
                 item["label"] = f"Change {name} from {current.nights} to {op.nights} nights"
-                shrinks = op.nights < current.nights
+                # By the live days: nights can lag behind them (sync stores rows one by one).
+                shrinks = op.nights < sum(d.stay_id == op.stay_id for d in days.values())
                 if shrinks:
-                    item["label"] += " (the last days and their stops are removed)"
+                    item["label"] += " (the last days are removed, with stops not moved off them)"
                 shown = describe(
                     "set_stay_nights_shrinks" if shrinks else "set_stay_nights",
                     name=name,
@@ -664,12 +725,16 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:
-                    raise ToolError("Place unknown: use a place_id from search_places.")
+                    raise ToolError(
+                        "Place unknown: use a place_id from search_places or search_nearby."
+                    )
                 place = await ctx.db.scalar(
                     select(Place).where(Place.id == op.place_id, Place.deleted_at.is_(None))
                 )
                 if place is None:
-                    raise ToolError("Place unknown: use a place_id from search_places.")
+                    raise ToolError(
+                        "Place unknown: use a place_id from search_places or search_nearby."
+                    )
                 item["label"] = f"Add {place.name} to day {target.position + 1}"
                 shown = describe("add_stop", name=place.name, day=target.position + 1)
             case MoveStop():
@@ -691,22 +756,89 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
         ops.append(item)
         display.append(shown)
 
-    doomed = doomed_days(stays, days.values(), args.ops)
-    if any(touches(op, days, stops) & doomed for op in args.ops):
+    # Removed day -> (index of the shrink op, the stay's last kept day).
+    removed: dict[uuid.UUID, tuple[int, Any]] = {}
+    for index, op in enumerate(args.ops):
+        if isinstance(op, SetStayNights):
+            own = [d for d in days.values() if d.stay_id == op.stay_id]
+            for d in own[op.nights :]:
+                removed[d.id] = (index, own[op.nights - 1])
+    doomed = doomed_days(days.values(), args.ops)
+    if targeted := doomed_targets(args.ops, stops, doomed):
+        bad = min((days[i] for i in targeted), key=lambda d: d.position)
         raise ToolError(
-            "A shrinking stay removes days that other operations in this proposal use. "
-            "Propose the nights change on its own."
+            f"This proposal removes day {bad.position + 1}, so nothing may be added, renamed, "
+            "reordered or moved there. Use a day that stays (the stay's last kept day is day "
+            f"{removed[bad.id][1].position + 1}). Stops you leave on removed days are moved "
+            "there for you."
         )
-    proposal = {"summary": args.summary, "ops": ops, "display": display}
-    return Output(
-        {
-            "status": "proposal_created",
-            "message": "The proposal is shown to the user as a card. Nothing is changed until "
-            "the user confirms; tell them what you propose and ask them to confirm.",
-            "ops": len(ops),
-        },
-        proposal,
-    )
+
+    # Every stop of a removed day is on the card: the model's own move or removal, else a move
+    # to the stay's last kept day. The params let the card group them under their shrink.
+    affected: list[tuple[uuid.UUID, int, uuid.UUID | None]] = []  # stop, from day, target day
+    for index, op in enumerate(args.ops):
+        if isinstance(op, MoveStop | RemoveStop) and stops[op.stop_id].day_id in removed:
+            source = days[stops[op.stop_id].day_id]
+            display[index]["params"] |= {
+                "from_day": source.position + 1,
+                "shrink_op": removed[source.id][0],
+            }
+            to = (op.day_id or source.id) if isinstance(op, MoveStop) else None
+            affected.append((op.stop_id, source.position + 1, to))
+    listed: dict[int, list[str]] = {shrink: [] for shrink, _ in removed.values()}
+    for source in days.values():
+        if source.id not in removed:
+            continue
+        shrink, target = removed[source.id]
+        for s in source.stops:
+            listed[shrink].append(str(s.id))
+            if s.id in touched:
+                continue
+            move = MoveStop(op="move_stop", stop_id=s.id, day_id=target.id)
+            item = move.model_dump(mode="json", exclude_none=True)
+            item["label"] = f"Move {s.place.name} to day {target.position + 1}"
+            ops.append(item)
+            display.append(
+                describe(
+                    "move_stop",
+                    name=s.place.name,
+                    day=target.position + 1,
+                    from_day=source.position + 1,
+                    shrink_op=shrink,
+                )
+            )
+            affected.append((s.id, source.position + 1, target.id))
+    # Also for empty days: a stop added there later makes the card stale.
+    for shrink, stop_ids in listed.items():
+        display[shrink]["params"]["listed_stops"] = stop_ids
+    if len(ops) > MAX_STORED_OPS:
+        raise ToolError("Too many stops would move at once. Remove fewer nights per proposal.")
+
+    data: dict[str, Any] = {
+        "status": "proposal_created",
+        "message": "The proposal is shown to the user as a card. Nothing is changed until "
+        "the user confirms; tell them what you propose and ask them to confirm.",
+        "ops": len(ops),
+    }
+    if stay_changed:
+        rows, numbers, count = await _resulting_stays(
+            ctx, days, list(stays.values()), list(args.ops)
+        )
+        data["stays"] = rows
+        if ctx.trip.start_date is not None:
+            end = ctx.trip.start_date + timedelta(days=max(count, 1) - 1)
+            data["trip_end_date"] = end.isoformat()
+        if affected:
+            data["affected_stops"] = [
+                {
+                    "name": stops[stop_id].place.name,
+                    "from_day": source_day,
+                    "to_day": numbers[to] if to is not None else None,  # None: removed
+                }
+                for stop_id, source_day, to in affected
+            ]
+            data["message"] += " A move the user unticks removes that stop with its day."
+    return Output(data, {"summary": args.summary, "ops": ops, "display": display})
 
 
 class SetStayNightsArgs(Args):
@@ -736,16 +868,22 @@ class ProposeChecklistItemsArgs(Args):
     )
 
 
-def dedupe_items(items: Iterable[SuggestionItem], existing: Iterable[str]) -> list[SuggestionItem]:
-    """Drops titles the list already has or that repeat inside `items`."""
+def dedupe_items(
+    items: Iterable[SuggestionItem], existing: Iterable[str]
+) -> tuple[list[SuggestionItem], list[str]]:
+    """Splits `items` into those to add and the titles of those the list already has or that
+    repeat inside `items`."""
     seen = {normalize(t) for t in existing}
     out: list[SuggestionItem] = []
+    skipped: list[str] = []
     for item in items:
         key = normalize(item.title)
-        if key not in seen:
+        if key in seen:
+            skipped.append(item.title)
+        else:
             seen.add(key)
             out.append(item)
-    return out
+    return out, skipped
 
 
 async def live_titles(db: Any, trip_id: uuid.UUID, user_id: uuid.UUID) -> list[str]:
@@ -761,9 +899,11 @@ async def live_titles(db: Any, trip_id: uuid.UUID, user_id: uuid.UUID) -> list[s
 
 
 async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsArgs) -> Output:
-    items = dedupe_items(args.items, await live_titles(ctx.db, ctx.trip.id, ctx.access.user.id))
+    items, skipped = dedupe_items(
+        args.items, await live_titles(ctx.db, ctx.trip.id, ctx.access.user.id)
+    )
     if not items:
-        raise ToolError("All of these items are already on the packing list.")
+        raise ToolError(f"All of these items are already on the packing list: {', '.join(skipped)}")
     op = AddChecklistItems(op="add_checklist_items", items=items)
     item = op.model_dump(mode="json", exclude_none=True)
     names = ", ".join(i.title for i in items[:5]) + (", ..." if len(items) > 5 else "")
@@ -779,7 +919,8 @@ async def propose_checklist_items(ctx: ToolContext, args: ProposeChecklistItemsA
             "status": "proposal_created",
             "message": "The proposal is shown to the user as a card. Nothing is added until "
             "the user confirms; tell them what you propose and ask them to confirm.",
-            "items": len(items),
+            "added": [i.title for i in items],
+            "skipped": skipped,
             "trip_context": await automatic_context(
                 ctx.db, ctx.trip, await main_place(ctx.db, ctx.trip)
             ),
@@ -848,7 +989,8 @@ def lodging_display(
     op: SetLodging, days: dict[uuid.UUID, Any], lodgings: dict[uuid.UUID, Any], name: str | None
 ) -> dict[str, Any]:
     if op.remove:
-        return describe("lodging_remove", name=lodgings[op.lodging_id].place.name)  # type: ignore[index]
+        place = lodgings[op.lodging_id].place  # type: ignore[index]
+        return describe("lodging_remove", name=place.name, place_id=str(place.id))
     numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
     code = "lodging_move" if op.lodging_id is not None else "lodging_add"
     if numbers[0] == numbers[-1]:
@@ -890,7 +1032,11 @@ PROPOSAL_TOOLS = [
     ),
     Tool(
         "propose_changes",
-        "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day, or "
+        "Propose edits to the itinerary: add_stop, move_stop, remove_stop, rename_day, "
+        "set_stay_nights (a stay id from get_trip and its new nights; put all stay changes and "
+        "the related stop moves in one call; stops on days a shorter stay loses are moved to "
+        "its last kept day unless you move or remove them yourself, and nothing may target "
+        "those days), or "
         "add_stay (place_id from search_places, nights 1-365: a run of nights at one place; "
         "it takes the days without a stay first, then adds days), or add_transport (mode "
         "flight/train/bus/ferry between two stays or the trip origin: from_ref/to_ref are stay "
@@ -900,7 +1046,7 @@ PROPOSAL_TOOLS = [
         "because the user gave none). add_stay and add_transport ops go in a proposal of "
         "their own; send day-level ops after the user confirmed. This "
         "saves nothing; the user must confirm the proposal first. Use ids from get_trip / "
-        "get_day, and place_ids from search_places.",
+        "get_day, and place_ids for add_stop from search_places or search_nearby.",
         ProposeChangesArgs,
         propose_changes,
         "editor",
@@ -908,8 +1054,9 @@ PROPOSAL_TOOLS = [
     Tool(
         "set_stay_nights",
         "Propose a new number of nights for a stay (a run of nights at one place) from get_trip. "
-        "Days are added or removed at the end of the stay. This saves nothing; the user must "
-        "confirm first.",
+        "Days are added or removed at the end of the stay; stops on removed days are moved to "
+        "its last kept day. To change several stays, use one propose_changes call with all the "
+        "set_stay_nights operations instead. This saves nothing; the user must confirm first.",
         SetStayNightsArgs,
         set_stay_nights,
         "editor",
@@ -917,8 +1064,9 @@ PROPOSAL_TOOLS = [
     Tool(
         "propose_checklist_items",
         "Propose items for the shared packing list (title, optional category and quantity). "
-        "Titles already on the list are skipped. This saves nothing; the user must confirm "
-        "first. Items are added unchecked and unassigned at the end of the list.",
+        "Titles already on the list or repeated in the call are skipped; the result lists the "
+        "added and the skipped titles. This saves nothing; the user must confirm first. Items "
+        "are added unchecked and unassigned at the end of the list.",
         ProposeChecklistItemsArgs,
         propose_checklist_items,
         "editor",

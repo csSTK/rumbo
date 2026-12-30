@@ -77,6 +77,11 @@ class CalendarContent:
     bookings: list[CalBooking] = field(default_factory=list)
 
 
+def transport_title(number: str | None, from_name: str, to_name: str) -> str:
+    """Like the app's bookingTitle: 'IC 521 · Lisboa → Porto', else 'Lisboa → Porto'."""
+    return f"{number + ' · ' if number else ''}{from_name} → {to_name}"
+
+
 def _day_events(
     content: CalendarContent, start_date: date
 ) -> list[tuple[tuple[str, int, str], list[str]]]:
@@ -166,8 +171,7 @@ def build_ics(content: CalendarContent) -> str:
                 years[zone.key].extend([moment.year, moment.astimezone(zone).year])
         type_label = booking_type_label(loc, b.type)
         if b.type in _TRANSPORT_TYPES and b.from_name and b.to_name:
-            # Like the app's bookingTitle: 'IC 521 · Lisboa → Porto', else 'Lisboa → Porto'.
-            summary = f"{b.number + ' · ' if b.number else ''}{b.from_name} → {b.to_name}"
+            summary = transport_title(b.number, b.from_name, b.to_name)
         elif b.provider:
             summary = text(loc, "booking", type=type_label, provider=b.provider)
         else:

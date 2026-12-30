@@ -439,3 +439,23 @@ async def test_unreadable_expiry_is_ignored(maker: Maker) -> None:
     sender = FakePushSender()
     assert await deliver_pushes(maker, NOW, sender) == 1
     assert sender.ttls == [None]
+
+
+async def test_failed_endpoint_is_not_tried_again_in_the_same_run(maker: Maker) -> None:
+    hanging = await _user(maker)
+    sub = await _sub(maker, hanging, "hang")
+    notes = [await _note(maker, hanging, age=timedelta(minutes=30 - i)) for i in range(20)]
+    other = await _user(maker)
+    other_sub = await _sub(maker, other, "ok")
+    other_note = await _note(maker, other)
+    sender = FakePushSender({sub.endpoint: PushResult.FAILED})
+    assert await deliver_pushes(maker, NOW, sender) == 21
+    hang_sends = [s for s, _ in sender.sent if s.endpoint == sub.endpoint]
+    assert len(hang_sends) == 1
+    assert [s.endpoint for s, _ in sender.sent].count(other_sub.endpoint) == 1
+    assert (await _get(maker, other_note)).pushed_at == NOW
+    for nid in notes:  # skipped ones stay queued with the normal backoff
+        n = await _get(maker, nid)
+        assert n.pushed_at is None
+        assert n.push_attempts == 1
+        assert n.next_push_at == NOW + BACKOFF[0]

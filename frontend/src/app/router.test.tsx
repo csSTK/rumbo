@@ -1,12 +1,18 @@
 import { RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberReturnTo } from '../features/sharing/returnTo'
 import { createAppRouter } from './router'
+import { redirectIfSignedIn } from '../features/auth/guard'
 import { LAZY_CHUNK_TIMEOUT } from '../test/waits'
+
+vi.mock('../features/auth/guard', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../features/auth/guard')>()
+  return { ...original, redirectIfSignedIn: vi.fn(original.redirectIfSignedIn) }
+})
 
 vi.mock('../shared/offline/wipe', () => {
   let pending: Promise<void> | null = null
@@ -105,6 +111,16 @@ describe('auth guard', () => {
     expect(await screen.findByRole('heading', { name: 'Find your course.' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
     expect(sessionStorage.getItem('rumbo.login.codePending')).toBeNull()
+  })
+
+  it('keeps a pending login code when the /login guard fails with a non-redirect error', async () => {
+    sessionStorage.setItem('rumbo.login.codePending', String(Date.now()))
+    vi.mocked(redirectIfSignedIn).mockRejectedValueOnce(new Error('guard failed'))
+    mockMe(unauthorized())
+    renderAt('/login')
+    await waitFor(() => expect(redirectIfSignedIn).toHaveBeenCalled())
+    await vi.mocked(redirectIfSignedIn).mock.results[0]?.value?.catch(() => {})
+    expect(sessionStorage.getItem('rumbo.login.codePending')).not.toBeNull()
   })
 
   it('shows the expired-link state for /login?error=invalid_link', async () => {

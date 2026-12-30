@@ -12,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.integrations.geocoding import Geocoder, PhotonAccommodationSearch
 from rumbo.integrations.llm.base import LlmClient
 from rumbo.integrations.llm.types import ToolSpec
+from rumbo.integrations.pois import PoiSource
 from rumbo.integrations.pois.overpass import OverpassClient
 from rumbo.integrations.weather import WeatherSource
 from rumbo.pois.accommodation import AccommodationCache
+from rumbo.pois.service import PoiCache
 from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.models import Trip
 
@@ -33,6 +35,15 @@ class LodgingSearch:
     cache: AccommodationCache
 
 
+@dataclass(frozen=True)
+class NearbySearch:
+    """Sources behind `search_nearby`: the POI cache of the places routes and a provider source
+    per call that charges the user's POI limit on a real provider request."""
+
+    source: Callable[[], PoiSource]
+    cache: PoiCache
+
+
 @dataclass
 class ToolContext:
     """Everything a tool may touch. Tools never take a trip id from the model: the trip is
@@ -46,7 +57,12 @@ class ToolContext:
     known_place_ids: set[uuid.UUID] = field(default_factory=set)
     # None: lodging search is not wired (the tool answers "unavailable").
     lodging_search: LodgingSearch | None = None
+    # None: place search by type is not wired (the tool answers "unavailable").
+    poi_search: NearbySearch | None = None
     locale: str = "en"
+    # What the user has open in the app (validated against the trip); anchors the place search.
+    view_day_id: uuid.UUID | None = None
+    view_stop_id: uuid.UUID | None = None
     # None: weather is not wired (get_weather answers "unavailable").
     weather: WeatherSource | None = None
     # Travel search (`search_travel`): the user's metered client for the sub-call (None: links

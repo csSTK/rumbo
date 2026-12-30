@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../shared/api/queryClient'
-import { CAMPER_POI_CATEGORIES, CITY_POI_CATEGORIES, POI_CATEGORIES, POI_CHIP_LABEL, POI_STOP_KIND, poiAlongQuery, poiCategoriesFor, poiNearbyQuery } from './api'
+import { CAMPER_POI_CATEGORIES, CITY_POI_CATEGORIES, POI_CATEGORIES, POI_CHIP_LABEL, POI_STOP_KIND, poiAlongQuery, poiCategoryLabel, poiCategoriesFor, poiNearbyQuery } from './api'
+import { i18n } from '../../shared/i18n'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -73,5 +76,38 @@ describe('POI_CHIP_LABEL', () => {
     const all = new Set([...POI_CATEGORIES, ...CAMPER_POI_CATEGORIES, ...CITY_POI_CATEGORIES])
     for (const c of all) expect(POI_CHIP_LABEL[c]).toBeTruthy()
     expect(POI_CHIP_LABEL.overnight_parking).toBe('Overnight parking')
+  })
+})
+
+// The same glob as in toolStatus.test.ts and the ci.yml frontend filter (fsBackendPaths reads it).
+const TOOLS_GLOB = '../backend/src/rumbo/assistant/tools/*.py'
+const POI_BASE = '../backend/src/rumbo/integrations/pois/base.py'
+
+function nearbyCategories(): string[] {
+  const dir = join(process.cwd(), dirname(TOOLS_GLOB))
+  const list = /^NearbyCategory = Literal\[([^\]]*)\]/m.exec(readFileSync(join(dir, 'read.py'), 'utf8'))
+  const enumSource = readFileSync(join(process.cwd(), POI_BASE), 'utf8')
+  return [...(list?.[1] ?? '').matchAll(/PoiCategory\.([A-Z_]+)/g)].map(
+    (m) => new RegExp(`^ {4}${m[1]} = "([a-z_]+)"`, 'm').exec(enumSource)![1],
+  )
+}
+
+describe('poiCategoryLabel', () => {
+  afterEach(() => i18n.changeLanguage('en'))
+
+  it.each(['en', 'de', 'es', 'fr'])('labels every category search_nearby can return in %s', async (language) => {
+    await i18n.changeLanguage(language)
+    const categories = nearbyCategories()
+    expect(categories).toEqual(expect.arrayContaining(['cafe', 'hotel', 'hostel', 'guest_house', 'campsite']))
+    for (const c of categories) {
+      const label = poiCategoryLabel(c)
+      expect(label, c).toEqual(expect.any(String))
+      expect(label).not.toMatch(/chips\.|lodging\./)
+    }
+  })
+
+  it('has no label for an unknown value', () => {
+    expect(poiCategoryLabel('weird_osm_tag')).toBeNull()
+    expect(poiCategoryLabel(null)).toBeNull()
   })
 })
