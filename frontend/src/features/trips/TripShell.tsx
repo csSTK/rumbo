@@ -43,6 +43,15 @@ export function TripShell({ tripId }: { tripId: string }) {
   )
 }
 
+const EMPTY_MAP: TripMapData = { markers: [], routes: [], transport: [], inset: { bottom: 0, left: 0 }, fitBbox: null }
+
+/** Runs the overview's live queries (mounted only where the overview is shown) and reports the result to the shell. */
+function OverviewSource({ tripId, onData }: { tripId: string; onData: (data: TripMapData) => void }) {
+  const data = useOverviewMap(tripId)
+  useEffect(() => onData(data), [data, onData])
+  return null
+}
+
 type Section = 'plan' | 'story' | 'panel'
 
 function DesktopShell({ tripId }: { tripId: string }) {
@@ -53,8 +62,10 @@ function DesktopShell({ tripId }: { tripId: string }) {
 
   const [plan, setPlan] = useState<TripMapData | null>(null)
   const owner = useMemo(() => ({ publish: setPlan }), [])
-  const overview = useOverviewMap(tripId)
-
+  // The overview is computed only while a non-Plan section shows it; Plan publishes its own data. The last
+  // result is kept for the way back (replaced as soon as the source reports again).
+  const [overview, setOverview] = useState<{ tripId: string; data: TripMapData } | null>(null)
+  const reportOverview = useCallback((data: TripMapData) => setOverview({ tripId, data }), [tripId])
   // The map is covered on the left by the rail and the panel: measure where the covered area ends.
   const dock = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -69,7 +80,8 @@ function DesktopShell({ tripId }: { tripId: string }) {
     return () => window.removeEventListener('resize', measure)
   }, [measure, section])
 
-  const shown = section === 'plan' && plan ? plan : overview
+  // On Plan the map shows only what Plan published: until then it is empty rather than one frame of the overview.
+  const shown = section === 'plan' ? (plan ?? EMPTY_MAP) : (overview?.tripId === tripId ? overview.data : EMPTY_MAP)
   // Plan reports its own panel width; the rail (and gaps) sit before it. Others cover rail + panel.
   const inset = useMemo(() => {
     if (section === 'plan' && plan) return { bottom: 0, left: covered + plan.inset.left }
@@ -78,6 +90,7 @@ function DesktopShell({ tripId }: { tripId: string }) {
 
   return (
     <TripMapProvider value={owner}>
+      {section === 'panel' && <OverviewSource tripId={tripId} onData={reportOverview} />}
       <div className="trip-shell" data-layout="desktop" data-section={section}>
         {section !== 'story' && (
           <LazyTripMap
