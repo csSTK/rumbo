@@ -7,7 +7,7 @@ import { syncEngine } from '../../shared/offline/instance'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { wipeLocalData } from '../../shared/offline/wipe'
 import { isNative } from '../../shared/native/platform'
-import { clearServerUrl } from '../../shared/native/serverUrl'
+import { clearServerUrl, getServerUrl } from '../../shared/native/serverUrl'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { dropNativePushLocal } from '../../shared/native/pushNotifications'
 import { logout } from '../auth/api'
@@ -33,6 +33,9 @@ function ServerCardBody() {
   const dialogRef = useRef<HTMLDivElement>(null)
   const change = useMutation({
     mutationFn: async () => {
+      // The web bundle comes from the server, so the installed shell can be older and unable to forget the server:
+      // ask it first, so nothing is signed out or wiped when it cannot (it rejects with code UNIMPLEMENTED).
+      await getServerUrl()
       // A 401 means the session is already gone: that is a sign-out too.
       await logout().catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 401)) throw error
@@ -64,7 +67,7 @@ function ServerCardBody() {
       <p className="settings__text">{t('server.current', { host: window.location.host })}</p>
       {change.isError && (
         <p role="alert" className="settings__notice">
-          {t('server.error')}
+          {(change.error as { code?: string }).code === 'UNIMPLEMENTED' ? t('server.outdated') : t('server.error')}
         </p>
       )}
       <button
