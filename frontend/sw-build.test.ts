@@ -13,6 +13,11 @@ it.runIf(required)('the build produced dist/sw.js', () => {
   expect(existsSync(swPath), 'dist/sw.js is missing after vite build').toBe(true)
 })
 
+// The push badge is a monochrome asset in public/; Workbox precaches every png there (vite.config.ts globPatterns).
+it('ships the monochrome push badge in public/', () => {
+  expect(existsSync(join(process.cwd(), 'public', 'badge-96.png')), 'public/badge-96.png is missing').toBe(true)
+})
+
 describe.skipIf(!required && !existsSync(swPath))('built service worker', () => {
   // Read lazily: the describe factory also runs when the suite is skipped, and dist/ may not exist then.
   let sw = ''
@@ -32,6 +37,10 @@ describe.skipIf(!required && !existsSync(swPath))('built service worker', () => 
     expect(sw).toContain('tiles.openfreemap.org')
     expect(sw).toContain('notificationclick')
     expect(sw).toContain('SKIP_WAITING')
+  })
+
+  it('precaches the monochrome push badge', () => {
+    expect(sw).toMatch(/"url":\s*"badge-96\.png"/)
   })
 
   it('caches journal photo thumbnails', () => {

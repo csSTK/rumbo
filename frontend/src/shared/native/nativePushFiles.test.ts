@@ -72,4 +72,12 @@ describe('iOS push', () => {
     expect(read('capacitor.config.ts')).toMatch(/PushNotifications:\s*\{\s*presentationOptions:/)
     expect(read('ios/App/CapApp-SPM/Package.swift')).toContain('CapacitorPushNotifications')
   })
+
+  it('names the pnpm folders of the @capacitor/core version the lockfile installs (cap sync ios result)', () => {
+    const locked = read('pnpm-lock.yaml').match(/^ {2}'@capacitor\/core@([^']+)':/m)?.[1]
+    expect(locked).toBeDefined()
+    const paths = [...read('ios/App/CapApp-SPM/Package.swift').matchAll(/path: "[^"]*node_modules\/\.pnpm\/([^/"]+)\//g)].map((m) => m[1])
+    expect(paths.length).toBeGreaterThan(0)
+    for (const folder of paths) expect(folder).toContain(`_@capacitor+core@${locked}`)
+  })
 })

@@ -6,11 +6,11 @@ import { LOCAL_CLEAR_TIMEOUT_MS } from '../../shared/native/pushNotifications'
 import { renderWithI18n } from '../../test/renderWithI18n'
 
 const clearServerUrl = vi.hoisted(() => vi.fn(async () => undefined))
-const prefsRemove = vi.hoisted(() => vi.fn(async () => undefined))
-vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl }))
+const clearPush = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl, getServerUrl: async () => null }))
 vi.mock('../../shared/native/platform', () => ({ isNative: () => true, nativePlatform: () => 'android' }))
-vi.mock('@capacitor/preferences', () => ({
-  Preferences: { get: async () => ({ value: 'tok-1' }), set: async () => undefined, remove: prefsRemove },
+vi.mock('@capacitor/core', () => ({
+  registerPlugin: () => ({ pushState: async () => ({ enabled: true, token: 'tok-1' }), clearPush }),
 }))
 vi.mock('@capacitor/push-notifications', () => ({ PushNotifications: { unregister: () => new Promise(() => undefined) } }))
 vi.mock('../../shared/offline/wipe', () => ({ wipeLocalData: async () => undefined }))
@@ -40,7 +40,6 @@ describe('ServerCard with an OS plugin that never answers', () => {
     await act(() => vi.advanceTimersByTimeAsync(LOCAL_CLEAR_TIMEOUT_MS))
     await vi.waitFor(() => expect(clearServerUrl).toHaveBeenCalledTimes(1))
     // The flag is gone before the WebView restarts, so the next server does not inherit "push on".
-    expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.enabled' })
-    expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.token' })
+    expect(clearPush).toHaveBeenCalledOnce()
   })
 })

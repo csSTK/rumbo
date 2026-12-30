@@ -6,9 +6,10 @@ import { renderWithI18n } from '../../test/renderWithI18n'
 
 const order = vi.hoisted(() => [] as string[])
 const clearServerUrl = vi.hoisted(() => vi.fn(async () => void order.push('clear')))
+const getServerUrl = vi.hoisted(() => vi.fn(async (): Promise<string | null> => 'https://rumbo.example.org'))
 const wipe = vi.hoisted(() => vi.fn(async () => void order.push('wipe')))
 
-vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl }))
+vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl, getServerUrl }))
 const dropNativePushLocal = vi.hoisted(() => vi.fn(async () => void order.push('drop')))
 vi.mock('../../shared/native/pushNotifications', () => ({ dropNativePushLocal }))
 vi.mock('../../shared/offline/wipe', () => ({ wipeLocalData: wipe }))
@@ -107,5 +108,25 @@ describe('ServerCard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not change the server')
     expect(clearServerUrl).not.toHaveBeenCalled()
     expect(dropNativePushLocal).not.toHaveBeenCalled()
+  })
+
+  it('touches nothing on a shell that is too old to forget the server, and says to update the app', async () => {
+    win.Capacitor = { isNativePlatform: () => true }
+    // What @capacitor/core throws for a method the installed native plugin does not have.
+    getServerUrl.mockRejectedValueOnce(
+      Object.assign(new Error('"RumboShell.server()" is not implemented on android'), { code: 'UNIMPLEMENTED' }),
+    )
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await renderWithI18n(ui())
+    await userEvent.click(screen.getByRole('button', { name: 'Change server' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out and change' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This app is outdated. Install the current version to change the server.',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(dropNativePushLocal).not.toHaveBeenCalled()
+    expect(wipe).not.toHaveBeenCalled()
+    expect(clearServerUrl).not.toHaveBeenCalled()
   })
 })

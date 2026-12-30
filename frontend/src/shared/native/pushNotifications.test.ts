@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Listener = (payload: never) => void
 const listeners = new Map<string, Listener>()
+// Stand-ins for the native shell's stored values (the keys are only labels in this test).
+const ENABLED_KEY = 'enabled'
+const TOKEN_KEY = 'token'
 const prefsStore = new Map<string, string>()
 const removeHandle = vi.fn(async () => undefined)
 const checkPermissions = vi.fn()
@@ -24,18 +27,30 @@ vi.mock('@capacitor/push-notifications', async () => ({
     },
   }),
 }))
-vi.mock('@capacitor/preferences', async () => ({
-  Preferences: (await import('../../test/pluginTrap')).trapPlugin({
-    get: async ({ key }: { key: string }) => ({ value: prefsStore.get(key) ?? null }),
-    set: async ({ key, value }: { key: string; value: string }) => void prefsStore.set(key, value),
-    remove: async ({ key }: { key: string }) => void prefsStore.delete(key),
-  }),
-}))
+// The native shell's fixed-purpose push methods, backed by a map standing in for its stored flag and token.
+const shell = { clearPush: undefined as undefined | (() => Promise<void>) }
+vi.mock('@capacitor/core', async () => {
+  const { trapPlugin } = await import('../../test/pluginTrap')
+  return {
+    registerPlugin: () =>
+      trapPlugin({
+        pushState: async () => ({ enabled: prefsStore.get(ENABLED_KEY) === '1', token: prefsStore.get(TOKEN_KEY) ?? null }),
+        setPush: async ({ token }: { token: string }) => {
+          prefsStore.set(TOKEN_KEY, token)
+          prefsStore.set(ENABLED_KEY, '1')
+        },
+        clearPush: async () => {
+          if (shell.clearPush) return shell.clearPush()
+          prefsStore.delete(ENABLED_KEY)
+          prefsStore.delete(TOKEN_KEY)
+        },
+      }),
+  }
+})
 vi.mock('../../features/notifications/api', () => ({ registerNativeSubscription, removeNativeSubscription }))
 vi.mock('./platform', () => ({ isNative: () => native }))
 
 const mod = await import('./pushNotifications')
-const { ENABLED_KEY, TOKEN_KEY } = mod
 
 /** register() answers with the token the way the plugin does: through the 'registration' listener. */
 function tokenIs(value: string) {
@@ -176,15 +191,17 @@ describe('session loss and sign-out', () => {
     }
   })
 
-  it('one failing key removal does not stop the other', async () => {
+  it('a failing clear of the stored flag does not stop the OS unregister', async () => {
     await mod.enableNativePush('android')
-    const prefs = (await import('@capacitor/preferences')).Preferences
-    const remove = vi.spyOn(prefs, 'remove').mockImplementationOnce(async () => {
+    shell.clearPush = async () => {
       throw new Error('boom')
-    })
-    await mod.dropNativePushLocal()
-    expect(remove).toHaveBeenCalledTimes(2)
-    remove.mockRestore()
+    }
+    try {
+      await mod.dropNativePushLocal()
+      expect(unregister).toHaveBeenCalled()
+    } finally {
+      shell.clearPush = undefined
+    }
   })
 
   it('a lost session unregisters and clears the flag without any request', async () => {
