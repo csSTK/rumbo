@@ -8,10 +8,15 @@ import type { Day } from "../api";
 import { DayMoreMenu } from "./DayMoreMenu";
 import { journalRow, mediaResponse } from "../day/dayContentTestSeed";
 
+// jsdom has no scrollIntoView. Tests that stub it define it per test; afterEach puts the original back.
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  if (originalScrollIntoView) Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
+  else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   await db.clearAll();
 });
 
@@ -113,12 +118,17 @@ describe("DayMoreMenu", () => {
 
   it("scrolls the new-vote form into view and focuses its heading after Start a vote", async () => {
     const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true, writable: true });
     renderMenu({ role: "editor" });
     await userEvent.click(screen.getByRole("button", { name: "Start a vote" }));
     const heading = await screen.findByRole("heading", { name: "New vote" });
     expect(heading).toHaveFocus();
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+  });
+
+  it("leaves no scrollIntoView stub for the tests after the scroll test", () => {
+    // jsdom has no scrollIntoView; the stub of the test above must be gone here.
+    expect((Element.prototype as { scrollIntoView?: unknown }).scrollIntoView).toBeUndefined();
   });
 
   it("offers no Optimise order unless the day can be optimised", () => {
