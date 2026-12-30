@@ -96,3 +96,17 @@ def test_past_midnight_flagged() -> None:
 
 def test_empty_day() -> None:
     assert compute_schedule(START, [], []) == []
+
+
+def test_zero_duration_uses_planned_span_when_both_times_set() -> None:
+    a = _stop("sight", duration_minutes=0, planned_arrival=time(16, 30), planned_departure=time(18))
+    b = _stop("sight", duration_minutes=30)
+    out = compute_schedule(START, [a, b], [_leg(a, b, 10)])
+    assert out[0].duration_minutes == 90 and not out[0].duration_is_default
+    assert out[1].arrival == time(18, 10)
+
+
+def test_zero_duration_without_both_times_is_zero_minutes() -> None:
+    a = _stop("sight", duration_minutes=0, planned_arrival=time(16, 30))
+    out = compute_schedule(START, [a], [])
+    assert out[0].duration_minutes == 0 and out[0].departure == time(16, 30)

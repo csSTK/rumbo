@@ -1,6 +1,6 @@
 {
   "source": "Hand-written OSM opening_hours rules; backend values generated with opening-hours-py (the backend evaluator) and reviewed by hand; frontend values are what the hand-written TypeScript evaluator must return.",
-  "subset": "Supported by the frontend: weekday ranges, also wrapping ones (Mo-Fr, Fr-Mo), and lists (Mo,We); time-only rules (10:00-18:00, every day); comma-separated time ranges; 'off'/'closed'; '24/7'; a time range over midnight (22:00-02:00, the part after midnight belongs to the next date); 'PH off' and 'PH hh:mm-hh:mm' (PH applies only when the case's holiday flag is true; the date is then treated as that weekday); later-rule-wins with ';' (a later rule that matches a date replaces everything before it for that date, including the part spilling over from the previous date's midnight wrap); the ',' additional rule (adds to the rules before it in the same ';' group, e.g. 'Mo-Fr 09:00-12:00, We 14:00-16:00'); quoted comments (\"by appointment\"), which are ignored. Anything else (sunrise/sunset, month or date ranges, week numbers, 'PH' with a day offset, comments-only states like 'unknown', an empty rule or an empty ';' part, garbage) must give frontend 'unknown': kind 'unknown' with no intervals, or null for is_open.",
+  "subset": "Supported by the frontend: weekday ranges, also wrapping ones (Mo-Fr, Fr-Mo), and lists (Mo,We); time-only rules (10:00-18:00, every day); comma-separated time ranges; 'off'/'closed'; '24/7'; a time range over midnight (22:00-02:00, the part after midnight belongs to the next date); 'PH off' and 'PH hh:mm-hh:mm' (PH applies only when the case's holiday flag is true; the date is then treated as that weekday); later-rule-wins with ';' (a later rule that matches a date replaces everything before it for that date, including the part spilling over from the previous date's midnight wrap); the ',' additional rule (adds to the rules before it in the same ';' group, e.g. 'Mo-Fr 09:00-12:00, We 14:00-16:00'; only the leading rule of a group replaces earlier groups for a date, a later ',' rule adds to them; a ',' off rule closes the date, also dropping the spill-over; ', 24/7' is its own rule for every day); quoted comments (\"by appointment\"), which are ignored. Anything else (sunrise/sunset, month or date ranges, week numbers, 'PH' with a day offset, comments-only states like 'unknown', an empty rule or an empty ';' part, garbage) must give frontend 'unknown': kind 'unknown' with no intervals, or null for is_open.",
   "format": "type 'is_open': evaluate at the naive local 'moment' (ISO, no zone); backend and frontend are true, false or null (null = unknown). type 'day_hours': evaluate the local 'date'; backend and frontend are {kind, intervals}: kind is 'open' (intervals = open spans clipped to the date, ascending, as [HH:MM, HH:MM] pairs, end of the date written 24:00), 'closed' (no intervals), 'always' (open the whole date, intervals [['00:00','24:00']]) or 'unknown' (no intervals). A span crossing midnight is clipped to each date. Frontend differs from backend only where the rule is unsupported.",
   "cases": [
     {
@@ -1447,6 +1447,86 @@
       "holiday": false,
       "backend": false,
       "frontend": false
+    },
+    {
+      "name": "a later '24/7' comma rule is its own rule for every day",
+      "rule": "Th-Sa 10:00-12:00, 24/7",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "always",
+        "intervals": [
+          [
+            "00:00",
+            "24:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "always",
+        "intervals": [
+          [
+            "00:00",
+            "24:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a comma rule naming the date adds to an earlier ';' group when the leading rule does not",
+      "rule": "Mo 00:00-18:00; Tu 10:00-12:00, Mo 12:00-24:00",
+      "type": "day_hours",
+      "date": "2026-12-14",
+      "holiday": false,
+      "backend": {
+        "kind": "always",
+        "intervals": [
+          [
+            "00:00",
+            "24:00"
+          ]
+        ]
+      },
+      "frontend": {
+        "kind": "always",
+        "intervals": [
+          [
+            "00:00",
+            "24:00"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a comma 'off' rule closes the date",
+      "rule": "Tu-Sa 06:00-10:00, Fr-Su off",
+      "type": "day_hours",
+      "date": "2026-12-18",
+      "holiday": false,
+      "backend": {
+        "kind": "closed",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "closed",
+        "intervals": []
+      }
+    },
+    {
+      "name": "a comma 'off' rule drops the spill-over of the previous date",
+      "rule": "Fr,Tu 18:00-08:30, We off",
+      "type": "day_hours",
+      "date": "2026-12-16",
+      "holiday": false,
+      "backend": {
+        "kind": "closed",
+        "intervals": []
+      },
+      "frontend": {
+        "kind": "closed",
+        "intervals": []
+      }
     }
   ]
 }
