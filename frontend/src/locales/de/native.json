@@ -35,7 +35,8 @@
     "unsynced_other": "{{count}} Änderungen sind nicht synchronisiert und gehen verloren.",
     "cancel": "Abbrechen",
     "confirm": "Abmelden und wechseln",
-    "error": "Der Server konnte nicht gewechselt werden. Versuche es erneut."
+    "error": "Der Server konnte nicht gewechselt werden. Versuche es erneut.",
+    "outdated": "Diese App ist veraltet. Installiere die aktuelle Version, um den Server zu wechseln."
   },
   "unreachable": {
     "title": "Dein Server ist nicht erreichbar",
