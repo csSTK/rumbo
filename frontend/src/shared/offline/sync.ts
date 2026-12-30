@@ -454,8 +454,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
 
   /**
    * 'Theirs' on a stay move: the stay and day positions waiting for it are dropped (other fields of those entries
-   * stay queued) and the rows go back to where they were. The pull skipped them while queued, so the trip is
-   * fetched whole. Call inside a transaction. Returns true when anything was dropped.
+   * stay queued, and so does a delete) and the rows go back to where they were. The pull skipped them while
+   * queued, so the trip is fetched whole. Call inside a transaction. Returns true when anything was dropped.
    */
   async function dropMovePositions(key: string): Promise<boolean> {
     const trips = new Set<string>()
@@ -467,7 +467,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (local && entry.before) await rows.put({ ...local, position: entry.before.position })
       if (typeof local?.trip_id === 'string') trips.add(local.trip_id)
       const after = entry.after.filter((k) => k !== key)
-      if (Object.keys(data).length === 0) await db.outbox.delete(entry.key)
+      if (Object.keys(data).length === 0 && !entry.deleted) await db.outbox.delete(entry.key)
       else await db.outbox.put({ ...entry, data, after: after.length > 0 ? after : undefined, rev: entry.rev + 1 })
     }
     if (trips.size === 0) return false
