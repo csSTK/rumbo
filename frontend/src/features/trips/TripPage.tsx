@@ -31,7 +31,7 @@ import { WishlistPinLayer } from "../wishlist/WishlistPinLayer";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones, usePlacesSynced } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
-import type { Snap } from "./day/sheetSnap";
+import type { Snap } from "../../shared/ui/sheetSnap";
 import { TabBar } from "./TabBar";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { ImportSheet } from "../planner/ImportSheet";

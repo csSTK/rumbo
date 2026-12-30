@@ -1,48 +1,9 @@
-.sheet-backdrop {
-  position: fixed;
-  /* Starts below the sync conflict panel so its Keep mine / Keep theirs buttons stay reachable. */
-  inset: var(--sync-warning-offset) 0 0;
-  z-index: var(--z-dialog);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: var(--color-bar);
-  animation: sheet-fade var(--duration-base) var(--ease-out) both;
-}
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  width: 100%;
-  max-width: var(--content-form);
-  max-height: calc(92dvh - var(--sync-warning-offset));
-  overflow-y: auto;
-  padding: var(--space-9) var(--space-9)
-    max(var(--space-9), env(safe-area-inset-bottom));
-  border: thin solid var(--color-glass-border);
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--color-surface-glass);
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
-  box-shadow: var(--shadow-float);
-  animation: sheet-up var(--duration-base) var(--ease-out) both;
-}
+@import '../../shared/ui/sheet.css';
 
 .sheet__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-}
-
-.sheet__title {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--text-title-size);
-  font-weight: var(--text-title-weight);
-  line-height: var(--text-title-leading);
-  letter-spacing: var(--text-title-tracking);
-  color: var(--color-ink);
 }
 
 .sheet__label {
@@ -203,18 +164,6 @@
 .sheet__button:disabled {
   opacity: 0.6;
   cursor: default;
-}
-
-@keyframes sheet-up {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes sheet-fade {
-  from {
-    opacity: 0;
-  }
 }
 
 /* Destination field in the edit form: search box with a clear button and a result list. */

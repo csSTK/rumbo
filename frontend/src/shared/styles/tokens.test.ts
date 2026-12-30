@@ -85,8 +85,8 @@ describe('design tokens', () => {
   })
 
   it('backdrops of dialogs and sheets sit on the dialog layer', () => {
-    // .sheet-backdrop is shared by the create-trip sheet and the share dialog; no per-feature override.
-    expect(read(join(src, 'features/trips/create-trip-sheet.css'))).toMatch(/\.sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-dialog\)/)
+    // .sheet-backdrop (shared/ui/sheet.css) is shared by the Sheet and the share dialog; no per-feature override.
+    expect(read(join(src, 'shared/ui/sheet.css'))).toMatch(/\.sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-dialog\)/)
     expect(read(join(src, 'features/sharing/sharing.css'))).not.toMatch(/z-index/)
   })
 

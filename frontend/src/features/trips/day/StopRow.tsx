@@ -6,7 +6,7 @@ import { STOP_KIND_LABEL, type StopKind } from "../api";
 import { etaNextDay } from "../today/pickToday";
 import { StopHours } from "../hours/StopHours";
 import { GripIcon, TrashIcon } from "./icons";
-import { animateSpring } from "./sheetSnap";
+import { animateSpring } from "../../../shared/ui/sheetSnap";
 
 const SETTLE_SPRING = { response: 0.35, damping: 0.8 };
 

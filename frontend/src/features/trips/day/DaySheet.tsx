@@ -18,7 +18,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
-import type { Snap } from "./sheetSnap";
+import type { Snap } from "../../../shared/ui/sheetSnap";
 import { StopDetail } from "./StopDetail";
 import { OpensLaterHint } from "../hours/OpensLaterHint";
 import { withoutConfirmedHours } from "../hours/confirmed";

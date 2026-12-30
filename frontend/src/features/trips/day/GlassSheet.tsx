@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDesktopLayout } from '../../../shared/styles/layout'
-import { rubberBand } from './rubberBand'
-import { animateSpring, detents, type Snap, snapHeights, snapTarget, stepSnap } from './sheetSnap'
+import { rubberBand } from '../../../shared/ui/rubberBand'
+import { animateSpring, detents, type Snap, snapHeights, snapTarget, stepSnap } from '../../../shared/ui/sheetSnap'
 import './sheet.css'
 
 /** Largest share of the viewport 'full' keeps free for the trip header. */

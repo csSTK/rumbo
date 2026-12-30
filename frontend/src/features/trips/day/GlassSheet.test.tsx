@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GlassSheet } from './GlassSheet'
-import { snapHeights } from './sheetSnap'
+import { snapHeights } from '../../../shared/ui/sheetSnap'
 
 const heights = () => snapHeights(window.innerHeight)
 const sheetHeight = () => parseFloat(screen.getByRole('region', { name: 'Test' }).style.height)

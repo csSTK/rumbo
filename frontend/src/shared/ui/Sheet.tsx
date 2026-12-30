@@ -1,7 +1,7 @@
-import { type ReactNode, type PointerEvent, useRef } from 'react'
+import { type ReactNode, type PointerEvent, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { rubberBand } from '../../features/trips/day/rubberBand'
-import { animateSpring, project } from '../../features/trips/day/sheetSnap'
+import { rubberBand } from './rubberBand'
+import { animateSpring, project } from './sheetSnap'
 import { useDialogFocus } from './useDialogFocus'
 import './sheet.css'
 
@@ -36,6 +36,9 @@ export function Sheet({ label, onClose, dismissible = true, initialFocus, childr
   )
   const cancel = useRef<(() => void) | null>(null)
   const offsetRef = useRef(0)
+
+  // A dismiss spring still running when the sheet unmounts (Escape, backdrop) must not call onClose again.
+  useEffect(() => () => cancel.current?.(), [])
 
   useDialogFocus(panel, { onClose: () => dismissible && onClose(), initialFocus })
 
