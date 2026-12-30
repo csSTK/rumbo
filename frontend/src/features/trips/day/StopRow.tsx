@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../shared/i18n";
 import type { Stop, StopEta } from "../api";
@@ -9,6 +9,10 @@ import { GripIcon, TrashIcon } from "./icons";
 import { animateSpring } from "./sheetSnap";
 
 const SETTLE_SPRING = { response: 0.35, damping: 0.8 };
+/** Longest wait for the reordered list before the drop lands anyway (a refused or lost reorder). */
+const LAND_TIMEOUT_MS = 1000;
+/** A drop waiting for its reordered list, per list (any row's gesture may have to finish it). */
+const landings = new WeakMap<object, { run: (snap: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
 
 export function timeLabel(t: string | null): string | null {
   return t ? t.slice(0, 5) : null;
@@ -87,9 +91,23 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
   const drag = useRef<DragState | null>(null);
   const settle = useRef<(() => void) | null>(null);
 
+  /** Finishes a drop that waits for the reordered list; `snap` skips the spring (a new gesture starts). */
+  function land(snap = false) {
+    const l = landings.get(rows);
+    if (!l) return;
+    landings.delete(rows);
+    clearTimeout(l.timer);
+    l.run(snap);
+  }
+
+  // The reorder arrived: this row has its new index, so the other rows sit in their new slots too.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => land(), [index]);
+
   // Stop the auto-scroll frame and the settle spring if the row unmounts mid-gesture.
   useEffect(
     () => () => {
+      land();
       const d = drag.current;
       if (d?.raf != null) cancelAnimationFrame(d.raf);
       drag.current = null;
@@ -108,6 +126,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
     else if (e.key === "ArrowDown" && index < count - 1) to = index + 1;
     else return;
     e.preventDefault();
+    land(true);
     onMove(to);
     announce(to);
   }
@@ -147,6 +166,9 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     const el = item.current;
     if (!el) return;
+    // A previous drop still waits for its list: finish it before measuring the rows.
+    land(true);
+    settle.current?.();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const all = rows.current.slice(0, count);
     const scroller = scrollParent(el);
@@ -190,21 +212,30 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
     if (d.raf !== null) cancelAnimationFrame(d.raf);
     el.removeAttribute("data-dragging");
     const to = commit ? d.to : d.own;
-    // Other rows land in their new slots with the reorder; clear their displacement.
-    rows.current.slice(0, count).forEach((r) => {
-      r.removeAttribute("data-displacing");
-      if (r !== el) r.style.transform = "";
-    });
+    const all = rows.current.slice(0, count);
     // Distance the dragged row's layout slot moves; the remainder settles with a spring-like ease.
     let slot = 0;
     for (let i = d.own + 1; i <= to; i++) slot += d.heights[i] + d.gap;
     for (let i = to; i < d.own; i++) slot -= d.heights[i] + d.gap;
     const residual = commit ? d.dy - slot : d.dy;
+    settle.current?.();
+    const run = (snap: boolean) => {
+      // The other rows are in their new slots now; clear their displacement.
+      all.forEach((r) => {
+        r.removeAttribute("data-displacing");
+        if (r !== el) r.style.transform = "";
+      });
+      settleRow(el, snap ? 0 : residual);
+    };
     if (commit && to !== d.own) {
+      // Keep displacement and the dragged row where they are until the new order renders.
+      landings.set(rows, { run, timer: setTimeout(() => land(), LAND_TIMEOUT_MS) });
       onMove(to);
       announce(to);
-    }
-    settle.current?.();
+    } else run(false);
+  }
+
+  function settleRow(el: HTMLElement, residual: number) {
     el.style.transform = residual ? `translateY(${residual}px)` : "";
     if (!residual) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
