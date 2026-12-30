@@ -395,7 +395,15 @@ async def _apply_undo(
                 pending.append(c)
         for _, change in live:
             delete = itinerary.delete_day if change.table == "days" else itinerary.delete_stop
-            await delete(db, access, ctx.routing, change.id, commit=False, keep_private_notes=True)
+            await delete(
+                db,
+                access,
+                ctx.routing,
+                change.id,
+                commit=False,
+                keep_private_notes=True,
+                spared_notes=spared,
+            )
         for change in unchanged:
             change.base_version = await _version(db, change)
         await itinerary.finish(db, access, ctx.routing, before)
