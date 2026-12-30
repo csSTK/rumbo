@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import abc
 import logging
+import weakref
 from contextvars import ContextVar
 from typing import Self
 from urllib.parse import urlsplit
@@ -144,12 +145,21 @@ class LlmClient(abc.ABC):
         await self.aclose()
 
 
-# The responses of the call running in this context.
-_RESPONSES: ContextVar[list[httpx.Response] | None] = ContextVar("llm_responses", default=None)
+class _Responses(list[httpx.Response]):
+    """The responses of one call; a subclass so the context can hold it weakly."""
+
+    __slots__ = ("__weakref__",)
+
+
+# The responses of the call running in this context, held weakly: the call's own frame owns
+# the list, so it (and the bodies in it) is freed when the call ends, also after an error, a
+# cancel or an abandoned stream, and nothing needs resetting in another context.
+_RESPONSES: ContextVar[weakref.ref[_Responses] | None] = ContextVar("llm_responses", default=None)
 
 
 async def _remember_response(response: httpx.Response) -> None:
-    if (responses := _RESPONSES.get()) is not None:
+    ref = _RESPONSES.get()
+    if ref is not None and (responses := ref()) is not None:
         responses.append(response)
 
 
@@ -161,8 +171,8 @@ def watch_responses(http: httpx.AsyncClient) -> None:
 
 def start_call() -> list[httpx.Response]:
     """The list that fills with the responses of the call starting now."""
-    responses: list[httpx.Response] = []
-    _RESPONSES.set(responses)
+    responses = _Responses()
+    _RESPONSES.set(weakref.ref(responses))
     return responses
 
 

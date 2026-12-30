@@ -14,11 +14,14 @@ from rumbo.integrations.llm.types import (
     Completed,
     DocumentPart,
     ImagePart,
+    LlmAuthError,
     LlmConnectionError,
     LlmError,
     LlmProviderError,
+    LlmQuotaError,
     LlmRateLimitError,
     LlmRequest,
+    LlmRequestError,
     Message,
     OpaquePart,
     TextPart,
@@ -88,6 +91,9 @@ def _sse(events: list[tuple[str, dict[str, object]]]) -> httpx.Response:
 
 class AnthropicHarness(AdapterHarness):
     expected_host = "api.anthropic.com"
+    final_events = 3
+    complete_streams = True
+    invalid_event = "event: message_start\ndata: {not json\n\n"
 
     def client(self, handler: Handler, *, api_key: str = SECRET) -> AnthropicClient:
         http = create_safe_client(
@@ -106,6 +112,14 @@ class AnthropicHarness(AdapterHarness):
 
     def refusal(self) -> httpx.Response:
         return _message([], "refusal", None)
+
+    def partial_stream(self, text: str) -> tuple[httpx.Response, Usage]:
+        block = {"type": "text", "text": ""}
+        events = [
+            _message_start(),
+            *_deltas(block, [{"type": "text_delta", "text": text}], 0),
+        ]
+        return _sse(events), Usage(input_tokens=5, output_tokens=1)
 
     def stream_text(self, chunks: list[str], usage: Usage) -> httpx.Response:
         events: list[tuple[str, dict[str, object]]] = [
@@ -637,10 +651,8 @@ def _dropped(_: httpx.Request) -> httpx.Response:
     )
 
 
-def _stream_error(error_type: str) -> httpx.Response:
-    return _sse(
-        [("error", {"type": "error", "error": {"type": error_type, "message": "secret detail"}})]
-    )
+def _stream_error(error_type: str, message: str = "secret detail") -> httpx.Response:
+    return _sse([("error", {"type": "error", "error": {"type": error_type, "message": message}})])
 
 
 def _assert_clean(error: BaseException) -> None:
@@ -670,6 +682,10 @@ async def test_large_complete_dropped_mid_reply_is_a_connection_error() -> None:
         ("overloaded_error", LlmProviderError),
         ("api_error", LlmProviderError),
         ("rate_limit_error", LlmRateLimitError),
+        ("authentication_error", LlmAuthError),
+        ("permission_error", LlmAuthError),
+        ("billing_error", LlmQuotaError),
+        ("invalid_request_error", LlmRequestError),
     ],
 )
 async def test_in_stream_error_event_maps_by_type(
@@ -685,3 +701,48 @@ async def test_in_stream_error_event_maps_by_type(
         await client.complete(_plain(max_tokens=32_000))
     assert type(info2.value) is expected
     _assert_clean(info2.value)
+    assert "HTTP 200" not in str(info.value)
+    assert "HTTP 200" not in str(info2.value)
+
+
+async def test_in_stream_invalid_request_with_credit_balance_text_is_a_quota_error() -> None:
+    client = AnthropicHarness().client(
+        lambda _r: _stream_error("invalid_request_error", "Your credit balance is too low")
+    )
+    with pytest.raises(LlmQuotaError):
+        async for _ in client.stream(_plain()):
+            pass
+    with pytest.raises(LlmQuotaError):
+        await client.complete(_plain(max_tokens=32_000))
+
+
+async def test_stream_dropped_after_message_start_carries_the_reported_usage() -> None:
+    client = AnthropicHarness().client(_dropped)
+    with pytest.raises(LlmConnectionError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage == Usage(input_tokens=1, output_tokens=1)
+    with pytest.raises(LlmConnectionError) as info2:
+        await client.complete(_plain(max_tokens=32_000))
+    assert info2.value.usage == Usage(input_tokens=1, output_tokens=1)
+
+
+async def test_in_stream_error_after_message_delta_carries_the_latest_totals() -> None:
+    events = [
+        _message_start(),
+        ("message_delta", {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 9}}),
+        ("error", {"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+    ]
+    client = AnthropicHarness().client(lambda _r: _sse(events))
+    with pytest.raises(LlmProviderError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage == Usage(input_tokens=5, output_tokens=9)
+
+
+async def test_failure_before_any_event_carries_no_usage() -> None:
+    client = AnthropicHarness().client(lambda _r: _stream_error("overloaded_error"))
+    with pytest.raises(LlmProviderError) as info:
+        async for _ in client.stream(_plain()):
+            pass
+    assert info.value.usage is None
