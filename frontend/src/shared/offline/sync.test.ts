@@ -15,11 +15,7 @@ import {
   writeCreateTripWithDestination,
   writeDeleteDay,
   writeDeleteStay,
-<<<<<<< HEAD
   writeMoveDay,
-=======
-  writeDeleteDay,
->>>>>>> s/126
   writeMoveStay,
   writeSetDayTitle,
   writeSetStayNights,
@@ -849,8 +845,8 @@ describe('pull', () => {
         const theirs = { id: 'B', version: 2, trip_id: T1, place_id: 'p1', position: 1, nights: 2, notes: 'theirs', deleted_at: null }
         const moved = body.changes.filter((c) => c.id === 'B')
         const rest = body.changes.filter((c) => c.id !== 'B')
-        return server.post({ changes: rest }).json().then(({ results }) =>
-          Response.json({ results: body.changes.map((c) => (moved.includes(c) ? { table: c.table, id: c.id, status: 'conflict', row: theirs } : results[rest.indexOf(c)])) }),
+        return server.post({ changes: rest }).json().then(({ results, ...answer }) =>
+          Response.json({ ...answer, results: body.changes.map((c) => (moved.includes(c) ? { table: c.table, id: c.id, status: 'conflict', row: theirs } : results[rest.indexOf(c)])) }),
         )
       },
     })
