@@ -159,9 +159,11 @@ export function enqueueUploads(client: QueryClient, tripId: string, dayId: strin
             if (error instanceof UploadError && error.status === 409 && error.code === 'upload_user_mismatch') return drop()
             // A 429 is a pause, not a failure: wait for Retry-After and send the same file again.
             if (!(error instanceof UploadError) || error.status !== 429 || waits >= MAX_RATE_WAITS) throw error
+            // Dismissed or dropped while in flight: nothing to send again, so hold up nobody.
+            if (!fileOf.has(key)) return
             patch(scope, key, { waiting: true, progress: 0 })
             await waitOut(key, Math.min(error.retryAfter ?? DEFAULT_WAIT_S, MAX_WAIT_S))
-            if (mine !== epoch || !(scopes.get(scope) ?? EMPTY).some((i) => i.key === key)) return
+            if (mine !== epoch || !fileOf.has(key)) return
             patch(scope, key, { waiting: false })
           }
         }
