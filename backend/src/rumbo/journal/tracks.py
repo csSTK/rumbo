@@ -139,11 +139,13 @@ async def save_track(
         removed = await db.execute(delete(TripTrack).where(TripTrack.day_id == day_id))
         track = TripTrack(day_id=day_id, geometry=points, point_count=len(points), source="gpx")
         db.add(track)
+        # Read back before the commit releases the day lock: a waiting day delete purges the row.
+        await db.flush()
+        await db.refresh(track)
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Another track upload for this day is in progress"
         ) from None
-    await db.refresh(track)
     return SavedTrack(track, created=removed.rowcount == 0)  # type: ignore[attr-defined]

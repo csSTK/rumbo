@@ -286,13 +286,15 @@ async def add_photo(
     try:
         await lock_live_day(db, access.trip.id, day.id)
         db.add(photo)
+        # Read back before the commit releases the day lock: a waiting day delete purges the row.
+        await db.flush()
+        await db.refresh(photo)
         await db.commit()
     except BaseException:
         await db.rollback()
         await _discard(storage, photo_key)
         await _discard(storage, thumb_key)
         raise
-    await db.refresh(photo)
     return photo
 
 
@@ -307,8 +309,9 @@ async def set_caption(
     photo = await get_photo(db, access.trip.id, photo_id, lock=True)
     _require_owner_or_uploader(access, photo)
     photo.caption = caption or None
+    await db.flush()
+    await db.refresh(photo)  # before the commit: a waiting delete may purge the row right after
     await db.commit()
-    await db.refresh(photo)
     return photo
 
 
