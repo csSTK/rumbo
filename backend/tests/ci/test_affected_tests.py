@@ -49,6 +49,7 @@ def backend(tmp_path: Path) -> Path:
         "pois",
         "ci",
         "deploy",
+        "sync",
     ):
         (tmp_path / "tests" / pkg).mkdir(parents=True)
     (tmp_path / "tests" / "bookings" / "test_jobs.py").write_text(
@@ -186,6 +187,16 @@ def test_app_links_script_change_selects_tests_deploy(backend: Path) -> None:
     assert run(backend, "frontend/nginx/app-links.sh") == ["tests/deploy"]
 
 
+def test_sync_labels_change_selects_tests_sync(backend: Path) -> None:
+    assert run(backend, "frontend/src/shared/offline/syncLabels.ts") == ["tests/sync"]
+
+
+def test_every_external_file_is_in_the_ci_backend_filter() -> None:
+    # A file the mapping reads but the filter lacks would skip the backend job on its own change.
+    for path in mod.EXTERNAL_TESTS_PKG:
+        assert f"- '{path}'" in _ci_filter("backend"), path
+
+
 def _ci_filter(name: str) -> str:
     ci = (Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml").read_text()
     start = ci.index(f"            {name}:\n")
@@ -199,6 +210,7 @@ def _ci_filter(name: str) -> str:
         ".github/workflows/native.yml",
         ".github/workflows/release.yml",
         "frontend/nginx/app-links.sh",
+        "frontend/src/shared/offline/syncLabels.ts",
     ],
 )
 def test_ci_backend_filter_lists_files_that_tests_read(path: str) -> None:
