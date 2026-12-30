@@ -6,8 +6,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, TriangleAlert } from 'lucide-react'
 import { Component, Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useFormatters } from '../../../shared/i18n'
+import { db } from '../../../shared/offline/db'
+import { useLive } from '../../../shared/offline/useLive'
 import { syncEngine } from '../../../shared/offline/instance'
 import { calendarDate } from '../../../shared/dates/calendar'
 import { useDesktopLayout } from '../../../shared/styles/layout'
@@ -18,7 +21,7 @@ import { TRANSPORT_TYPES } from '../transport'
 import { addDrafts, failureMessage, withTicketValues, type TicketInput } from './addDrafts'
 import { ignoreEmail, inboxEmailsQuery, type ConfirmBooking, type ConfirmedBooking, type InboxEmail } from './api'
 import { addedText, byTrip, MissingOriginalNotice, type Added, type AddedFrom } from './DoneCard'
-import { buildImportModel, byDeparture, journeyOf, legOf, tripFit, type Journey, type Money, type Ticket, type TripFit } from './journey'
+import { buildImportModel, byDeparture, journeyOf, legOf, tripFit, type Journey, type Money, type SavedBooking, type Ticket, type TripFit } from './journey'
 import { durationText, LegRow, useLegs, type Legs } from './LegRow'
 import { singleDates, singleName, SingleBooking, SingleHead, SinglePrice } from './SingleBooking'
 import '../bookings.css'
@@ -47,15 +50,33 @@ const DEFAULT_CURRENCY = initialBookingValues().currency
 
 const ticketKey = (ticket: Ticket) => ticket.code?.toLowerCase() ?? ''
 
+/** The total the ticket has without an edit: what its saved bookings carry, else the imported one. */
+function storedTotal(ticket: Ticket): Money | null {
+  if (ticket.price.kind === 'per_leg') return null
+  if (ticket.saved) return ticket.saved.price
+  return ticket.price.kind === 'total' ? ticket.price : null
+}
+
 /** The total as edited, else as imported; an error when the typed one cannot be read. */
 function ticketAmount(ticket: Ticket, edit: TicketEdit = {}): { amount: Money | null; error?: BookingError } {
-  const stored = ticket.price.kind === 'total' ? ticket.price : null
+  const stored = storedTotal(ticket)
   const text = (edit.price ?? (stored ? priceInputValue(stored.minor, stored.currency) : '')).trim()
   if (!text) return { amount: null }
   const currency = (edit.currency ?? stored?.currency ?? DEFAULT_CURRENCY).trim().toUpperCase()
   if (!/^[A-Z]{3}$/.test(currency)) return { amount: null, error: { key: 'currency' } }
   const minor = parsePrice(text, currency)
   return minor === null ? { amount: null, error: { key: 'price' } } : { amount: { minor, currency } }
+}
+
+async function readSaved(ids: string[]): Promise<Record<string, SavedBooking>> {
+  const rows = await db.bookings.bulkGet(ids)
+  return Object.fromEntries(
+    rows.flatMap((row, i) =>
+      row && !row.deleted_at
+        ? [[ids[i], { confirmation_code: (row.confirmation_code as string | null) ?? null, price_minor: (row.price_minor as number | null) ?? null, currency: (row.currency as string | null) ?? null }]]
+        : [],
+    ),
+  )
 }
 
 /** The one kind of transport all of these are, else null. */
@@ -72,6 +93,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
   const statusBox = useRef<HTMLDivElement>(null)
   const tripErrorId = useId()
   const picker = useRef<HTMLSelectElement>(null)
+  const createLink = useRef<HTMLAnchorElement>(null)
   const running = useRef(false)
   const [tripId, setTripId] = useState(() => {
     const matched = [...new Set(email.drafts.map((d) => d.trip_id))].filter((id) => trips.some((x) => x.id === id))
@@ -96,9 +118,12 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
     return done ? { ...d, confirmed_booking_id: done.bookingId } : d
   })
   const legs = useLegs(drafts, { tripId })
+  // the code and total of the bookings already saved from this item, as saved (edits are not in the drafts)
+  const confirmedIds = drafts.flatMap((d) => (d.confirmed_booking_id ? [d.confirmed_booking_id] : []))
+  const saved = useLive(() => readSaved(confirmedIds), [confirmedIds.join()]) ?? {}
   // `model` is what is added (the edited values); `shown` is what is laid out, which stays put while a leg is edited
-  const model = buildImportModel(legs.drafts)
-  const shown = buildImportModel(legs.grouping)
+  const model = buildImportModel(legs.drafts, saved)
+  const shown = buildImportModel(legs.grouping, saved)
   const journeyNow = (journey: Journey): Journey => ({
     ...journeyOf(journey.legs.map((l) => legOf(legs.leg(l.draft.index).draft))),
     direction: journey.direction,
@@ -125,7 +150,7 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
 
   const needTrip = () => {
     setTripError(true)
-    picker.current?.focus()
+    ;(picker.current ?? createLink.current)?.focus()
   }
 
   const record = (index: number, sent: ConfirmBooking, booking: ConfirmedBooking, withTotal: boolean) => {
@@ -276,6 +301,15 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
 
   const tripBlock = (
     <div key="trip" className="importcard__trip">
+      {trips.length === 0 ? (
+        <div className="importcard__notrip">
+          <p>{t('noTrip.text')}</p>
+          <p className="importcard__notrip-hint">{t('noTrip.hint')}</p>
+          <Link ref={createLink} to="/" search={{ new: true }} className="importcard__notrip-link">
+            {t('noTrip.create')}
+          </Link>
+        </div>
+      ) : (
       <label className="booking-form__field">
         <span>{t('trip')}</span>
         <select
@@ -297,7 +331,13 @@ export function ImportCard({ email, trips, online, cardRef, titleId, notice, add
           ))}
         </select>
       </label>
-      {tripError && (
+      )}
+      {tripError && trips.length === 0 && (
+        <p role="alert" className="bookings__notice">
+          {t('noTrip.alert')}
+        </p>
+      )}
+      {tripError && trips.length > 0 && (
         <p id={tripErrorId} role="alert" className="bookings__notice">
           {t('chooseTripFirst')}
         </p>
@@ -522,11 +562,12 @@ function TicketFacts({
   const panelId = useId()
   const editButton = useRef<HTMLButtonElement>(null)
   // legs without a shared code never share a price; different prices are shown at their legs
-  const showPrice = ticket.price.kind === 'total' || (ticket.price.kind === 'none' && !ticket.alreadyConfirmed && (ticket.code !== null || ticket.legs.length === 1))
+  const showPrice = ticket.price.kind === 'total' || (ticket.price.kind === 'none' &&
+      (ticket.alreadyConfirmed ? !!ticket.saved?.price : ticket.code !== null || ticket.legs.length === 1))
   const editPrice = showPrice && !ticket.alreadyConfirmed
-  const code = edit.code ?? ticket.code ?? ''
+  const code = edit.code ?? (ticket.saved ? ticket.saved.code : ticket.code) ?? ''
   const { amount, error } = ticketAmount(ticket, edit)
-  const stored = ticket.price.kind === 'total' ? ticket.price : null
+  const stored = storedTotal(ticket)
   const type = ticket.legs[0].draft.type
   const kind = ticket.legs.every((l) => l.draft.type === type) ? type : 'booking'
   const label = [editPrice ? t('ticket.editBoth') : t('ticket.editCode'), several && code].filter(Boolean).join(' ')

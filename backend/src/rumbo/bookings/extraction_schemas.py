@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-MAX_BOOKINGS = 10
+MAX_BOOKINGS = 40  # drafts kept per answer; the rest counts as dropped, not a failure
 MAX_DETAILS = 30
 
 
@@ -44,9 +44,7 @@ class BookingDraft(_Lenient):
 
 class ExtractionResult(_Lenient):
     is_booking: bool
-    bookings: Annotated[list[BookingDraft], Field(max_length=MAX_BOOKINGS)] = Field(
-        default_factory=list
-    )
+    bookings: list[BookingDraft] = Field(default_factory=list)  # capped in validate_result
     confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
 
 

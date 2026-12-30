@@ -31,6 +31,23 @@ function renderForm(onSubmit: (input: unknown) => void, initial?: Record<string,
   )
 }
 
+/** A trip with no destination, stay or stop: the place search has no centre yet. */
+async function seedBareTrip() {
+  await db.setMeta('cursor', 'c0')
+  await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'Portugal', travel_style: 'road_trip', destination_place_id: null, start_date: null, end_date: null } as never)
+  await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+}
+
+/** The import review before a trip is picked: the form gets an empty trip id. */
+function renderNoTripForm() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <BookingForm tripId="" initial={{ type: 'accommodation', details: {} }} hideStop hideTravellers onSubmit={vi.fn()} />
+    </QueryClientProvider>,
+  )
+}
+
 describe('BookingForm ferry details', () => {
   it('shows and submits the ferry route number', async () => {
     const onSubmit = vi.fn()
@@ -495,5 +512,20 @@ describe('BookingForm Starts and Ends layout', () => {
     const row = starts.closest('.booking-form__row')
     expect(row).toBe(ends.closest('.booking-form__row'))
     expect(row).toHaveClass('booking-form__row--stacked')
+  })
+})
+
+describe('BookingForm place hint without a chosen trip', () => {
+  it('asks to choose a trip first when no trip is chosen yet', async () => {
+    renderNoTripForm()
+    expect(await screen.findByText('Choose a trip first, so the search knows where to look.')).toBeInTheDocument()
+    expect(screen.queryByText('Add a destination, a stay or a stop first, so the search knows where to look.')).toBeNull()
+  })
+
+  it('keeps the destination, stay or stop hint when a trip is chosen', async () => {
+    await seedBareTrip()
+    renderForm(vi.fn(), { type: 'accommodation', details: {} })
+    expect(await screen.findByText('Add a destination, a stay or a stop first, so the search knows where to look.')).toBeInTheDocument()
+    expect(screen.queryByText('Choose a trip first, so the search knows where to look.')).toBeNull()
   })
 })

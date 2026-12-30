@@ -145,6 +145,15 @@ describe('buildImportModel tickets', () => {
     expect(model.tickets[0].legs.map((l) => l.price)).toEqual([{ minor: 100, currency: 'EUR' }, { minor: 100, currency: 'EUR' }])
   })
 
+  it('gives code-less legs without any price a price each, not one total', () => {
+    const none = { confirmation_code: null, price_minor: null, currency: null }
+    expect(buildImportModel([hamIst(0, none), istPek(1, none)]).tickets[0].price).toEqual({ kind: 'per_leg' })
+  })
+
+  it('keeps one code-less leg without a price as a ticket price', () => {
+    expect(buildImportModel([hamIst(0, { confirmation_code: null, price_minor: null, currency: null })]).tickets[0].price).toEqual({ kind: 'none' })
+  })
+
   it('keeps two codes apart and leaves a code-less leg in its own group', () => {
     const drafts = [hamIst(0), istPek(1, { confirmation_code: 'OTHER' }), pekIst(2, { confirmation_code: null })]
     expect(codes(drafts)).toEqual([['T7QK2M', [0]], ['OTHER', [1]], [null, [2]]])
@@ -200,6 +209,29 @@ describe('buildImportModel price', () => {
 
   it('stays per leg after a leg with another price was confirmed', () => {
     expect(price({ ...eur(100), confirmed_booking_id: 'b1' }, eur(200))).toEqual({ kind: 'per_leg' })
+  })
+})
+
+describe('buildImportModel saved bookings', () => {
+  const eur = (minor: number) => ({ price_minor: minor, currency: 'EUR' })
+  const saved = (code: string | null, minor: number | null) => ({ b1: { confirmation_code: code, price_minor: minor, currency: minor === null ? null : 'EUR' } })
+  const ticket = (s: Record<string, { confirmation_code: string | null; price_minor: number | null; currency: string | null }>) =>
+    buildImportModel([hamIst(0, { ...eur(100), confirmed_booking_id: 'b1' }), istPek(1, eur(100))], s).tickets[0]
+
+  it('reads the saved code and total back from the saved booking', () => {
+    expect(ticket(saved('NEW1', 5000)).saved).toEqual({ code: 'NEW1', price: { minor: 5000, currency: 'EUR' } })
+  })
+
+  it('reads a cleared total and code back as none', () => {
+    expect(ticket(saved(null, null)).saved).toEqual({ code: null, price: null })
+  })
+
+  it('knows nothing while the saved booking is not on the device', () => {
+    expect(ticket({}).saved).toBeNull()
+  })
+
+  it('has no saved values without a confirmed leg', () => {
+    expect(buildImportModel([hamIst(0), istPek(1)], saved('X', 1)).tickets[0].saved).toBeNull()
   })
 })
 

@@ -318,4 +318,15 @@ describe('editing a booking', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save booking' })).not.toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(await db.outbox.toArray()).toHaveLength(0)
   }, LAZY_CHUNK_TIMEOUT * 2)
+
+  it('queues the picked zone for a booking without a stored zone', async () => {
+    await renderDetail(booking('b-zone', { timezone: null }), { role: 'owner' })
+    await openEdit()
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const pick = device === 'Asia/Tokyo' ? 'Europe/Lisbon' : 'Asia/Tokyo'
+    await userEvent.selectOptions(await screen.findByLabelText('Time zone'), pick)
+    await save()
+    await waitFor(async () => expect(await db.outbox.toArray()).toHaveLength(1), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(((await db.outbox.toArray())[0].data as { timezone?: string }).timezone).toBe(pick)
+  }, LAZY_CHUNK_TIMEOUT * 2)
 })

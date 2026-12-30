@@ -46,7 +46,9 @@
     "dayOffset": "+{{n}}",
     "nextDay_one": "next day",
     "nextDay_other": "{{count}} days later",
-    "importFile": "Import from file"
+    "importFile": "Import from file",
+    "inbox_one": "{{count}} booking waiting for review",
+    "inbox_other": "{{count}} bookings waiting for review"
   },
   "new": {
     "back": "All bookings",
@@ -88,6 +90,7 @@
       "remove": "Remove",
       "needsConnection": "Searching needs a connection.",
       "needsAnchor": "Add a destination, a stay or a stop first, so the search knows where to look.",
+      "needsTrip": "Choose a trip first, so the search knows where to look.",
       "none": "Nothing found.",
       "notSetUp": "Place search is not set up.",
       "rate": "Too many searches. Try again in a moment.",

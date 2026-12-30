@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchAttachment } from './api'
+import { fetchAttachment, formatPrice, parsePrice, priceInputValue } from './api'
+import { toMinor } from '../../shared/money'
 import { onUnauthorized } from '../../shared/api/unauthorized'
 
 afterEach(() => {
@@ -33,5 +34,27 @@ describe('fetchAttachment (ticket file)', () => {
     } finally {
       unregister()
     }
+  })
+})
+
+describe('price helpers use the shared exponent table', () => {
+  const codes = ['EUR', 'JPY', 'VND', 'CLP', 'XOF', 'KWD', 'IQD', 'RSD', 'ALL', 'LAK', 'MMK', 'CLF']
+
+  it('shows a 5,000 RSD amount saved through toMinor as 5,000', () => {
+    const text = formatPrice(toMinor(5000, 'RSD'), 'RSD')
+    expect(text).toContain('5,000')
+    expect(text).not.toContain('500,000')
+  })
+
+  it.each(codes)('round-trips %s through toMinor, formatPrice-scale, parsePrice and priceInputValue', (code) => {
+    const minor = toMinor(1234, code)
+    expect(parsePrice(priceInputValue(minor, code), code)).toBe(minor)
+    expect(parsePrice('1234', code)).toBe(minor)
+    expect(formatPrice(minor, code).replace(/\D/g, '')).toMatch(/^1234/)
+  })
+
+  it('formats 1,500,000 VND without scaling', () => {
+    expect(priceInputValue(1_500_000, 'VND')).toBe('1500000')
+    expect(parsePrice('1.250', 'KWD')).toBe(1250)
   })
 })

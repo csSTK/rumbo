@@ -171,7 +171,11 @@ function EmailCard({
 
           {waiting}
 
-          {email.status === 'pending' && <p className="import__status">{t('reading')}</p>}
+          {email.status === 'pending' && (
+            <p role="status" className="import__status">
+              {t('reading')}
+            </p>
+          )}
 
           {email.status === 'failed' && (
             <div className="import__failed">

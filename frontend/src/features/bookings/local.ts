@@ -1,6 +1,7 @@
 import type { RumboDb, SyncedRow } from '../../shared/offline/db'
 import { enqueueChange } from '../../shared/offline/outbox'
 import type { Booking, BookingInput } from './api'
+import { deviceZone } from './dates'
 
 /**
  * Bookings as the UI sees them: read from Dexie, written to Dexie plus the outbox (same code
@@ -93,8 +94,8 @@ export function changedBookingColumns(opened: Booking, input: Partial<BookingInp
       const after = [...(value as string[])].sort()
       if (JSON.stringify(before) !== JSON.stringify(after)) out[key] = value
     } else if (key === 'timezone') {
-      // an unknown stored zone is only filled in together with a changed time (below)
-      if (opened.timezone && opened.timezone !== value) out[key] = value
+      // an unknown stored zone shows as the device zone: another pick is a change, the device zone only with a changed time (below)
+      if (opened.timezone ? opened.timezone !== value : value !== (deviceZone() ?? 'UTC')) out[key] = value
     } else if (!deepEqual(o[key] ?? null, value ?? null)) {
       out[key] = value
     }

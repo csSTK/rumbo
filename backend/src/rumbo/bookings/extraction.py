@@ -60,6 +60,7 @@ from rumbo.ai_settings.metered import MeteredClient, metered_client
 from rumbo.auth.models import User
 from rumbo.auth.schemas import CurrencyCode
 from rumbo.bookings.extraction_schemas import (
+    MAX_BOOKINGS,
     BookingDraft,
     ExtractedBooking,
     ExtractionResult,
@@ -68,9 +69,9 @@ from rumbo.bookings.extraction_schemas import (
 from rumbo.bookings.inbound import read_stored_blob
 from rumbo.bookings.models import InboundEmail
 from rumbo.bookings.schemas import DETAILS_MODELS, BookingCreate, validate_details
-from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
 from rumbo.common.crypto import SecretDecryptionError
 from rumbo.common.image_slots import run_bounded
+from rumbo.common.money import currency_exponent
 from rumbo.common.storage import FileStorage, InvalidStorageKey
 from rumbo.config import Settings
 from rumbo.integrations.geocoding.base import Geocoder, GeocodingError
@@ -406,9 +407,7 @@ def _price_minor(
         amount = Decimal(str(price).strip())
         if not amount.is_finite() or amount < 0:
             raise ValueError
-        minor = int(
-            (amount.scaleb(MINOR_UNIT_EXPONENTS.get(code, 2))).to_integral_value(ROUND_HALF_UP)
-        )
+        minor = int(amount.scaleb(currency_exponent(code)).to_integral_value(ROUND_HALF_UP))
         if minor > 2_000_000_000:
             raise ValueError
     except ValidationError, InvalidOperation, ValueError:
@@ -498,10 +497,11 @@ def validate_draft(draft: BookingDraft) -> ExtractedBooking:
 
 
 def validate_result(result: ExtractionResult) -> tuple[list[ExtractedBooking], int]:
-    """Valid drafts and the number of rejected ones."""
+    """Valid drafts and the number of rejected ones. Only the first `MAX_BOOKINGS` items are
+    read; the rest counts as dropped, so a long itinerary yields drafts instead of failing."""
     good: list[ExtractedBooking] = []
-    dropped = 0
-    for draft in result.bookings:
+    dropped = max(0, len(result.bookings) - MAX_BOOKINGS)
+    for draft in result.bookings[:MAX_BOOKINGS]:
         try:
             good.append(validate_draft(draft))
         except _Reject:

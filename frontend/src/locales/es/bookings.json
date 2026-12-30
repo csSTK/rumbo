@@ -47,7 +47,10 @@
     "nextDay_one": "al día siguiente",
     "nextDay_many": "{{count}} días después",
     "nextDay_other": "{{count}} días después",
-    "importFile": "Importar desde archivo"
+    "importFile": "Importar desde archivo",
+    "inbox_one": "{{count}} reserva pendiente de revisar",
+    "inbox_many": "{{count}} reservas pendientes de revisar",
+    "inbox_other": "{{count}} reservas pendientes de revisar"
   },
   "new": {
     "back": "Todas las reservas",
@@ -89,6 +92,7 @@
       "remove": "Quitar",
       "needsConnection": "Buscar necesita conexión.",
       "needsAnchor": "Añade primero un destino, una estancia o una parada para que la búsqueda sepa dónde mirar.",
+      "needsTrip": "Elige primero un viaje, para que la búsqueda sepa dónde mirar.",
       "none": "No se encontró nada.",
       "notSetUp": "La búsqueda de lugares no está configurada.",
       "rate": "Demasiadas búsquedas. Inténtalo de nuevo en un momento.",

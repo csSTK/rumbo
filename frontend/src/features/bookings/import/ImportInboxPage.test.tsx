@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../../app/router'
@@ -94,6 +94,21 @@ describe('import inbox list', () => {
     await setup([])
     renderAt('/inbox')
     expect(await screen.findByText(/Nothing to review/)).toBeInTheDocument()
+  })
+
+  it('says that files and forwarded emails both land here in the empty message', async () => {
+    await setup([])
+    renderAt('/inbox')
+    const text = await screen.findByText(/Nothing to review/)
+    expect(text).toHaveTextContent('Forward a booking email')
+    expect(text).toHaveTextContent('PDF')
+    expect(text).toHaveTextContent('Bookings page')
+  })
+
+  it('announces the pending read as a live status', async () => {
+    await setup([email('e1', { status: 'pending', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('Reading…')).toHaveAttribute('role', 'status')
   })
 
   it('links to AI settings for ai_key_required and offers retry only with raw mail', async () => {
@@ -762,6 +777,18 @@ describe('import card (one ticket with four legs)', () => {
     expect(prices()).toEqual([99950, null, null, null])
   })
 
+  it('sends a price typed at one of two code-less legs with that leg only', async () => {
+    const none = { price_minor: null, currency: null, confirmation_code: null }
+    const { sent, prices } = await server(four([none, none]).slice(0, 2))
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit TK 1662' }))
+    await userEvent.type(await screen.findByLabelText('Price'), '45')
+    await userEvent.type(screen.getByLabelText('Currency'), 'EUR')
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(prices()).toEqual([4500, null])
+  })
+
   it('treats a price typed into a ticket without one as the total', async () => {
     const none = { price_minor: null, currency: null }
     const { sent, prices } = await server(four([none, none, none, none]))
@@ -814,6 +841,38 @@ describe('import card (one ticket with four legs)', () => {
     await userEvent.click(await add('Add 3 flights'))
     await waitFor(() => expect(sent()).toHaveLength(3))
     expect(prices()).toEqual([null, null, null])
+  })
+
+  it('shows the saved code and total after a reload and saves the remaining legs with that code', async () => {
+    const { sent, prices } = await server(four())
+    renderAt('/inbox')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit booking code and price' }))
+    const code = screen.getByLabelText('Booking code')
+    await userEvent.clear(code)
+    await userEvent.type(code, 'NEW123')
+    const price = screen.getByLabelText('Total price')
+    await userEvent.clear(price)
+    await userEvent.type(price, '999.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await userEvent.click(pick('TK 89'))
+    await userEvent.click(pick('TK 1663'))
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(prices()).toEqual([99950, null])
+    // the sync brings the saved bookings to the device; the page is opened again
+    await db.bookings.bulkPut(
+      sent().map((s) => ({ id: `b${s.index}`, version: 1, deleted_at: null, trip_id: TRIP_A, type: 'flight', confirmation_code: s.booking.confirmation_code, price_minor: s.booking.price_minor, currency: s.booking.currency })) as never,
+    )
+    cleanup()
+    renderAt('/inbox')
+    expect(await screen.findByText('NEW123')).toBeInTheDocument()
+    expect(screen.getByText('€999.50')).toBeInTheDocument()
+    expect(screen.queryByText('T7QK2M')).toBeNull()
+    expect(screen.getByText('Saved with a booking added earlier.')).toBeInTheDocument()
+    await userEvent.click(await add('Add 2 flights'))
+    await waitFor(() => expect(sent()).toHaveLength(4))
+    expect(sent().slice(2).map((s) => s.booking.confirmation_code)).toEqual(['NEW123', 'NEW123'])
+    expect(prices().slice(2)).toEqual([null, null])
   })
 
   it('keeps different prices on their legs', async () => {
@@ -1500,5 +1559,41 @@ describe('one-step add and summaries with printed times', () => {
     expect(rows()[0]).toMatch(/6:55.*11:30/)
     expect(rows()[1]).toMatch(/1:00.*3:00/)
     expect(screen.queryByText(/total/)).toBeNull()
+  })
+})
+
+describe('no editable trip', () => {
+  it('says so, links to creating a trip and keeps the import', async () => {
+    await setup([email('e1')])
+    await db.memberships.clear()
+    await db.memberships.bulkPut([{ trip_id: TRIP_V, role: 'viewer' }])
+    renderAt('/inbox')
+    expect(await screen.findByText('You have no trip you can edit yet.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Add to trip')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveAttribute('href', '/?new=true')
+    expect(screen.getByText(/Mail e1/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
+    expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('Create a trip first to add this.')
+  })
+})
+
+const BOOKING_IMPORT_CATALOGS = import.meta.glob<Record<string, string>>('../../../locales/*/bookingImport.json', {
+  eager: true,
+  import: 'default',
+})
+
+describe('empty inbox text in every UI language', () => {
+  it.each([
+    ['en', 'email'],
+    ['de', 'E-Mail'],
+    ['es', 'correo'],
+    ['fr', 'e-mail'],
+  ])('mentions files and %s mail in the %s empty message', (lang, mailWord) => {
+    const entry = Object.entries(BOOKING_IMPORT_CATALOGS).find(([path]) => path.includes(`/locales/${lang}/`))
+    expect(entry).toBeDefined()
+    const text = entry![1].empty
+    expect(text).toContain('PDF')
+    expect(text.toLowerCase()).toContain(mailWord.toLowerCase())
   })
 })

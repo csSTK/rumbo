@@ -71,6 +71,18 @@ async def rows(db) -> list[InboundEmail]:  # type: ignore[no-untyped-def]
     return list((await db.scalars(select(InboundEmail))).all())
 
 
+async def mark_dismissed(db, email_id, *indexes: int) -> None:  # type: ignore[no-untyped-def]
+    """Rows of an earlier version carry `dismissed` drafts (no endpoint sets it now)."""
+    row = await db.get(InboundEmail, uuid.UUID(str(email_id)))
+    drafts = [dict(d) for d in row.extracted["bookings"]]
+    for i in indexes:
+        drafts[i]["dismissed"] = True
+    row.extracted = {**row.extracted, "bookings": drafts}
+    if all(d.get("confirmed_booking_id") or d.get("dismissed") for d in drafts):
+        row.status = "parsed"
+    await db.flush()
+
+
 # --- validation -----------------------------------------------------------------------------
 
 
@@ -415,7 +427,7 @@ async def test_one_dismissed_one_confirmed_leaves_one_attachment(  # type: ignor
     user = await user_of(db_session, a)
     trip = await new_trip(a)
     out = (await upload_file(a, ICS, "trip.ics", trip_id=trip)).json()
-    assert (await a.post(f"{BASE}/{out['id']}/drafts/0/dismiss")).status_code == 200
+    await mark_dismissed(db_session, out["id"], 0)
     r = await a.post(confirm_url(out["id"], 1), body(trip))
     assert r.status_code == 201 and r.json()["has_attachment"] is True
     assert await inbound.list_blobs() == []
@@ -482,20 +494,24 @@ async def test_413_closes_the_multipart_files(  # type: ignore[no-untyped-def]
         assert all(f.closed for f in parser._files_to_close_on_error)  # noqa: SLF001
 
 
-# --- dismiss / ignore -------------------------------------------------------------------------
+# --- ignore -------------------------------------------------------------------------
 
 
-async def test_dismissing_all_drafts_deletes_the_file(  # type: ignore[no-untyped-def]
+async def test_file_with_drafts_dismissed_earlier_is_shown_and_ignored(  # type: ignore[no-untyped-def]
     make_actor, db_session, storage, inbound
 ) -> None:
     a = await actor(make_actor, db_session, storage, inbound)
     user = await user_of(db_session, a)
+    trip = await new_trip(a)
     before = await quota.storage_used(db_session, user.id)
     out = (await upload_file(a, ICS, "trip.ics")).json()
-    for i in (0, 1):
-        r = await a.post(f"{BASE}/{out['id']}/drafts/{i}/dismiss")
-        assert r.status_code == 200
-    assert r.json()["raw_available"] is False and r.json()["status"] == "parsed"
+    await mark_dismissed(db_session, out["id"], 0)
+    shown = (await a.get(f"{BASE}/{out['id']}")).json()
+    assert shown["status"] == "needs_review"
+    assert [d["dismissed"] for d in shown["drafts"]] == [True, False]
+    assert (await a.post(confirm_url(out["id"], 0), body(trip))).status_code == 409
+    r = await a.post(f"{BASE}/{out['id']}/ignore")
+    assert r.status_code == 200 and r.json()["raw_available"] is False
     assert await inbound.list_blobs() == []
     assert await quota.storage_used(db_session, user.id) == before
     assert (await db_session.scalar(select(func.count()).select_from(Booking))) == 0
@@ -525,7 +541,6 @@ async def test_another_user_gets_404_on_every_call(  # type: ignore[no-untyped-d
     eid = out["id"]
     assert (await b.get(f"{BASE}/{eid}")).status_code == 404
     assert (await b.post(confirm_url(eid, 0), body(trip))).status_code == 404
-    assert (await b.post(f"{BASE}/{eid}/drafts/0/dismiss")).status_code == 404
     assert (await b.post(f"{BASE}/{eid}/ignore")).status_code == 404
     assert (await b.post(f"{BASE}/{eid}/retry")).status_code == 404
     assert len(await inbound.list_blobs()) == 1
@@ -654,8 +669,7 @@ async def test_ignored_or_dismissed_file_can_be_imported_again(  # type: ignore[
     assert (await a.post(f"{BASE}/{first['id']}/ignore")).status_code == 200
     second = await upload_file(a, ICS, "trip.ics")
     assert second.status_code == 201 and second.json()["id"] != first["id"]
-    for i in (0, 1):
-        assert (await a.post(f"{BASE}/{second.json()['id']}/drafts/{i}/dismiss")).status_code == 200
+    await mark_dismissed(db_session, second.json()["id"], 0, 1)
     third = await upload_file(a, ICS, "trip.ics")
     assert third.status_code == 201 and third.json()["already_waiting"] is False
 
@@ -687,7 +701,7 @@ async def test_confirmed_file_needs_an_explicit_import_again(  # type: ignore[no
     trip = await new_trip(a)
     first = (await upload_file(a, ICS, "trip.ics")).json()
     assert (await a.post(confirm_url(first["id"], 0), body(trip))).status_code == 201
-    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    await mark_dismissed(db_session, first["id"], 1)
     blobs = len(stored_files(inbound))
 
     r = await upload_file(a, ICS, "trip.ics")
@@ -723,7 +737,7 @@ async def test_deleted_bookings_do_not_count_as_imported(  # type: ignore[no-unt
     trip = await new_trip(a)
     first = (await upload_file(a, ICS, "trip.ics")).json()
     booking = (await a.post(confirm_url(first["id"], 0), body(trip))).json()
-    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    await mark_dismissed(db_session, first["id"], 1)
     url = f"/api/trips/{trip}" + (f"/bookings/{booking['id']}" if what == "booking" else "")
     assert (await a.client.delete(url, headers=a._headers())).status_code == 204
     assert (await upload_file(a, ICS, "trip.ics")).status_code == 201
@@ -738,7 +752,7 @@ async def test_removed_member_is_not_told_about_the_trips_bookings(  # type: ign
     await invite(owner, trip, "a@example.com", "editor")
     first = (await upload_file(a, ICS, "trip.ics")).json()
     assert (await a.post(confirm_url(first["id"], 0), body(trip))).status_code == 201
-    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    await mark_dismissed(db_session, first["id"], 1)
     assert (await upload_file(a, ICS, "trip.ics")).status_code == 409
     member = await user_of(db_session, a)
     url = f"/api/trips/{trip}/members/{member.id}"

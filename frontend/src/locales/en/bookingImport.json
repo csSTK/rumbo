@@ -4,7 +4,7 @@
   "title": "Booking import",
   "offline": "You are offline. Reviewing imported bookings needs a connection.",
   "loadError": "Could not load your imported emails.",
-  "empty": "Nothing to review. Forward a booking confirmation to your Rumbo address and it shows up here.",
+  "empty": "Nothing to review. Forward a booking email to your Rumbo address, or add a PDF, image, Wallet pass or calendar file on the Bookings page. It shows up here.",
   "reading": "Reading…",
   "aiSettings": "AI settings",
   "retry": "Retry",
@@ -17,6 +17,12 @@
   "trip": "Add to trip",
   "chooseTrip": "Choose a trip",
   "chooseTripFirst": "Choose a trip first.",
+  "noTrip": {
+    "text": "You have no trip you can edit yet.",
+    "hint": "Create one, then come back to Booking import: this booking waits here until you add it.",
+    "create": "Create a trip",
+    "alert": "Create a trip first to add this."
+  },
   "failure": {
     "handled": "This has already been handled. Reload the list.",
     "forbidden": "You can only add bookings to trips you can edit.",
