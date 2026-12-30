@@ -7,6 +7,9 @@ export class MockMap {
   setStyle = vi.fn()
   fitBounds = vi.fn()
   easeTo = vi.fn()
+  /** True while a camera animation runs; tests set it to simulate a fit in flight. */
+  moving = false
+  isMoving = vi.fn(() => this.moving)
   remove = vi.fn()
   flyTo = vi.fn()
   jumpTo = vi.fn()

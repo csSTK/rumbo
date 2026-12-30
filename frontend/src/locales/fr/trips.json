@@ -127,6 +127,7 @@
     "tiles_one": "{{n}} tuile",
     "tiles_other": "{{n}} tuiles",
     "outdated": "Carte hors ligne périmée · des étapes ou des itinéraires ont changé depuis son téléchargement.",
+    "labelsMissing": "Télécharge à nouveau la carte pour afficher les noms de lieux hors ligne.",
     "failed": "Le téléchargement a échoué. Ta progression est conservée.",
     "ticketsFailed": "Certains billets n’ont pas pu être téléchargés. Ils seront retentés dès que tu seras de nouveau en ligne.",
     "ticketsQuota": "Pas assez d’espace de stockage sur cet appareil pour garder tous les billets. Libère de l’espace ou supprime d’autres données hors ligne, puis réessaie.",

@@ -31,6 +31,8 @@ export interface TripTiles {
    * rewrites the record and clears it.
    */
   templateChanged?: true
+  /** Tiles are stored but the record predates label glyphs: place names are missing offline until the map is downloaded again. */
+  labelsMissing?: true
   updatedAt: number
 }
 
@@ -432,17 +434,18 @@ export async function verifyTripTiles(
       if (url in trip.sizes) sizes[url] = trip.sizes[url]
     } else if (!isGlyphUrl(url)) missing = true // a glyph range the host lacks is skipped, not missing
   }
-  // A record from before glyphs were stored lists none: incomplete, so a resume adds them.
-  if (glyphUrls().some((u) => !trip.urls.includes(u))) missing = true
+  // A record from before glyphs were stored lists none: still usable (tiles are there), flagged so the UI asks for a new download.
+  const labelsMissing = glyphUrls().some((u) => !trip.urls.includes(u))
   // A wipe during the scan: the record it checked is gone, so report what the store holds now.
   if (generation !== wipeGeneration) return index.trips.get(tripId)
-  if (!missing && !templateChanged && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
+  if (!missing && !templateChanged && !!trip.labelsMissing === labelsMissing && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
   const next: TripTiles = {
     ...trip,
     sizes,
     bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
     complete: trip.complete && !missing && !templateChanged,
     ...(templateChanged && trip.complete ? { templateChanged: true as const } : {}),
+    ...(labelsMissing ? { labelsMissing: true as const } : {}),
     updatedAt: Date.now(),
   }
   // Write only if the entry is still the one we checked and no wipe happened since: a concurrent

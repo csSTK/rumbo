@@ -85,6 +85,17 @@ describe('TripMap', () => {
     expect(map.fitBounds.mock.calls).toHaveLength(fits + 1)
   })
 
+  it('refits with the new padding instead of easing while a fit is still animating', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    const map = MockMap.instances[0]
+    map.moving = true
+    map.fitBounds.mockClear()
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.easeTo).not.toHaveBeenCalled()
+    expect(map.fitBounds).toHaveBeenCalledTimes(1)
+    expect(map.fitBounds.mock.calls[0][1].padding.bottom).toBeGreaterThan(300)
+  })
+
   it('eases the inset with duration 0 under prefers-reduced-motion', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
     const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)

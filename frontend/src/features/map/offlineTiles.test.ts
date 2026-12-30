@@ -118,7 +118,7 @@ describe('downloadTripTiles', () => {
 })
 
 describe('label glyphs', () => {
-  it('reports a record from before glyphs as incomplete and a resume fetches only the glyphs', async () => {
+  it('flags a record from before glyphs as missing labels, still complete, and a new download fetches only the glyphs', async () => {
     const plan = planCorridor([line], [])
     await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
     const info = (await readTripTiles('t1'))!
@@ -133,7 +133,9 @@ describe('label glyphs', () => {
       sizes: Object.fromEntries(Object.entries(info.sizes).filter(([u]) => !isGlyphUrl(u))),
     })
     raw.close()
-    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(false)
+    const verified = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
+    expect(verified?.complete).toBe(true)
+    expect(verified?.labelsMissing).toBe(true)
     const fetchFn = fakeFetch()
     await downloadTripTiles('t1', plan, { fetchFn })
     const fetched = fetchFn.mock.calls.map((c) => String(c[0])).filter((u) => u !== TILEJSON_URL)
@@ -319,7 +321,8 @@ describe('verifyTripTiles', () => {
   it('marks the trip incomplete when the whole cache is gone', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
     cache.store.clear()
-    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(false)
+    const verified = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
+    expect(verified?.complete).toBe(false)
   })
 
   it('does not resurrect a trip removed while it was being verified', async () => {

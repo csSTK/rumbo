@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TILEJSON_URL, clearTileIndex, getTileDownload, readTripTiles, tileDownloadFailed } from '../map/offlineTiles'
+import { isGlyphUrl } from '../map/tileConstants'
 import { FakeCache } from '../../test/fakeCaches'
 import { db } from '../../shared/offline/db'
 import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
@@ -187,7 +188,7 @@ describe('OfflineMapControl', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
-        return ++n === 10 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+        return !isGlyphUrl(String(input)) && ++n === 10 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
       }),
     )
     const user = userEvent.setup()
@@ -270,7 +271,7 @@ describe('OfflineMapControl', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
         await gate
-        return ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+        return !isGlyphUrl(String(input)) && ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
       }),
     )
     const user = userEvent.setup()
@@ -293,7 +294,7 @@ describe('OfflineMapControl', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === TILEJSON_URL) return new Response(JSON.stringify({ tiles: [TEMPLATE] }))
         await gate
-        return ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
+        return !isGlyphUrl(String(input)) && ++n === 3 ? new Response('x', { status: 500 }) : new Response(new Uint8Array(10))
       }),
     )
     const user = userEvent.setup()
@@ -586,6 +587,33 @@ describe('OfflineMapControl', () => {
       await waitFor(async () => expect(await readAttachment('b1')).toBeDefined(), { timeout: LOCAL_WRITE_TIMEOUT })
       expect(await db.offline_trips.get('t1')).toBeDefined()
     })
+  })
+
+  it('keeps a map downloaded before label glyphs usable and says to download again for place names', async () => {
+    const user = userEvent.setup()
+    const first = render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    await user.click(await screen.findByRole('button', { name: 'Make available offline' }, { timeout: LOCAL_WRITE_TIMEOUT }))
+    await screen.findByText(/Available offline/, {}, { timeout: LOCAL_WRITE_TIMEOUT })
+    first.unmount()
+    const info = (await readTripTiles('t1'))!
+    const { default: Dexie } = await import('dexie')
+    const raw = new Dexie('rumbo-tile-index')
+    raw.version(1).stores({ trips: 'tripId' })
+    await raw.table('trips').put({
+      ...info,
+      urls: info.urls.filter((u) => !isGlyphUrl(u)),
+      sizes: Object.fromEntries(Object.entries(info.sizes).filter(([u]) => !isGlyphUrl(u))),
+    })
+    raw.close()
+    render(<OfflineMapControl ready tripId="t1" routes={[route]} points={points} />)
+    expect(await screen.findByText('Download again to show place names offline.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(screen.getByText(/Available offline/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resume download' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Update offline map' }))
+    await waitFor(
+      () => expect(screen.queryByText('Download again to show place names offline.')).not.toBeInTheDocument(),
+      { timeout: LOCAL_WRITE_TIMEOUT },
+    )
   })
 
   it('shows no outdated hint while the trip is unchanged', async () => {
