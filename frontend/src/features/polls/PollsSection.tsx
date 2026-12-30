@@ -38,6 +38,7 @@ export function PollsSection({ tripId, dayId, dayLabel, canEdit, tray, starting 
       open.flatMap((p) =>
         p.options.map((o) => ({
           id: `poll-${o.id}`,
+          placeId: o.place.id,
           name: o.place.name,
           lngLat: [o.place.longitude, o.place.latitude] as [number, number],
           destination: false,

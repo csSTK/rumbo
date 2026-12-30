@@ -31,6 +31,8 @@ export interface MapMarker {
   home?: boolean
   /** The stay whose section is in view in the itinerary: drawn with an accent ring. */
   active?: boolean
+  /** The place the marker shows (itinerary, poll, POI and charger markers); mergeMarkers drops a POI dot whose place a stop marker already shows. */
+  placeId?: string
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }

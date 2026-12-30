@@ -33,6 +33,22 @@ describe('mergeMarkers', () => {
     expect(merged[0].onSelect).toBe(onSelect)
   })
 
+  it('drops a POI, charger or poll dot whose place a stop marker already shows', () => {
+    const stop = marker('s1', 'Cafe', { placeId: 'p1' })
+    const merged = mergeMarkers(
+      [stop],
+      [marker('p1', 'Cafe', { poi: true, placeId: 'p1' }), marker('p2', 'Other', { poi: true, placeId: 'p2' })],
+      [marker('poll-o1', 'Cafe', { poi: true, placeId: 'p1' })],
+      [marker('c1', 'Charger', { poi: true, placeId: 'p1' })],
+    )
+    expect(merged.map((m) => m.id)).toEqual(['s1', 'p2'])
+  })
+
+  it('keeps a POI dot when no stop shows its place', () => {
+    const merged = mergeMarkers([marker('s1', 'A')], [marker('p1', 'A', { poi: true, placeId: 'p1' })])
+    expect(merged.map((m) => m.id)).toEqual(['s1', 'p1'])
+  })
+
   it('keeps the first marker for a repeated id, including within one list', () => {
     const merged = mergeMarkers([marker('p1', 'First', { poi: true }), marker('p1', 'Second', { poi: true })], [marker('p1', 'Third')])
     expect(merged).toEqual([marker('p1', 'First', { poi: true })])

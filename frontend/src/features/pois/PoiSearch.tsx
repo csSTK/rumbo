@@ -110,6 +110,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
     onMarkers(
       (pois ?? []).map((p) => ({
         id: p.id,
+        placeId: p.id,
         name: p.name,
         lngLat: [p.longitude, p.latitude],
         destination: false,

@@ -61,6 +61,7 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
     onMarkers(
       (pois ?? []).map((p) => ({
         id: p.id,
+        placeId: p.id,
         name: p.name,
         lngLat: [p.longitude, p.latitude],
         destination: false,
