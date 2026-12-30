@@ -27,6 +27,7 @@ from rumbo.budget.models import Expense, ExpenseShare, Settlement
 from rumbo.budget.schemas import (
     BalanceOut,
     BalancesOut,
+    BudgetRateOut,
     ExpenseCreate,
     ExpenseOut,
     ExpenseUpdate,
@@ -567,4 +568,23 @@ async def member_has_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid
                 )
             )
         )
+    )
+
+
+async def get_budget_rate(
+    db: AsyncSession, trip: Trip, source: RateSource | None = None
+) -> BudgetRateOut:
+    """The ECB rate from the daily budget's currency to the trip currency (1 when they match or
+    the budget has no own currency). Raises the fx errors (503 without any rate, 422 for a
+    currency the ECB does not publish): the device then hides the comparison."""
+    to_currency = await trip_currency(db, trip)
+    from_currency = trip.daily_budget_currency or to_currency
+    conversion = await convert(
+        db, 0, from_currency, to_currency, datetime.now(UTC).date(), source=source
+    )
+    return BudgetRateOut(
+        from_currency=from_currency,
+        to_currency=to_currency,
+        rate=conversion.rate,
+        rate_date=conversion.rate_date,
     )

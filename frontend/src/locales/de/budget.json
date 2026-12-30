@@ -12,6 +12,10 @@
   "unconvertedHint": "Einige Beträge werden nach der Synchronisierung umgerechnet.",
   "notConverted": "Noch nicht umgerechnet",
   "approx": "≈ {{amount}}",
+  "budgetRate": {
+    "dated": "Tagesbudget zum EZB-Kurs vom {{date}} umgerechnet, ungefähr.",
+    "undated": "Tagesbudget zum EZB-Kurs umgerechnet, ungefähr."
+  },
   "edit": "Bearbeiten",
   "delete": "Löschen",
   "editLabel": "{{label}} bearbeiten",

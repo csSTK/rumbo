@@ -82,3 +82,13 @@ export function sharesToInput(expense: Expense): ShareInput[] {
   }
   return out
 }
+
+/** ECB rate from the daily budget's currency to the trip currency (`GET /trips/{id}/budget-rate`); `rate` is major units of `to_currency` per 1 `from_currency`. */
+export interface BudgetRate {
+  from_currency: string
+  to_currency: string
+  rate: string
+  rate_date: string | null
+}
+
+export const budgetRateKey = (tripId: string) => `budget-rate:${tripId}`

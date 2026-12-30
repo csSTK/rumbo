@@ -21,6 +21,7 @@ export function MySummary({
   tripStart,
   dayCount,
   budgetMinor,
+  budgetApproximate = false,
   today,
   bookings,
 }: {
@@ -30,6 +31,8 @@ export function MySummary({
   tripStart: string | null
   dayCount: number
   budgetMinor: number | null
+  /** The budget was converted from another currency (shown as approximate). */
+  budgetApproximate?: boolean
   /** Today in the trip's zone (YYYY-MM-DD), the same day the add-expense sheet starts on. */
   today: string
   bookings?: Pick<Booking, 'id' | 'type' | 'starts_at' | 'ends_at' | 'timezone'>[]
@@ -59,7 +62,7 @@ export function MySummary({
   if (summary === null) return null
 
   const { balanceMinor, averageDailyMinor } = summary
-  const daily = averageDailyMinor === null ? null : dailySpendLabel(averageDailyMinor, budgetMinor, currency)
+  const daily = averageDailyMinor === null ? null : dailySpendLabel(averageDailyMinor, budgetMinor, currency, 1, budgetApproximate)
   const fill = averageDailyMinor !== null && budgetMinor !== null && budgetMinor > 0 ? Math.min(averageDailyMinor / budgetMinor, 1) : 0
 
   return (

@@ -75,6 +75,40 @@ describe('TodaySpending', () => {
     expect(within(section).queryByText(/over budget/i)).not.toBeInTheDocument()
   })
 
+  const RATE = { from_currency: 'USD', to_currency: 'EUR', rate: '0.8', rate_date: '2026-11-06' }
+
+  it('compares with the budget converted at the ECB rate, marked approximate', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 1000, amount_trip_minor: 1000 })], 6000, 'USD')
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === `/api/trips/${TRIP}/budget-rate`) return Promise.resolve(Response.json(RATE))
+      if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    }))
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/10.*of ≈.*48/)).toBeInTheDocument()
+    expect(await db.getMeta(`budget-rate:${TRIP}`)).toEqual(RATE)
+  })
+
+  it('uses the rate kept on the device while offline', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 1000, amount_trip_minor: 1000 })], 6000, 'USD')
+    await db.setMeta(`budget-rate:${TRIP}`, RATE)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/10.*of ≈.*48/)).toBeInTheDocument()
+  })
+
+  it('ignores a kept rate of another pair of currencies', async () => {
+    await setup('owner', [expense('e1', { amount_minor: 1000, amount_trip_minor: 1000 })], 6000, 'USD')
+    await db.setMeta(`budget-rate:${TRIP}`, { ...RATE, from_currency: 'GBP' })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    renderIt()
+    const section = await screen.findByRole('region', { name: "Today's spending" })
+    expect(await within(section).findByText(/10/)).toBeInTheDocument()
+    expect(within(section).queryByText(/of/)).not.toBeInTheDocument()
+  })
+
   const TWO = [...MEMBERS, { user_id: 'u2', email: 'bo@example.com', display_name: 'Bo', role: 'editor' }]
   // The member list comes from the device (TripShell stores it); no network here.
   const stubMembers = (list: unknown[]) => db.setMeta(membersKey(TRIP), list)

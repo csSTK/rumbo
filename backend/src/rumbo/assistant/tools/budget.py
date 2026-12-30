@@ -6,7 +6,7 @@ A thin adapter over `budget.service`. Amounts are minor units of the trip curren
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,6 +17,7 @@ from rumbo.assistant.tools.read import NoArgs
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
 from rumbo.budget import service as budget_service
+from rumbo.budget.fx import FxError, convert
 from rumbo.trips import absences
 from rumbo.trips.models import Day, TripMember
 
@@ -68,8 +69,24 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
     participants (members minus the day's absences). Empty without a budget in the trip
     currency (nothing comparable)."""
     trip = ctx.trip
-    if trip.daily_budget_minor is None or trip.daily_budget_currency != trip.currency:
+    if trip.daily_budget_minor is None:
         return []
+    per_person = trip.daily_budget_minor
+    approximate = False
+    rate_date: date | None = None
+    if trip.daily_budget_currency and trip.daily_budget_currency != trip.currency:
+        # Another currency: the ECB rate (stored, same as the app); no rate, nothing comparable.
+        try:
+            conversion = await convert(
+                ctx.db,
+                per_person,
+                trip.daily_budget_currency,
+                trip.currency,
+                datetime.now(UTC).date(),
+            )
+        except FxError:
+            return []
+        per_person, approximate, rate_date = conversion.amount_minor, True, conversion.rate_date
     spent: dict[uuid.UUID, int] = defaultdict(int)
     booking_ids = {e.booking_id for e in expenses if e.booking_id is not None}
     bookings: dict[uuid.UUID, Booking] = {}
@@ -117,7 +134,7 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
     out = []
     for day_id in sorted(positions, key=lambda d: positions[d]):
         participants = max(len(names) - len(absent.get(day_id, [])), 0)
-        budget = trip.daily_budget_minor * participants
+        budget = per_person * participants
         out.append(
             {
                 "day_id": day_id,
@@ -126,6 +143,14 @@ async def _daily_group(ctx: ToolContext, expenses: Any, names: dict[uuid.UUID, s
                 "participants": participants,
                 "budget_minor": budget,
                 "over_budget": spent[day_id] > budget,
+                **(
+                    {
+                        "budget_approximate": True,
+                        "budget_rate_date": rate_date.isoformat() if rate_date else None,
+                    }
+                    if approximate
+                    else {}
+                ),
             }
         )
     return out
@@ -186,7 +211,13 @@ BUDGET_TOOLS = [
         "The trip's budget: total spent and spend per category in the trip currency, the daily "
         "budget (per person) with each day's group spend against budget x that day's "
         "participants, who owes whom (balances and settle-up suggestions) and the latest expenses. "
-        "Amounts are in minor units (cents). Also gives member user_ids for propose_expense.",
+        "Amounts are in minor units (cents). When a day has budget_approximate true, its "
+        "budget_minor "
+        "is the daily budget converted to the trip currency at an approximate ECB rate (of "
+        "budget_rate_date) while daily_budget.amount_minor stays in the budget's own currency: "
+        "word "
+        "the limit as approximate and never mix the two currencies. "
+        "Also gives member user_ids for propose_expense.",
         NoArgs,
         get_budget_summary,
         "viewer",

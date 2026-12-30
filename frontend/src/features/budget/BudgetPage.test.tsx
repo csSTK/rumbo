@@ -845,4 +845,22 @@ describe('daily budget in another currency than the trip', () => {
     expect(within(mine).queryByText(/ of /)).not.toBeInTheDocument()
     vi.useRealTimers()
   })
+
+  it('compares the day with the budget converted at the ECB rate and says it is approximate', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 10, 12))
+    await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })], 6000, 'USD')
+    const rate = { from_currency: 'USD', to_currency: 'EUR', rate: '0.8', rate_date: '2026-11-06' }
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === `/api/trips/${TRIP}/budget-rate`) return Promise.resolve(Response.json(rate))
+      if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+      if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+      return Promise.reject(new Error(`unexpected ${url}`))
+    }))
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(await within(day).findByText(/100.*of ≈.*96/, undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+    expect(await screen.findByText(/Daily budget converted at the ECB rate from .*approximate/)).toBeInTheDocument()
+    vi.useRealTimers()
+  })
 })

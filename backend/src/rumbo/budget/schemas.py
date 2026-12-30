@@ -147,3 +147,13 @@ class BalancesOut(BaseModel):
     currency: str
     balances: list[BalanceOut]
     suggestions: list[TransferOut]
+
+
+class BudgetRateOut(BaseModel):
+    """ECB rate from the daily budget's currency to the trip currency (units of `to` per 1 of
+    `from`, major units). Read-only; the device keeps the last one to compare offline."""
+
+    from_currency: str
+    to_currency: str
+    rate: Decimal
+    rate_date: date | None  # publication date of the ECB rate used; None when no conversion

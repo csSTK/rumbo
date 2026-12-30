@@ -182,6 +182,13 @@ describe('dailySpendLabel while the headcount loads', () => {
   })
 })
 
+describe('dailySpendLabel with a converted budget', () => {
+  it('marks the limit as approximate', () => {
+    expect(dailySpendLabel(1000, 4800, 'EUR', 1, true).text).toMatch(/of ≈/)
+    expect(dailySpendLabel(1000, 4800, 'EUR', 1).text).not.toMatch(/≈/)
+  })
+})
+
 describe('comparableBudgetMinor', () => {
   it('returns the budget when it is in the trip currency', () => {
     expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'EUR' }, 'EUR')).toBe(6000)
@@ -191,8 +198,24 @@ describe('comparableBudgetMinor', () => {
     expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: null }, 'EUR')).toBe(6000)
   })
 
-  it('returns null when the budget is in another currency than the trip (no stored rate offline)', () => {
+  it('returns null when the budget is in another currency than the trip and there is no rate', () => {
     expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'USD' }, 'EUR')).toBeNull()
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'USD' }, 'EUR', null)).toBeNull()
+  })
+
+  it('converts a budget in another currency with the ECB rate of that pair', () => {
+    const rate = { from_currency: 'USD', to_currency: 'EUR', rate: '0.8', rate_date: '2026-11-06' }
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'USD' }, 'EUR', rate)).toBe(4800)
+  })
+
+  it('shifts the minor units when the currencies have a different exponent', () => {
+    const rate = { from_currency: 'EUR', to_currency: 'JPY', rate: '160', rate_date: null }
+    expect(comparableBudgetMinor({ daily_budget_minor: 5000, daily_budget_currency: 'EUR' }, 'JPY', rate)).toBe(8000)
+  })
+
+  it('ignores a rate of another pair of currencies', () => {
+    const rate = { from_currency: 'GBP', to_currency: 'EUR', rate: '1.2', rate_date: null }
+    expect(comparableBudgetMinor({ daily_budget_minor: 6000, daily_budget_currency: 'USD' }, 'EUR', rate)).toBeNull()
   })
 
   it('returns null without a budget or trip', () => {

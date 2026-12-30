@@ -8,6 +8,7 @@ from rumbo.budget import service
 from rumbo.budget.fx import get_rate_source
 from rumbo.budget.schemas import (
     BalancesOut,
+    BudgetRateOut,
     Category,
     ExpenseCreate,
     ExpenseOut,
@@ -95,3 +96,10 @@ async def delete_settlement(
 ) -> Response:
     await service.delete_settlement(db, access, settlement_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/budget-rate")
+async def get_budget_rate(
+    trip_id: uuid.UUID, access: AnyMember, db: Db, rates: Rates
+) -> BudgetRateOut:
+    return await service.get_budget_rate(db, access.trip, rates)

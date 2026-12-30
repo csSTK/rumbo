@@ -1,14 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { apiFetch } from '../../shared/api/apiFetch'
+import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
-import type { Expense } from './api'
+import { budgetRateKey, type BudgetRate, type Expense } from './api'
 import { meQuery } from '../auth/api'
 import type { Trip } from '../trips/api'
 import { useTrip } from '../trips/hooks'
 import { participantsOf } from '../trips/day/DayParticipants'
 import type { Member } from '../trips/members/api'
 import { membersKey, useMeId } from '../trips/members/storedMembers'
-import { dayIdForDate } from './summary'
+import { budgetNeedsRate, comparableBudgetMinor, dayIdForDate } from './summary'
 import { readExpenses } from './local'
 import { fuelState, type FuelLeg, type FuelState } from './fuelEstimate'
 import { readDays, readTrip } from '../trips/local'
@@ -83,4 +86,45 @@ export function useBudgetPeople(tripId: string): (date: string) => number | null
     if (!dayId) return members.length
     return participantsOf(members, absences, dayId, meId).filter((p) => p.joining).length
   }
+}
+
+/** The per-person daily budget in the trip currency for comparing with the spend, and whether it was converted (approximate). */
+export interface BudgetComparison {
+  minor: number | null
+  approximate: boolean
+  /** Publication date of the ECB rate used (only when converted). */
+  rateDate: string | null
+}
+
+/**
+ * `comparableBudgetMinor` with the exchange rate it may need: a budget in another currency than the trip is converted
+ * with the ECB rate (`GET /trips/{id}/budget-rate`), fetched while online and kept in Dexie meta per trip so it works
+ * offline. Without a rate (never fetched, or the server has none) the budget is not compared: `minor` stays null.
+ */
+export function useBudgetComparison(tripId: string, trip: Trip | undefined, tripCurrency: string | undefined): BudgetComparison {
+  const online = useOnlineStatus()
+  const needsRate = !!tripCurrency && budgetNeedsRate(trip, tripCurrency)
+  const from = trip?.daily_budget_currency ?? ''
+  const fetched = useQuery({
+    queryKey: ['trips', tripId, 'budget-rate', from, tripCurrency ?? ''],
+    queryFn: () => apiFetch<BudgetRate>(`/trips/${tripId}/budget-rate`),
+    enabled: online && needsRate,
+    retry: false,
+  }).data
+  const onDevice = useLive(async () => (await db.memberships.get(tripId)) !== undefined, [tripId]) === true
+  useEffect(() => {
+    if (!fetched || !onDevice) return
+    // Only while the trip is on the device: a response that lands after a wipe must not write back.
+    db.transaction('rw', db.memberships, db.meta, async () => {
+      if (await db.memberships.get(tripId)) await db.setMeta(budgetRateKey(tripId), fetched)
+    }).catch((error: unknown) => {
+      if (!(error instanceof Error && error.name === 'DatabaseClosedError')) throw error
+    })
+  }, [fetched, onDevice, tripId])
+  const stored = useLive(() => db.getMeta<BudgetRate>(budgetRateKey(tripId)), [tripId])
+  if (!tripCurrency) return { minor: null, approximate: false, rateDate: null }
+  const rate = needsRate ? (fetched ?? stored ?? null) : null
+  const minor = comparableBudgetMinor(trip, tripCurrency, rate)
+  const converted = needsRate && minor !== null
+  return { minor, approximate: converted, rateDate: converted ? (rate?.rate_date ?? null) : null }
 }

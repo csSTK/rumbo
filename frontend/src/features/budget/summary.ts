@@ -4,7 +4,8 @@ import type { Booking } from '../bookings/api'
 import { calendarDate, knownZone } from '../../shared/dates/calendar'
 import { weekdayDate } from '../bookings/dates'
 import type { TodayPick } from '../trips/today/pickToday'
-import type { Expense } from './api'
+import type { BudgetRate, Expense } from './api'
+import { currencyExponent } from '../../shared/money'
 
 export interface ExpenseGroup {
   key: string
@@ -156,25 +157,44 @@ export function totalSpent(expenses: Expense[]): number {
  * person: the limit is `budgetMinor` times the `people` joining that day (default one). Still loading (null) or nobody joining means no
  * limit to compare with, so only the spend shows.
  */
-export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, currency: string, people: number | null = 1): { text: string; over: boolean } {
+export function dailySpendLabel(spentMinor: number, budgetMinor: number | null, currency: string, people: number | null = 1, approx = false): { text: string; over: boolean } {
   const spent = formatPrice(spentMinor, currency)
   if (budgetMinor === null || people === null || people <= 0) return { text: spent, over: false }
   const limit = budgetMinor * people
-  return { text: i18n.t('budget:spendOf', { spent, budget: formatPrice(limit, currency) }), over: spentMinor > limit }
+  const budget = formatPrice(limit, currency)
+  return { text: i18n.t('budget:spendOf', { spent, budget: approx ? i18n.t('budget:approx', { amount: budget }) : budget }), over: spentMinor > limit }
 }
 
 /**
  * The per-person daily budget in the trip currency, or null when there is nothing comparable: no budget, or a
- * budget in another currency than the trip. Rumbo keeps no exchange-rate table on the device, so a budget in
- * another currency is never compared with the spend (like the assistant's budget tool); the budget chip shows it
- * in its own currency. A row without a budget currency counts as the trip currency.
+ * budget in another currency than the trip without a stored ECB rate for that pair (`rate`, see `useBudgetComparison`).
+ * With a rate the budget is converted and approximate. A row without a budget currency counts as the trip currency.
  */
 export function comparableBudgetMinor(
   trip: { daily_budget_minor?: number | null; daily_budget_currency?: string | null } | undefined,
   tripCurrency: string,
+  rate?: BudgetRate | null,
 ): number | null {
   const minor = trip?.daily_budget_minor ?? null
   if (minor === null) return null
   const currency = trip?.daily_budget_currency
-  return !currency || currency === tripCurrency ? minor : null
+  if (!currency || currency === tripCurrency) return minor
+  return convertBudgetMinor(minor, currency, tripCurrency, rate)
+}
+
+/** Whether the trip has a daily budget in another currency than its own (the comparison then needs an exchange rate). */
+export function budgetNeedsRate(
+  trip: { daily_budget_minor?: number | null; daily_budget_currency?: string | null } | undefined,
+  tripCurrency: string,
+): boolean {
+  const currency = trip?.daily_budget_currency
+  return trip?.daily_budget_minor != null && !!currency && currency !== tripCurrency
+}
+
+/** The per-person daily budget in the trip currency through the ECB rate; null when the rate does not belong to this pair of currencies. Approximate: rounded to the minor unit. */
+export function convertBudgetMinor(minor: number, from: string, to: string, rate: BudgetRate | null | undefined): number | null {
+  if (!rate || rate.from_currency !== from || rate.to_currency !== to) return null
+  const factor = Number(rate.rate)
+  if (!Number.isFinite(factor) || factor <= 0) return null
+  return Math.round(minor * factor * 10 ** (currencyExponent(to) - currencyExponent(from)))
 }

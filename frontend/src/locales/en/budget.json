@@ -12,6 +12,10 @@
   "unconvertedHint": "Some amounts are converted after sync.",
   "notConverted": "Not converted yet",
   "approx": "≈ {{amount}}",
+  "budgetRate": {
+    "dated": "Daily budget converted at the ECB rate from {{date}}, approximate.",
+    "undated": "Daily budget converted at the ECB rate, approximate."
+  },
   "edit": "Edit",
   "delete": "Delete",
   "editLabel": "Edit {{label}}",

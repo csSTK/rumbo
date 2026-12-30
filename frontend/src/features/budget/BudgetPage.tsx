@@ -1,3 +1,4 @@
+import { currentFormatters } from '../../shared/i18n'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -21,9 +22,9 @@ import { StayPriceHints } from './StayPriceHints'
 import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
-import { useBudgetPeople, useExpenses, useFuelEstimate, useKnownCurrencyOf } from './hooks'
+import { useBudgetPeople, useExpenses, useFuelEstimate, useKnownCurrencyOf, useBudgetComparison } from './hooks'
 import { writeDeleteExpense } from './local'
-import { comparableBudgetMinor, dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
+import { dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
 import { TripBackBar } from '../trips/TripBackBar'
 
@@ -56,7 +57,8 @@ export function BudgetPage({ tripId }: { tripId: string }) {
 
   const canEdit = canEditTrip(trip.data)
   const ownBudget = trip.data?.daily_budget_minor ?? null
-  const budget = comparableBudgetMinor(trip.data, currency)
+  const comparison = useBudgetComparison(tripId, trip.data, knownCurrency)
+  const budget = comparison.minor
   const peopleOn = useBudgetPeople(tripId)
   const groups = expenses && days ? groupExpenses(expenses, days.length, trip.data?.start_date ?? null, bookings ?? []) : []
 
@@ -93,6 +95,11 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           showRate={!!trip.data?.fuel_price_currency && trip.data.fuel_price_currency !== currency}
         />
       )}
+      {comparison.approximate && (
+        <p className="budget__hint">
+          {comparison.rateDate ? t('budgetRate.dated', { date: currentFormatters().formatDate(comparison.rateDate) }) : t('budgetRate.undated')}
+        </p>
+      )}
       <StayPriceHints tripId={tripId} />
       {canEdit && knownCurrency && (
         <button type="button" className="budget__button budget__button--start" onClick={() => setAdding(true)}>
@@ -102,7 +109,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       {expenses === undefined && !trip.missing && <div aria-busy="true" />}
       {expenses?.length === 0 && <p className="budget__empty">{t('empty')}</p>}
       {groups.map((g) => {
-        const spend = dailySpendLabel(g.spentMinor, g.tripDay ? budget : null, currency, peopleOn(g.key))
+        const spend = dailySpendLabel(g.spentMinor, g.tripDay ? budget : null, currency, peopleOn(g.key), comparison.approximate)
         return (
           <section key={g.key} className="budget__group" aria-labelledby={`day-${g.key}`}>
             <div className="budget__group-head">
@@ -182,6 +189,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           tripStart={trip.data?.start_date ?? null}
           dayCount={days?.length ?? 0}
           budgetMinor={budget}
+          budgetApproximate={comparison.approximate}
           today={today}
           bookings={bookings ?? []}
         />

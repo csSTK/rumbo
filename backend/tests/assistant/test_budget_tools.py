@@ -478,3 +478,36 @@ async def test_trip_without_start_date_counts_expense_whole_on_its_day_id(  # ty
     await db_session.flush()
     by_day = await _daily(ctx)
     assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000, d2["id"]: 2000}
+
+
+async def test_daily_budget_in_another_currency_is_converted_with_the_stored_rate(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from rumbo.assistant.tools import run_tool
+    from rumbo.budget.models import FxRate
+
+    db_session.add(FxRate(rate_date=date(2026, 11, 6), currency="USD", rate=Decimal("1.25")))
+    ctx, trip, me, d1, _d2 = await _tool_ctx(make_actor, db_session)
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, "USD"  # trip currency is EUR
+    db_session.add(_expense(trip, me, d1["id"], 3000))
+    await db_session.flush()
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    (day,) = r["daily_group"]
+    assert day["budget_minor"] == 4000 and day["over_budget"] is False  # 50.00 USD = 40.00 EUR
+    assert day["budget_approximate"] is True and day["budget_rate_date"] == "2026-11-06"
+
+
+async def test_daily_budget_in_another_currency_without_a_rate_is_not_compared(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    from rumbo.assistant.tools import run_tool
+
+    ctx, trip, me, d1, _d2 = await _tool_ctx(make_actor, db_session)
+    trip.daily_budget_minor, trip.daily_budget_currency = 5000, "USD"
+    db_session.add(_expense(trip, me, d1["id"], 3000))
+    await db_session.flush()
+    r = json.loads((await run_tool(ctx, "get_budget_summary", {})).content)
+    assert r["daily_group"] == []

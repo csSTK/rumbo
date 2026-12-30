@@ -12,6 +12,10 @@
   "unconvertedHint": "Algunos importes se convierten tras sincronizar.",
   "notConverted": "Aún sin convertir",
   "approx": "≈ {{amount}}",
+  "budgetRate": {
+    "dated": "Presupuesto diario convertido al tipo del BCE del {{date}}, aproximado.",
+    "undated": "Presupuesto diario convertido al tipo del BCE, aproximado."
+  },
   "edit": "Editar",
   "delete": "Eliminar",
   "editLabel": "Editar {{label}}",
