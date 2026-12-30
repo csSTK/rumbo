@@ -26,10 +26,25 @@ function shownLegs(day: OriginDay | null, legs: OriginLegLike[]): OriginLegLike[
   return legs.filter((l) => ids.has(l.stop_id));
 }
 
-/** The home pin; shown in the overview, and on a day that starts or ends the trip. Id-prefixed so it never clashes with a stop or place id. */
-export function homeMarkers(origin: OriginPoint | null, day: OriginDay | null, legs: OriginLegLike[]): MapMarker[] {
+/** A transport line's ends; the map's transport lines (`TransportLine`) fit. */
+export interface OriginTransportLike {
+  from: [number, number];
+  to: [number, number];
+}
+
+/** Whether a transport line starts or ends at the origin place (same coordinates as the place). */
+function touchesOrigin(line: OriginTransportLike, origin: OriginPoint): boolean {
+  const at = (p: [number, number]) => p[0] === origin.longitude && p[1] === origin.latitude;
+  return at(line.from) || at(line.to);
+}
+
+/**
+ * The home pin; shown in the overview, and on a day that starts or ends the trip or whose transport
+ * (`transport`, the day's lines) starts or ends at the origin. Id-prefixed so it never clashes with a stop or place id.
+ */
+export function homeMarkers(origin: OriginPoint | null, day: OriginDay | null, legs: OriginLegLike[], transport: OriginTransportLike[] = []): MapMarker[] {
   if (!origin) return [];
-  if (day && shownLegs(day, legs).length === 0) return [];
+  if (day && shownLegs(day, legs).length === 0 && !transport.some((line) => touchesOrigin(line, origin))) return [];
   return [
     {
       id: `home-${origin.id ?? "origin"}`,
