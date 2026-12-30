@@ -16,7 +16,8 @@ from rumbo.config import Settings
 from tests.auth.conftest import FakeMailer
 
 FIREFOX_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0"
-NONCE_COOKIE = "rumbo_login_nonce"
+NONCE_COOKIE = "__Host-rumbo_login_nonce"
+LEGACY_NONCE_COOKIE = "rumbo_login_nonce"
 
 
 def _other_browser(app: FastAPI) -> AsyncClient:
@@ -71,14 +72,15 @@ async def test_link_with_the_matching_nonce_cookie_signs_in_and_stores_only_its_
     assert NONCE_COOKIE not in auth_client.cookies
 
 
-async def test_nonce_cookie_is_httponly_lax_secure_and_scoped_to_auth(
+async def test_nonce_cookie_is_a_host_prefixed_httponly_lax_secure_cookie(
     auth_client: AsyncClient, mailer: FakeMailer
 ) -> None:
     r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     cookie = next(c for c in r.headers.get_list("set-cookie") if c.startswith(NONCE_COOKIE))
     lowered = cookie.lower()
     assert "httponly" in lowered and "secure" in lowered and "samesite=lax" in lowered
-    assert "path=/api/auth" in lowered and "max-age=900" in lowered
+    assert "path=/" in lowered and "path=/api" not in lowered
+    assert "domain" not in lowered and "max-age=900" in lowered
 
 
 async def test_link_opened_without_the_nonce_shows_a_code_and_does_not_sign_in(
@@ -128,7 +130,7 @@ async def test_code_with_the_requesters_nonce_signs_in_once(
     assert (await _row(db_session, token)).used_at is not None
     # Reuse fails, also with the nonce cookie put back, and the link itself is spent.
     auth_client.cookies.clear()
-    auth_client.cookies.set(NONCE_COOKIE, nonce, path="/api/auth")
+    auth_client.cookies.set(NONCE_COOKIE, nonce, path="/")
     again = await auth_client.post("/api/auth/code", json={"code": code})
     assert again.status_code == 400 and again.json()["code"] == "invalid_code"
     assert (await auth_client.post("/api/auth/verify", json={"token": token})).status_code == 400
@@ -329,17 +331,58 @@ async def test_the_response_carrying_the_code_is_not_cacheable(
     assert r.headers["Cache-Control"] == "no-store"
 
 
-async def test_requests_without_a_live_nonce_do_not_use_up_the_instance_wide_code_limit(
+async def test_full_instance_wide_code_limit_answers_alike_with_and_without_a_live_nonce(
     auth_client: AsyncClient, mailer: FakeMailer, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("rumbo.auth.limits.CODE_INSTANCE_LIMIT", 3)
-    token = await _request(auth_client, mailer)
-    async with _other_browser(app) as other:
-        code = await _code_for(other, token)
-        for _ in range(6):
-            r = await other.post("/api/auth/code", json={"code": "000000"})
-            assert r.status_code == 400
-    assert (await auth_client.post("/api/auth/code", json={"code": code})).status_code == 204
+    await _request(auth_client, mailer)  # a live nonce
+    for _ in range(3):
+        assert (
+            await auth_client.post("/api/auth/code", json={"code": "000000"})
+        ).status_code == 400
+    async with _other_browser(app) as stranger:  # no cookie at all
+        answers = [
+            await auth_client.post("/api/auth/code", json={"code": "000000"}),
+            await stranger.post("/api/auth/code", json={"code": "000000"}),
+        ]
+    assert [r.status_code for r in answers] == [429, 429]
+    assert answers[0].json() == answers[1].json()
+    assert answers[0].headers["Retry-After"] == answers[1].headers["Retry-After"]
+
+
+async def test_nonce_cookie_is_plain_and_scoped_to_auth_without_https(
+    auth_client: AsyncClient, settings: Settings, mailer: FakeMailer
+) -> None:
+    settings.cookie_secure = False
+    r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    cookies = r.headers.get_list("set-cookie")
+    cookie = next(h for h in cookies if h.startswith(LEGACY_NONCE_COOKIE + "="))
+    assert "path=/api/auth" in cookie.lower() and "secure" not in cookie.lower()
+    assert not any(h.startswith("__Host-") for h in cookies)
+
+
+@pytest.mark.parametrize("value", ["bare", "signed"])
+async def test_the_old_cookie_name_is_ignored_and_cleared_with_https(
+    auth_client: AsyncClient, mailer: FakeMailer, value: str
+) -> None:
+    """A sibling subdomain can plant the old name, with the nonce of a link its owner asked for."""
+    token = await _request(auth_client, mailer)  # the attacker's own link
+    signed = auth_client.cookies[NONCE_COOKIE]
+    planted = signed if value == "signed" else signed.split(".")[0]
+    auth_client.cookies.clear()
+    auth_client.cookies.set(LEGACY_NONCE_COOKIE, planted, path="/api/auth")
+
+    opened = await auth_client.post("/api/auth/verify", json={"token": token})
+    assert opened.status_code == 200
+    r = await auth_client.post("/api/auth/code", json={"code": opened.json()["code"]})
+    assert r.status_code == 400
+
+    r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
+    headers = r.headers.get_list("set-cookie")
+    assert _set_nonce(headers).split(".")[0] != planted.split(".")[0]
+    assert any(
+        h.startswith(LEGACY_NONCE_COOKIE + "=") and "max-age=0" in h.lower() for h in headers
+    )
 
 
 @pytest.mark.parametrize(
@@ -400,7 +443,7 @@ def _set_nonce(r_headers: list[str]) -> str:
 async def test_a_planted_nonce_without_a_link_row_is_replaced(
     auth_client: AsyncClient, mailer: FakeMailer
 ) -> None:
-    auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/api/auth")
+    auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/")
     r = await auth_client.post("/api/auth/link", json={"email": "a@example.com"})
     assert r.status_code == 202
     assert _set_nonce(r.headers.get_list("set-cookie")) != PLANTED
@@ -414,7 +457,7 @@ async def test_link_request_with_a_planted_nonce_answers_identically_for_every_a
     settings.signup_allowed_emails = "@corp.example"
     shapes = []
     for email in ("known@example.com", "new@corp.example", "stranger@example.org"):
-        auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/api/auth")
+        auth_client.cookies.set(NONCE_COOKIE, PLANTED, path="/")
         r = await auth_client.post("/api/auth/link", json={"email": email})
         cookie = next(c for c in r.headers.get_list("set-cookie") if c.startswith(NONCE_COOKIE))
         attrs = sorted(part.strip().lower() for part in cookie.split(";")[1:])

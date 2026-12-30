@@ -290,7 +290,8 @@ export function MembersPage({ tripId }: { tripId: string }) {
               // A live invite link granting more than the new role lets them back in: ask first.
               if (
                 ROLE_RANK[role] < ROLE_RANK[member.role] &&
-                linksThatLetIn(linkList.data, role).length > 0
+                // While the list is still loading we cannot know: the dialog waits for it.
+                (linkList.isPending || linksThatLetIn(linkList.data, role).length > 0)
               ) {
                 setDemoting({ member, role });
                 return;

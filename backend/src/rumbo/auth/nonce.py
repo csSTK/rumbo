@@ -11,16 +11,72 @@ import hmac
 import re
 import secrets
 import time
+from collections.abc import Mapping
+
+from fastapi import Response
 
 from rumbo.auth.service import MAGIC_LINK_TTL
 from rumbo.config import Settings
 
+# With https the cookie carries the __Host- prefix (Secure, Path=/, no Domain): a sibling subdomain
+# cannot plant one under that name. The plain name is what dev without https uses. Earlier versions
+# set it with https too (Path=/api/auth): there it is only cleared, never read, because anyone on a
+# sibling subdomain can plant a validly signed value of their own.
 NONCE_COOKIE = "rumbo_login_nonce"
+HOST_NONCE_COOKIE = f"__Host-{NONCE_COOKIE}"
 
 _NONCE = r"[A-Za-z0-9_-]{43}"
 _SIGNED_RE = re.compile(rf"({_NONCE})\.([0-9]{{1,12}})\.([0-9a-f]{{64}})")
 # What the previous version set: still read, so that links mailed before a deploy keep working.
 _BARE_RE = re.compile(_NONCE)
+
+
+def cookie_name(settings: Settings) -> str:
+    return HOST_NONCE_COOKIE if settings.cookie_secure else NONCE_COOKIE
+
+
+def presented_cookie(settings: Settings, cookies: Mapping[str, str]) -> str | None:
+    """The request's nonce cookie, under the current name only."""
+    return cookies.get(cookie_name(settings))
+
+
+def set_nonce_cookie(
+    response: Response, settings: Settings, request_cookies: Mapping[str, str], value: str
+) -> None:
+    secure = settings.cookie_secure
+    response.set_cookie(
+        cookie_name(settings),
+        value,
+        max_age=int(MAGIC_LINK_TTL.total_seconds()),
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/" if secure else "/api/auth",
+    )
+    if secure and NONCE_COOKIE in request_cookies:
+        _delete_old(response, settings)
+
+
+def _delete_old(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        NONCE_COOKIE,
+        path="/api/auth",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_nonce_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        cookie_name(settings),
+        path="/" if settings.cookie_secure else "/api/auth",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    if settings.cookie_secure:
+        _delete_old(response, settings)
 
 
 def _now() -> float:

@@ -4,8 +4,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
-import { useDialogFocus } from "../../../shared/ui/useDialogFocus";
-import "../create-trip-sheet.css";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { InviteLinkSheet } from "./InviteLinkSheet";
 import {
   inviteLinksQuery,
@@ -56,8 +55,6 @@ export function LinkAccessDialog({ tripId, title, message, confirmLabel, newRole
   const [replaced, setReplaced] = useState<string[]>([]);
   const [created, setCreated] = useState<InviteLinkCreated | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
 
   const refresh = () => client.invalidateQueries({ queryKey: ["trips", tripId, "invite-links"] });
   const revoke = useMutation({
@@ -83,97 +80,87 @@ export function LinkAccessDialog({ tripId, title, message, confirmLabel, newRole
   const busy = !online || revoke.isPending || rotate.isPending;
   const failure = revoke.error ?? rotate.error;
 
-  return createPortal(
+  return (
     <>
-    <div className="sheet-backdrop" onClick={onCancel}>
-      <div
-        ref={dialogRef}
-        className="sheet"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        aria-describedby="confirm-message"
-        onClick={(e) => e.stopPropagation()}
+      <ConfirmDialog
+        title={title}
+        message={message}
+        confirmLabel={confirmLabel}
+        // A demotion waits until we know whether a live link would let the person back in.
+        confirmDisabled={newRole !== undefined && links.isPending}
+        cancelRef={cancelRef}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
       >
-        <h2 id="confirm-title" className="sheet__title">
-          {title}
-        </h2>
-        <p id="confirm-message" className="sheet__text" aria-live="polite" aria-atomic="true">
-          {message}
+      {shown.length > 0 && (
+        <div className="members__linkwarn">
+          <p className="sheet__text">{t(newRole === undefined ? "linkAccess.removeText" : "linkAccess.demoteText")}</p>
+          <ul className="members__linkwarnlist">
+            {shown.map((link) => {
+              const role = ROLE_LABEL[link.role as LinkRole];
+              return (
+                <li key={link.id} className="members__linkwarnrow">
+                  <span className="members__name">{t("inviteLinks.linkFor", { role })}</span>
+                  <button
+                    type="button"
+                    className="members__button"
+                    aria-label={t("linkAccess.newLinkLabel", { role })}
+                    disabled={busy}
+                    onClick={() => rotate.mutate(link.id)}
+                  >
+                    {t("linkAccess.newLink")}
+                  </button>
+                  <button
+                    type="button"
+                    className="members__button members__button--danger"
+                    aria-label={t("linkAccess.revokeLabel", { role })}
+                    disabled={busy}
+                    onClick={() => revoke.mutate(link.id)}
+                  >
+                    {t("linkAccess.revoke")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {!online ? (
+        <p role="status" className="members__hint">
+          {t("linkAccess.offline")}
         </p>
-        {shown.length > 0 && (
-          <div className="members__linkwarn">
-            <p className="sheet__text">{t(newRole === undefined ? "linkAccess.removeText" : "linkAccess.demoteText")}</p>
-            <ul className="members__linkwarnlist">
-              {shown.map((link) => {
-                const role = ROLE_LABEL[link.role as LinkRole];
-                return (
-                  <li key={link.id} className="members__linkwarnrow">
-                    <span className="members__name">{t("inviteLinks.linkFor", { role })}</span>
-                    <button
-                      type="button"
-                      className="members__button"
-                      aria-label={t("linkAccess.newLinkLabel", { role })}
-                      disabled={busy}
-                      onClick={() => rotate.mutate(link.id)}
-                    >
-                      {t("linkAccess.newLink")}
-                    </button>
-                    <button
-                      type="button"
-                      className="members__button members__button--danger"
-                      aria-label={t("linkAccess.revokeLabel", { role })}
-                      disabled={busy}
-                      onClick={() => revoke.mutate(link.id)}
-                    >
-                      {t("linkAccess.revoke")}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-        {!online ? (
+      ) : (
+        (links.isPending ? (
           <p role="status" className="members__hint">
-            {t("linkAccess.offline")}
+            {t("linkAccess.checking")}
           </p>
         ) : (
-          (links.isPending ? (
-            <p role="status" className="members__hint">
-              {t("linkAccess.checking")}
+          links.isError && (
+            <p role="alert" className="members__notice">
+              {t("linkAccess.loadFailed")}
             </p>
-          ) : (
-            links.isError && (
-              <p role="alert" className="members__notice">
-                {t("linkAccess.loadFailed")}
-              </p>
-            )
-          ))
+          )
+        ))
+      )}
+      {failure && (
+        <p role="alert" className="members__notice">
+          {anyErrorText(failure)}
+        </p>
+      )}
+      </ConfirmDialog>
+      {created &&
+        createPortal(
+          <InviteLinkSheet
+            tripId={tripId}
+            freeRoles={[]}
+            created={created}
+            onClose={() => {
+              setCreated(null);
+              cancelRef.current?.focus();
+            }}
+          />,
+          document.body,
         )}
-        {failure && (
-          <p role="alert" className="members__notice">
-            {anyErrorText(failure)}
-          </p>
-        )}
-        <div className="sheet__actions">
-          <button ref={cancelRef} type="button" className="sheet__button sheet__button--quiet" onClick={onCancel}>
-            {t("linkAccess.cancel")}
-          </button>
-          <button type="button" className="sheet__button sheet__button--danger" onClick={onConfirm}>
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-    {created && (
-      <InviteLinkSheet tripId={tripId} freeRoles={[]} created={created} onClose={() => {
-          setCreated(null);
-          cancelRef.current?.focus();
-        }}
-      />
-    )}
-    </>,
-    document.body,
+    </>
   );
 }
