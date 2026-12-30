@@ -516,6 +516,7 @@ class Resolved:
     bbox: BBox | None = None  # area places (a stay's city): the lodging search is limited to it
     stop_id: uuid.UUID | None = None  # kept stops of a reflow only: the live stop
     timezone: str | None = None  # IANA zone of the place (sunset check)
+    hours_confirmed_for: date | None = None  # kept stops of a reflow only
     # Plausibility check (see `_geocode`): why the pick looks wrong and the other results of the
     # same geocoder answer, stored as places so each can be re-picked.
     check_place: PlaceCheckReason | None = None
@@ -868,6 +869,7 @@ def _assess(
             lon=r.location[0] if r else None,
             lat=r.location[1] if r else None,
             timezone=r.timezone if r else None,
+            hours_confirmed_for=r.hours_confirmed_for if r else None,
         )
         for i, d in enumerate(draft.days)
         for j, s in enumerate(d.stops)

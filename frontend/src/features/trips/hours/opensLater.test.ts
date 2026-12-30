@@ -44,3 +44,15 @@ describe('opensLater', () => {
     expect(opensLater([], DATE, false)).toBeNull()
   })
 })
+
+describe('opensLater with a confirmed stop', () => {
+  const early = (confirmed: string) => [{ ...stop('09:00', 'Mo-Su 10:00-18:00'), hours_confirmed_for: confirmed }]
+
+  it('gives nothing for a stop confirmed open for that date', () => {
+    expect(opensLater(early(DATE), DATE, false)).toBeNull()
+  })
+
+  it('keeps the hint when the confirmation was for another date', () => {
+    expect(opensLater(early('2026-12-15'), DATE, false)).not.toBeNull()
+  })
+})

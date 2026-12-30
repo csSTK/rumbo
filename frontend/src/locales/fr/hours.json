@@ -20,5 +20,11 @@
   "unknownShort": "Inconnu",
   "week": "Horaires de cette semaine",
   "rawRule": "Règle d’OpenStreetMap :",
-  "opensLater": "Ouvre à {{time}}"
+  "opensLater": "Ouvre à {{time}}",
+  "confirm": "C’est ouvert / J’ai réservé",
+  "confirmedShared": "Ouverture confirmée",
+  "undo": "Annuler",
+  "undoConfirm": "Annuler la confirmation pour {{name}}",
+  "confirmedNamed": "{{name}} : ouverture confirmée",
+  "undone": "{{name}} : confirmation annulée"
 }

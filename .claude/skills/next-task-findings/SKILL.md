@@ -47,15 +47,15 @@ Class "Real" = a bug, security issue, data-loss risk or CLAUDE.md rule violation
      --description="Standing backlog of <category> findings. Run with /next-task <id>." \
      --acceptance="All child findings closed or consciously dropped."
    ```
-3. **File the finding under it:**
+3. **File the finding, then move it under the epic.** Two commands, never `bd create --parent`: that numbers the bead `<epic>.<n>` per clone, so two runs working at the same time give the same ID to different findings.
 
    ```bash
-   bd create --title="<short claim>" --type=<bug|chore> --priority=<1-3> \
+   ID=$(bd create --silent --title="<short claim>" --type=<bug|chore> --priority=<1-3> \
      --labels finding,model:<haiku|sonnet> \
-     --parent <epic-id> \
      --deps discovered-from:<source-id> \
      --description="<file:line>. <what happens, concrete scenario>. <why it matters>." \
-     --acceptance="<testable: how we know it's fixed, including the test that proves it>"
+     --acceptance="<testable: how we know it's fixed, including the test that proves it>") \
+     && bd update "$ID" --parent <epic-id> && echo "$ID"
    ```
 
    - `bug` for wrong behaviour, `chore` for quality. Priority: 1 security or data loss, 2 user-visible bug, 3 quality (4 is not filed, see above).
@@ -63,7 +63,7 @@ Class "Real" = a bug, security issue, data-loss risk or CLAUDE.md rule violation
      - `haiku`: Small, well-specified, low-risk changes: boilerplate, simple entities/DTOs, renames, config tweaks, docs, straightforward tests. Never for auth, sessions, sharing or permissions, crypto, AI keys, LLM calls, inbound email, offline sync or geo/routing logic.
      - `sonnet`: Everything else: multi-file features, non-trivial logic, debugging, refactors, streaming, and always auth, sessions, sharing or permissions, crypto, AI keys, LLM calls and prompt handling, inbound email parsing, offline sync and geo/routing logic. When unsure, use sonnet.
    - The description and criteria must be enough to run without a planning session. If a finding needs a design decision (an open question), don't file a runnable child: say so in the description and leave out the `model:` label so `next-task-plan` stops on it.
-4. **Share them at once:** after filing a batch, `timeout 120 bd dolt push` (rejected because another clone pushed first: `bd dolt pull` once and push again; still failing: report it, never force). Another clone filing findings later then sees these and doesn't create its own under the same IDs.
+4. **Share them at once:** after filing a batch, `node .claude/scripts/beads-sync.mjs push` from the main checkout (it merges what other clones pushed first). If it fails, report it and go on, never force. Other clones then see these findings and don't file them again.
 5. **Don't fix it here** and don't widen the running task. Findings never block the run, except priority 1: report those to the user at once (in the report; mid-run, never ask).
 
 ## Report

@@ -917,3 +917,14 @@ async def test_copy_carries_camper_dimensions_but_public_view_hides_them(  # typ
     assert new["vehicle_profile"] == "camper"
     assert new["vehicle_height_m"] == 3.2 and new["vehicle_width_m"] == 2.3
     assert new["vehicle_length_m"] == 7.5 and new["vehicle_weight_t"] == 3.5
+
+
+async def test_share_page_does_not_carry_the_open_confirmation(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    owner, t, _, stops = await _setup(make_actor, db_session)
+    r = await owner.patch(
+        f"/api/trips/{t}/stops/{stops[0]['id']}", {"hours_confirmed_for": "2027-05-01"}
+    )
+    assert r.status_code == 200, r.text
+    token = await _share(owner, t)
+    body = (await _anon(owner).get(f"/api/shared/{token}")).text
+    assert "hours_confirmed" not in body

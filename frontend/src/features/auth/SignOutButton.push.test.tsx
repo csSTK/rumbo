@@ -9,12 +9,12 @@ import { SignOutButton } from './SignOutButton'
 
 // The real native push module on a native platform: only the Capacitor plugins and the notifications API are faked.
 const removeNativeSubscription = vi.hoisted(() => vi.fn(async () => undefined))
-const prefsRemove = vi.hoisted(() => vi.fn(async () => undefined))
+const clearPush = vi.hoisted(() => vi.fn(async () => undefined))
 const unregister = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('../notifications/api', async (orig) => ({ ...(await orig<object>()), removeNativeSubscription }))
 vi.mock('../../shared/native/platform', () => ({ isNative: () => true, nativePlatform: () => 'android' }))
-vi.mock('@capacitor/preferences', () => ({
-  Preferences: { get: async () => ({ value: 'tok-1' }), set: async () => undefined, remove: prefsRemove },
+vi.mock('@capacitor/core', () => ({
+  registerPlugin: () => ({ pushState: async () => ({ enabled: true, token: 'tok-1' }), clearPush }),
 }))
 vi.mock('@capacitor/push-notifications', () => ({ PushNotifications: { unregister } }))
 vi.mock('../../shared/offline/instance', () => ({ syncEngine: { syncNow: async () => 'ok' } }))
@@ -39,7 +39,7 @@ describe('SignOutButton native push', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(removeNativeSubscription).not.toHaveBeenCalled()
-    expect(prefsRemove).not.toHaveBeenCalled()
+    expect(clearPush).not.toHaveBeenCalled()
     expect(unregister).not.toHaveBeenCalled()
     expect(onSignedOut).not.toHaveBeenCalled()
   })
@@ -51,8 +51,7 @@ describe('SignOutButton native push', () => {
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
     expect(logout).toHaveBeenCalledOnce()
     expect(unregister).toHaveBeenCalled()
-    expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.enabled' })
-    expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.token' })
+    expect(clearPush).toHaveBeenCalledOnce()
     expect(removeNativeSubscription).not.toHaveBeenCalled()
   })
 
@@ -62,7 +61,7 @@ describe('SignOutButton native push', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
     expect(unregister).toHaveBeenCalled()
-    expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.enabled' })
+    expect(clearPush).toHaveBeenCalledOnce()
   })
 
   it('still finishes signing out when the OS plugin never answers', async () => {
@@ -77,8 +76,7 @@ describe('SignOutButton native push', () => {
       expect(onSignedOut).not.toHaveBeenCalled()
       await act(() => vi.advanceTimersByTimeAsync(LOCAL_CLEAR_TIMEOUT_MS))
       await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalled())
-      expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.enabled' })
-      expect(prefsRemove).toHaveBeenCalledWith({ key: 'rumbo.push.token' })
+      expect(clearPush).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
       unregister.mockResolvedValue(undefined)

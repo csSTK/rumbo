@@ -4,7 +4,9 @@ Walks a day's stops in order: the first stop starts at `planned_arrival` or the 
 later stop arrives after the previous departure plus the live leg between them, unless it has a
 fixed `planned_arrival`. Departure is the fixed `planned_departure`, else arrival plus the
 stop's duration (explicit `duration_minutes`, else the planned arrival/departure span, else the
-per-kind default). A stop whose arrival cannot be derived (no live leg from the previous stop,
+per-kind default). An explicit duration of 0 uses the planned arrival/departure span when both
+times are set, otherwise it is a real zero-minute visit, never the per-kind default.
+A stop whose arrival cannot be derived (no live leg from the previous stop,
 or the previous stop is itself unknown) is `unknown`, with no times, until a fixed arrival
 makes the chain known again. Times wrap at midnight and are flagged with `next_day`.
 """
@@ -66,10 +68,15 @@ def _time(minutes: int) -> time:
 
 
 def _duration(stop: ScheduleStop) -> tuple[int, bool]:
-    if stop.duration_minutes is not None:
+    if stop.duration_minutes:
         return stop.duration_minutes, False
+    span = None
     if stop.planned_arrival and stop.planned_departure:
-        return max(_minutes(stop.planned_departure) - _minutes(stop.planned_arrival), 0), False
+        span = max(_minutes(stop.planned_departure) - _minutes(stop.planned_arrival), 0)
+    if stop.duration_minutes == 0:
+        return span or 0, False
+    if span is not None:
+        return span, False
     return DEFAULT_DURATION_MINUTES.get(stop.kind, DEFAULT_DURATION_MINUTES["other"]), True
 
 

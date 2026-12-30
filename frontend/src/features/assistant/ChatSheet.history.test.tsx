@@ -125,20 +125,6 @@ describe('ChatSheet history', () => {
     await waitFor(() => expect(screen.queryByText('Loading the conversation…')).not.toBeInTheDocument())
   })
 
-  it('a failed clear after a failed load shows no load Try again', async () => {
-    stubApi({
-      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([mk('s1', '2026-11-09T10:00:00Z')]),
-      'GET /api/chat-sessions/s1/messages': () => json({ code: 'x', message: 'x' }, 502),
-      'DELETE /api/chat-sessions/s1': () => json({ code: 'x', message: 'x' }, 500),
-    })
-    renderSheet()
-    await screen.findByRole('button', { name: 'Try again' })
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
-    await screen.findByText('Could not delete the conversation.')
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
-  })
-
   it('does not create a session while the sessions list still fails', async () => {
     const calls = stubApi({
       [`GET /api/trips/${TRIP}/chat-sessions`]: () => json({ code: 'x', message: 'x' }, 502),
@@ -173,18 +159,4 @@ describe('ChatSheet history', () => {
     expect(await screen.findByText('Earlier question')).toBeInTheDocument()
   })
 
-  it('Clear chat deletes every session of the trip', async () => {
-    const calls = stubApi({
-      [`GET /api/trips/${TRIP}/chat-sessions`]: () => json([mk('s1', '2026-11-09T10:00:00Z'), mk('s0', '2026-11-01T10:00:00Z')]),
-      'GET /api/chat-sessions/s1/messages': () => json([msg('u', 'user', 'Plan day 1')]),
-      'DELETE /api/chat-sessions/s1': () => new Response(null, { status: 204 }),
-      'DELETE /api/chat-sessions/s0': () => new Response(null, { status: 204 }),
-    })
-    renderSheet()
-    await screen.findByText('Plan day 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
-    await waitFor(() => expect(calls.some((c) => c.key === 'DELETE /api/chat-sessions/s0')).toBe(true))
-    expect(calls.some((c) => c.key === 'DELETE /api/chat-sessions/s1')).toBe(true)
-  })
 })

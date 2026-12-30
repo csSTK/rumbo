@@ -21,6 +21,7 @@ import { GlassSheet } from "./GlassSheet";
 import type { Snap } from "./sheetSnap";
 import { StopDetail } from "./StopDetail";
 import { OpensLaterHint } from "../hours/OpensLaterHint";
+import { withoutConfirmedHours } from "../hours/confirmed";
 import { useOpeningHoursFill } from "../hours/useOpeningHoursFill";
 import { LodgingPicker, type LodgingPickerMode } from "./LodgingPicker";
 import { AddTransportSheet } from "./AddTransportSheet";
@@ -144,7 +145,7 @@ export function DaySheet({
   role,
   legs,
   travelStyle,
-  issues,
+  issues: serverIssues,
   issuesFetchedAt,
   dailyBudget,
   onRetryLegs,
@@ -219,6 +220,7 @@ export function DaySheet({
   useOpeningHoursFill(tripId, selected, canEdit, online);
   useEffect(() => onOpenStopChange?.(openStopKey), [openStopKey, onOpenStopChange]);
   const tripData = useTrip(tripId).data;
+  const issues = withoutConfirmedHours(serverIssues, days, tripData?.start_date ?? null);
   const originLegs = useOriginLegs(tripId);
   const destination = tripData?.destination ?? null;
   const zones = usePlaceZones(days);
@@ -395,6 +397,8 @@ export function DaySheet({
             retryingLegs={retryingLegs}
             routingUnavailable={routingUnavailable}
             action={chargerAction}
+            startDate={tripData?.start_date ?? null}
+            onConfirmOpen={(stopId, date) => void edits.patch(stopId, { hours_confirmed_for: date })}
           />
           <OpensLaterHint tripId={tripId} stops={selected.stops} date={dateOfPosition(tripData?.start_date ?? null, selected.position)} />
           {canEdit && <SplitUndoNotice key={`split-undo-${selected.id}`} dayId={selected.id} />}
@@ -581,6 +585,8 @@ export function DaySheet({
           retryingLegs={retryingLegs}
           routingUnavailable={routingUnavailable}
           action={chargerAction}
+          startDate={tripData?.start_date ?? null}
+          onConfirmOpen={(stopId, date) => void edits.patch(stopId, { hours_confirmed_for: date })}
         />
       )}
 

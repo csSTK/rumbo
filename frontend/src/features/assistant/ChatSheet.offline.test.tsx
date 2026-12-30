@@ -10,7 +10,7 @@ import { getSnapshot, resetMapChannel, setPlaceMarkers } from './mapChannel'
 import { stubApi } from './testUtil'
 
 const TRIP = 'trip-1'
-const session = { id: 's1', trip_id: TRIP, title: null, created_at: 'x', last_message_at: '2026-11-09T10:00:00Z' }
+const session = { id: 's1', trip_id: TRIP, title: null, created_at: '2026-11-09T10:00:00Z', last_message_at: '2026-11-09T10:00:00Z' }
 const json = (b: unknown, status = 200) => Response.json(b, { status })
 const msg = (over: Record<string, unknown>) => ({
   id: 'm',
@@ -102,16 +102,6 @@ describe('assistant sheet when the connection drops', () => {
     expect(screen.getByRole('link', { name: /^Google Flights/ })).toBeInTheDocument()
   })
 
-  it('disables Clear chat offline', async () => {
-    await seed()
-    stubApi(routes([msg({ id: 'a1' })]))
-    renderLauncher()
-    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await screen.findByText('hi')
-    setOnline(false)
-    expect(screen.getByRole('button', { name: 'Clear chat' })).toBeDisabled()
-  })
-
   it('saves a place to the wishlist offline from the open sheet and disables Add', async () => {
     await seed()
     stubApi(routes([msg({ id: 'a1', places: [cafe] })]))
@@ -182,13 +172,15 @@ describe('place markers on the map', () => {
     expect(getSnapshot().places).toBeNull()
   })
 
-  it('clears the markers on Clear chat', async () => {
+  it('clears the markers when the open chat is deleted', async () => {
     await seed()
     stubApi({ ...routes([msg({ id: 'a1', places: [cafe] })]), 'DELETE /api/chat-sessions/s1': () => new Response(null, { status: 204 }) })
     renderSheet()
     await userEvent.click(await screen.findByRole('button', { name: 'Show Cafe Alfama on the map' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Your chats' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^More for / }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete chat' }))
     await waitFor(() => expect(screen.queryByText('Cafe Alfama')).not.toBeInTheDocument())
     expect(getSnapshot().places).toBeNull()
   })

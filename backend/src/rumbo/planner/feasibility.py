@@ -4,7 +4,9 @@ Each `check_*` takes plain dataclasses (built by `service.py` from the database)
 issues. Missing data never raises: no legs means no drive time, unknown opening hours means
 "not closed", a trip without a start date skips date-based checks.
 
-Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). An
+Opening hours are evaluated by `planner/opening_hours.py` (OSM `opening_hours` syntax). The data
+is often old, so `closed`, `closes_during_visit` and `closed_all_day` are warnings worded as
+possible and name OpenStreetMap. An
 expression it cannot parse is treated as unknown and skipped.
 
 Public holidays (PH): the library gets no country, so PH never matches by itself. On a day the
@@ -143,6 +145,8 @@ class StopData:
     lon: float | None = None
     lat: float | None = None
     timezone: str | None = None  # IANA zone of the stop's place
+    # The date a member confirmed the stop is open; the opening-hours checks skip that date.
+    hours_confirmed_for: date | None = None
 
 
 @dataclass(frozen=True)
@@ -187,8 +191,9 @@ def _drive_minutes_by_day(
 
 
 def _stop_minutes(stop: StopData) -> float:
-    if stop.duration_minutes is not None:
+    if stop.duration_minutes:
         return stop.duration_minutes
+    # 0 or None: the planned span when both times are set, else 0 (never the per-kind default)
     if stop.planned_arrival and stop.planned_departure:
         a = stop.planned_arrival.hour * 60 + stop.planned_arrival.minute
         d = stop.planned_departure.hour * 60 + stop.planned_departure.minute
@@ -360,6 +365,8 @@ def check_closed(
         when = datetime.combine(
             trip.start_date + timedelta(days=position[s.day_id]), s.planned_arrival
         )
+        if s.hours_confirmed_for == when.date():
+            continue
         holiday = (holidays or {}).get(s.day_id)
         if is_open(s.opening_hours, when, bool(holiday)) is False:
             name = holiday if isinstance(holiday, str) and holiday else None
@@ -373,12 +380,18 @@ def check_closed(
             }
             if name is not None and ph_rule:
                 params["holiday"] = name
-                message = f"{_label(s)} is closed on {when:%a %d %b} ({name})."
+                message = (
+                    f"{_label(s)} may be closed on {when:%a %d %b} ({name}), "
+                    "according to OpenStreetMap."
+                )
             else:
-                message = f"{_label(s)} is closed on {when:%a %d %b} at {when:%H:%M}."
+                message = (
+                    f"{_label(s)} may be closed on {when:%a %d %b} at {when:%H:%M}, "
+                    "according to OpenStreetMap."
+                )
             issues.append(
                 Issue(
-                    "error",
+                    "warning",
                     "closed",
                     message,
                     day_id=s.day_id,
@@ -392,14 +405,20 @@ def check_closed(
 def _visit_end(s: StopData, arrival: datetime) -> datetime | None:
     """End of the visit: arrival + duration_minutes, else planned_departure.
 
-    A duration of 0 means "no duration" (the same as None) and falls back to planned_departure.
+    A duration of 0 or None uses planned_departure; without one the visit has no end. The end
+    never moves past planned_departure.
     """
-    if s.duration_minutes:
-        return arrival + timedelta(minutes=s.duration_minutes) if s.duration_minutes > 0 else None
-    if s.planned_departure is not None:
-        end = datetime.combine(arrival.date(), s.planned_departure)
-        return end if end > arrival else None
-    return None
+    planned = (
+        datetime.combine(arrival.date(), s.planned_departure)
+        if s.planned_departure is not None
+        else None
+    )
+    if planned is not None and planned <= arrival:
+        planned = None
+    if s.duration_minutes and s.duration_minutes > 0:
+        end = arrival + timedelta(minutes=s.duration_minutes)
+        return min(end, planned) if planned is not None else end
+    return planned
 
 
 def check_closes_during_visit(
@@ -417,6 +436,8 @@ def check_closes_during_visit(
         if not s.opening_hours or s.planned_arrival is None or s.day_id not in position:
             continue
         date_ = trip.start_date + timedelta(days=position[s.day_id])
+        if s.hours_confirmed_for == date_:
+            continue
         arrival = datetime.combine(date_, s.planned_arrival)
         end = _visit_end(s, arrival)
         holiday = bool((holidays or {}).get(s.day_id))
@@ -436,7 +457,10 @@ def check_closes_during_visit(
             Issue(
                 "warning",
                 "closes_during_visit",
-                f"{_label(s)} closes at {closes}, before the visit ends on {arrival:%a %d %b}.",
+                (
+                    f"{_label(s)} may close at {closes}, before the visit ends on "
+                    f"{arrival:%a %d %b}, according to OpenStreetMap."
+                ),
                 day_id=s.day_id,
                 stop_id=s.id,
                 params={
@@ -466,6 +490,8 @@ def check_closed_all_day(
         if not s.opening_hours or s.planned_arrival is not None or s.day_id not in position:
             continue
         date_ = trip.start_date + timedelta(days=position[s.day_id])
+        if s.hours_confirmed_for == date_:
+            continue
         holiday = (holidays or {}).get(s.day_id)
         if day_hours(s.opening_hours, date_, bool(holiday)).kind != "closed":
             continue
@@ -474,11 +500,16 @@ def check_closed_all_day(
             "name": s.name or "",
             "date": f"{date_:%Y-%m-%d}",
         }
-        message = f"{_label(s)} is closed all day on {date_:%a %d %b}."
+        message = (
+            f"{_label(s)} may be closed all day on {date_:%a %d %b}, according to OpenStreetMap."
+        )
         name = holiday if isinstance(holiday, str) and holiday else None
         if name is not None and day_hours(s.opening_hours, date_, False).kind != "closed":
             params["holiday"] = name
-            message = f"{_label(s)} is closed all day on {date_:%a %d %b} ({name})."
+            message = (
+                f"{_label(s)} may be closed all day on {date_:%a %d %b} ({name}), "
+                "according to OpenStreetMap."
+            )
         issues.append(
             Issue(
                 "warning",

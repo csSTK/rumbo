@@ -1118,7 +1118,7 @@ TABLES: dict[str, SyncTable] = {
             _stop_visible,
             _stop_changed,
             ignored=frozenset({"source"}),
-            keep_with={"position": "day_id"},
+            keep_with={"position": "day_id", "hours_confirmed_for": "place_id"},
             trip_id_of=_trip_id_of_stop,
             create=_create_stop,
             update=_update_stop,

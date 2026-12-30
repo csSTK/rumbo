@@ -1,6 +1,7 @@
 // What the native shell reports about itself (RumboShell.info): whether this is a debug build (cleartext http to the
 // emulator host is allowed) and, on iOS, the build-time RUMBO_IOS_SERVER_DOMAINS list the app may connect to.
 import { nativePlatform } from './platform'
+import { rumboShell } from './rumboShell'
 
 export type ShellInfo = {
   platform: 'ios' | 'android' | null
@@ -18,8 +19,8 @@ export type ShellInfo = {
 export async function getShellInfo(): Promise<ShellInfo> {
   const platform = nativePlatform()
   try {
-    const { registerPlugin } = await import('@capacitor/core')
-    const info = await registerPlugin<{ info(): Promise<{ debuggable?: boolean; domains?: unknown; unreachable?: unknown; host?: unknown }> }>('RumboShell').info()
+    const { shell } = await rumboShell()
+    const info = await shell.info()
     const domains = Array.isArray(info.domains)
       ? info.domains.filter((d): d is string => typeof d === 'string').map((d) => d.trim().toLowerCase()).filter(Boolean)
       : []

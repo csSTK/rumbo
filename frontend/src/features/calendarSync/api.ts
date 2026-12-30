@@ -64,7 +64,7 @@ export interface CalendarLink {
   error?: CalendarLinkError | null
 }
 
-export type CalendarLinkError = 'calendar_gone' | 'provider_error'
+export type CalendarLinkError = 'calendar_gone' | 'provider_error' | 'calendar_read_only'
 
 export const calendarLinkKey = (tripId: string) => ['calendar-link', tripId] as const
 

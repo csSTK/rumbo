@@ -3,6 +3,8 @@ import { basename, dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import de from '../../locales/de/assistant.json'
 import en from '../../locales/en/assistant.json'
+import es from '../../locales/es/assistant.json'
+import fr from '../../locales/fr/assistant.json'
 import { toolStatusKey } from './toolStatus'
 
 // The chat tools are defined on the server (`Tool("name", ...)` in tools/*.py). Their names are
@@ -45,14 +47,14 @@ describe('tool status phrases', () => {
 
   it('finds the chat tools in the backend', () => {
     expect(names).toEqual(
-      expect.arrayContaining(['get_trip', 'search_places', 'get_route_leg', 'get_budget_summary', 'propose_changes', 'search_travel']),
+      expect.arrayContaining(['get_trip', 'search_places', 'search_nearby', 'get_route_leg', 'get_budget_summary', 'propose_changes', 'search_travel']),
     )
   })
 
-  it.each(names)('has an en and de phrase for %s', (name) => {
+  it.each(names)('has an en, de, es and fr phrase for %s', (name) => {
     const key = toolStatusKey(name)
     expect(key).toBe(`tool.${name}`)
-    for (const catalog of [en.tool, de.tool] as Record<string, string>[]) {
+    for (const catalog of [en.tool, de.tool, es.tool, fr.tool] as Record<string, string>[]) {
       const text = catalog[name]
       expect(text, `phrase for ${name}`).toEqual(expect.any(String))
       expect(text.trim()).not.toBe('')

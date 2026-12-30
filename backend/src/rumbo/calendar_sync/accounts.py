@@ -115,7 +115,13 @@ def provider_for(account: CalendarAccount, providers: CalendarProviders) -> Cale
                 scope=str(data.get("scope", "")),
             )
 
+            # The ciphertext this run read. The write only applies while the row still holds it, so
+            # a reconnect that stored new credentials meanwhile is never overwritten by the old
+            # grant's refreshed tokens (a Fernet token is unique per encryption).
+            current = account.credentials_encrypted
+
             async def persist(new: GoogleTokens) -> None:
+                nonlocal current
                 # Keep `updated_at`: it dates a disconnect, and a refresh every hour must not
                 # restart the 24-hour cleanup limit. Committed at once, so no transaction stays
                 # open during the provider call that follows the refresh.
@@ -124,13 +130,20 @@ def provider_for(account: CalendarAccount, providers: CalendarProviders) -> Cale
                 if session is None:
                     account.credentials_encrypted = encrypted
                     return
-                await session.execute(
+                result = await session.execute(
                     update(CalendarAccount)
-                    .where(CalendarAccount.id == account.id)
+                    .where(
+                        CalendarAccount.id == account.id,
+                        CalendarAccount.credentials_encrypted == current,
+                    )
                     .values(credentials_encrypted=encrypted, updated_at=CalendarAccount.updated_at)
                 )
-                set_committed_value(account, "credentials_encrypted", encrypted)
                 await session.commit()
+                if getattr(result, "rowcount", 1) == 0:
+                    log.info("calendar credentials changed during a refresh; not stored")
+                    return
+                current = encrypted
+                set_committed_value(account, "credentials_encrypted", encrypted)
 
             return providers.google(tokens, persist)
         if account.caldav_url is None:

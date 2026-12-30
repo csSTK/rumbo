@@ -758,6 +758,34 @@ describe("invite link warning in remove and demote", () => {
     });
   });
 
+  it("waits for the link list before demoting and then shows the warning", async () => {
+    let resolveLinks: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      resolveLinks = resolve;
+    });
+    const { calls } = await stubApi("owner", {
+      [`GET /api/trips/${TRIP_ID}/invite-links`]: () => pending as never,
+    });
+    const user = userEvent.setup();
+    renderMembers();
+    await user.selectOptions(await screen.findByLabelText("Role for Bob"), "viewer");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Checking invite links…")).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Change role" });
+    expect(confirm).toBeDisabled();
+    await user.click(confirm);
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    resolveLinks(Response.json([link("editor")]));
+    expect(await within(dialog).findByText(/higher role/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Change role" }));
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: `/api/trips/${TRIP_ID}/members/u2`,
+      body: { role: "viewer" },
+    });
+  });
+
   it("demotes without a dialog when no active link grants a higher role", async () => {
     const { calls } = await stubApi("owner", withLinks([link("viewer")]));
     const user = userEvent.setup();

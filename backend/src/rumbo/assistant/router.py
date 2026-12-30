@@ -21,11 +21,12 @@ from rumbo.assistant.schemas import (
     ChatMessageOut,
     ChatSessionCreate,
     ChatSessionOut,
+    ChatSessionRename,
     ConfirmIn,
     ConfirmOut,
     PreviewOut,
 )
-from rumbo.assistant.tools.base import LodgingSearch
+from rumbo.assistant.tools.base import LodgingSearch, NearbySearch, ToolError
 from rumbo.auth.models import User
 from rumbo.common.auth import current_user
 from rumbo.common.db import get_session
@@ -36,11 +37,15 @@ from rumbo.integrations.geocoding import (
     get_accommodation_search,
     get_geocoder,
 )
-from rumbo.integrations.pois import get_poi_source
+from rumbo.integrations.pois import PoiSource, get_poi_source
 from rumbo.integrations.pois.overpass import OverpassClient
 from rumbo.integrations.routing import Router, get_router
 from rumbo.integrations.weather import WeatherSource, get_weather_source
 from rumbo.pois.accommodation import new_cache as new_accommodation_cache
+from rumbo.pois.http import poi_cache
+
+# The POI limiter and charge-once wrapper of the places routes, so chat and Explore share both.
+from rumbo.pois.router import _ChargedSource, _limiter
 from rumbo.trips.access import get_trip_access
 
 router = APIRouter(tags=["assistant"])
@@ -67,6 +72,15 @@ async def create_session(
     trip_id: uuid.UUID, body: ChatSessionCreate, user: CurrentUser, db: Db
 ) -> ChatSessionOut:
     session = await service.create_session(db, user, trip_id, body.title)
+    return _session_out(session)
+
+
+@router.patch("/chat-sessions/{session_id}")
+async def rename_session(
+    session_id: uuid.UUID, body: ChatSessionRename, user: CurrentUser, db: Db
+) -> ChatSessionOut:
+    session = await service.get_own_session(db, user, session_id)
+    await service.rename_session(db, session, body.title)
     return _session_out(session)
 
 
@@ -131,6 +145,17 @@ async def send_message(
         photon=photon, overpass=overpass, cache=state.accommodation_cache
     )
 
+    user_id = str(user.id)  # read now: a rollback later expires the ORM object
+
+    def charge_poi() -> None:
+        if not _limiter(request, settings).allow(user_id):
+            raise ToolError("Too many place searches right now, try again in a minute.")
+
+    def poi_source() -> PoiSource:  # one per tool call: charged once, only on a provider call
+        return _ChargedSource(overpass, charge_poi)
+
+    poi_search = NearbySearch(source=poi_source, cache=poi_cache(request))
+
     async def events() -> AsyncIterator[str]:
         nonlocal started
         started = True
@@ -146,10 +171,12 @@ async def send_message(
                         client=client,
                         geocoder=geocoder,
                         lodging_search=lodging_search,
+                        poi_search=poi_search,
                         weather=weather,
                         web_search_enabled=web_search_enabled,
                         user_text=body.text,
                         context=context,
+                        view=body.view,  # validated by build_context above
                         locale=user.locale,
                     )
                 ):

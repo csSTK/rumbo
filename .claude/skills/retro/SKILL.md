@@ -11,7 +11,7 @@ The pipeline produces the same evidence every run (review must-fixes, blocked ch
 
 ## 1. Collect (sub-agent)
 
-`bd dolt pull` first (stop on a failure or conflict). Then start one analyst with `subagent_type: "general-purpose"` and `model: "sonnet"`, so the raw records never enter your context:
+`node .claude/scripts/beads-sync.mjs pull` first (stop on any failure). Then start one analyst with `subagent_type: "general-purpose"` and `model: "sonnet"`, so the raw records never enter your context:
 
 ```
 You are the analyst of a pipeline retrospective in <repository root>. Read-only: no Edit/Write, no `bd` writes, no git changes, no test runs.

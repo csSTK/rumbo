@@ -57,10 +57,18 @@ describe('push', () => {
     expect(showNotification).toHaveBeenCalledWith('Neue Reise', {
       body: 'Anna hat dich eingeladen',
       icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      badge: '/badge-96.png',
       data: { url: '/trips/abc', kind: 'invite' },
       tag: 't1',
     })
+  })
+
+  it('uses the monochrome badge, not the full-colour icon, as the status-bar badge', async () => {
+    const { scope, showNotification } = makeScope()
+    await push(scope, { kind: 'x', title: 't', body: 'b', url: '/' })
+    const options = showNotification.mock.calls[0]?.[1] as NotificationOptions
+    expect(options.badge).toBe('/badge-96.png')
+    expect(options.icon).toBe('/icon-192.png')
   })
 
   it('falls back to a generic title when missing or the payload is unusable', async () => {

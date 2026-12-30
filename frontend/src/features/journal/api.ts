@@ -93,17 +93,21 @@ export const UPLOAD_STALL_MS = 60_000
 /** Once the body is sent, the server decodes, resizes and stores the file; it gets this long to answer. */
 export const UPLOAD_RESPONSE_MS = 300_000
 
+/** Names the user an upload was queued for; the server refuses it (409 `upload_user_mismatch`) when the session is another user's. */
+export const USER_HEADER = 'X-Rumbo-User'
+
 /**
  * POSTs a file as multipart `file` with upload progress (fetch has none, so XHR). Carries the
  * session cookie and the CSRF token like apiFetch. `onProgress` gets 0..1; rejects with UploadError.
  */
-export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: number) => void, userId?: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `/api${path}`)
     xhr.withCredentials = true
     const csrf = readCsrfToken()
     if (csrf !== null) xhr.setRequestHeader('X-CSRF-Token', csrf)
+    if (userId) xhr.setRequestHeader(USER_HEADER, userId)
     // Inactivity timeout: restarted by every progress event, so a slow but moving upload is never cut off.
     let stall: ReturnType<typeof setTimeout> | undefined
     let bodySent = false
@@ -148,12 +152,12 @@ export function uploadFile<T>(path: string, file: File, onProgress?: (fraction: 
   })
 }
 
-export function uploadPhoto(tripId: string, dayId: string, file: File, onProgress?: (fraction: number) => void) {
-  return uploadFile<JournalPhoto>(`/trips/${tripId}/days/${dayId}/photos`, file, onProgress)
+export function uploadPhoto(tripId: string, dayId: string, file: File, onProgress?: (fraction: number) => void, userId?: string) {
+  return uploadFile<JournalPhoto>(`/trips/${tripId}/days/${dayId}/photos`, file, onProgress, userId)
 }
 
-export function uploadTrack(tripId: string, dayId: string, file: File, onProgress?: (fraction: number) => void) {
-  return uploadFile<JournalTrack>(`/trips/${tripId}/days/${dayId}/track`, file, onProgress)
+export function uploadTrack(tripId: string, dayId: string, file: File, onProgress?: (fraction: number) => void, userId?: string) {
+  return uploadFile<JournalTrack>(`/trips/${tripId}/days/${dayId}/track`, file, onProgress, userId)
 }
 
 export const CAPTION_MAX = 500
