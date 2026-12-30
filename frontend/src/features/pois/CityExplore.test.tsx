@@ -166,6 +166,19 @@ describe('CityExplore', () => {
     expect(onSaveToWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'poi-1' }))
   })
 
+  it('shows no status when a save resolves after the chips changed', async () => {
+    stubApi()
+    let resolve: (v: 'saved') => void = () => {}
+    renderExplore({ onSaveToWishlist: () => new Promise<'saved'>((r) => (resolve = r)) })
+    await userEvent.click(screen.getByRole('button', { name: 'Museums' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions for Gulbenkian' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to wishlist' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Parks' }))
+    resolve('saved')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText(/wishlist/)).not.toBeInTheDocument()
+  })
+
   it('says already on the wishlist for a duplicate and shows a translated error for a failure', async () => {
     stubApi()
     const onSaveToWishlist = vi.fn().mockResolvedValueOnce('already').mockRejectedValueOnce(new Error('x'))

@@ -43,6 +43,8 @@ export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, fail
   const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
   const [saved, setSaved] = useState<SaveStatus | null>(null);
+  // Bumped when the search text changes, so a save that resolves later is dropped.
+  const searchEpoch = useRef(0);
   const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pickFailed, setPickFailed] = useState(false);
@@ -99,6 +101,7 @@ export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, fail
         value={text}
         onChange={(e) => {
           setText(e.target.value);
+          searchEpoch.current += 1;
           setSaved(null);
           setPickFailed(false);
         }}
@@ -138,7 +141,10 @@ export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, fail
               key: "wishlist",
               label: t("wishlist:saveToWishlist"),
               onSelect: () => {
-                void wishlistSaveStatus(() => onSaveToWishlist(p), p.name, t).then(setSaved);
+                const epoch = searchEpoch.current;
+                void wishlistSaveStatus(() => onSaveToWishlist(p), p.name, t).then((s) => {
+                  if (epoch === searchEpoch.current) setSaved(s);
+                });
               },
             });
           if (onAddToVote) menu.push({ key: "vote", label: t("add.addToVote"), onSelect: () => onAddToVote(p) });

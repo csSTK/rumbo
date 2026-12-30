@@ -40,9 +40,9 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   const online = useOnlineStatus();
   const [categories, setCategories] = useState<CityPoiCategory[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
-  const [added, setAdded] = useState<string | null>(null);
-  // The text of a failed wishlist save, so the status line shows it as an alert.
-  const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  const [added, setAdded] = useState<{ text: string; error: boolean } | null>(null);
+  // Bumped when the search changes, so a save that resolves later is dropped.
+  const searchEpoch = useRef(0);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   // Result rows by POI id, so a tapped map marker can scroll its row into view.
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -81,21 +81,23 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
   }
 
   function toggle(c: CityPoiCategory) {
+    searchEpoch.current += 1;
     setAdded(null);
     setHighlightId(null);
     setCategories((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
   }
 
   async function save(poi: Poi) {
+    const epoch = searchEpoch.current;
     const status = await wishlistSaveStatus(() => onSaveToWishlist?.(poi), poi.name, t);
-    setSaveFailure(status.error ? status.text : null);
-    setAdded(status.text);
+    if (epoch !== searchEpoch.current) return;
+    setAdded(status);
   }
 
   function add(poi: Poi) {
     setAddedIds((ids) => new Set(ids).add(poi.id));
     onAdd(poi, isCityCategory(poi.category) ? poi.category : ordered[0]);
-    setAdded(t("city.added", { name: poi.name }));
+    setAdded({ text: t("city.added", { name: poi.name }), error: false });
   }
 
   return (
@@ -121,8 +123,8 @@ export function CityExplore({ near, bbox = null, canEdit, onAdd, onAddToVote, on
       )}
 
       {added && (
-        <p role={added === saveFailure ? "alert" : "status"} className={added === saveFailure ? "day-sheet__notice" : "day-sheet__hint"}>
-          {added}
+        <p role={added.error ? "alert" : "status"} className={added.error ? "day-sheet__notice" : "day-sheet__hint"}>
+          {added.text}
         </p>
       )}
       {options && (
