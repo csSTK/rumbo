@@ -73,6 +73,9 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
           fi
+      - name: Android unit tests
+        working-directory: frontend/android
+        run: ./gradlew testDebugUnitTest
       - name: Build debug APK
         working-directory: frontend/android
         run: ./gradlew assembleDebug
