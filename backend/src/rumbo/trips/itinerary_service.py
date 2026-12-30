@@ -7,6 +7,7 @@ version bump per row).
 """
 
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -318,9 +319,11 @@ async def delete_day(
     *,
     commit: bool = True,
     keep_private_notes: bool = False,
+    spared_notes: Collection[uuid.UUID] = (),
 ) -> None:
     """`keep_private_notes` (undo deletes, see `has_added_content`): notes move to their
-    author's trip note, so the author still reads them and nobody learns they existed."""
+    author's trip note, so the author still reads them and nobody learns they existed, except
+    `spared_notes`, which the same push deletes."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -334,7 +337,7 @@ async def delete_day(
     if not keep_private_notes:
         await private_notes.tombstone_for_targets(db, [day.id], [s.id for s in stops])
     else:
-        await private_notes.move_to_trip_notes(db, [day.id], [s.id for s in stops])
+        await private_notes.move_to_trip_notes(db, [day.id], [s.id for s in stops], spared_notes)
     await journal_entries.tombstone_for_days(db, [day.id])
     await journal_media.purge_for_days(db, [day.id])
     await unlink_bookings_from_stops(db, [s.id for s in stops])
@@ -540,6 +543,7 @@ async def delete_stop(
     *,
     commit: bool = True,
     keep_private_notes: bool = False,
+    spared_notes: Collection[uuid.UUID] = (),
 ) -> None:
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
@@ -552,7 +556,7 @@ async def delete_stop(
     if not keep_private_notes:
         await private_notes.tombstone_for_targets(db, [], [stop.id])
     else:
-        await private_notes.move_to_trip_notes(db, [], [stop.id])
+        await private_notes.move_to_trip_notes(db, [], [stop.id], spared_notes)
     await unlink_bookings_from_stops(db, [stop.id])
     await db.flush()
     rest = [s for s in await live_stops(db, day.id) if s.id != stop.id]

@@ -486,7 +486,7 @@ describe('SyncConflictWarning refused rows', () => {
     render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
     const alerts = await screen.findAllByRole('alert')
     expect(alerts).toHaveLength(1)
-    expect(alerts[0]).toHaveTextContent('Split not fully undone: days with photos or tracks were kept. The moved stops and the sleep stops were already put back.')
+    expect(alerts[0]).toHaveTextContent('Split not fully undone: days with photos or tracks were kept. The moved stops were already put back and the sleep stops removed.')
     clearSyncErrors()
     await db.delete()
   })

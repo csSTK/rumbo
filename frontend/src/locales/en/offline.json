@@ -55,7 +55,7 @@
     "undo_has_content": "Not undone: something such as photos or notes was added to what the undo would delete. Nothing was removed.",
     "undo_outdated": "Not undone: the trip has changed since. Nothing was removed."
   },
-  "splitUndoRefused": "Split not fully undone: days with photos or tracks were kept. The moved stops and the sleep stops were already put back.",
+  "splitUndoRefused": "Split not fully undone: days with photos or tracks were kept. The moved stops were already put back and the sleep stops removed.",
   "undoEditLost": "Your change ({{label}}) could not be kept: it was made to something Undo had brought back, and the undo was refused.",
   "openBooking": "Open booking",
   "discardChange": "Discard change",

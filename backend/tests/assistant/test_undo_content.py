@@ -9,7 +9,7 @@ from sqlalchemy import select
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
 from rumbo.journal.models import JournalEntry, JournalPhoto, TripTrack
-from rumbo.notes.models import PrivateNote
+from rumbo.notes.models import NOTE_TEXT_MAX, PrivateNote
 from rumbo.trips.models import Day, DayAbsence, Stop
 from tests.assistant.test_partial_confirm import days_of
 from tests.assistant.test_stays import _nights
@@ -388,3 +388,54 @@ async def test_undo_delete_merges_a_kept_note_into_the_authors_trip_note(  # typ
     assert (day_note.deleted_at is not None, day_note.text) == (True, "")
     # The undoing user's own pull holds no note of b.
     assert (await pull(a))["private_notes"] == []
+
+
+async def test_undo_delete_never_cuts_a_note_that_does_not_fit_the_trip_note(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, _, applied, _before, added = await grown(make_actor, db_session)
+    await make_actor("b@example.com")
+    await invite(a, tid, "b@example.com", "editor")
+    author = await user_id(db_session, "b@example.com")
+    long = "x" * (NOTE_TEXT_MAX - 3)
+    trip_note = PrivateNote(trip_id=uuid.UUID(tid), author_user_id=author, text=long)
+    note = PrivateNote(
+        trip_id=uuid.UUID(tid), day_id=uuid.UUID(added[0]), author_user_id=author, text="secret"
+    )
+    db_session.add_all([trip_note, note])
+    await db_session.commit()
+    results = await push(a, marked(applied["undo"]))
+    assert [r["status"] for r in results] == ["applied"] * len(results), results
+    await db_session.refresh(note)
+    await db_session.refresh(trip_note)
+    assert (note.deleted_at, note.text, note.day_id) == (None, "secret", uuid.UUID(added[0]))
+    assert trip_note.text == long
+
+
+@pytest.mark.parametrize("has_trip_note", [False, True])
+async def test_undo_delete_lets_the_same_push_delete_the_authors_note(  # type: ignore[no-untyped-def]
+    make_actor, db_session, has_trip_note
+) -> None:
+    a, tid, _, applied, _before, added = await grown(make_actor, db_session)
+    me = await user_id(db_session, "a@example.com")
+    note = PrivateNote(
+        trip_id=uuid.UUID(tid), day_id=uuid.UUID(added[0]), author_user_id=me, text="gone"
+    )
+    trip_note = PrivateNote(trip_id=uuid.UUID(tid), author_user_id=me, text="keep")
+    db_session.add_all([note, trip_note] if has_trip_note else [note])
+    await db_session.commit()
+    await db_session.refresh(note)
+    own = {
+        "table": "private_notes",
+        "id": str(note.id),
+        "base_version": note.version,
+        "deleted": True,
+        "data": {},
+    }
+    results = await push(a, [own, *marked(applied["undo"])])
+    assert [r["status"] for r in results] == ["applied"] * len(results), results
+    await db_session.refresh(note)
+    assert note.deleted_at is not None
+    if has_trip_note:
+        await db_session.refresh(trip_note)
+        assert trip_note.text == "keep"

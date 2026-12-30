@@ -36,7 +36,8 @@
     "unsynced_other": "{{count}} cambios no se han sincronizado y se perderán.",
     "cancel": "Cancelar",
     "confirm": "Cerrar sesión y cambiar",
-    "error": "No se pudo cambiar el servidor. Inténtalo de nuevo."
+    "error": "No se pudo cambiar el servidor. Inténtalo de nuevo.",
+    "outdated": "Esta app está desactualizada. Instala la versión actual para cambiar de servidor."
   },
   "unreachable": {
     "title": "No se puede llegar a tu servidor",

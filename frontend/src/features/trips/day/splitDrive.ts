@@ -420,5 +420,16 @@ async function holdUndoSteps(db: RumboDb, undo: SplitUndo): Promise<void> {
   };
   await wait([...dayDeletes, ...restores], stopKeys);
   await wait(positions, [...stopKeys, ...dayDeletes]);
+  // Nights and end date are only true if every created day goes: the server may refuse one (photos or tracks).
+  const deletes = (await db.outbox.bulkGet(dayDeletes)).flatMap((e) => (e ? [e.key] : []));
+  const derived = [
+    ...(undo.stay ? [[outboxKey("stays", undo.stay.id), "nights"]] : []),
+    [outboxKey("trips", undo.tripId), "end_date"],
+  ];
+  for (const [key, column] of derived) {
+    const entry = await db.outbox.get(key);
+    if (!entry || !(column in entry.data) || deletes.length === 0) continue;
+    await db.outbox.update(key, { after: deletes, rebaseOnConflict: true, voidIfRefused: { [column]: entry.data[column] } });
+  }
   await wait(undo.createdLodgings.map((id) => keyOf("lodgings", id)), [...restores, ...positions, ...dayDeletes]);
 }

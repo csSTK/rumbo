@@ -113,7 +113,6 @@
     "newLinkLabel": "Crear un enlace nuevo de {{role}}",
     "revoke": "Revocar enlace",
     "revokeLabel": "Revocar el enlace de {{role}}",
-    "cancel": "Cancelar",
     "checking": "Comprobando enlaces de invitación…",
     "offline": "Conéctate para gestionar los enlaces de invitación.",
     "loadFailed": "No se pudieron comprobar los enlaces de invitación."

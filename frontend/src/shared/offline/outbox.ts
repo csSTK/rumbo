@@ -64,12 +64,31 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
     for (const e of all) {
       if (gone.has(e.key) || !e.after?.some((k) => gone.has(k))) continue
       gone.add(e.key)
-      held.push(e.key)
       grew = true
+      if (e.voidIfRefused) {
+        await voidColumns(db, e)
+        continue
+      }
+      held.push(e.key)
       if (!e.quarantined || e.heldByRefusal !== true) await db.outbox.put({ ...e, quarantined: true, heldByRefusal: true })
     }
   }
   return held
+}
+
+/** Takes the `voidIfRefused` values out of the entry and puts the local row back to `before` there; an entry with nothing else is dropped. */
+async function voidColumns(db: RumboDb, entry: OutboxEntry): Promise<void> {
+  const { after: _after, voidIfRefused, ...rest } = entry
+  const data = { ...entry.data }
+  const row = await db.table<SyncedRow, string>(entry.table).get(entry.id)
+  for (const [k, v] of Object.entries(voidIfRefused!)) {
+    if (data[k] !== v) continue // written again since: the user's own value stays
+    delete data[k]
+    if (row && entry.before) row[k] = entry.before[k]
+  }
+  if (row) await db.table<SyncedRow, string>(entry.table).put(row)
+  if (Object.keys(data).length > 0) await db.outbox.put({ ...rest, data, rev: entry.rev + 1 })
+  else await db.outbox.delete(entry.key)
 }
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`

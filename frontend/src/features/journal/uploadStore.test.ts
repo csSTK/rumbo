@@ -151,6 +151,16 @@ describe('a rate-limited upload', () => {
     await vi.waitFor(() => expect(names()).toEqual([]))
     expect(sent()).toEqual(['a.jpg', 'b.jpg'])
   })
+
+  it('does not wait for a file that was dismissed while its request was in flight', async () => {
+    let reject!: (error: unknown) => void
+    uploadPhoto.mockReturnValueOnce(new Promise<void>((_, r) => (reject = r))).mockResolvedValue(undefined)
+    enqueueUploads(client, 't1', 'd1', 'photo', files('a.jpg', 'b.jpg'))
+    await vi.waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(1))
+    dismissUpload('t1', 'd1', getUploads('t1', 'd1')[0].key)
+    reject(new UploadError(429, 60))
+    await vi.waitFor(() => expect(sent()).toEqual(['a.jpg', 'b.jpg']))
+  })
 })
 
 describe('a batch dropped by a wipe during a 429 wait', () => {
