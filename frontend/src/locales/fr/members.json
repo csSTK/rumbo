@@ -113,7 +113,6 @@
     "newLinkLabel": "Créer un nouveau lien {{role}}",
     "revoke": "Révoquer le lien",
     "revokeLabel": "Révoquer le lien {{role}}",
-    "cancel": "Annuler",
     "checking": "Vérification des liens d’invitation…",
     "offline": "Connecte-toi pour gérer les liens d’invitation.",
     "loadFailed": "Impossible de vérifier les liens d’invitation."
