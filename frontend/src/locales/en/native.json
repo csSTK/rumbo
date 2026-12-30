@@ -35,7 +35,8 @@
     "unsynced_other": "{{count}} changes have not been synced and will be lost.",
     "cancel": "Cancel",
     "confirm": "Sign out and change",
-    "error": "Could not change the server. Try again."
+    "error": "Could not change the server. Try again.",
+    "outdated": "This app is outdated. Install the current version to change the server."
   },
   "unreachable": {
     "title": "Can't reach your server",

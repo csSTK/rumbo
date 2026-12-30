@@ -111,7 +111,6 @@
     "newLinkLabel": "Neuen {{role}}-Link erstellen",
     "revoke": "Link widerrufen",
     "revokeLabel": "{{role}}-Link widerrufen",
-    "cancel": "Abbrechen",
     "checking": "Einladungslinks werden geprüft …",
     "offline": "Verbinde dich, um Einladungslinks zu verwalten.",
     "loadFailed": "Die Einladungslinks konnten nicht geprüft werden."

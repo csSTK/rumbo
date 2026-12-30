@@ -223,7 +223,20 @@ async def push(
     start_versions: dict[str, int] = {}
     expected_versions: dict[str, int] = {}
     bumps: list[Bump] = []
-    indexed = sorted(enumerate(body.changes), key=lambda p: (order.index(p[1].table), p[0]))
+    # Table order. A stay delete goes before the other stay changes (they renumber it and it would
+    # conflict), but after the days when the push deletes days of that stay: deleting the stay
+    # first detaches them and those deletes would conflict.
+    gone_days = [c.id for c in body.changes if c.table == "days" and c.deleted]
+    emptied = set(await db.scalars(select(Day.stay_id).where(Day.id.in_(gone_days))))
+
+    def rank(change: SyncChange) -> tuple[float, bool]:
+        if change.table != "stays" or not change.deleted:
+            return order.index(change.table), True
+        if change.id in emptied:
+            return order.index("days") + 0.5, True
+        return order.index("stays"), False
+
+    indexed = sorted(enumerate(body.changes), key=lambda p: (rank(p[1]), p[0]))
     await _apply_undos(
         Ctx(db=db, user=user, routing=routing, counts=counts, place_quota=place_quota),
         body.changes,
@@ -520,7 +533,15 @@ async def _apply_undo(
                 pending.append(c)
         for _, change in live:
             delete = itinerary.delete_day if change.table == "days" else itinerary.delete_stop
-            await delete(db, access, ctx.routing, change.id, commit=False, keep_private_notes=True)
+            await delete(
+                db,
+                access,
+                ctx.routing,
+                change.id,
+                commit=False,
+                keep_private_notes=True,
+                spared_notes=spared,
+            )
         for change in unchanged:
             change.base_version = await _version(db, change)
         await itinerary.finish(db, access, ctx.routing, before)
@@ -631,6 +652,7 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     data = {k: v for k, v in change.data.items() if k not in SERVER_KEYS | table.ignored}
     if table.normalize is not None:
         data = table.normalize(data)
+    directives = {k: data.pop(k) for k in table.directives & data.keys()}
 
     row = await _find(ctx, table, change.id)
 
@@ -732,16 +754,16 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
     for key, trigger in table.keep_with.items():
         if key in data and trigger in differing:
             differing[key] = data[key]
-    if not differing:
+    if not differing and not directives:
         # Nothing to write, so no version bump. This holds for a stale base_version too: the row
         # already is what the client asks for, typically because the server shifted its position
         # when it inserted, moved or deleted a neighbour (day and stay positions), which bumps the
         # neighbour's version before the client's own position write for it arrives.
         return _result(table, row, "applied")
-    if row.version != change.base_version and not _own_bump(ctx, change, row.version):
+    if differing and row.version != change.base_version and not _own_bump(ctx, change, row.version):
         return _result(table, row, "conflict")
     access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
     before = await _versions_before(ctx, change, trip_id)
-    await handler(ctx, row, access, differing)  # type: ignore[call-arg,arg-type]
+    await handler(ctx, row, access, differing | directives)  # type: ignore[call-arg,arg-type]
     await _record_bumps(ctx, change, trip_id, before)
     return _result(table, await _load(db, table, change.id), "applied")

@@ -358,8 +358,10 @@ def _enqueue_undo(c: Client, i: dict[str, str], lodging_on_d2: bool) -> None:
     e("lodgings", i["N5"], deleted=True, after=after_days, rebase=True)
     e("lodgings", i["N6"], deleted=True, after=after_days, rebase=True)
     e("lodgings", i["L1"], {"place_id": i["hotel"], "booking_id": None, "notes": "Late check-in"})
-    e("stays", i["stay"], {"nights": 3})
-    e("trips", i["trip"], {"end_date": "2027-05-03"})
+    # Nights and end date wait for the day deletes (the client voids them when one is refused).
+    deletes = k("days", "N1", "N2")
+    e("stays", i["stay"], {"nights": 3}, after=deletes, rebase=True)
+    e("trips", i["trip"], {"end_date": "2027-05-03"}, after=deletes, rebase=True)
 
 
 def _live(body: dict, table: str) -> list[dict]:  # type: ignore[type-arg]

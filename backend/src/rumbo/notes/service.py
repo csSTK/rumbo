@@ -149,12 +149,17 @@ async def tombstone_for_targets(
 
 
 async def move_to_trip_notes(
-    db: AsyncSession, day_ids: Collection[uuid.UUID], stop_ids: Collection[uuid.UUID]
+    db: AsyncSession,
+    day_ids: Collection[uuid.UUID],
+    stop_ids: Collection[uuid.UUID],
+    spared: Collection[uuid.UUID] = (),
 ) -> None:
     """Days or stops are soft-deleted but the notes on them must survive (undo deletes): each
     note becomes its author's trip note, so the author still reads it and nobody else learns it
     existed. An author who already has a trip note gets the text appended and the moved note is
-    tombstoned. Text beyond `NOTE_TEXT_MAX` is cut. The caller commits."""
+    tombstoned; if both texts exceed `NOTE_TEXT_MAX` together, the note stays where it is, since
+    text is never cut. `spared`: notes the same push deletes, left for that delete. The caller
+    commits."""
     if not day_ids and not stop_ids:
         return
     notes = (
@@ -162,6 +167,7 @@ async def move_to_trip_notes(
             select(PrivateNote)
             .where(
                 PrivateNote.deleted_at.is_(None),
+                PrivateNote.id.not_in(spared),
                 or_(PrivateNote.day_id.in_(day_ids), PrivateNote.stop_id.in_(stop_ids)),
             )
             .order_by(PrivateNote.created_at, PrivateNote.id)
@@ -184,6 +190,8 @@ async def move_to_trip_notes(
             await db.flush()
             continue
         joined = f"{trip_note.text}\n\n{note.text}" if trip_note.text else note.text
-        trip_note.text = joined[:NOTE_TEXT_MAX]
+        if len(joined) > NOTE_TEXT_MAX:
+            continue
+        trip_note.text = joined
         note.deleted_at = now
         note.text = ""
