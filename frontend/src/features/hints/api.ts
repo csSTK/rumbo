@@ -38,13 +38,4 @@ export const hintsQuery = (tripId: string, dayId: string) =>
 export const fetchAiHints = (tripId: string, dayId: string) =>
   apiFetch<AiHints>(`/trips/${tripId}/days/${dayId}/hints/ai`, { method: 'POST' })
 
-/** Only http(s) URLs are ever rendered as links (server data and LLM output are untrusted). */
-export function safeUrl(url: string | null | undefined): string | null {
-  if (!url) return null
-  try {
-    const u = new URL(url)
-    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null
-  } catch {
-    return null
-  }
-}
+export { safeUrl } from '../../shared/url/safeUrl'

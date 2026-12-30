@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { NewTabHint } from "../../shared/ui/NewTabHint";
 import { useFormatters } from "../../shared/i18n";
 import { ApiError } from "../../shared/api/apiFetch";
+import { safeUrl } from "../../shared/url/safeUrl";
 import { AsyncListState } from "../../shared/ui/AsyncListState";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
 import type { Day, Leg, Lodging, VehicleProfile } from "../trips/api";
@@ -360,17 +361,6 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
 }
 
 const SERVICE_KEYS = ["water", "dump_grey", "dump_black", "power", "toilets", "showers"] as const;
-
-/** Only http(s) links are rendered; anything else is dropped. */
-function safeUrl(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
-  } catch {
-    return null;
-  }
-}
 
 const SOCKET_TYPES = [
   "type2",

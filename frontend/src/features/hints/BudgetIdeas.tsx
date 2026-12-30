@@ -10,7 +10,8 @@ import { aiSettingsQuery } from '../settings/ai/api'
 import type { StopKind } from '../trips/api'
 import { useDays, useSyncablePendingChanges } from '../trips/hooks'
 import { PlusIcon } from '../trips/day/icons'
-import { fetchAiHints, hintsQuery, safeUrl } from './api'
+import { safeUrl } from '../../shared/url/safeUrl'
+import { fetchAiHints, hintsQuery } from './api'
 import './hints.css'
 
 const isRateLimited = (e: unknown) => e instanceof ApiError && e.status === 429
