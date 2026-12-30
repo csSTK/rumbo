@@ -194,6 +194,7 @@ describe('TripCalendarSheet', () => {
     serve(GOOGLE, { ...ON, error: 'calendar_read_only' })
     await renderSheet()
     expect(await screen.findByRole('alert')).toHaveTextContent('read-only for Rumbo')
+    expect(screen.getByRole('alert')).toHaveTextContent('up to 24 hours')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Turn sync off' })).toBeInTheDocument()
   })

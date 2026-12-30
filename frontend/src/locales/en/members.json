@@ -111,7 +111,6 @@
     "newLinkLabel": "Get a new {{role}} link",
     "revoke": "Revoke link",
     "revokeLabel": "Revoke the {{role}} link",
-    "cancel": "Cancel",
     "checking": "Checking invite links…",
     "offline": "Connect to manage invite links.",
     "loadFailed": "Could not check the invite links."
