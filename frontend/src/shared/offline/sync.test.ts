@@ -572,6 +572,118 @@ describe('pull', () => {
     expect(days.every((e) => e.quarantined)).toBe(true)
   })
 
+  /** Applies every change and records the pushes, one list per request. */
+  function recordPushes() {
+    const pushes: Record<string, unknown>[][] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => {
+        pushes.push(body.changes)
+        return Response.json({
+          results: body.changes.map((c) => ({
+            table: c.table,
+            id: c.id,
+            status: 'applied',
+            row: { id: c.id, trip_id: T1, ...(c.data as object), version: 2, deleted_at: c.deleted ? NOW : null },
+          })),
+        })
+      },
+    })
+    return pushes
+  }
+
+  it('only the moved stay carries move_days; its renumbered sibling and the day positions follow it', async () => {
+    await seedTwoStays()
+    await writeMoveStay(db, 'B', 0)
+    // A later edit merges into the same entry and keeps the mark; the local row never holds it.
+    await enqueueChange(db, 'stays', 'B', { notes: 'x' })
+    expect(await db.stays.get('B')).not.toHaveProperty('move_days')
+    const pushes = recordPushes()
+    await engine.syncNow()
+    expect(pushes[0].map((c) => [c.id, c.data])).toEqual([['B', { position: 0, notes: 'x', move_days: true }]])
+    expect(pushes[1].map((c) => c.id)).toEqual(['A', 'b1', 'b2', 'a1', 'a2'])
+    expect(pushes[1][0].data).toEqual({ position: 1 })
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('moving one stay and then the other holds neither behind the other', async () => {
+    await seedTwoStays()
+    await writeMoveStay(db, 'B', 0)
+    await writeMoveStay(db, 'A', 0)
+    const pushes = recordPushes()
+    await engine.syncNow()
+    expect(pushes[0].map((c) => [c.id, c.data])).toEqual([
+      ['A', { position: 0, move_days: true }],
+      ['B', { position: 1, move_days: true }],
+    ])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('a stay the server never saw is not sent with move_days', async () => {
+    await seedTwoStays()
+    const place = { id: 'p2', name: 'Y', longitude: 1, latitude: 1, address: null, country_code: 'PT', timezone: null, category: null }
+    const created = await writeCreateStay(db, T1, place, 1)
+    await writeMoveStay(db, created, 0)
+    const pushes = recordPushes()
+    await engine.syncNow()
+    expect(pushes.flat().find((c) => c.id === created)!.data).not.toHaveProperty('move_days')
+  })
+
+  it('a stop on a new stay day is never sent before that day, also after reordering the stays', async () => {
+    await seedTwoStays()
+    const place = { id: 'p2', name: 'Y', longitude: 1, latitude: 1, address: null, country_code: 'PT', timezone: null, category: null }
+    const created = await writeCreateStay(db, T1, place, 1)
+    const day = (await readDays(db, T1)).find((d) => d.stay_id === created)!
+    await enqueueChange(db, 'stops', 's1', { day_id: day.id, place_id: 'p2', kind: 'sight', position: 0 })
+    await writeMoveStay(db, 'A', 2)
+    expect((await db.outbox.get(`days:${day.id}`))?.after).toBeUndefined()
+    const pushes = recordPushes()
+    await engine.syncNow()
+    const sentIn = (id: string) => pushes.findIndex((p) => p.some((c) => c.id === id))
+    expect(sentIn(day.id)).toBeGreaterThanOrEqual(0)
+    expect(sentIn('s1')).toBeGreaterThanOrEqual(sentIn(day.id))
+  })
+
+  it('deletes several days of a stay farthest first, so one delete does not move the next', async () => {
+    await seedTwoStays()
+    await writeDeleteStay(db, 'A', true)
+    const pushes = recordPushes()
+    await engine.syncNow()
+    expect(pushes.flat().filter((c) => c.table === 'days' && c.deleted).map((c) => c.id)).toEqual(['a2', 'a1'])
+  })
+
+  it('keep theirs on a conflicted stay move drops the waiting positions and restores the old order', async () => {
+    await seedTwoStays()
+    await writeMoveStay(db, 'B', 0)
+    await enqueueChange(db, 'days', 'a1', { title: 'Beach' })
+    const posted: string[] = []
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => {
+        posted.push(...body.changes.map((c) => `${c.table}:${c.id}`))
+        return Response.json({
+          results: body.changes.map((c) =>
+            c.id === 'B'
+              ? { table: c.table, id: c.id, status: 'conflict', row: { id: 'B', version: 2, trip_id: T1, place_id: 'p1', position: 1, nights: 2, notes: 'theirs', deleted_at: null } }
+              : { table: c.table, id: c.id, status: 'applied', row: { id: c.id, version: 2, trip_id: T1, ...(c.data as object), deleted_at: null } },
+          ),
+        })
+      },
+    })
+    await engine.syncNow()
+    expect(posted).toEqual(['stays:B'])
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await engine.resolveConflict('stays:B', 'theirs')
+    expect((await readDays(db, T1)).map((d) => [d.id, d.position])).toEqual([['a1', 0], ['a2', 1], ['b1', 2], ['b2', 3]])
+    expect((await readStays(db, T1)).map((s) => [s.id, s.position])).toEqual([['A', 0], ['B', 1]])
+    // Only the other edit of that day is left, without the position.
+    const left = await db.outbox.toArray()
+    expect(left.map((e) => [e.key, e.data, e.quarantined, e.after])).toEqual([['days:a1', { title: 'Beach' }, undefined, undefined]])
+    offline.mockRestore()
+    await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
   it('pushes a settlement create after the expenses', async () => {
     await enqueueChange(db, 'trips', T1, { title: 'Coast' })
     await enqueueChange(db, 'settlements', 's1', { trip_id: T1, amount_minor: 450 })

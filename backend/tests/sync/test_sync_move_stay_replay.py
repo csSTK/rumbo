@@ -1,5 +1,5 @@
 """Moving a stay whose nights carry a multi-night lodging, replayed like writeMoveStay's outbox push
-(stay positions first, then the day positions ascending, every base version from the last pull):
+(the moved stay with `move_days`, then the other positions, every base version from the last pull):
 the days follow the stay in one step, nothing is refused and the lodgings stay whole."""
 
 import uuid
@@ -62,12 +62,20 @@ async def _move(a, stays, days, moved: int, to: int) -> list[str]:  # type: igno
     order = [s for i, s in enumerate(stays) if i != moved]
     order.insert(to, stays[moved])
     final = [d for s in order for d in days[stays.index(s)]]
+    # The moved stay goes out alone; its siblings and the day positions wait for it.
+    first = await push(
+        a, change("stays", stays[moved], {"position": to, "move_days": True}, v[stays[moved]])
+    )
     r = await push(
         a,
-        *(change("stays", s, {"position": i}, v[s]) for i, s in enumerate(order)),
+        *(
+            change("stays", s, {"position": i}, v[s])
+            for i, s in enumerate(order)
+            if s != stays[moved]
+        ),
         *(change("days", d, {"position": i}, v[d]) for i, d in enumerate(final)),
     )
-    return [x["status"] for x in r.json()["results"]]
+    return [x["status"] for res in (first, r) for x in res.json()["results"]]
 
 
 def _live(body: dict, table: str) -> list[dict]:  # type: ignore[type-arg]

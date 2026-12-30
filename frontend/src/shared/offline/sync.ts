@@ -104,12 +104,15 @@ function positionRank(e: OutboxEntry): number {
   return typeof e.data.position === 'number' ? e.data.position : -1
 }
 
+const dayDeletePosition = (e: OutboxEntry) => (e.table === 'days' && e.deleted ? Number(e.before?.position ?? 0) : 0)
+
 /**
  * Table order of a push: SYNC_TABLES, except a stay or lodging delete goes after the days. The server
  * detaches the row's live days (and bumps their version), so the client's own day changes (deletes,
  * `stay_id`/`lodging_id: null`) must land first or they would conflict on the old base version.
  * A lodging create goes before the days that point at it (it is ahead of `days` in SYNC_TABLES).
- * The server itself applies one push in table order (stays, lodgings, days, stops, ...), so this order only decides
+ * The server itself applies one push in table order (stays, lodgings, days, stops, ...; a stay delete also after
+ * the days when the push deletes its days), so this order mainly decides
  * between pushes (chunks and rounds); what must wait for another table is held with `OutboxEntry.after`.
  */
 function tableRank(e: OutboxEntry): number {
@@ -166,7 +169,7 @@ async function postChanges(
     deleted: e.deleted,
     data: deferredRelease.has(e.key)
       ? { lodging_id: null }
-      : withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings)),
+      : withMoveDays(e, withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings))),
   }))
   let results: ChangeResult[] | undefined
   try {
@@ -182,6 +185,10 @@ async function postChanges(
   if (results?.length === entries.length) return results
   throw new Error('Sync push failed')
 }
+
+/** A moved stay takes its days along. Never on a create: the client's own day rows place those. */
+const withMoveDays = (e: OutboxEntry, data: Record<string, unknown>) =>
+  e.moveDays && !e.deleted && e.base_version !== null ? { ...data, move_days: true } : data
 
 /**
  * Bookings sort after days, so a lodging created or updated in the same push as its (never synced)
@@ -391,6 +398,30 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       for (const stop of back) order.splice(stop.position as number, 0, stop)
       for (const [i, stop] of order.entries()) if (stop.position !== i) await db.stops.update(stop.id, { position: i })
     }
+  }
+
+  /**
+   * 'Theirs' on a stay move: the stay and day positions waiting for it are dropped (other fields of those entries
+   * stay queued) and the rows go back to where they were. The pull skipped them while queued, so the trip is
+   * fetched whole. Call inside a transaction. Returns true when anything was dropped.
+   */
+  async function dropMovePositions(key: string): Promise<boolean> {
+    const trips = new Set<string>()
+    for (const entry of await db.outbox.toArray()) {
+      if (!entry.after?.includes(key) || !('position' in entry.data)) continue
+      const { position: _position, ...data } = entry.data
+      const rows = db.table<SyncedRow, string>(entry.table)
+      const local = await rows.get(entry.id)
+      if (local && entry.before) await rows.put({ ...local, position: entry.before.position })
+      if (typeof local?.trip_id === 'string') trips.add(local.trip_id)
+      const after = entry.after.filter((k) => k !== key)
+      if (Object.keys(data).length === 0) await db.outbox.delete(entry.key)
+      else await db.outbox.put({ ...entry, data, after: after.length > 0 ? after : undefined, rev: entry.rev + 1 })
+    }
+    if (trips.size === 0) return false
+    const pending = (await db.getMeta<string[]>(REFETCH_KEY)) ?? []
+    await db.setMeta(REFETCH_KEY, [...new Set([...pending, ...trips])])
+    return true
   }
 
   /** Applies per-row results. Returns true when follow-up entries were queued. */
@@ -607,6 +638,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         (a, b) =>
           tableRank(a) - tableRank(b) ||
           positionRank(a) - positionRank(b) ||
+          // Day deletes farthest first: the server closes each gap, which would move (and conflict) a later delete.
+          dayDeletePosition(b) - dayDeletePosition(a) ||
           // Among lodging releases the farthest day first: each step leaves the lodging in one piece.
           (b.releasesLodging ?? 0) - (a.releasesLodging ?? 0) ||
           (a.seq ?? 0) - (b.seq ?? 0),
@@ -993,6 +1026,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       if (trips.size > 0 || unknownTrip) void syncNow()
     },
     async resolveConflict(key, choice, expectedRev) {
+      let dropped = false
       await db.transaction('rw', [...db.tables], async () => {
         const entry = await db.outbox.get(key)
         if (!entry?.conflict) return
@@ -1004,6 +1038,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
           else if (entry.before) await rows.put(entry.before)
           else await rows.delete(entry.id)
           await db.outbox.delete(key)
+          if (entry.moveDays) dropped = await dropMovePositions(key)
           await holdAfterDependents(db, key)
           if (entry.table === 'stays') await reconcileStayAfterTheirs(db, entry.id)
         } else {
@@ -1016,6 +1051,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         }
       })
       if (choice === 'mine') await syncNow()
+      else if (dropped) void syncNow() // fetch the trip whole (see dropMovePositions)
     },
   }
 }

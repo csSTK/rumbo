@@ -834,17 +834,20 @@ function blockIndex(following: SyncedRow[], days: SyncedRow[]): number {
   return days.length;
 }
 
+/** Makes the queued entry of a synced row wait for `after`. A create is never held: rows queued after it need it. */
+async function holdBehind(db: RumboDb, table: "days" | "stays", id: string, after: string[]): Promise<void> {
+  const entry = await db.outbox.get(outboxKey(table, id));
+  if (!entry || entry.base_version === null || entry.deleted || entry.moveDays) return;
+  await db.outbox.update(entry.key, { after: [...new Set([...(entry.after ?? []), ...after])] });
+}
+
 /** Queues the position of every day whose slot in `order` differs from its stored one. */
 async function numberDays(db: RumboDb, order: SyncedRow[], after?: string[]): Promise<void> {
   for (const [i, d] of order.entries()) {
     if (d.position === i) continue;
     await enqueueChange(db, "days", d.id, { position: i });
     // The day moves only together with its stay: a refused stay change holds these (`holdAfterDependents`).
-    if (after?.length) {
-      const key = outboxKey("days", d.id);
-      const entry = await db.outbox.get(key);
-      if (entry) await db.outbox.update(key, { after: [...new Set([...(entry.after ?? []), ...after])] });
-    }
+    if (after?.length) await holdBehind(db, "days", d.id, after);
   }
 }
 
@@ -1028,9 +1031,14 @@ export async function writeMoveStay(db: RumboDb, stayId: string, position: numbe
     const block = days.filter((d) => d.stay_id === stayId);
     const rest = days.filter((d) => d.stay_id !== stayId);
     const index = blockIndex(order.slice(at + 1), rest);
-    await numberStays(db, order, stayId);
+    const key = outboxKey("stays", stayId);
     await enqueueChange(db, "stays", stayId, { position: at });
-    await numberDays(db, [...rest.slice(0, index), ...block, ...rest.slice(index)], [outboxKey("stays", stayId)]);
+    // Only this entry moves days; it no longer waits for an earlier move of another stay.
+    await db.outbox.update(key, { moveDays: true, after: undefined });
+    await numberStays(db, order, stayId);
+    // The siblings' numbers follow from this move, so they wait for it like the days do.
+    for (const [i, s] of order.entries()) if (i !== at && s.position !== i) await holdBehind(db, "stays", s.id, [key]);
+    await numberDays(db, [...rest.slice(0, index), ...block, ...rest.slice(index)], [key]);
   });
 }
 

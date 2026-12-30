@@ -1,8 +1,6 @@
 import uuid
 from datetime import UTC, datetime
 
-import pytest
-
 from rumbo.trips.models import Place, Stay
 from tests.helpers.sync import _id, change, ids, pull, push, trip_change
 
@@ -273,15 +271,6 @@ async def test_offline_delete_day_that_shrinks_a_stay_replays_without_conflicts(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "rumbo-11y.241: the server sorts a push by table (stays before days), so s2's "
-        "position write bumps s1's version and the later s1 delete (base 1) conflicts, while "
-        "the client sends the stay delete after the days"
-    ),
-)
 async def test_offline_delete_day_that_empties_a_stay_replays_without_conflicts(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
@@ -385,15 +374,6 @@ async def test_client_stay_delete_batch_of_the_last_stay_keeps_siblings(  # type
     assert {x["id"]: x["stay_id"] for x in _live_days(body, t)}[d4] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "rumbo-11y.241: the client sends the later sibling's position write before the stay "
-        "delete (tableRank), and the server shifts the stay being deleted (s2 to position 2), "
-        "bumping its version, so the delete with base 1 conflicts"
-    ),
-)
 async def test_client_stay_delete_batch_with_renumbering_replays_without_conflicts(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:
