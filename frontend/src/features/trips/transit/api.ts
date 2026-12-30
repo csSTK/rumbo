@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { ApiError, apiFetch } from '../../../shared/api/apiFetch'
-import { db } from '../../../shared/offline/db'
+import { db, type RumboDb } from '../../../shared/offline/db'
 import { useLive } from '../../../shared/offline/useLive'
 import { authConfigQuery } from '../../auth/api'
 import { zonedToUtc } from '../day/localTime'
@@ -117,6 +117,34 @@ export async function readTransitTime(tripId: string, fromStopId: string, toStop
 
 export async function writeTransitTime(tripId: string, fromStopId: string, toStopId: string, time: string): Promise<void> {
   await db.setMeta(transitTimeMetaKey(tripId, fromStopId, toStopId), time)
+}
+
+/**
+ * Deletes the stored plans and picked times of the legs that no longer belong on this device: legs of a trip in
+ * `tripIds`, and legs whose from or to stop is deleted (a tombstone in the store, or in `deletedStopIds`).
+ * Called inside the sync pull transaction on the store that pull writes, so it sees the rows that pull just stored.
+ */
+export async function purgeTransitMeta(
+  store: RumboDb,
+  tripIds: ReadonlySet<string>,
+  deletedStopIds: ReadonlySet<string>,
+): Promise<void> {
+  const keys = (await store.meta.where('key').startsWith('transit').primaryKeys()).map(String)
+  // Keys are `transit:<trip>:<from>:<to>` and `transitTime:<trip>:<from>:<to>`; ids are UUIDs, so no colon inside one.
+  const legs = keys
+    .filter((key) => /^transit(Time)?:/.test(key))
+    .map((key) => {
+      const [, trip = '', from = '', to = ''] = key.split(':')
+      return { key, trip, from, to }
+    })
+  if (legs.length === 0) return
+  const stopIds = [...new Set(legs.flatMap((leg) => [leg.from, leg.to]))]
+  const tombstoned = new Set(
+    (await store.stops.bulkGet(stopIds)).flatMap((stop, i) => (stop?.deleted_at ? [stopIds[i]!] : [])),
+  )
+  const deleted = (id: string) => deletedStopIds.has(id) || tombstoned.has(id)
+  const doomed = legs.filter((leg) => tripIds.has(leg.trip) || deleted(leg.from) || deleted(leg.to)).map((leg) => leg.key)
+  if (doomed.length > 0) await store.meta.bulkDelete(doomed)
 }
 
 /** Meta key of the last loaded transit availability (so a cold start offline still offers the stored plans). */

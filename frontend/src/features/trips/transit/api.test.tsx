@@ -8,6 +8,8 @@ import {
   type TransitPlan,
   departureFor,
   readTransitTime,
+  purgeTransitMeta,
+  transitConfigMetaKey,
   transitMetaKey,
   transitPlanQuery,
   transitTimeMetaKey,
@@ -149,5 +151,49 @@ describe('useTransitAvailable', () => {
     const { result } = renderHook(() => useTransitAvailable(), { wrapper })
     await new Promise((r) => setTimeout(r, 20))
     expect(result.current.available).toBe(false)
+  })
+})
+
+describe('purgeTransitMeta', () => {
+  const T2 = 't2'
+  const putLeg = async (trip: string, from: string, to: string) => {
+    await db.setMeta(transitMetaKey(trip, from, to), { ...plan, at: AT, fetchedAt: AT })
+    await db.setMeta(transitTimeMetaKey(trip, from, to), '10:00')
+  }
+  const hasLeg = async (trip: string, from: string, to: string) =>
+    (await db.getMeta(transitMetaKey(trip, from, to))) !== undefined &&
+    (await db.getMeta(transitTimeMetaKey(trip, from, to))) !== undefined
+
+  it('drops the plan and time keys of a dropped trip and keeps the other trips', async () => {
+    await putLeg('t1', 's1', 's2')
+    await putLeg(T2, 's5', 's6')
+    await purgeTransitMeta(db, new Set(['t1']), new Set())
+    expect(await hasLeg('t1', 's1', 's2')).toBe(false)
+    expect(await hasLeg(T2, 's5', 's6')).toBe(true)
+  })
+
+  it('drops the legs that start or end at a deleted stop and keeps the rest', async () => {
+    await putLeg('t1', 's1', 's2')
+    await putLeg('t1', 's3', 's1')
+    await putLeg('t1', 's3', 's4')
+    await db.stops.put({ id: 's1', day_id: 'd1', deleted_at: '2026-11-25T10:00:00Z' } as never)
+    await purgeTransitMeta(db, new Set(), new Set())
+    expect(await hasLeg('t1', 's1', 's2')).toBe(false)
+    expect(await hasLeg('t1', 's3', 's1')).toBe(false)
+    expect(await hasLeg('t1', 's3', 's4')).toBe(true)
+  })
+
+  it('treats a stop named in the given set as deleted', async () => {
+    await putLeg('t1', 's1', 's2')
+    await putLeg('t1', 's3', 's4')
+    await purgeTransitMeta(db, new Set(), new Set(['s4']))
+    expect(await hasLeg('t1', 's3', 's4')).toBe(false)
+    expect(await hasLeg('t1', 's1', 's2')).toBe(true)
+  })
+
+  it('never drops the device-wide config key', async () => {
+    await db.setMeta(transitConfigMetaKey, { transit_plans: true, transit_sources_url: '' })
+    await purgeTransitMeta(db, new Set(['t1']), new Set(['s1']))
+    expect(await db.getMeta(transitConfigMetaKey)).toBeDefined()
   })
 })

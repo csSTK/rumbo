@@ -1636,6 +1636,74 @@ describe('offline tiles of trips that leave the device', () => {
   })
 })
 
+describe('transit meta of trips and stops that leave the device', () => {
+  const putLeg = async (trip: string, from: string, to: string) => {
+    await db.setMeta(`transit:${trip}:${from}:${to}`, { status: 'ok' })
+    await db.setMeta(`transitTime:${trip}:${from}:${to}`, '10:00')
+  }
+  const legKeys = async () => (await db.meta.toCollection().primaryKeys()).filter((k) => String(k).startsWith('transit'))
+
+  it('drops the transit meta of a trip that is no longer in memberships', async () => {
+    await db.trips.put(tripRow() as never)
+    await putLeg(T1, 's1', 's2')
+    await putLeg('t-other', 's5', 's6')
+    route({ get: () => Response.json(pullBody({ memberships: [{ trip_id: 't-other', role: 'owner' }] })) })
+    await engine.syncNow()
+    expect(await legKeys()).toEqual([`transit:t-other:s5:s6`, `transitTime:t-other:s5:s6`])
+  })
+
+  it('drops the transit meta of a stop that arrives as a tombstone and keeps the other legs', async () => {
+    await putLeg(T1, 's1', 's2')
+    await putLeg(T1, 's3', 's4')
+    route({
+      get: () =>
+        Response.json(
+          pullBody({
+            trips: [tripRow()],
+            stops: [{ id: 's1', day_id: D1, version: 2, deleted_at: NOW }],
+          }),
+        ),
+    })
+    await engine.syncNow()
+    expect(await legKeys()).toEqual([`transit:${T1}:s3:s4`, `transitTime:${T1}:s3:s4`])
+  })
+
+  it('drops the transit meta of a stop deleted locally before the pull', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.stops.put({ id: 's2', day_id: D1, version: 1, deleted_at: NOW } as never)
+    await putLeg(T1, 's1', 's2')
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    expect(await legKeys()).toEqual([])
+  })
+
+  it('drops the transit meta of a stop whose local delete is still queued', async () => {
+    await db.trips.put(tripRow() as never)
+    await db.stops.put({ id: 's2', day_id: D1, version: 1 } as never)
+    await enqueueChange(db, 'stops', 's2', {}, { deleted: true })
+    await putLeg(T1, 's1', 's2')
+    await putLeg(T1, 's1', 's3')
+    route({
+      get: () => Response.json(pullBody({ trips: [tripRow()] })),
+      // A conflicting delete stays queued, so the pull still meets it in the outbox.
+      post: (body) =>
+        Response.json({
+          results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'conflict', row: { id: c.id, version: 2, deleted_at: null } })),
+        }),
+    })
+    await engine.syncNow()
+    expect(await legKeys()).toEqual([`transit:${T1}:s1:s3`, `transitTime:${T1}:s1:s3`])
+  })
+
+  it('keeps the transit meta of live trips and stops', async () => {
+    await db.trips.put(tripRow() as never)
+    await putLeg(T1, 's1', 's2')
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+    await engine.syncNow()
+    expect(await legKeys()).toHaveLength(2)
+  })
+})
+
 describe('navigator offline', () => {
   let online: ReturnType<typeof vi.spyOn>
 

@@ -10,6 +10,7 @@ import {
   type SyncTableName,
 } from './db'
 import { reconcileStayAfterTheirs } from '../../features/trips/local'
+import { purgeTransitMeta } from '../../features/trips/transit/api'
 import { dependsOnHeld, heldIds, isCreate } from './held'
 import {
   forgottenKey,
@@ -672,7 +673,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const leaving = new Set<string>()
     await db.transaction('rw', [...db.tables], async () => {
       await assertFresh()
-      const pending = new Set((await db.outbox.toArray()).map((e) => e.key))
+      const outbox = await db.outbox.toArray()
+      const pending = new Set(outbox.map((e) => e.key))
+      // Stops deleted here that the server has not confirmed yet: their transit meta goes with them.
+      const queuedStopDeletes = new Set(outbox.filter((e) => e.table === 'stops' && e.deleted).map((e) => e.id))
       for (const response of responses) {
         for (const table of SYNC_TABLES) {
           const rows = db.table<SyncedRow, string>(table)
@@ -759,6 +763,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         ])
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }
+      // Transit plans of dropped trips and of deleted stops (pulled tombstones, or local deletes) are no longer kept.
+      await purgeTransitMeta(db, new Set(goneTrips), queuedStopDeletes)
       await db.setMeta(CURSOR_KEY, cursor)
     })
     // Outside the transaction (Cache Storage is not part of it): free the tiles of trips that left.
