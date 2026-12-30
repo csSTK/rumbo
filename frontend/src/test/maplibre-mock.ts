@@ -6,6 +6,7 @@ export class MockMap {
   options: { container: HTMLElement; style: unknown }
   setStyle = vi.fn()
   fitBounds = vi.fn()
+  easeTo = vi.fn()
   remove = vi.fn()
   flyTo = vi.fn()
   jumpTo = vi.fn()

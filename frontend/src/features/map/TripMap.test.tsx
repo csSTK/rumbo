@@ -68,9 +68,29 @@ describe('TripMap', () => {
     expect(first.left).toBe(48)
 
     rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
-    const second = map.fitBounds.mock.calls.at(-1)![1].padding
+    const second = map.easeTo.mock.calls.at(-1)![0].padding
     expect(second.bottom).toBeGreaterThanOrEqual(600)
     expect(second.bottom).toBeGreaterThan(first.bottom)
+  })
+
+  it('slides the content inset on a sheet snap without refitting or re-zooming', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    const map = MockMap.instances[0]
+    const fits = map.fitBounds.mock.calls.length
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.fitBounds.mock.calls).toHaveLength(fits)
+    expect(map.easeTo).toHaveBeenCalledTimes(1)
+    expect(map.easeTo.mock.calls[0][0]).not.toHaveProperty('zoom')
+    rerender(<TripMap markers={[lisbon, faro, { ...lisbon, id: 'x', lngLat: [0, 45] }]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.fitBounds.mock.calls).toHaveLength(fits + 1)
+  })
+
+  it('eases the inset with duration 0 under prefers-reduced-motion', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(MockMap.instances[0].easeTo.mock.calls.at(-1)![0]).toMatchObject({ duration: 0 })
+    vi.unstubAllGlobals()
   })
 
   it('caps the padding on a small map so a visible band remains', () => {
@@ -96,13 +116,13 @@ describe('TripMap', () => {
     ])
   })
 
-  it('refits with the larger left padding when the desktop panel widens', () => {
+  it('eases to the larger left padding when the desktop panel widens', () => {
     const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 400 }} />)
     const map = MockMap.instances[0]
     const before = map.fitBounds.mock.calls.at(-1)![1].padding.left
     rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 800 }} />)
-    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThanOrEqual(800)
-    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThan(before)
+    expect(map.easeTo.mock.calls.at(-1)![0].padding.left).toBeGreaterThanOrEqual(800)
+    expect(map.easeTo.mock.calls.at(-1)![0].padding.left).toBeGreaterThan(before)
   })
 
   it('keeps the view when POI search results are added to the stops', () => {

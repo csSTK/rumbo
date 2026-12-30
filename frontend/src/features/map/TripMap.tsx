@@ -411,6 +411,25 @@ export default function TripMap({
       .map(([lng, lat]) => `${lng},${lat}`)
       .join(';') + (bboxKey ? `|${bboxKey}` : '')
 
+  const appliedPadding = useRef<{ top: number; right: number; bottom: number; left: number } | null>(null)
+  function fitPadding() {
+    return {
+      ...FIT_PADDING,
+      bottom: clampPadding(
+        inset.bottom > 0 ? inset.bottom + SHEET_GAP : 0,
+        FIT_PADDING.bottom,
+        FIT_PADDING.top,
+        container.current?.clientHeight ?? 0,
+      ),
+      left: clampPadding(
+        FIT_PADDING.left + inset.left,
+        FIT_PADDING.left,
+        FIT_PADDING.right,
+        container.current?.clientWidth ?? 0,
+      ),
+    }
+  }
+
   useEffect(() => {
     const map = mapRef.current
     const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
@@ -419,6 +438,8 @@ export default function TripMap({
         ? fitBbox
         : null)
     if (!map || (stops.length === 0 && !area)) return
+    const padding = fitPadding()
+    appliedPadding.current = padding
     map.fitBounds(
       area
         ? [
@@ -426,27 +447,21 @@ export default function TripMap({
             [area[2], area[3]],
           ]
         : lngLatBounds(stops),
-      {
-        padding: {
-          ...FIT_PADDING,
-          bottom: clampPadding(
-            inset.bottom > 0 ? inset.bottom + SHEET_GAP : 0,
-            FIT_PADDING.bottom,
-            FIT_PADDING.top,
-            container.current?.clientHeight ?? 0,
-          ),
-          left: clampPadding(
-            FIT_PADDING.left + inset.left,
-            FIT_PADDING.left,
-            FIT_PADDING.right,
-            container.current?.clientWidth ?? 0,
-          ),
-        },
-        maxZoom: area ? CITY_ZOOM : SINGLE_POINT_ZOOM, animate: !prefersReducedMotion(),
-      },
+      { padding, maxZoom: area ? CITY_ZOOM : SINGLE_POINT_ZOOM, animate: !prefersReducedMotion() },
     )
-    // Refit when the stops change or the sheet moves to another snap point.
-  }, [stopsKey, inset.bottom, inset.left])
+    // Refit only when the stops change; a sheet snap moves the padding below without re-zooming.
+  }, [stopsKey])
+
+  // A sheet snap or panel resize slides the framed area (content inset) and keeps the zoom.
+  useEffect(() => {
+    const map = mapRef.current
+    const last = appliedPadding.current
+    if (!map || !last) return
+    const padding = fitPadding()
+    if (padding.bottom === last.bottom && padding.left === last.left) return
+    appliedPadding.current = padding
+    map.easeTo({ padding, duration: prefersReducedMotion() ? 0 : undefined })
+  }, [inset.bottom, inset.left])
 
   return <div ref={container} className="trip-map" />
 }
