@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
 import { anyErrorText } from "../../../shared/api/errorText";
@@ -23,8 +23,6 @@ interface Props {
   addedIds?: ReadonlySet<string>;
   /** Shown next to the search field after `onPick` resolved to `false`. */
   failedText?: string;
-  /** Reports while the failure notice above is shown, so the parent does not announce the same failure again. */
-  onPickFailedChange?: (failed: boolean) => void;
   /** Collects the result as a candidate for a vote (editors). */
   onAddToVote?: (place: PlaceResult) => void;
   /** Saves a result to the trip wishlist (editors; not offered on the wishlist page itself). */
@@ -40,7 +38,7 @@ interface Props {
 }
 
 /** Search a place and add it to the day. */
-export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, failedText, onPickFailedChange, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
+export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, failedText, onAddToVote, onSaveToWishlist, label, resultLabel, initialText, autoFocus }: Props) {
   const { t } = useTranslation("day");
   const [text, setText] = useState(initialText ?? "");
   const [q, setQ] = useState("");
@@ -50,13 +48,6 @@ export function AddStop({ near, bbox = null, onPick, addedIds: dayAddedIds, fail
   const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pickFailed, setPickFailed] = useState(false);
-  // Reports the notice only while it is on screen; leaving the screen (or a new search) reports false.
-  // A layout effect, so the parent hears of the failure before the browser paints (no frame with both notices).
-  useLayoutEffect(() => {
-    if (!pickFailed || !failedText) return;
-    onPickFailedChange?.(true);
-    return () => onPickFailedChange?.(false);
-  }, [pickFailed, failedText, onPickFailedChange]);
   // The query the user asked to search further away for.
   const [widerFor, setWiderFor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);

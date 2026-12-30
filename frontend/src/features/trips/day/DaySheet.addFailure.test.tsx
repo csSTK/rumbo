@@ -85,6 +85,18 @@ describe("DaySheet failed add", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Add Camping Alfa" }));
     expect(await failedAlerts()).toHaveLength(1);
   });
+
+  it("refused add, then typing a new search: no alert remains", async () => {
+    await renderSheet();
+    refuse.adds = true;
+    const box = await screen.findByRole("searchbox", { name: "Search places" });
+    await userEvent.type(box, "camp");
+    await userEvent.click(await screen.findByRole("button", { name: "Add Camping Alfa" }));
+    expect(await failedAlerts()).toHaveLength(1);
+    await userEvent.type(box, " alfa");
+    expect(screen.queryAllByRole("alert").filter((el) => el.textContent === SAVE_FAILED)).toHaveLength(0);
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+  });
 });
 
 describe("DaySheet failed edit", () => {

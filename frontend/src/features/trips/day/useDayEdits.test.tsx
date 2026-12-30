@@ -103,3 +103,25 @@ describe('useDayEdits failures', () => {
     spy.mockRestore()
   })
 })
+
+describe('useDayEdits search adds', () => {
+  const stopPlace = { id: 'p-s', name: 'Museum', longitude: -9, latitude: 38, address: null, country_code: 'PT', timezone: null, category: null }
+
+  it('reports a refused search add without setting failed', async () => {
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    const { result } = renderHook(() => useDayEdits(T))
+    await act(async () => {
+      expect(await result.current.addFromSearch('d1', stopPlace)).toBeUndefined()
+    })
+    expect(result.current.failed).toBe(false)
+  })
+
+  it('still reports a refused add from another source as failed', async () => {
+    await db.memberships.put({ trip_id: T, role: 'viewer' })
+    const { result } = renderHook(() => useDayEdits(T))
+    await act(async () => {
+      expect(await result.current.add('d1', stopPlace)).toBeUndefined()
+    })
+    expect(result.current.failed).toBe(true)
+  })
+})

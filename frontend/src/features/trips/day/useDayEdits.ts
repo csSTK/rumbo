@@ -26,14 +26,14 @@ import {
 export function useDayEdits(tripId: string) {
   const [failed, setFailed] = useState(false);
 
-  async function run<T>(write: () => Promise<T>): Promise<T | undefined> {
+  async function run<T>(write: () => Promise<T>, { announce = true }: { announce?: boolean } = {}): Promise<T | undefined> {
     try {
       const result = await write();
       setFailed(false);
       return result;
     } catch (error) {
       console.error('Day edit could not be written to the local store', { tripId }, error)
-      setFailed(true);
+      if (announce) setFailed(true);
       return undefined;
     }
   }
@@ -46,6 +46,12 @@ export function useDayEdits(tripId: string) {
     removeDay: (dayId: string) => run(() => writeDeleteDay(db, dayId)),
     add: (dayId: string, place: PlaceResult, kind?: StopKind) =>
       run(() => writeAddStop(db, dayId, place, kind)),
+    /**
+     * Adds a place picked in the day's search field. A refused write is not announced here: the field
+     * shows its own failure notice, so the sheet-level `failed` stays unset.
+     */
+    addFromSearch: (dayId: string, place: PlaceResult, kind?: StopKind) =>
+      run(() => writeAddStop(db, dayId, place, kind), { announce: false }),
     /** Adds a stop and moves it to `position` (e.g. right after the stop it follows). */
     addAt: (dayId: string, place: PlaceResult, kind: StopKind, position: number) =>
       run(async () => {
