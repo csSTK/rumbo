@@ -283,6 +283,7 @@ export function SyncConflictWarning({
   const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null)
   const copy = (id: string, text: string) => {
     setCopied(null) // so that a second try is announced too
+    setStillRefused(null) // its message shares the line with the copy result
     return Promise.resolve()
       .then(() => navigator.clipboard.writeText(text))
       .then(

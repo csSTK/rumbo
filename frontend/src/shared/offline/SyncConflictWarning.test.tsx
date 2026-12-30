@@ -1369,6 +1369,24 @@ describe('SyncConflictWarning Try again feedback', () => {
     await waitFor(() => expect(button).toHaveFocus())
     await db.delete()
   })
+
+  it.each([
+    ['succeeded', true, 'Copied'],
+    ['failed', false, 'Couldn’t copy. Select the text and copy it yourself.'],
+  ])('says that Copy %s after a refused Try again', async (_name, ok, message) => {
+    const user = userEvent.setup()
+    if (!ok) vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    const db = new RumboDb(`warn-retry-then-copy-${String(ok)}`)
+    await db.outbox.put(entry)
+    render(<SyncConflictWarning db={db} engine={{ retryChange: vi.fn(async () => undefined) } as unknown as SyncEngine} />)
+
+    await user.click(await screen.findByRole('button', { name: /^try again$/i }))
+    await screen.findByText('Still not possible, try again later.')
+    await user.click(screen.getByRole('button', { name: /^copy$/i }))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message))
+    await db.delete()
+  })
 })
 
 describe('SyncConflictWarning Try again focus', () => {
