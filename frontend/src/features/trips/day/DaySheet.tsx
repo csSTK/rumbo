@@ -176,6 +176,8 @@ export function DaySheet({
   const { t } = useTranslation("day");
   const walking = travelStyle === "city_trip";
   const edits = useDayEdits(tripId);
+  // The search field shows the notice of a refused add; the sheet's own notice then stays silent for it.
+  const [addFieldFailed, setAddFieldFailed] = useState(false);
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
@@ -453,6 +455,7 @@ export function DaySheet({
                     near={near}
                     bbox={bbox}
                     failedText={t("sheet.saveFailed")}
+                    onPickFailedChange={setAddFieldFailed}
                     addedIds={new Set(selected.stops.map((s) => s.place.id))}
                     onPick={async (place) => (await edits.add(selected.id, place, stopKindFromPlace(place))) !== undefined}
                     onAddToVote={addToVote}
@@ -623,7 +626,8 @@ export function DaySheet({
       aboveBar={aboveBar}
       widthKey={expanded}
     >
-      {edits.failed && (
+      {/* Assertive for every failed edit, except a refused add that the search field already announces. */}
+      {edits.failed && !addFieldFailed && (
         <p role="alert" className="day-sheet__notice">
           {t("sheet.saveFailed")}
         </p>
