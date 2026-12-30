@@ -132,22 +132,27 @@ export function VisitedPage() {
             </div>
           )}
 
-          <dl className="visited__stats" aria-label={t('stats.label')}>
-            {figures.map((f) => (
-              <div key={f.key} className="visited__stat">
-                <dt className="visited__stat-label">{f.label}</dt>
-                <dd className="visited__stat-value">{f.value}</dd>
+          <section className="visited__summary" aria-labelledby="visited-summary-title">
+            <h2 id="visited-summary-title" className="visually-hidden">
+              {t('stats.label')}
+            </h2>
+            <dl className="visited__stats">
+              {figures.map((f) => (
+                <div key={f.key} className="visited__stat">
+                  <dt className="visited__stat-label">{f.label}</dt>
+                  <dd className="visited__stat-value">{f.value}</dd>
+                </div>
+              ))}
+              <div className="visited__stat">
+                <dt className="visited__stat-label">{t('stats.firstTrip')}</dt>
+                <dd className="visited__stat-text">{tripRef(stats.first_trip)}</dd>
               </div>
-            ))}
-            <div className="visited__stat visited__stat--wide">
-              <dt className="visited__stat-label">{t('stats.firstTrip')}</dt>
-              <dd className="visited__stat-text">{tripRef(stats.first_trip)}</dd>
-            </div>
-            <div className="visited__stat visited__stat--wide">
-              <dt className="visited__stat-label">{t('stats.latestTrip')}</dt>
-              <dd className="visited__stat-text">{tripRef(stats.latest_trip)}</dd>
-            </div>
-          </dl>
+              <div className="visited__stat">
+                <dt className="visited__stat-label">{t('stats.latestTrip')}</dt>
+                <dd className="visited__stat-text">{tripRef(stats.latest_trip)}</dd>
+              </div>
+            </dl>
+          </section>
 
           <div className="visited__map" role="region" aria-label={t('map.label')}>
             <VisitedMap countryCodes={codes} places={view.places} onPlaceSelect={openPlace} />

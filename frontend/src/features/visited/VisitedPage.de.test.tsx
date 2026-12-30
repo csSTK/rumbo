@@ -24,6 +24,7 @@ describe('VisitedPage (de)', () => {
     expect(await screen.findByLabelText('Überblick')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Wo ich war' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zurück' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('region', { name: 'Überblick' })).toBeInTheDocument()
     const stats = screen.getByLabelText('Überblick')
     expect(within(stats).getByText('Länder')).toBeInTheDocument()
     expect(within(stats).getByText('Gefahren').nextSibling).toHaveTextContent('1.234 km')

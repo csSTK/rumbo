@@ -95,6 +95,12 @@
   transform: scale(var(--press-scale));
 }
 
+.visited__chip:disabled,
+.visited__button:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .visited__chip:focus-visible,
 .visited__button:focus-visible,
 .visited__trip:focus-visible {
@@ -119,10 +125,6 @@
   background: var(--color-surface-glass);
   -webkit-backdrop-filter: var(--blur-glass-soft);
   backdrop-filter: var(--blur-glass-soft);
-}
-
-.visited__stat--wide {
-  grid-column: span 2;
 }
 
 .visited__stat-label {

@@ -42,6 +42,14 @@ describe('VisitedPage', () => {
     expect(screen.getByRole('region', { name: /World map/ })).toBeInTheDocument()
   })
 
+  it('names the summary figures as a region labelled by a heading', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    await renderPage()
+    const region = await screen.findByRole('region', { name: 'Summary' })
+    expect(within(region).getByRole('heading', { level: 2, name: 'Summary' })).toBeInTheDocument()
+    expect(within(region).getByText('Countries').nextSibling).toHaveTextContent('2')
+  })
+
   it('has a back link to Home at the top', async () => {
     apiFetch.mockResolvedValue(PAYLOAD)
     await renderPage()
