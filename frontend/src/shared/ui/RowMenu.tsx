@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { type FocusEvent, type KeyboardEvent, type MouseEvent, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./rowMenu.css";
 
 export interface RowMenuItem {
@@ -10,7 +10,7 @@ export interface RowMenuItem {
 
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
-    if (/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) return p;
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
   }
   return null;
 }
@@ -24,25 +24,43 @@ export function RowMenu({ label, items, triggerRef: outerRef }: { label: string;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  // null until the open menu has been measured.
-  const [up, setUp] = useState<boolean | null>(null);
-  const placed = up !== null;
+  // null until the open menu has been measured; room caps the list height (px) when it does not fit on either side.
+  const [place, setPlace] = useState<{ up: boolean; room: number | null } | null>(null);
+  const placed = place !== null;
 
-  // Measure before paint: flip the list above the trigger when the scroll container or viewport has no room below.
+  // Measure before paint, and again while open when the container scrolls or the window resizes: flip the list above the trigger when the scroll container or viewport has no room below, and cap its height at the roomier side.
   useLayoutEffect(() => {
     if (!open) {
-      setUp(null);
+      setPlace(null);
       return;
     }
-    const trigger = triggerRef.current;
-    const list = listRef.current;
-    if (!trigger || !list) return;
-    const t = trigger.getBoundingClientRect();
-    const h = list.getBoundingClientRect().height;
-    const container = scrollParent(trigger)?.getBoundingClientRect();
-    const bottom = Math.min(container?.bottom ?? Infinity, window.innerHeight || Infinity);
-    const top = Math.max(container?.top ?? 0, 0);
-    setUp(bottom - t.bottom < h && t.top - top > bottom - t.bottom);
+    const measure = () => {
+      const trigger = triggerRef.current;
+      const list = listRef.current;
+      if (!trigger || !list) return;
+      const t = trigger.getBoundingClientRect();
+      // scrollHeight is the natural height even while the list is capped.
+      const h = Math.max(list.getBoundingClientRect().height, list.scrollHeight);
+      const container = scrollParent(trigger)?.getBoundingClientRect();
+      const bottom = Math.min(container?.bottom ?? Infinity, window.innerHeight || Infinity);
+      const top = Math.max(container?.top ?? 0, 0);
+      const below = bottom - t.bottom;
+      const above = t.top - top;
+      const up = h > below && above > below;
+      const available = Math.max(Math.floor(up ? above : below), 0);
+      const room = h > available ? available : null;
+      setPlace((p) => (p && p.up === up && p.room === room ? p : { up, room }));
+    };
+    measure();
+    const scroller = scrollParent(triggerRef.current);
+    scroller?.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      scroller?.removeEventListener("scroll", measure);
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+    };
   }, [open]);
 
   // Focus waits for the placement: focusing the menu before it flips would scroll the list to where it no longer is.
@@ -108,7 +126,7 @@ export function RowMenu({ label, items, triggerRef: outerRef }: { label: string;
         <Ellipsis size={20} strokeWidth={2} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label={label} id={panelId} className={up ? "row-menu__list row-menu__list--up" : "row-menu__list"} ref={listRef}>
+        <div role="menu" aria-label={label} id={panelId} className={place?.up ? "row-menu__list row-menu__list--up" : "row-menu__list"} style={place?.room != null ? ({ "--row-menu-room": `${place.room}px` } as CSSProperties) : undefined} ref={listRef}>
           {items.map((item) => (
             <button
               key={item.key}

@@ -64,19 +64,21 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   const [legId, setLegId] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [targetDayId, setTargetDayId] = useState(selected.id);
-  const [added, setAdded] = useState<string | null>(null);
-  // The text of a failed wishlist save, so the status line shows it as an alert.
-  const [saveFailure, setSaveFailure] = useState<string | null>(null);
-  async function saveToWishlist(poi: Poi) {
-    const status = await wishlistSaveStatus(() => onSaveToWishlist?.(poi), poi.name, t);
-    setSaveFailure(status.error ? status.text : null);
-    setAdded(status.text);
-  }
+  const [added, setAdded] = useState<{ text: string; error: boolean } | null>(null);
+  // Bumped when the search changes, so a save that resolves later is dropped.
+  const searchEpoch = useRef(0);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
   const [lodgingFailed, setLodgingFailed] = useState(false);
   const [writingLodging, setWritingLodging] = useState(false);
   const writing = useRef(false);
   const [replacing, setReplacing] = useState<Poi | null>(null);
+
+  async function saveToWishlist(poi: Poi) {
+    const epoch = searchEpoch.current;
+    const status = await wishlistSaveStatus(() => onSaveToWishlist?.(poi), poi.name, t);
+    if (epoch !== searchEpoch.current) return;
+    setAdded(status);
+  }
 
   const last = selected.stops[selected.stops.length - 1];
   const near: [number, number] | null = last ? [last.place.longitude, last.place.latitude] : null;
@@ -123,6 +125,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
   useEffect(() => () => onMarkers([]), [onMarkers]);
 
   function toggle(c: PoiCategory) {
+    searchEpoch.current += 1;
     setAdded(null);
     setLodgingFailed(false);
     setOpenId(null);
@@ -136,7 +139,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
     setLodgingFailed(false);
     onAdd(targetDayId, poi, category);
     const index = days.findIndex((d) => d.id === targetDayId);
-    setAdded(t("search.added", { name: poi.name, number: index + 1 }));
+    setAdded({ text: t("search.added", { name: poi.name, number: index + 1 }), error: false });
     setOpenId(null);
   }
 
@@ -159,7 +162,7 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
       return;
     }
     const index = days.findIndex((d) => d.id === targetDayId);
-    setAdded(t("search.lodgingDone", { name: poi.name, number: index + 1 }));
+    setAdded({ text: t("search.lodgingDone", { name: poi.name, number: index + 1 }), error: false });
     setOpenId(null);
   }
 
@@ -232,8 +235,8 @@ export function PoiSearch({ tripId, days, selected, legs, canEdit, vehicleProfil
         ))}
 
       {added && (
-        <p role={added === saveFailure ? "alert" : "status"} className={added === saveFailure ? "day-sheet__notice" : "day-sheet__hint"}>
-          {added}
+        <p role={added.error ? "alert" : "status"} className={added.error ? "day-sheet__notice" : "day-sheet__hint"}>
+          {added.text}
         </p>
       )}
       {lodgingFailed && (

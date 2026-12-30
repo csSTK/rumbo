@@ -6,7 +6,7 @@ import { SparklesIcon } from './icons'
 export function SparkleButton({ onClick, buttonRef }: { onClick: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation('assistant')
   return (
-    <button ref={buttonRef} type="button" className="sparkle-button" aria-label={t('open')} onClick={onClick}>
+    <button ref={buttonRef} type="button" className="sparkle-button" data-sheet-clear aria-label={t('open')} onClick={onClick}>
       <SparklesIcon />
     </button>
   )

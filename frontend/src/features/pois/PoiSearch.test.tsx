@@ -254,6 +254,15 @@ describe('PoiSearch', () => {
     expect(screen.queryByText(/saved to the wishlist/)).not.toBeInTheDocument()
   })
 
+  it('shows no status when a save resolves after the chips changed', async () => {
+    let resolve: (v: 'saved') => void = () => {}
+    await saveFromMenu(() => new Promise<'saved'>((r) => (resolve = r)))
+    await userEvent.click(screen.getByRole('button', { name: 'Campsites' }))
+    resolve('saved')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText(/wishlist/)).not.toBeInTheDocument()
+  })
+
   it('saves the opened result from the detail view and reports a failure', async () => {
     stubApi()
     const save = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce('saved')

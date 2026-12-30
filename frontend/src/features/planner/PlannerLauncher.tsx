@@ -58,6 +58,7 @@ export function PlannerLauncher({
           ref={button}
           type="button"
           className="planner-button"
+          data-sheet-clear
           aria-label={t('launcher.open')}
           data-state={running ? 'running' : waiting ? 'proposed' : undefined}
           onClick={() => setOpen(true)}

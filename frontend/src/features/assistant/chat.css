@@ -18,6 +18,12 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+/* On the phone the trip page already starts below the sync panel and offline banner, and its (identity) transform makes it the
+   containing block of this fixed button: the offset above would count twice (rumbo-vsk.160). */
+.trip-page[data-layout='phone'] > .sparkle-button {
+  top: var(--space-7);
+}
+
 .sparkle-button:active:not(:disabled),
 .chat__send:active:not(:disabled),
 .chat__icon-button:active:not(:disabled),

@@ -454,7 +454,7 @@ export function DaySheet({
                     bbox={bbox}
                     failedText={t("sheet.saveFailed")}
                     addedIds={new Set(selected.stops.map((s) => s.place.id))}
-                    onPick={async (place) => (await edits.add(selected.id, place, stopKindFromPlace(place))) !== undefined}
+                    onPick={async (place) => (await edits.addFromSearch(selected.id, place, stopKindFromPlace(place))) !== undefined}
                     onAddToVote={addToVote}
                     onSaveToWishlist={saveToWishlist}
                   />

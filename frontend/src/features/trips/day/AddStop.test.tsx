@@ -96,6 +96,15 @@ describe('AddStop', () => {
     expect(screen.queryByText('Camping Alfa saved to the wishlist.')).not.toBeInTheDocument()
   })
 
+  it('shows no status when a save resolves after the search text changed', async () => {
+    let resolve: (v: 'saved') => void = () => {}
+    await saveVia(() => new Promise<'saved'>((r) => (resolve = r)))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search places' }), 'x')
+    resolve('saved')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText(/wishlist/)).not.toBeInTheDocument()
+  })
+
   it('says the place is already on the wishlist for a duplicate', async () => {
     await saveVia(() => Promise.resolve('already'))
     expect(await screen.findByText('Camping Alfa is already on the wishlist.')).toHaveAttribute('role', 'status')

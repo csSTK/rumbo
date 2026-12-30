@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RowMenu } from './RowMenu'
@@ -200,6 +200,87 @@ describe('RowMenu placement', () => {
   it('opens downward when there is enough room below', async () => {
     mockRects(100, 500)
     renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menu')).not.toHaveClass('row-menu__list--up')
+  })
+
+  function mockLive(state: { triggerBottom: number; containerBottom: number; listHeight: number }) {
+    const orig = Element.prototype.getBoundingClientRect
+    spies.push(
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('row-menu__trigger')) return rect(state.triggerBottom - 44, state.triggerBottom)
+        if (this.classList.contains('row-menu__list')) return rect(0, state.listHeight)
+        if (this.classList.contains('scroller')) return rect(0, state.containerBottom)
+        return orig.call(this)
+      }),
+    )
+  }
+
+  it('bounds the list by the room on the roomier side and lets it scroll inside', async () => {
+    // 200 px above the trigger, 30 px below, list is 400 px tall: it opens upward and is capped at the room above.
+    mockLive({ triggerBottom: 244, containerBottom: 274, listHeight: 400 })
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = screen.getByRole('menu')
+    expect(menu).toHaveClass('row-menu__list--up')
+    expect(menu.style.getPropertyValue('--row-menu-room')).toBe('200px')
+  })
+
+  it('sets no room cap when the list fits', async () => {
+    mockLive({ triggerBottom: 100, containerBottom: 500, listHeight: 100 })
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menu').style.getPropertyValue('--row-menu-room')).toBe('')
+  })
+
+  it('re-measures when the container scrolls while open', async () => {
+    const state = { triggerBottom: 100, containerBottom: 500, listHeight: 100 }
+    mockLive(state)
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menu')).not.toHaveClass('row-menu__list--up')
+    state.triggerBottom = 480
+    fireEvent.scroll(document.querySelector('.scroller') as HTMLElement)
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveClass('row-menu__list--up'))
+  })
+
+  it('re-measures when the window resizes while open', async () => {
+    const state = { triggerBottom: 100, containerBottom: 500, listHeight: 100 }
+    mockLive(state)
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    state.containerBottom = 130
+    state.triggerBottom = 120
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveClass('row-menu__list--up'))
+  })
+
+  it('stops listening for resize once closed', async () => {
+    const remove = vi.spyOn(window, 'removeEventListener')
+    spies.push(remove)
+    mockLive({ triggerBottom: 100, containerBottom: 500, listHeight: 100 })
+    renderInScroller()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    await userEvent.keyboard('{Escape}')
+    expect(remove).toHaveBeenCalledWith('resize', expect.any(Function))
+  })
+
+  it('does not treat an overflow:hidden ancestor as the scroll container', async () => {
+    // The hidden card ends 30 px below the trigger, but it is not a scroller: the room is the viewport.
+    const orig = Element.prototype.getBoundingClientRect
+    spies.push(
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('row-menu__trigger')) return rect(256, 300)
+        if (this.classList.contains('row-menu__list')) return rect(0, 100)
+        if (this.classList.contains('card')) return rect(0, 330)
+        return orig.call(this)
+      }),
+    )
+    render(
+      <div className="card" style={{ overflowY: 'hidden' }}>
+        <RowMenu label="More actions" items={[{ key: 'a', label: 'Action A', onSelect: vi.fn() }]} />
+      </div>,
+    )
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
     expect(screen.getByRole('menu')).not.toHaveClass('row-menu__list--up')
   })

@@ -51,6 +51,10 @@
   -webkit-backdrop-filter: var(--blur-glass);
   backdrop-filter: var(--blur-glass);
   box-shadow: var(--shadow-float);
+  /* --row-menu-room is set inline when the list does not fit; unset, max-height is none. */
+  max-height: calc(var(--row-menu-room) - var(--space-3));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: row-menu-in var(--duration-fast) var(--ease-out);
 }
 

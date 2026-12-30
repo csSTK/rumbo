@@ -95,4 +95,10 @@ test('cold start offline: the trip opens from Dexie, is edited, and the edit syn
   await expect
     .poll(() => server.pushes.flat().map((c) => [c.table, c.id, c.data.notes]))
     .toContainEqual(['stops', 's2', 'Pena Palace'])
+
+  // The synced edit is still what the itinerary shows after a reload.
+  await page.reload()
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Details for Sintra' }).click()
+  await expect(sheet.getByText('Pena Palace')).toBeVisible()
 })
