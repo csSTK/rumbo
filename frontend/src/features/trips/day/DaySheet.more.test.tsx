@@ -235,3 +235,22 @@ describe("DaySheet more-for-this-day menu", () => {
     }
   });
 });
+
+describe("DaySheet charger action gating", () => {
+  const roadTrip = { style: "road_trip" as const, legs: [driveLeg] };
+
+  it("offers Suggest chargers on an ev_range warning to editors, not on other warnings", async () => {
+    await setup("owner", DAYS, { ...roadTrip, issues: [evRange, noBed] });
+    await userEvent.click(await screen.findByRole("button", { name: /exceeds the EV range/ }));
+    expect(await screen.findByRole("button", { name: "Suggest chargers" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Day 1 has no place to sleep/ }));
+    expect(screen.queryByRole("button", { name: "Suggest chargers" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer Suggest chargers to viewers", async () => {
+    await setup("viewer", DAYS, { ...roadTrip, issues: [evRange] });
+    await userEvent.click(await screen.findByRole("button", { name: /exceeds the EV range/ }));
+    expect(await screen.findByRole("region", { name: "Warning details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Suggest chargers" })).not.toBeInTheDocument();
+  });
+});

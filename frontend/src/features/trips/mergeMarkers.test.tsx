@@ -24,6 +24,15 @@ describe('mergeMarkers', () => {
     expect(merged.map((m) => m.id)).toEqual(['s1', 'poi-ionity'])
   })
 
+  it('keeps the place-search marker when a charger result has the same id (search lists come first)', () => {
+    const onSelect = vi.fn()
+    const placeSearch = marker('poi-ionity', 'Ionity Sintra', { poi: true, onSelect })
+    const charger = marker('poi-ionity', 'Ionity Sintra', { poi: true })
+    const merged = mergeMarkers([placeSearch], [charger])
+    expect(merged).toEqual([placeSearch])
+    expect(merged[0].onSelect).toBe(onSelect)
+  })
+
   it('keeps the first marker for a repeated id, including within one list', () => {
     const merged = mergeMarkers([marker('p1', 'First', { poi: true }), marker('p1', 'Second', { poi: true })], [marker('p1', 'Third')])
     expect(merged).toEqual([marker('p1', 'First', { poi: true })])
