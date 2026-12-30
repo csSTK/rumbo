@@ -7,7 +7,7 @@ import { renderWithI18n } from '../../test/renderWithI18n'
 
 const clearServerUrl = vi.hoisted(() => vi.fn(async () => undefined))
 const clearPush = vi.hoisted(() => vi.fn(async () => undefined))
-vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl }))
+vi.mock('../../shared/native/serverUrl', () => ({ clearServerUrl, getServerUrl: async () => null }))
 vi.mock('../../shared/native/platform', () => ({ isNative: () => true, nativePlatform: () => 'android' }))
 vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({ pushState: async () => ({ enabled: true, token: 'tok-1' }), clearPush }),
