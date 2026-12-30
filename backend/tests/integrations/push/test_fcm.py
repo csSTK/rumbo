@@ -101,7 +101,13 @@ async def test_token_is_fetched_again_when_near_expiry() -> None:
 @pytest.mark.parametrize(
     ("status", "body", "expected"),
     [
-        (404, {"error": {"status": "NOT_FOUND"}}, PushResult.GONE),
+        (404, {"error": {"status": "NOT_FOUND"}}, PushResult.FAILED),
+        (404, {}, PushResult.FAILED),
+        (
+            404,
+            {"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}},
+            PushResult.GONE,
+        ),
         (
             400,
             {"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}},
@@ -115,6 +121,19 @@ async def test_token_is_fetched_again_when_near_expiry() -> None:
 )
 async def test_result_mapping(status, body, expected) -> None:
     assert await _send(_sender(_Fake(send_status=status, send_json=body))) is expected
+
+
+@pytest.mark.asyncio
+async def test_404_without_unregistered_keeps_token_and_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    fake = _Fake(send_status=404, send_json={"error": {"status": "NOT_FOUND"}})
+    assert await _send(_sender(fake)) is PushResult.FAILED
+    assert any(
+        r.levelno == logging.WARNING and "status=404" in r.getMessage() for r in caplog.records
+    )
+    assert DEVICE not in caplog.text
 
 
 @pytest.mark.asyncio

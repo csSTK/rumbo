@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../shared/ui/useDialogFocus";
@@ -11,12 +11,28 @@ interface Props {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Extra content between the message and the buttons. */
+  children?: ReactNode;
+  /** Keeps the destructive button disabled, e.g. while a check is still running. */
+  confirmDisabled?: boolean;
+  /** Lets the caller move focus back to Cancel after an inner action. */
+  cancelRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /** Bottom sheet that asks before a destructive action; Cancel has focus so Enter never deletes. */
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+  children,
+  confirmDisabled,
+  cancelRef: externalCancelRef,
+}: Props) {
   const { t } = useTranslation("trips");
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const ownCancelRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = externalCancelRef ?? ownCancelRef;
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, { onClose: onCancel, initialFocus: cancelRef });
@@ -39,6 +55,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
         <p id="confirm-message" className="sheet__text" aria-live="polite" aria-atomic="true">
           {message}
         </p>
+        {children}
         <div className="sheet__actions">
           <button
             ref={cancelRef}
@@ -48,7 +65,12 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
           >
             {t("confirm.cancel")}
           </button>
-          <button type="button" className="sheet__button sheet__button--danger" onClick={onConfirm}>
+          <button
+            type="button"
+            className="sheet__button sheet__button--danger"
+            disabled={confirmDisabled}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </button>
         </div>

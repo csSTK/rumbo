@@ -39,7 +39,7 @@ from rumbo.assistant.prompts import (
 )
 from rumbo.assistant.schemas import ViewContext
 from rumbo.assistant.tools import ToolContext, ToolResult, run_tool, specs_for_role
-from rumbo.assistant.tools.base import LodgingSearch
+from rumbo.assistant.tools.base import LodgingSearch, NearbySearch
 from rumbo.assistant.tools.proposals import PROPOSAL_TOOLS
 from rumbo.assistant.tools.read import stays_overview
 from rumbo.auth.models import User
@@ -268,24 +268,31 @@ def _append(messages: list[Message], role: str, parts: list[ContentPart]) -> Non
         messages.append(Message(role=role, content=list(parts)))
 
 
-def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
-    """Index of the last user message when it is `text` and nothing visible follows it.
+def _has_text(content: list[dict[str, Any]]) -> bool:
+    return any(b.get("type") == "text" and str(b.get("text", "")).strip() for b in content)
 
-    Same rule as the chat sheet's `toItems`: tool messages and assistant messages without
-    text or proposal (tool calls only) are not shown, so a turn cut off in the tool loop
-    leaves the question as the last thing the user sees."""
+
+def _is_visible(m: ChatMessage) -> bool:
+    """Whether the chat sheet shows this stored message.
+
+    THE visibility rule, mirrored by `toItems` in frontend/src/features/assistant/ChatSheet.tsx
+    (change both together; tests/assistant/test_dangling_question.py and
+    ChatSheet.visibility.test.tsx pin the same cases): a message is shown when it is not a tool
+    message and has a text part with non-whitespace text or a proposal. Whitespace-only text is
+    no text. Places and travel results never make a message visible alone: they are computed from
+    the turn and sit only under a reply that has text (`_assistant_blocks` gives a text-less
+    final reply the failed notice)."""
+    return m.role != "tool" and (m.proposal is not None or _has_text(m.content))
+
+
+def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
+    """Index of the last user message when it is `text` and nothing visible follows it
+    (see `_is_visible`): a turn cut off in the tool loop leaves the question as the last
+    thing the user sees."""
     last = next((i for i in range(len(stored) - 1, -1, -1) if stored[i].role == "user"), None)
     if last is None or stored[last].content != [{"type": "text", "text": text}]:
         return None
-    for m in stored[last + 1 :]:
-        if m.role == "tool":
-            continue
-        if (
-            m.role == "assistant"
-            and m.proposal is None
-            and not any(b.get("type") == "text" and b.get("text") for b in m.content)
-        ):
-            continue
+    if any(_is_visible(m) for m in stored[last + 1 :]):
         return None
     return last
 
@@ -294,6 +301,24 @@ def _dangling_question(stored: list[ChatMessage], text: str) -> int | None:
 # put the tag after one.
 _OUTCOME_OPEN = "\n<proposal_outcome>"
 _OUTCOME_CLOSE = "</proposal_outcome>"
+
+
+def _named_ops(ops: list[Any], indexes: list[int]) -> str:
+    return "; ".join(
+        f"operation {i + 1}: {untrusted(ops[i].get('label') or ops[i].get('op'))}"
+        for i in indexes
+        if i < len(ops)
+    )
+
+
+def _removed_with_day(proposal: dict[str, Any], applied: list[int]) -> list[int]:
+    """The unapplied moves and removals whose shrink was applied: their stops went with the day."""
+    removed: list[int] = []
+    for i, item in enumerate(proposal.get("display") or []):
+        params = item.get("params") if isinstance(item, dict) else None
+        if i not in applied and isinstance(params, dict) and params.get("shrink_op") in applied:
+            removed.append(i)
+    return removed
 
 
 def _outcome(m: ChatMessage) -> str:
@@ -313,15 +338,18 @@ def _outcome(m: ChatMessage) -> str:
         if applied is None or len(applied) >= len(ops):
             text = "confirmed: the user applied all of it."
         else:
-            done = "; ".join(
-                f"operation {i + 1}: {untrusted(ops[i].get('label') or ops[i].get('op'))}"
-                for i in applied
-                if i < len(ops)
-            )
+            removed = _removed_with_day(m.proposal or {}, applied)
             text = (
                 f"partly applied: the user confirmed only {len(applied)} of {len(ops)} "
-                f"operations ({done}). The others were not applied."
+                f"operations ({_named_ops(ops, applied)})."
             )
+            if removed:
+                text += (
+                    " Not applied, so the stop of each was removed with its day: "
+                    f"{_named_ops(ops, removed)}."
+                )
+            if len(applied) + len(removed) < len(ops):
+                text += " The others were not applied."
     return f"{_OUTCOME_OPEN}{text}{_OUTCOME_CLOSE}"
 
 
@@ -353,7 +381,7 @@ def _mark_results(
     return None
 
 
-_VALID_TOOL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_VALID_TOOL_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
 def to_messages(stored: list[ChatMessage]) -> list[Message]:
@@ -367,7 +395,8 @@ def replay(stored: list[ChatMessage]) -> tuple[list[Message], list[ContentPart]]
     Opaque provider parts (thinking blocks, thought signatures) of earlier turns are dropped:
     they are bound to the exact request prefix they were made in (the live first user message
     also carried the context part, which is not stored), so replaying them is rejected.
-    Within the live tool loop they are still passed back unchanged.
+    Within the live tool loop they are passed back unchanged until a request is trimmed
+    (see `run_turn`).
 
     Each proposal gets its outcome: on the result of the tool call that made it, else (a
     proposal made without a tool call) as a note at the start of the next user turn. Notes
@@ -411,6 +440,8 @@ def _chars(m: Message) -> int:
             total += len(p.content)
         elif isinstance(p, ToolUsePart):
             total += len(json.dumps(p.input)) + len(p.name)
+        elif isinstance(p, OpaquePart):  # thinking blocks and signatures are sent too
+            total += len(json.dumps(p.data, ensure_ascii=False))
     return total
 
 
@@ -433,27 +464,60 @@ def _is_turn_start(m: Message) -> bool:
     )
 
 
-def _fit_replay(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list[Message]:
+_FRAME_OPEN, _FRAME_CLOSE = "<tool_data>", "</tool_data>"  # as written by `tool_data`
+
+
+def _split_outcome(content: str) -> tuple[str, str]:
+    """A result and the `<proposal_outcome>` the app put behind its frame ("" without one). Only
+    a mark after a whole frame counts: tool output is escaped, so it cannot pose as one."""
+    body, mark, rest = content.partition(_OUTCOME_OPEN)
+    if mark and body.startswith(_FRAME_OPEN) and body.endswith(_FRAME_CLOSE):
+        return body, mark + rest
+    return content, ""
+
+
+def _proposal_results(before: Message, results: Message) -> set[int]:
+    """Indexes in `results.content` of the successful proposal calls made in `before` (results
+    are in call order)."""
+    if isinstance(before.content, str) or isinstance(results.content, str):
+        return set()
+    names = [p.name for p in before.content if isinstance(p, ToolUsePart)]
+    answers = [
+        (i, p.is_error) for i, p in enumerate(results.content) if isinstance(p, ToolResultPart)
+    ]
+    return {
+        i
+        for name, (i, failed) in zip(names, answers, strict=False)
+        if name in PROPOSAL_TOOL_NAMES and not failed
+    }
+
+
+def _fit_replay(
+    messages: list[Message], budget: int = MAX_REPLAY_CHARS, *, keep_last: bool = False
+) -> list[Message]:
     """Keep the replay within `budget` characters: the oldest tool results become a short note
-    first (the call stays paired with its result), then whole old turns go, never the newest."""
+    first (the call stays paired with its result), then whole old turns go, never the newest.
+    With `keep_last` the last message keeps its results too (the live tool loop shortens those).
+    Returns `messages` itself when nothing had to be trimmed."""
     total = sum(_chars(m) for m in messages)
     if total <= budget:
         return messages
     out = list(messages)
     for i, m in enumerate(out):
-        if total <= budget:
+        if total <= budget or (keep_last and i == len(out) - 1):
             break
         if isinstance(m.content, str) or not any(isinstance(p, ToolResultPart) for p in m.content):
             continue
+        proposals = _proposal_results(out[i - 1], m) if i else set()
         parts: list[ContentPart] = []
-        for p in m.content:
+        for k, p in enumerate(m.content):
             if isinstance(p, ToolResultPart):
-                body, mark, outcome = p.content.partition(_OUTCOME_OPEN)
+                body, outcome = _split_outcome(p.content)
                 # A proposal result must not ask the model to call the tool again.
-                short = _PROPOSED_RESULT if mark else _DROPPED_RESULT
+                short = _PROPOSED_RESULT if k in proposals else _DROPPED_RESULT
                 if len(body) > len(short):
                     total -= len(body) - len(short)
-                    p = p.model_copy(update={"content": short + mark + outcome})
+                    p = p.model_copy(update={"content": short + outcome})
             parts.append(p)
         out[i] = Message(role=m.role, content=parts)
     starts = [i for i, m in enumerate(out) if _is_turn_start(m)]
@@ -466,17 +530,76 @@ def _fit_replay(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list
     return out[cut:]
 
 
+def _fit_request(messages: list[Message], budget: int = MAX_REPLAY_CHARS) -> list[Message]:
+    """The messages of one model request within `budget` characters (counted like `_fit_replay`,
+    characters not tokens). Older results, also those of this turn's earlier steps, become a
+    short note first (call and result stay paired); the newest step's results are never blanked:
+    if they still overflow they are shortened evenly inside their `tool_data` frame, down to the
+    bare frame (a note and no data) when little room is left. Only when the text outside the
+    newest results (question, context, notes) alone fills the budget can a request stay over it.
+    `messages` is untouched, so the stored turn and the next request start from full results."""
+    out = _fit_replay(messages, budget, keep_last=True)
+    last = out[-1]
+    total = sum(_chars(m) for m in out)
+    if total <= budget or isinstance(last.content, str):
+        return out
+    bodies = {
+        i: _split_outcome(p.content)
+        for i, p in enumerate(last.content)
+        if isinstance(p, ToolResultPart)
+    }
+    if not bodies:
+        return out
+    rest = total - sum(len(body) for body, _ in bodies.values())
+    share = max((budget - rest) // len(bodies), 0)
+    proposals = _proposal_results(out[-2], last) if len(out) > 1 else set()
+    parts: list[ContentPart] = []
+    for i, p in enumerate(last.content):
+        if isinstance(p, ToolResultPart) and len(bodies[i][0]) > share:
+            body, outcome = bodies[i]
+            short = _PROPOSED_RESULT if i in proposals else _shorten_wrapped(body, max_chars=share)
+            if len(short) < len(body):
+                p = p.model_copy(update={"content": short + outcome})
+        parts.append(p)
+    return [*out[:-1], Message(role=last.role, content=parts)]
+
+
+def _without_thinking(messages: list[Message]) -> list[Message]:
+    """`messages` without the opaque parts that belong to no tool call (thinking blocks). Those
+    bound to a call (`tool_use_id`, thought signatures) stay with it."""
+    return [
+        m
+        if isinstance(m.content, str)
+        else Message(
+            role=m.role,
+            content=[
+                p for p in m.content if not isinstance(p, OpaquePart) or "tool_use_id" in p.data
+            ],
+        )
+        for m in messages
+    ]
+
+
 def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
     """Make the tool-call ids of a replayed chat unique and provider-valid, the same on a call
     and on its result.
 
     Older chats hold ids that repeat across steps (Gemini numbered calls per response), are empty
-    or carry characters a provider rejects. A bad id gets a fresh one; the results of the next
-    user message take the new ids in call order. Valid, unseen ids stay unchanged."""
+    or carry characters a provider rejects. A bad id gets a replacement derived from its message
+    index and old id (the same stored history always gives the same ids, so the provider prompt
+    cache keeps working); the results of the next user message take the new ids in call order.
+    Opaque parts are already dropped on replay. Valid, unseen ids stay unchanged."""
+    reserved = {
+        p.id
+        for m in messages
+        if not isinstance(m.content, str)
+        for p in m.content
+        if isinstance(p, ToolUsePart) and _VALID_TOOL_ID.fullmatch(p.id)
+    }
     seen: set[str] = set()
     pending: dict[str, list[str]] = {}
     out: list[Message] = []
-    for m in messages:
+    for index, m in enumerate(messages):
         if isinstance(m.content, str):
             out.append(m)
             pending = {}
@@ -487,8 +610,8 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
             for p in m.content:
                 if isinstance(p, ToolUsePart):
                     new = p.id
-                    if not _VALID_TOOL_ID.match(new) or new in seen:
-                        new = f"call_{uuid.uuid4().hex[:24]}"
+                    if not _VALID_TOOL_ID.fullmatch(new) or new in seen:
+                        new = _replay_tool_id(index, p.id, seen | reserved)
                     seen.add(new)
                     pending.setdefault(p.id, []).append(new)
                     p = p.model_copy(update={"id": new})
@@ -501,6 +624,42 @@ def _normalise_tool_ids(messages: list[Message]) -> list[Message]:
             pending = {}
         out.append(Message(role=m.role, content=parts))
     return out
+
+
+def _replay_tool_id(index: int, old: str, taken: set[str]) -> str:
+    """A replacement id for a replayed call, stable for the same message index and old id."""
+    n = 0
+    while True:
+        new = f"call_{uuid.uuid5(uuid.NAMESPACE_OID, f'{index}:{n}:{old}').hex[:24]}"
+        if new not in taken:
+            return new
+        n += 1
+
+
+def _fresh_tool_ids(response: LlmResponse, used: set[str]) -> LlmResponse:
+    """The response with every tool-call id that is invalid or already `used` (replayed history,
+    earlier steps of this turn, an earlier call of this response) replaced before it is stored,
+    so call and result carry the new id. Opaque parts bound to a renamed id follow it."""
+    renamed: dict[str, str] = {}
+    content: list[ContentPart] = []
+    for p in response.content:
+        if isinstance(p, ToolUsePart):
+            new = p.id
+            if not _VALID_TOOL_ID.fullmatch(new) or new in used:
+                new = f"call_{uuid.uuid4().hex[:24]}"
+                renamed.setdefault(p.id, new)
+                p = p.model_copy(update={"id": new})
+            used.add(new)
+        content.append(p)
+    if not renamed:
+        return response
+    content = [
+        p.model_copy(update={"data": {**p.data, "tool_use_id": renamed[p.data["tool_use_id"]]}})
+        if isinstance(p, OpaquePart) and p.data.get("tool_use_id") in renamed
+        else p
+        for p in content
+    ]
+    return response.model_copy(update={"content": content})
 
 
 # --- tools ---------------------------------------------------------------------------
@@ -530,20 +689,25 @@ async def _safe_run(ctx: ToolContext, call: ToolUsePart, session: ChatSession) -
     return result
 
 
-def _shorten(content: str, max_bytes: int | None = None) -> str:
+def _shorten(content: str, max_bytes: int | None = None, *, max_chars: int | None = None) -> str:
     """An oversized tool result as valid JSON: the start of the text inside a wrapper that says
     it was cut (a plain slice would hand the model broken JSON). With `max_bytes` the result
-    also fits that many bytes as stored (UTF-8, not escaped)."""
+    also fits that many bytes as stored, with `max_chars` that many characters; a limit below the
+    wrapper gives the wrapper with no data. Emitted as UTF-8 (`ensure_ascii=False`), so non-ASCII
+    text does not inflate into \\uXXXX runs."""
     note = "The result was too long and is cut here; ask for less (a narrower query or one day)."
+    limit = MAX_TOOL_RESULT_CHARS if max_chars is None else min(max_chars, MAX_TOOL_RESULT_CHARS)
     room = MAX_TOOL_RESULT_CHARS - len(note) - 80  # wrapper and escaping headroom
     while True:
-        out = json.dumps({"truncated": True, "note": note, "start": content[:room]})
-        over = len(out) - MAX_TOOL_RESULT_CHARS
+        out = json.dumps(
+            {"truncated": True, "note": note, "start": content[:room]}, ensure_ascii=False
+        )
+        over = len(out) - limit
         if max_bytes is not None:
             over = max(over, service._size([{"c": out}]) - max_bytes)
-        if over <= 0 or room <= 0:
+        if over <= 0 or room == 0:
             return out
-        room -= max(1, over // 7)
+        room = max(room - max(1, over // 7), 0)
 
 
 def _fit_results(results: list[ToolResultPart]) -> list[ToolResultPart]:
@@ -560,13 +724,21 @@ def _fit_results(results: list[ToolResultPart]) -> list[ToolResultPart]:
     ]
 
 
-def _shorten_wrapped(content: str, max_bytes: int) -> str:
-    """Shorten a `tool_data(...)` result inside its wrapper, so it stays framed as untrusted."""
-    open_tag, close_tag = tool_data("").split("</", 1)[0], "</tool_data>"
-    if content.startswith(open_tag) and content.endswith(close_tag):
-        inner = content[len(open_tag) : len(content) - len(close_tag)]
-        return tool_data(_shorten(inner, max_bytes - len(open_tag) - len(close_tag)))
-    return tool_data(_shorten(content, max_bytes - len(open_tag) - len(close_tag)))
+def _shorten_wrapped(
+    content: str, max_bytes: int | None = None, *, max_chars: int | None = None
+) -> str:
+    """Shorten a `tool_data(...)` result inside its wrapper, so it stays framed as untrusted; an
+    outcome behind the frame is kept as it is. The limits are those of `_shorten`, for the frame."""
+    body, outcome = _split_outcome(content)
+    if body.startswith(_FRAME_OPEN) and body.endswith(_FRAME_CLOSE):
+        body = body[len(_FRAME_OPEN) : -len(_FRAME_CLOSE)]
+    frame = len(_FRAME_OPEN) + len(_FRAME_CLOSE)
+    short = _shorten(
+        body,
+        None if max_bytes is None else max_bytes - frame,
+        max_chars=None if max_chars is None else max_chars - frame,
+    )
+    return tool_data(short) + outcome
 
 
 def _block(part: ContentPart) -> dict[str, Any]:
@@ -574,8 +746,15 @@ def _block(part: ContentPart) -> dict[str, Any]:
 
 
 def _assistant_blocks(response: LlmResponse) -> list[dict[str, Any]]:
-    blocks = [_block(p) for p in response.content]
-    return blocks or [{"type": "text", "text": FAILED_NOTICE}]
+    # A whitespace-only text part shows as a blank bubble: it counts as no content. A reply
+    # without a tool call and without text (e.g. only a thinking block) gets the failed notice
+    # next to its opaque parts, so it stays visible (`_is_visible`) and keeps its result cards.
+    blocks = [
+        _block(p) for p in response.content if not (isinstance(p, TextPart) and not p.text.strip())
+    ]
+    if not any(b.get("type") in ("text", "tool_use") for b in blocks):
+        blocks.append({"type": "text", "text": FAILED_NOTICE})
+    return blocks
 
 
 # --- the turn ------------------------------------------------------------------------
@@ -593,6 +772,7 @@ async def run_turn(
     view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
+    poi_search: NearbySearch | None = None,
     weather: WeatherSource | None = None,
     web_search_enabled: bool = False,
 ) -> AsyncIterator[Event]:
@@ -611,6 +791,7 @@ async def run_turn(
         access=access,
         geocoder=geocoder,
         lodging_search=lodging_search,
+        poi_search=poi_search,
         weather=weather,
         locale=locale,
         search_client=client,  # the metered client: sub-call usage is recorded with the turn
@@ -626,10 +807,28 @@ async def run_turn(
     tools = specs_for_role(access.role)
     tool_calls_used = 0
     proposal_made = False
+    # The ids of every stored row, also those the replay leaves out (older than the window,
+    # trimmed, an orphaned exchange), and the repaired ids the replay sends instead.
+    used_ids = {
+        str(b.get("id")) for m in stored for b in m.content if b.get("type") == "tool_use"
+    } | {
+        p.id
+        for m in messages
+        if not isinstance(m.content, str)
+        for p in m.content
+        if isinstance(p, ToolUsePart)
+    }
+    # A thinking block is rejected once anything before it changed, and leaving out only some of
+    # them is not allowed either: from the first trimmed request of the turn on, none is sent.
+    trimmed = False
     for iteration in range(MAX_ITERATIONS):
+        sent = messages if trimmed else _fit_request(messages)
+        if trimmed or sent is not messages:
+            trimmed = True
+            sent = _fit_request(_without_thinking(messages))
         request = LlmRequest(
             system=with_language(SYSTEM_PROMPT, locale),
-            messages=messages,
+            messages=sent,
             tools=tools,
             max_tokens=MAX_OUTPUT_TOKENS,
             effort="low",
@@ -642,6 +841,7 @@ async def run_turn(
                 response = event.response
         if response is None:
             raise LlmError("The provider stream ended without a result.")
+        response = _fresh_tool_ids(response, used_ids)
 
         calls = response.tool_calls
         if calls and response.stop_reason == "max_tokens":
@@ -659,7 +859,11 @@ async def run_turn(
             blocks = (
                 _assistant_blocks(response)
                 if not calls
-                else [_block(p) for p in response.content if isinstance(p, TextPart)]
+                else [
+                    _block(p)
+                    for p in response.content
+                    if isinstance(p, TextPart) and p.text.strip()
+                ]
                 + [{"type": "text", "text": LIMIT_NOTICE}]
             )
             if calls:
@@ -735,6 +939,8 @@ def _event_ops(proposal: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for i, op in enumerate(proposal["ops"]):
         item: dict[str, Any] = {"label": op.get("label", ""), "op": op["op"]}
+        # The card needs them: what a shrink takes with it, and which stops it moves off.
+        item.update({k: op[k] for k in ("stay_id", "stop_id") if op.get(k)})
         if i < len(display):
             item.update(display[i])
         out.append(item)
@@ -804,6 +1010,7 @@ async def event_stream(
     view: ViewContext | None = None,
     locale: str = "en",
     lodging_search: LodgingSearch | None = None,
+    poi_search: NearbySearch | None = None,
     weather: WeatherSource | None = None,
     web_search_enabled: bool = False,
 ) -> AsyncIterator[str]:
@@ -824,6 +1031,7 @@ async def event_stream(
             view=view,
             locale=locale,
             lodging_search=lodging_search,
+            poi_search=poi_search,
             weather=weather,
             web_search_enabled=web_search_enabled,
         ):

@@ -90,6 +90,44 @@ test.describe('phone screens, second pass', () => {
     })
   }
 
+  // The narrowest supported phone with the longest labels and large token counts.
+  for (const locale of ['de', 'en', 'es', 'fr']) {
+    test(`/settings/ai usage table fits a 320 px screen (${locale})`, async ({ page, api }) => {
+      await page.setViewportSize({ width: 320, height: 640 })
+      api.signedIn()
+      api.mock('GET', '/api/auth/me', { body: { ...me, locale } })
+      api.mock('GET', '/api/ai-settings', { body: { active_provider: null, providers: [], web_search_enabled: false, web_search_supported: false } })
+      const counts = { calls: 12345, input_tokens: 123456789, output_tokens: 98765432, cache_read_tokens: 0, web_searches: 1234 }
+      const features = ['draft', 'repair', 'feasibility_text', 'extraction', 'chat', 'reflow', 'hints', 'import', 'packing']
+      api.mock('GET', '/api/ai-settings/usage', {
+        body: { days: 30, by_feature: features.map((feature) => ({ feature, ...counts })), totals: counts },
+      })
+      await page.goto('/settings/ai')
+      const table = page.getByRole('table')
+      await expect(table).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      const layout = await table.evaluate((el) => {
+        const card = el.parentElement!
+        const style = getComputedStyle(card)
+        const right = card.getBoundingClientRect().right - parseFloat(style.paddingRight)
+        const text = (cell: Element) => {
+          const range = document.createRange()
+          range.selectNodeContents(cell)
+          return range.getBoundingClientRect()
+        }
+        const gaps: number[] = []
+        for (const row of el.querySelectorAll('tr')) {
+          const cells = [...row.children].map(text)
+          for (let i = 1; i < cells.length; i++) gaps.push(cells[i].left - cells[i - 1].right)
+        }
+        return { overflow: el.getBoundingClientRect().right - right, minGap: Math.min(...gaps), page: document.documentElement.scrollWidth }
+      })
+      expect(layout.overflow, 'the table stays inside the card').toBeLessThanOrEqual(0.5)
+      expect(layout.minGap, 'numbers and headers do not run together').toBeGreaterThanOrEqual(6)
+      expect(layout.page).toBeLessThanOrEqual(320)
+    })
+  }
+
   test('notifications: a long list scrolls inside the sheet and the sheet stays within the screen', async ({ page, api }) => {
     baseMocks(api)
     const items = Array.from({ length: 30 }, (_, i) => ({

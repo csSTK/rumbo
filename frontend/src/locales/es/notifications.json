@@ -11,6 +11,8 @@
   "offline": "Estás sin conexión. Esta es la última lista cargada.",
   "markAllRead": "Marcar todo como leído",
   "showMore": "Mostrar más",
+  "showMoreLoading": "Cargando más…",
+  "moreError": "No se pudieron cargar más notificaciones. Inténtalo de nuevo.",
   "neutral": "tu viaje",
   "documentKind": {
     "passport": "pasaporte",

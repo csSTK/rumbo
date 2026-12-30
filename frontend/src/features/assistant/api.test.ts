@@ -43,4 +43,18 @@ describe('sendMessage (chat stream)', () => {
       unregister()
     }
   })
+
+  it('passes the stay and stop ids of a live proposal on', async () => {
+    const data = {
+      message_id: 'm1',
+      summary: 'Shorter',
+      status: 'pending',
+      ops: [
+        { label: 'Change Lisbon', op: 'set_stay_nights', stay_id: 'stay-1' },
+        { label: 'Move Belem', op: 'move_stop', stop_id: 'st1' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`event: proposal\ndata: ${JSON.stringify(data)}\n\n`)))
+    await expect(drain('s1')).resolves.toEqual([{ type: 'proposal', ...data }])
+  })
 })

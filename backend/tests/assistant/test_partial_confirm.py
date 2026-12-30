@@ -10,6 +10,7 @@ from rumbo.assistant.models import ChatMessage, ChatSession
 from rumbo.auth.models import User
 from rumbo.budget.models import Expense
 from rumbo.trips.models import TripMember
+from tests.assistant.test_stays import _propose_ops, _stay
 from tests.helpers.assistant import setup_chat
 
 
@@ -268,3 +269,86 @@ async def test_load_ops_raises_stale_for_an_out_of_range_index(  # type: ignore[
             await apply.load_ops(db_session, session, access, user, message, indexes)
     ops = await apply.load_ops(db_session, session, access, user, message, [0])
     assert len(ops) == 1
+
+
+async def _shrink_card(make_actor, db_session, llm):  # type: ignore[no-untyped-def]
+    """A card shrinking a 3-night stay by 2: op 0 the shrink, ops 1 and 2 the server's moves."""
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    stay = await _stay(a, tid, other, 3)  # days 3-5
+    days = await days_of(a, tid)
+    stops = []
+    for day in days[3:]:
+        r = await a.post(f"/api/trips/{tid}/days/{day['id']}/stops", {"place_id": str(place.id)})
+        assert r.status_code == 201, r.text
+        stops.append(r.json())
+    op = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
+    card, result = await _propose_ops(a, llm, sid, [op])
+    assert card is not None and len(card["ops"]) == 3, result
+    return a, tid, card["message_id"], stay, days, stops, place
+
+
+async def _stop_ids(a, tid) -> list[list[str]]:  # type: ignore[no-untyped-def]
+    return [[s["id"] for s in d["stops"]] for d in await days_of(a, tid)]
+
+
+@pytest.mark.parametrize("indexes", [[1], [1, 2]], ids=str)
+async def test_moves_without_their_shrink_are_422(make_actor, db_session, llm, indexes) -> None:  # type: ignore[no-untyped-def]
+    a, tid, mid, stay, days, stops, place = await _shrink_card(make_actor, db_session, llm)
+    before = await _stop_ids(a, tid)
+    r = await a.post(confirm_url(mid), {"op_indexes": indexes})
+    assert r.status_code == 422, r.text
+    assert await _stop_ids(a, tid) == before
+    msg = await db_session.get(ChatMessage, uuid.UUID(mid))
+    await db_session.refresh(msg)
+    assert msg is not None and msg.proposal_status == "pending"
+
+
+async def test_shrink_without_some_moves_removes_the_unticked_stop(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, stay, days, stops, place = await _shrink_card(make_actor, db_session, llm)
+    r = await a.post(confirm_url(mid), {"op_indexes": [0, 1]})
+    assert r.status_code == 200, r.text
+    ids = await _stop_ids(a, tid)
+    assert len(ids) == 3 and ids[2] == [stops[0]["id"]]
+    assert all(stops[1]["id"] not in day for day in ids)
+
+
+async def test_unlisted_stop_on_a_removed_day_makes_the_shrink_stale(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, stay, days, stops, place = await _shrink_card(make_actor, db_session, llm)
+    r = await a.post(f"/api/trips/{tid}/days/{days[4]['id']}/stops", {"place_id": str(place.id)})
+    assert r.status_code == 201, r.text
+    before = await _stop_ids(a, tid)
+    r = await a.post(confirm_url(mid))
+    assert r.status_code == 409, r.text
+    assert await _stop_ids(a, tid) == before
+    assert [s["nights"] for s in (await a.get(f"/api/trips/{tid}/stays")).json()] == [3]
+
+
+async def test_move_of_a_stop_that_left_the_removed_days_is_stale(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, stay, days, stops, place = await _shrink_card(make_actor, db_session, llm)
+    r = await a.patch(f"/api/trips/{tid}/stops/{stops[0]['id']}", {"day_id": days[0]["id"]})
+    assert r.status_code == 200, r.text
+    before = await _stop_ids(a, tid)
+    assert (await a.post(confirm_url(mid))).status_code == 409
+    assert await _stop_ids(a, tid) == before
+
+
+async def test_stored_shrink_without_listed_moves_still_applies(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session, ai=False)
+    stay = await _stay(a, tid, other, 3)
+    days = await days_of(a, tid)
+    r = await a.post(f"/api/trips/{tid}/days/{days[4]['id']}/stops", {"place_id": str(place.id)})
+    assert r.status_code == 201, r.text
+    op = {"op": "set_stay_nights", "stay_id": stay["id"], "nights": 1}
+    shown = [{"code": "set_stay_nights_shrinks", "params": {"old": 3, "new": 1}}]
+    mid = await store_proposal(db_session, sid, [op], shown)
+    r = await a.post(confirm_url(mid))
+    assert r.status_code == 200, r.text
+    assert len(await days_of(a, tid)) == 3

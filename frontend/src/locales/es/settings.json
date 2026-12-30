@@ -85,10 +85,10 @@
     "usageTitle": "Uso, últimos 30 días",
     "usageError": "No se pudo cargar el uso. Inténtalo más tarde.",
     "noUsage": "Aún no hay uso de IA.",
-    "feature": "Función",
     "calls": "Llamadas",
     "input": "Entrada",
     "output": "Salida",
+    "webSearches": "Búsquedas web: {{value}}",
     "total": "Total",
     "tokensNote": "Los tokens se cuentan por solicitud a tu proveedor.",
     "webSearch": {

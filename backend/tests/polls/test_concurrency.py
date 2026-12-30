@@ -26,6 +26,7 @@ from rumbo.auth.models import User
 from rumbo.polls import service
 from rumbo.polls.models import Poll, PollOption, PollVote
 from rumbo.polls.schemas import CloseRequest, PollOut
+from rumbo.trips import service as trips_service
 from rumbo.trips.access import get_trip_access
 from rumbo.trips.models import Place, Trip, TripMember
 
@@ -255,3 +256,69 @@ async def test_close_then_racing_unvote_is_refused_and_keeps_the_counted_vote(
     assert closed.status == "closed"
     assert unvote_status == 409
     assert closed.total_votes == len(await _votes(factory, ids)) == 1
+
+
+async def test_vote_racing_member_removal_leaves_no_vote_of_the_removed_member(
+    committed: tuple[Factory, Ids], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory, ids = committed
+    async with factory() as db:
+        member = User(email=f"{uuid.uuid4().hex[:8]}@example.com")
+        db.add(member)
+        await db.flush()
+        db.add(TripMember(trip_id=ids[1], user_id=member.id, role="editor"))
+        await db.commit()
+        member_id = member.id
+
+    # The vote pauses right before its commit: membership checked and share-locked, vote row
+    # inserted but not visible to the removal's delete of the member's votes.
+    real = AsyncSession.commit
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def pausing(self: AsyncSession) -> None:
+        if self.info.get("pause"):
+            entered.set()
+            await release.wait()
+        await real(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", pausing)
+
+    async def vote_as_member() -> int:
+        async with factory() as db:
+            db.info["pause"] = True
+            user = await db.get(User, member_id)
+            assert user is not None
+            access = await get_trip_access(db, user, ids[1], "viewer")
+            return await _status(service.vote(db, access, ids[2], ids[3][0]))
+
+    async def remove() -> None:
+        async with factory() as db:
+            owner = await db.get(User, ids[0])
+            assert owner is not None
+            access = await get_trip_access(db, owner, ids[1], "owner")
+            await trips_service.remove_member(db, access, member_id)
+
+    vote = asyncio.create_task(vote_as_member())
+    removal: asyncio.Task[None] | None = None
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        removal = asyncio.create_task(remove())
+        await _blocked_or(factory, removal.done)  # the removal waits for the in-flight vote
+        assert not removal.done()
+        release.set()
+        status, _ = await asyncio.wait_for(asyncio.gather(vote, removal), 30)
+        assert status == 200  # the vote committed first and the removal cleared it
+        assert [r for r in await _votes(factory, ids) if r.user_id == member_id] == []
+        async with factory() as db:
+            assert await db.get(TripMember, (ids[1], member_id)) is None
+    finally:
+        # Never leave the paused vote holding its locks: the cleanup below would wait on them.
+        release.set()
+        pending = [t for t in (vote, removal) if t is not None]
+        done, still = await asyncio.wait(pending, timeout=10)
+        for t in still:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        async with factory() as db:
+            await db.execute(delete(User).where(User.id == member_id))
+            await db.commit()

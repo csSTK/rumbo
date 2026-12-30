@@ -12,7 +12,7 @@ Input: the text after the command (`$ARGUMENTS`), or the user's latest message i
 ## 1. Gather context (cheap, targeted)
 
 - Read CLAUDE.md: the working rules, model policy, architecture, security and testing sections. Grep `docs/CODE_MAP.md` for the affected paths; only open code if the map isn't enough.
-- `bd dolt pull` (stop and report on a failure or conflict), then look for duplicates: `bd search "<key words>"`, `bd list --type bug --status open` and `bd list --label finding --status open`. An open bead that already covers it: add a note (`bd update <id> --append-notes "Reported again: <one line>"`), report the ID and stop.
+- `node .claude/scripts/beads-sync.mjs pull` (stop and report on any failure), then look for duplicates: `bd search "<key words>"`, `bd list --type bug --status open` and `bd list --label finding --status open`. An open bead that already covers it: add a note (`bd update <id> --append-notes "Reported again: <one line>"`), report the ID and stop.
 - **Regression?** `bd list --status closed` and `bd search "<key words>"` for a closed bead that built or fixed this behaviour, and `git log --oneline -20 -- <affected paths>` for recent changes there. Note the bead ID or commit if one clearly caused it.
 
 ## 2. Scope check
@@ -77,7 +77,7 @@ Fails with: <assertion line>" \
   - `sonnet`: Everything else: multi-file features, non-trivial logic, debugging, refactors, streaming, and always auth, sessions, sharing or permissions, crypto, AI keys, LLM calls and prompt handling, inbound email parsing, offline sync and geo/routing logic. When unsure, use sonnet.
 - Without a reproduction: the description says "Not reproduced" with what was tried, and the first acceptance criterion is "a test that reproduces the bug fails before the fix and passes after it".
 
-Then `bd dolt push` (on a rejection: `bd dolt pull`, then push again; report if it still fails). Do not commit.
+Then `node .claude/scripts/beads-sync.mjs push` (report it if it fails). Do not commit.
 
 ## Report
 

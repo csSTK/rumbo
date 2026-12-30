@@ -433,6 +433,7 @@ async def usage_summary(db: AsyncSession, user_id: uuid.UUID) -> UsageSummary:
                 func.coalesce(func.sum(AiUsage.input_tokens), 0),
                 func.coalesce(func.sum(AiUsage.output_tokens), 0),
                 func.coalesce(func.sum(AiUsage.cache_read_tokens), 0),
+                func.coalesce(func.sum(AiUsage.web_searches), 0),
             )
             .where(AiUsage.user_id == user_id, AiUsage.created_at >= since)
             .group_by(AiUsage.feature)
@@ -446,8 +447,9 @@ async def usage_summary(db: AsyncSession, user_id: uuid.UUID) -> UsageSummary:
             input_tokens=int(i),
             output_tokens=int(o),
             cache_read_tokens=int(cr),
+            web_searches=int(ws),
         )
-        for f, c, i, o, cr in rows
+        for f, c, i, o, cr, ws in rows
     ]
     return UsageSummary(
         days=USAGE_DAYS,
@@ -457,5 +459,6 @@ async def usage_summary(db: AsyncSession, user_id: uuid.UUID) -> UsageSummary:
             input_tokens=sum(f.input_tokens for f in by_feature),
             output_tokens=sum(f.output_tokens for f in by_feature),
             cache_read_tokens=sum(f.cache_read_tokens for f in by_feature),
+            web_searches=sum(f.web_searches for f in by_feature),
         ),
     )
