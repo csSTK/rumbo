@@ -10,6 +10,8 @@
   "offline": "Du bist offline. Das ist die zuletzt geladene Liste.",
   "markAllRead": "Alle als gelesen markieren",
   "showMore": "Mehr anzeigen",
+  "showMoreLoading": "Lädt weitere …",
+  "moreError": "Weitere Benachrichtigungen konnten nicht geladen werden. Versuch es erneut.",
   "neutral": "deine Reise",
   "documentKind": { "passport": "Reisepass", "visa": "Visum", "insurance": "Versicherung", "id_card": "Personalausweis", "other": "Dokument" },
   "modes": { "flight": "Flug", "train": "Zug", "bus": "Bus", "ferry": "Fähre", "unknown": "Abfahrt" },
