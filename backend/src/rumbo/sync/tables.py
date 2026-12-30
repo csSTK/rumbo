@@ -815,11 +815,14 @@ def _checklist_render(row: ChecklistItem, uid: uuid.UUID) -> AnyRow:
     out = ChecklistItemRow.model_validate(row)
     if row.private_user_id is None or row.private_user_id == uid:
         return out
+    # position 0 is neutral: the real slot would show how many private items the owner has.
+    # version and updated_at stay, clients need them to apply the tombstone.
     return out.model_copy(
         update={
             "title": "",
             "category": None,
             "quantity": None,
+            "position": 0,
             "assignee_user_id": None,
             "checked_at": None,
             "checked_by_user_id": None,

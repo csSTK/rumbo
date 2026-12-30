@@ -364,6 +364,36 @@ async def test_shared_to_private_sends_a_blank_tombstone_to_others(make_actor, d
     assert [r["title"] for r in (await pull(b, since))["checklist_items"]] == ["Diary"]
 
 
+async def test_blanked_row_has_neutral_position_and_keeps_version(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    # The blanked row of a shared item that turned private tells the other members nothing about
+    # the owner's private list: its position is neutral, while version and updated_at stay.
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    await _create(a, t, title="First", position=0)
+    await _create(a, t, title="Second", position=1)
+    await _private(b, t, title="Secret")  # b's private list holds one item: the Diary slot is 1
+    row = await _create(b, t, title="Diary", assignee_user_id=uid["a"])
+    assert row["position"] == 2, row
+    since = (await pull(a))["cursor"]
+    await db_session.execute(text("SELECT pg_sleep(0.01)"))
+    res = (await push(b, _upd(row, t, private=True))).json()["results"][0]
+    assert res["status"] == "applied", res
+    await db_session.execute(
+        text("UPDATE checklist_items SET updated_at = clock_timestamp() WHERE id = :i"),
+        {"i": uuid.UUID(row["id"])},
+    )
+    await db_session.commit()
+    item_id = uuid.UUID(row["id"])
+    stored = (
+        await db_session.scalars(select(ChecklistItem).where(ChecklistItem.id == item_id))
+    ).one()
+    theirs = (await pull(a, since))["checklist_items"]
+    assert [r["id"] for r in theirs] == [row["id"]]
+    assert theirs[0]["deleted_at"] is not None and theirs[0]["title"] == ""
+    assert theirs[0]["position"] == 0, theirs[0]
+    assert theirs[0]["version"] == stored.version, theirs[0]
+    assert datetime.fromisoformat(theirs[0]["updated_at"]) == stored.updated_at, theirs[0]
+
+
 async def test_private_to_shared_appears_for_others(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, b, t, uid = await _two_user_trip(make_actor, db_session)
     row = await _private(b, t, title="Sunscreen")
