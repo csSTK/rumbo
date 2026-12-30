@@ -109,6 +109,7 @@
     "booking_id": "Buchung",
     "day_id": "Tag",
     "duration_minutes": "Dauer",
+    "hours_confirmed_for": "Als geöffnet bestätigt für",
     "user_id": "Person",
     "stop_id": "Stopp",
     "provider": "Anbieter",

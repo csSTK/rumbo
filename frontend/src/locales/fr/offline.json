@@ -110,6 +110,7 @@
     "booking_id": "Réservation",
     "day_id": "Jour",
     "duration_minutes": "Durée",
+    "hours_confirmed_for": "Ouverture confirmée pour",
     "user_id": "Personne",
     "stop_id": "Étape",
     "provider": "Fournisseur",

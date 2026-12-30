@@ -48,7 +48,7 @@ export const CLIENT_WRITABLE_COLUMNS: Record<SyncTableName, readonly string[]> =
   lodgings: ['place_id', 'notes', 'booking_id'],
   days: ['title', 'notes', 'position', 'stay_id', 'lodging_id', 'overnight_stop_id'],
   day_absences: ['day_id', 'user_id'],
-  stops: ['day_id', 'place_id', 'kind', 'planned_arrival', 'planned_departure', 'duration_minutes', 'notes', 'position'],
+  stops: ['day_id', 'place_id', 'kind', 'planned_arrival', 'planned_departure', 'duration_minutes', 'notes', 'position', 'hours_confirmed_for'],
   bookings: [
     'type', 'stop_id', 'provider', 'confirmation_code', 'starts_at', 'ends_at', 'start_place_id', 'end_place_id',
     'timezone', 'price_minor', 'currency', 'details', 'traveller_ids',
