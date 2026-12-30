@@ -1,8 +1,8 @@
-// The Rumbo server the app shell points its WebView at. Stored with Capacitor Preferences; the native start code
-// (MainActivity.java, CapacitorView.swift) reads the same key before the bridge loads. Capacitor is imported
-// dynamically so the web bundle does not load it.
+// The Rumbo server the app shell points its WebView at. The native shell stores it (RumboShell.setServer, accepted
+// only from the bundled app) and its start code reads it before the bridge loads. Capacitor is imported dynamically
+// so the web bundle does not load it.
+import { rumboShell } from './rumboShell'
 
-const KEY = 'rumbo.serverUrl'
 const CLEARTEXT_HOSTS = new Set(['localhost', '10.0.2.2'])
 
 /** The origin of an acceptable server address, else null: https, or http for the emulator host and localhost. */
@@ -19,37 +19,32 @@ function normalize(value: string): string | null {
   return ok && url.hostname && !bundled ? url.origin : null
 }
 
-// Returns a holder, never the plugin: a Capacitor plugin is a Proxy without a working `then`, so a promise resolved
-// with it never settles.
-async function preferences() {
-  return { prefs: (await import('@capacitor/preferences')).Preferences }
-}
-
 /** The stored server origin, or null when none is stored (the bundled app starts). */
 export async function getServerUrl(): Promise<string | null> {
-  const { prefs } = await preferences()
-  const { value } = await prefs.get({ key: KEY })
+  const { shell } = await rumboShell()
+  const { value } = await shell.server()
   return value ? normalize(value) : null
 }
 
 /** Reloads the WebView on the stored start URL (the stored server, or the bundled app when none). */
 export async function restartShell(): Promise<void> {
-  const { registerPlugin } = await import('@capacitor/core')
-  await registerPlugin<{ restart(): Promise<void> }>('RumboShell').restart()
+  const { shell } = await rumboShell()
+  await shell.restart()
 }
 
-/** Stores the server (its origin only) and restarts the WebView on it. Throws on an unacceptable address. */
+/**
+ * Stores the server (its origin only) and restarts the WebView on it; the native side restarts itself and refuses
+ * unless the caller is the bundled app. Throws on an unacceptable address.
+ */
 export async function setServerUrl(value: string): Promise<void> {
   const origin = normalize(value)
   if (!origin) throw new Error('invalid_server_url')
-  const { prefs } = await preferences()
-  await prefs.set({ key: KEY, value: origin })
-  await restartShell()
+  const { shell } = await rumboShell()
+  await shell.setServer({ url: origin })
 }
 
 /** Forgets the server and restarts the WebView on the bundled app. */
 export async function clearServerUrl(): Promise<void> {
-  const { prefs } = await preferences()
-  await prefs.remove({ key: KEY })
-  await restartShell()
+  const { shell } = await rumboShell()
+  await shell.clearServer()
 }

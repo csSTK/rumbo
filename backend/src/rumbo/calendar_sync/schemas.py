@@ -60,7 +60,7 @@ class CalendarLinkOut(BaseModel):
     status: Literal["active", "removing"] | None = None
     last_pushed_at: datetime | None = None
     last_pulled_at: datetime | None = None
-    error: Literal["calendar_gone", "provider_error"] | None = None
+    error: Literal["calendar_gone", "provider_error", "calendar_read_only"] | None = None
 
 
 class CalendarItemOut(BaseModel):

@@ -53,6 +53,9 @@
       "day": "Jour {{n}}",
       "note": "Note : {{note}}",
       "sharesLabel": "Partagé avec",
+      "someone": "Quelqu’un",
+      "payerYou": "toi",
+      "payerSomeone": "quelqu’un",
       "shareAmount": "{{name}} : {{amount}}",
       "shareWeight": "{{name}} : poids {{weight}}",
       "shareEqual": "{{name}}",
@@ -174,6 +177,7 @@
     "disabledLink": "Ouvrir les réglages IA",
     "unsupported": "Ton fournisseur d’IA n’a pas de recherche web, tu n’obtiens donc que des liens de recherche.",
     "search_failed": "La recherche a échoué cette fois. Utilise plutôt les liens ci-dessous.",
+    "siteNotApplied": "Impossible de limiter la recherche à {{site}}. Seuls les résultats de ce site sont affichés, il peut donc y en avoir peu ou aucun.",
     "search_limit": "C’est le maximum de recherches de voyage pour un message. Utilise les liens de recherche pour les autres lieux, ou redemande dans un nouveau message.",
     "afterBooking": "Après ta réservation, importe la confirmation dans Réservations, ou dis à l’assistant laquelle tu as réservée pour qu’il la propose pour ton programme."
   },
@@ -213,12 +217,32 @@
   "retry": "Réessayer",
   "continue": "Continuer",
   "continuePrompt": "Continue, s’il te plaît.",
-  "clear": {
-    "open": "Effacer le chat",
-    "title": "Supprimer cette conversation ?",
-    "confirm": "Supprimer la conversation",
+  "tooLong": "Ce message est trop long pour être envoyé. Raccourcis-le à {{max}} caractères.",
+  "newChat": "Nouveau chat",
+  "list": {
+    "open": "Tes chats",
+    "title": "Chats",
+    "back": {
+      "label": "Retour au chat",
+      "text": "Chat"
+    },
+    "fallback": "Chat du {{date}}",
+    "current": "Ouvert",
+    "opened": "Chat {{title}} ouvert",
+    "menu": "Plus pour {{title}}",
+    "rename": "Renommer",
+    "delete": "Supprimer",
+    "nameLabel": "Nom du chat",
+    "save": "Enregistrer",
     "cancel": "Annuler",
-    "failed": "Impossible de supprimer la conversation."
+    "confirmTitle": "Supprimer « {{title}} » ?",
+    "confirm": "Supprimer le chat",
+    "renameFailed": "Impossible de renommer le chat.",
+    "deleteFailed": "Impossible de supprimer le chat.",
+    "loading": "Chargement de tes chats…",
+    "loadFailed": "Impossible de charger tes chats.",
+    "empty": "Pas encore de chat.",
+    "offline": "Il faut une connexion pour renommer, supprimer ou changer de chat."
   },
   "status": {
     "label": "Ce qui manque encore",

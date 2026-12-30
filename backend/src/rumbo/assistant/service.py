@@ -178,6 +178,12 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False).encode())
 
 
+# Block types the server writes: text, the tool loop (tool_use, tool_result), provider-specific
+# parts that go back unchanged (opaque) and the cut-off marker of a truncated reply. Anything
+# else (image, document, a client-made marker) is refused.
+ALLOWED_BLOCK_TYPES = frozenset({"text", "tool_use", "tool_result", "opaque", "cut_off"})
+
+
 def _validate_blocks(content: Any) -> None:
     if (
         not isinstance(content, list)
@@ -185,6 +191,10 @@ def _validate_blocks(content: Any) -> None:
         or not all(isinstance(b, dict) for b in content)
     ):
         raise InvalidMessage("content must be a non-empty list of content blocks")
+    for block in content:
+        block_type = block.get("type")
+        if not isinstance(block_type, str) or block_type not in ALLOWED_BLOCK_TYPES:
+            raise InvalidMessage("unknown content block type")
     if _size(content) > MAX_CONTENT_BYTES:
         raise InvalidMessage("message content is too large")
 

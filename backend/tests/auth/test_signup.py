@@ -167,6 +167,18 @@ async def test_instance_wide_hourly_cap_on_login_mails(
     assert await db_session.scalar(select(func.count()).select_from(MagicLinkToken)) == 3
 
 
+async def test_mail_cap_is_charged_for_not_allowed_addresses_too(
+    auth_client: AsyncClient, mailer: FakeMailer, settings: Settings
+) -> None:
+    settings.signup_allowed_emails = "@corp.example"
+    settings.magic_link_hourly_limit = 2
+    for email in ("x@example.org", "y@example.org", "in@corp.example"):
+        assert (await _link(auth_client, email)).status_code == 202
+    # The two probes used up the cap, so the allowed address gets no mail: a known or allowed
+    # address cannot be told apart from a rejected one by whether the next mail arrives.
+    assert mailer.sent == []
+
+
 def test_new_settings_default_to_open_and_generous() -> None:
     s = Settings(database_url="postgresql+asyncpg://x:x@localhost/x")
     assert s.signup_allowed_emails == ""

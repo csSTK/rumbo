@@ -74,6 +74,7 @@ class FeatureUsage(BaseModel):
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int
+    web_searches: int = 0
 
 
 class UsageTotals(BaseModel):
@@ -81,6 +82,7 @@ class UsageTotals(BaseModel):
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int
+    web_searches: int = 0
 
 
 class UsageSummary(BaseModel):

@@ -218,6 +218,8 @@ function ConnectedCard({
   const [confirming, setConfirming] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const focusHeadingRef = useRef(false)
   const start = useGoogleStart()
   const disconnect = useMutation({
     mutationFn: disconnectCalendar,
@@ -225,6 +227,13 @@ function ConnectedCard({
     onSuccess: () => client.invalidateQueries({ queryKey: calendarAccountQuery.queryKey }),
   })
   useDialogFocus(dialogRef, { onClose: () => setConfirming(false), initialFocus: cancelRef, active: confirming })
+  // After confirming, the dialog's focus return would land on the now disabled Disconnect button: keep the place on the heading.
+  useEffect(() => {
+    if (!confirming && focusHeadingRef.current) {
+      focusHeadingRef.current = false
+      headingRef.current?.focus()
+    }
+  }, [confirming])
 
   const provider = account.provider ?? 'caldav'
   const status = account.status ?? 'active'
@@ -233,7 +242,9 @@ function ConnectedCard({
 
   return (
     <div className="settings__card">
-      <h2 className="settings__heading">{t('connectedHeading')}</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="settings__heading">
+        {t('connectedHeading')}
+      </h2>
       <dl className="calendar-sync__facts">
         <dt>{t(`provider.${provider}`)}</dt>
         <dd>{account.hint}</dd>
@@ -296,6 +307,7 @@ function ConnectedCard({
                 type="button"
                 className="sign-out-confirm__button sign-out-confirm__button--danger"
                 onClick={() => {
+                  focusHeadingRef.current = true
                   setConfirming(false)
                   disconnect.mutate()
                 }}

@@ -76,6 +76,10 @@ class TravelSearchOut(BaseModel):
     reason: Literal["disabled", "unsupported"] | None = None
     error: str | None = None
     results: list[TravelResultOut] = []
+    # The booking site the user named and whether the provider limited the search to it
+    # (None = no sub-call ran; absent on results stored before these fields).
+    site: str | None = None
+    site_filter_applied: bool | None = None
 
 
 class UndoChange(BaseModel):

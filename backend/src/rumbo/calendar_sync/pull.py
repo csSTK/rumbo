@@ -9,7 +9,8 @@ acted on when the event's etag differs from the one stored by the push (the echo
 start or end differs from what was pushed.
 
 - Stop event of an owner or editor, moved within the same local date, stop unchanged in Rumbo
-  since the push (`version == pushed_version`): `planned_arrival` and `duration_minutes` are
+  since the push (its content hash still matches; notes and order edits don't count):
+  `planned_arrival` and `duration_minutes` are
   written through `itinerary_service.update_stop` as that member (normal edit, version bump).
   The map row then holds the new values, so the next push makes no call.
 - The stop changed in Rumbo since the push: Rumbo wins, the event is overwritten by the next push
@@ -302,6 +303,7 @@ class _LinkPull:
         self.needs_push = False
         self.applied: list[CalendarEventMap] = []
         self.role: str | None = None
+        self._desired: dict[str, str] | None = None
 
     async def apply(self, changes: ChangeSet) -> int:
         ls, link = self.ls, self.link
@@ -403,8 +405,8 @@ class _LinkPull:
         if stop is None or stop.deleted_at is not None:
             row.remote_etag = ev.etag  # the push job removes the event
             return
-        if stop.version != row.pushed_version:
-            self._revert(row, ev, None)  # edited in Rumbo since the push: Rumbo wins
+        if await self._edited_in_rumbo(row):
+            self._revert(row, ev, None)  # event fields edited in Rumbo since the push: Rumbo wins
             return
         zone = _zone(row.pushed_tz)
         if (
@@ -444,6 +446,22 @@ class _LinkPull:
         row.remote_etag = ev.etag
         row.state = "synced"
         self.applied.append(row)
+
+    async def _edited_in_rumbo(self, row: CalendarEventMap) -> bool:
+        """Whether what the event shows (times, zones, title) differs from what was pushed.
+
+        Compares the content hash, not the stop version: a notes edit or a reorder bumps the
+        version but leaves the event as pushed, so a calendar move after it still applies.
+        """
+        if self._desired is None:
+            content = await load_sync_content(self.ls, self.link.trip_id, self.link.user_id)
+            self._desired = (
+                {d.rumbo_id: d.content_hash for d in build_events(content)}
+                if content is not None
+                else {}
+            )
+        want = self._desired.get(row.rumbo_id)
+        return want is None or want != row.content_hash
 
     async def _access(self) -> TripAccess:
         trip = await self.ls.get(Trip, self.link.trip_id)

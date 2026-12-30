@@ -11,6 +11,8 @@
   "offline": "Tu es hors ligne. Voici la dernière liste chargée.",
   "markAllRead": "Tout marquer comme lu",
   "showMore": "Afficher plus",
+  "showMoreLoading": "Chargement d’autres…",
+  "moreError": "Impossible de charger d’autres notifications. Réessaie.",
   "neutral": "ton voyage",
   "documentKind": {
     "passport": "passeport",

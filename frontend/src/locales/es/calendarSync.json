@@ -72,6 +72,7 @@
     "error": {
       "calendar_gone": "El calendario que elegiste ya no está disponible. Desactiva la sincronización y vuelve a activarla con otro calendario.",
       "provider_error": "Tu calendario sigue rechazando algunos cambios, así que este viaje no está del todo sincronizado. Rumbo lo reintenta solo. Puedes reintentarlo ahora o desactivar la sincronización y elegir otro calendario.",
+      "calendar_read_only": "No tienes permiso para modificar el calendario que elegiste, así que es de solo lectura para Rumbo. Desactiva la sincronización y vuelve a activarla con un calendario que puedas editar.",
       "retry": "Reintentar",
       "turnOff": "Desactivar la sincronización"
     }
