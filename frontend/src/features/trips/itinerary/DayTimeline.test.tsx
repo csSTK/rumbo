@@ -248,3 +248,28 @@ describe("DayTimeline outdoor hint", () => {
     vi.useRealTimers();
   });
 });
+
+describe("DayTimeline drag", () => {
+  class DragPointerEvent extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+    }
+  }
+
+  it("marks the list as reordering while a stop is dragged so the connectors hide, and clears it after the drop", async () => {
+    vi.stubGlobal("PointerEvent", DragPointerEvent);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    await renderTimeline();
+    const list = screen.getByRole("list", { name: "Timeline of Day 2" });
+    expect(screen.getAllByTestId("leg-connector")).toHaveLength(2);
+    expect(list).not.toHaveAttribute("data-reordering");
+    const grip = screen.getByRole("button", { name: "Reorder Alfama" });
+    fireEvent.pointerDown(grip, { clientY: 25, pointerId: 1 });
+    expect(list).toHaveAttribute("data-reordering");
+    fireEvent.pointerUp(grip, { clientY: 25, pointerId: 1 });
+    expect(list).not.toHaveAttribute("data-reordering");
+    vi.unstubAllGlobals();
+  });
+});

@@ -83,6 +83,8 @@ interface DragState {
   to: number;
   raf: number | null;
   pointerY: number;
+  /** The list while it is reordering: marked so the connectors between rows hide until the drop lands. */
+  list: HTMLElement | null;
 }
 
 export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove, onOpen, rows, count, onAnnounce, tripId, date, hint }: Props) {
@@ -110,6 +112,7 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
       land();
       const d = drag.current;
       if (d?.raf != null) cancelAnimationFrame(d.raf);
+      d?.list?.removeAttribute("data-reordering");
       drag.current = null;
       settle.current?.();
     },
@@ -189,7 +192,9 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
       own: all.indexOf(el),
       to: all.indexOf(el),
       raf: null,
+      list: parent,
     };
+    parent?.setAttribute("data-reordering", "");
     el.setAttribute("data-dragging", "");
     all.forEach((r) => {
       if (r !== el) r.setAttribute("data-displacing", "");
@@ -220,7 +225,8 @@ export function StopRow({ stop, eta, index, overnight, canEdit, onMove, onRemove
     const residual = commit ? d.dy - slot : d.dy;
     settle.current?.();
     const run = (snap: boolean) => {
-      // The other rows are in their new slots now; clear their displacement.
+      // The other rows are in their new slots now; clear their displacement and show the connectors again.
+      d.list?.removeAttribute("data-reordering");
       all.forEach((r) => {
         r.removeAttribute("data-displacing");
         if (r !== el) r.style.transform = "";
