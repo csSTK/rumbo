@@ -64,6 +64,8 @@
 
   /* Height of the sync warning above the routes (set by SyncConflictWarning); fixed trip layers start below it. */
   --sync-warning-offset: 0px;
+  /* Height of the offline strip above the routes (published by OfflineBanner.tsx); the trip page subtracts it from its full height. */
+  --offline-banner-offset: 0px;
 
   /* Space: 4, 6, 8, 10, 12, 14, 16, 18, 24, 32 px */
   --space-1: 0.25rem;

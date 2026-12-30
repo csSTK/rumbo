@@ -263,13 +263,36 @@ describe('SyncConflictWarning unlabelled columns', () => {
       'src/features/trips/trips.css',
     ]
     for (const file of files) {
-      const css = readFileSync(file, 'utf8')
-      const tops = (css.match(/^\s*top:.*;/gm) ?? []).filter((x) => x.includes('--space-7'))
+      const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      const tops = ruleBlocks(css)
+        .filter((rule) => !rule.selector.startsWith(PHONE_TRIP_CHILD))
+        .flatMap((rule) => rule.body.match(/^\s*top:.*;/gm) ?? [])
+        .filter((x) => x.includes('--space-7'))
       expect(tops.length, file).toBeGreaterThan(0)
       for (const top of tops) expect(top, file).toContain('--sync-warning-offset')
     }
   })
+
+  // rumbo-vsk.160: the phone trip page is the containing block of these fixed buttons and already starts below the sync panel,
+  // so their top must NOT add the offset. The exemption is limited to these rules; each file keeps such a rule to prove it.
+  it('exempts only the phone trip-page button rules from the shared offset', () => {
+    for (const file of ['src/features/assistant/chat.css', 'src/features/planner/planner.css']) {
+      const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      const phoneTops = ruleBlocks(css)
+        .filter((rule) => rule.selector.startsWith(PHONE_TRIP_CHILD))
+        .flatMap((rule) => rule.body.match(/^\s*top:.*;/gm) ?? [])
+      expect(phoneTops.length, file).toBeGreaterThan(0)
+      for (const top of phoneTops) expect(top, file).not.toContain('--sync-warning-offset')
+    }
+  })
 })
+
+const PHONE_TRIP_CHILD = ".trip-page[data-layout='phone'] >"
+
+// Plain `selector { body }` rules in document order (a rule inside @media is matched by its own braces).
+function ruleBlocks(css: string): { selector: string; body: string }[] {
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }))
+}
 
 describe('new-trip overlay', () => {
   it('keeps its map below the sync panel offset', () => {
