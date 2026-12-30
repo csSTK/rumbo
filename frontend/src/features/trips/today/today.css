@@ -5,7 +5,7 @@
   width: 100%;
   max-width: var(--content-form);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-7) calc(var(--size-touch) + var(--space-10));
+  padding: calc(var(--space-8) + env(safe-area-inset-top)) var(--space-7) calc(var(--size-touch) + var(--space-10));
 }
 
 .today__back {
