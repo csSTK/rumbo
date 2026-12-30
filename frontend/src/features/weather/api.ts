@@ -1,7 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
-import { i18n } from "../../shared/i18n";
+import { createFormatters, i18n, isLanguage } from "../../shared/i18n";
 import { db } from "../../shared/offline/db";
 import { useDays, useStays } from "../trips/hooks";
 import { useDayDate } from "../trips/useDayDate";
@@ -61,11 +61,9 @@ export function useDayWeather(tripId: string, dayId: string | null): DayWeatherV
 export function formatAsOf(iso: string, locale: string = i18n.language, now = new Date()): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
+  const formatters = createFormatters(isLanguage(locale) ? locale : "en");
   const sameDay = at.toDateString() === now.toDateString();
-  const options: Intl.DateTimeFormatOptions = sameDay
-    ? { hour: "2-digit", minute: "2-digit" }
-    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
-  return new Intl.DateTimeFormat(locale, options).format(at);
+  return sameDay ? formatters.formatTime(at.getTime()) : formatters.formatDayMonthTime(at);
 }
 
 interface StoredForecast {

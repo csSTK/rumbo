@@ -1,7 +1,10 @@
 import { calendarDate, daysBetween, knownZone } from "../../../shared/dates/calendar";
 import type { Day, Trip } from "../api";
 
-/** Minutes since local midnight at `now` in `timeZone` (device zone as fallback). */
+/**
+ * Minutes since local midnight at `now` in `timeZone` (device zone as fallback).
+ * The fixed "en" locale only reads the hour and minute parts, so it is not a display format and does not follow the UI language.
+ */
 export function localClock(now: Date, timeZone?: string | null): number {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone: knownZone(timeZone) ?? undefined,

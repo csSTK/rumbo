@@ -148,6 +148,12 @@ Decided 2026-11-11. Mock: direction A, phone "A · New trip" and desktop "A · N
 
 German UI copy uses the informal du-form ("Deine Reisen", "Speichere deine Route"), never Sie. Keep it short and direct like the English: verbs on buttons ("Speichern", "Reise planen"), no filler, no exclamation marks. Use `Reise`/`Reisen` for trips, `Etappe` or `Stopp` for stops, and keep brand and technical terms (Rumbo, Roadtrip, Backpacking) as is. Dates, numbers and currency come from `useFormatters()`, never hand-written.
 
+## Manifest and HTML language
+
+The web app manifest (`frontend/pwa-manifest.ts`) is one static file for every language, so its `description` stays English (the install prompt and store-style listings show it before any user setting is known). The app's own copy is translated through i18n. `frontend/index.html` keeps `lang="en"` as a static fallback; `shared/i18n/index.ts` sets `<html lang>` at startup and on every language change, and the boot in `main.tsx` applies the cached language before the app mounts (waiting at most 500 ms for it).
+
+Dates, numbers and relative times in the UI come from the shared formatters (`useFormatters()` or `currentFormatters()`), never from a direct `Intl` call with a display language.
+
 ## Screens in scope (MVP)
 
 Start page (see Start screen; tagline "Find your course."), new-trip sheet (see New trip), sign-in, trip list, trip day view (as in the mockup), stop detail, map-only view, budget and splits, bookings list and detail, AI settings, assistant chat sheet, email-import review.
