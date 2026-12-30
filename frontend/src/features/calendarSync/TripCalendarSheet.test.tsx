@@ -190,6 +190,15 @@ describe('TripCalendarSheet', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull())
   })
 
+  it('says the calendar is read-only, without Try again', async () => {
+    serve(GOOGLE, { ...ON, error: 'calendar_read_only' })
+    await renderSheet()
+    expect(await screen.findByRole('alert')).toHaveTextContent('read-only for Rumbo')
+    expect(screen.getByRole('alert')).toHaveTextContent('up to 24 hours')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Turn sync off' })).toBeInTheDocument()
+  })
+
   it('shows no error block when the link is fine', async () => {
     serve(GOOGLE, ON)
     await renderSheet()

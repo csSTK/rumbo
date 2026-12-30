@@ -43,6 +43,7 @@ from rumbo.integrations.calendar.base import (
     CalendarInfo,
     CalendarUnavailable,
     ChangeSet,
+    Forbidden,
     FullResyncRequired,
     NotFound,
     PreconditionFailed,
@@ -404,6 +405,11 @@ def _retry_after(response: httpx.Response) -> float | None:
         return None
 
 
+# Errors without a more specific type are server quirks the callers work around; auth,
+# unavailable, not found and rate limit are not.
+_UNTYPED = (CalendarError, Forbidden)
+
+
 class CalDavProvider:
     """CalendarProvider over CalDAV with Basic auth. `transport` replaces the network (tests)."""
 
@@ -519,6 +525,8 @@ class CalDavProvider:
             return
         if status == 401:
             raise AuthRevoked("calendar credentials were rejected")
+        if status == 403:
+            raise Forbidden("calendar request was refused")
         if status in (404, 410):
             raise NotFound("calendar or event not found")
         if status == 412:
@@ -757,7 +765,7 @@ class CalDavProvider:
         try:
             base, items = await self._query(calendar_id, _ETAG_QUERY_BODY)
         except CalendarError as exc:
-            if type(exc) is not CalendarError:  # auth, unavailable, not found, rate limit
+            if type(exc) not in _UNTYPED:  # auth, unavailable, not found, rate limit
                 raise
             base, items = await self._propfind(calendar_id, [(DAV, "getetag")], depth=1)
         listing: dict[str, str] = {}
@@ -796,7 +804,7 @@ class CalDavProvider:
             try:
                 _, items = await self._query_multiget(calendar_id, collection, batch)
             except CalendarError as exc:
-                if type(exc) is not CalendarError:
+                if type(exc) not in _UNTYPED:
                     raise
                 for url in batch:
                     try:
@@ -804,7 +812,7 @@ class CalDavProvider:
                     except NotFound:
                         continue
                     except CalendarError as inner:
-                        if type(inner) is not CalendarError:
+                        if type(inner) not in _UNTYPED:
                             raise
                         continue
                     if event is not None and event.rumbo_id is not None:
@@ -880,7 +888,7 @@ class CalDavProvider:
         try:
             base, listing = await self._etag_listing(calendar_id)
         except CalendarError as exc:
-            if type(exc) is not CalendarError:
+            if type(exc) not in _UNTYPED:
                 raise
             base, listing = "", None
         if listing is None or (not listing and previous):

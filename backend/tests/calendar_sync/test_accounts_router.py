@@ -111,7 +111,7 @@ async def test_expired_state_is_400(make_actor, fake_providers, db_session) -> N
     ann = await make_actor("ann@example.com")
     state = await _start(ann, fake_providers)
     await db_session.execute(
-        update(CalendarOAuthState).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        update(CalendarOAuthState).values(expires_at=datetime.now(UTC) - timedelta(hours=1))
     )
     await db_session.commit()
     r = await _callback(ann, state)

@@ -142,6 +142,27 @@ describe('CalendarAccountPage', () => {
     expect(await screen.findByLabelText('Server URL')).toBeInTheDocument()
   })
 
+  it('moves focus to the card heading, not the disabled Disconnect button, after confirming a disconnect', async () => {
+    let deleted = false
+    serve(CALDAV, {
+      'DELETE /me/calendar-account': () => {
+        deleted = true
+        return undefined
+      },
+      'GET /me/calendar-account': () => (deleted ? { ...CALDAV, status: 'disconnecting' } : CALDAV),
+    })
+    await renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disconnect and remove events' }),
+    )
+    expect(await screen.findByText('Disconnecting')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2 }))
+  })
+
   it('shows Disconnecting without a connect form after DELETE while trips are synced, then the forms once the account is gone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
