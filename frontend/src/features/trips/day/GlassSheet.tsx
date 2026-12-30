@@ -73,8 +73,14 @@ export function GlassSheet({
     // A sheet already at full height still reports its own bottom; the offset is stable (fixed bottom).
     // The header's reserve is bounded so a tall header (desktop-style wrapping) cannot collapse peek, half
     // and full into one height; the phone header is a compact fixed-height bar, so 'full' sits just below it.
-    const reserved = top + Math.min(Math.max(0, header - top), window.innerHeight * MAX_HEADER_RESERVE) + clearance
-    return snapHeights(window.innerHeight, Math.min(reserved, window.innerHeight - HANDLE_HEIGHT))
+    const headerReserve = Math.min(Math.max(0, header - top), window.innerHeight * MAX_HEADER_RESERVE)
+    const fit = (reserve: number) => snapHeights(window.innerHeight, Math.min(top + reserve + clearance, window.innerHeight - HANDLE_HEIGHT))
+    const heights = fit(headerReserve)
+    // A short page (the sync panel above it) leaves no detent above half, so the sheet rests right under the header and floating buttons marked data-sheet-clear (stacked at the page top) would sit
+    // under the sheet then. Only in that case the sheet's top bound goes down to the buttons' bottom edge.
+    if (heights.full - heights.half > 1) return heights
+    const buttons = [...(page?.querySelectorAll('[data-sheet-clear]') ?? [])].map((b) => b.getBoundingClientRect().bottom)
+    return fit(Math.max(headerReserve, Math.max(0, ...buttons) - top))
   }, [desktop, aboveBar])
 
   const apply = useCallback((h: number) => {
@@ -187,7 +193,7 @@ export function GlassSheet({
     if (desktop || !page || typeof ResizeObserver === 'undefined') return
     const header = page.querySelector('.trip-page__header')
     let timer: ReturnType<typeof setTimeout> | undefined
-    const observer = new ResizeObserver(() => {
+    const remeasure = () => {
       if (drag.current) return
       if (cancel.current) goTo(snapRef.current, velocity.current)
       else apply(heights()[snapRef.current])
@@ -195,12 +201,17 @@ export function GlassSheet({
       timer = setTimeout(() => {
         if (!drag.current && !cancel.current) report(true)
       }, INSET_DEBOUNCE_MS)
-    })
+    }
+    const observer = new ResizeObserver(remeasure)
     observer.observe(page)
     if (header) observer.observe(header)
+    // Floating buttons that come and go (their data loads later, a chat or import hides one) change the room the sheet leaves.
+    const children = typeof MutationObserver === 'undefined' ? null : new MutationObserver(remeasure)
+    children?.observe(page, { childList: true })
     return () => {
       clearTimeout(timer)
       observer.disconnect()
+      children?.disconnect()
     }
   }, [apply, desktop, heights, goTo, report, aboveBar])
 

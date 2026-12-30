@@ -97,6 +97,8 @@
   min-height: calc(100dvh - var(--sync-warning-offset) - var(--offline-banner-offset, 0px));
   padding: var(--space-7);
   pointer-events: none;
+  /* The animation leaves an identity transform: this page is the containing block of the fixed phone AI buttons (chat.css, planner.css),
+     which rely on it for their offset; removing it breaks their position. */
   animation: trip-page-in var(--duration-slow) var(--ease-out) both;
 }
 

@@ -342,7 +342,9 @@ describe('GlassSheet in a page made shorter by the sync panel', () => {
   const CLEARANCE = 88
   const HEADER = 74
 
-  function renderInPage(top: number, onInset?: (i: { bottom: number; left: number }) => void) {
+  const BUTTONS = 112
+
+  function renderInPage(top: number, onInset?: (i: { bottom: number; left: number }) => void, withButtons = false) {
     vi.stubGlobal('innerHeight', VIEWPORT)
     const state = { top, fire: () => {}, observed: [] as Element[] }
     vi.stubGlobal('ResizeObserver', class {
@@ -353,11 +355,13 @@ describe('GlassSheet in a page made shorter by the sync panel', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains('trip-page')) return { top: state.top } as DOMRect
       if (this.classList.contains('trip-page__header')) return { bottom: state.top + HEADER } as DOMRect
+      if (this.hasAttribute('data-sheet-clear')) return { bottom: state.top + BUTTONS } as DOMRect
       return { bottom: VIEWPORT - CLEARANCE, height: 200 } as DOMRect
     })
     render(
       <div className="trip-page">
         <div className="trip-page__header" />
+        {withButtons && <button data-sheet-clear className="planner-button" />}
         <GlassSheet label="Test" aboveBar onInsetChange={onInset}>
           <p>content</p>
         </GlassSheet>
@@ -390,6 +394,39 @@ describe('GlassSheet in a page made shorter by the sync panel', () => {
     expect(onInset).toHaveBeenLastCalledWith({ bottom: roomBelow(206) + CLEARANCE, left: 0 })
     key('ArrowDown')
     expect(sheetHeight()).toBe(176)
+  })
+
+  it('leaves room for the stacked AI buttons when only one detent is left under the header', () => {
+    stubReducedMotion(true)
+    const { key } = renderInPage(206, undefined, true)
+    expect(sheetHeight()).toBe(VIEWPORT - 206 - BUTTONS - CLEARANCE)
+    key('ArrowUp')
+    expect(sheetHeight()).toBe(VIEWPORT - 206 - BUTTONS - CLEARANCE)
+  })
+
+  it('re-measures when a floating button appears or goes after the sheet was sized', async () => {
+    stubReducedMotion(true)
+    const { sheet } = renderInPage(206)
+    const fitted = roomBelow(206)
+    expect(sheetHeight()).toBe(fitted)
+    const button = document.createElement('button')
+    button.setAttribute('data-sheet-clear', '')
+    button.className = 'planner-button'
+    await act(async () => {
+      sheet.parentElement!.append(button)
+    })
+    expect(sheetHeight()).toBe(VIEWPORT - 206 - BUTTONS - CLEARANCE)
+    await act(async () => {
+      button.remove()
+    })
+    expect(sheetHeight()).toBe(fitted)
+  })
+
+  it('keeps full just below the header while there are several detents, buttons or not', () => {
+    stubReducedMotion(true)
+    const { key } = renderInPage(0, undefined, true)
+    key('ArrowUp')
+    expect(sheetHeight()).toBe(roomBelow(0))
   })
 
   it('follows the page when the panel opens and goes away, without a window resize', () => {

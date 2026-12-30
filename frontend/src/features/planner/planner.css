@@ -20,6 +20,11 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+/* As the assistant button: the phone trip page is its containing block and already starts below the sync panel (rumbo-vsk.160). */
+.trip-page[data-layout='phone'] > .planner-button {
+  top: calc(var(--space-7) + var(--size-touch) + var(--space-3));
+}
+
 /* A draft is running or waits for a decision. */
 .planner-button[data-state] {
   color: var(--color-accent);
