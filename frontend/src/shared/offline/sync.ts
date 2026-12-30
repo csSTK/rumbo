@@ -21,6 +21,7 @@ import {
   nextSeq,
   onOutboxWrite,
   UNDO_REFUSALS,
+  undoRefusedGroupKey,
   undoRefusedKey,
 } from './outbox'
 import { StaleStoreError, storeGuard, USER_KEY } from './userKey'
@@ -350,6 +351,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const mine = Object.fromEntries(
         Object.entries(entry.data).filter(([k, v]) => k !== 'undo_with' && !(k in wrote && JSON.stringify(wrote[k]) === JSON.stringify(v))),
       )
+      // A position the user set on the day the undo moved the stop to means nothing on the day it returns to.
+      if ('day_id' in wrote && !('day_id' in mine)) delete mine.position
       const userDeleted = entry.deleted && !deleted
       const edited = userDeleted || Object.keys(mine).length > 0
       const rows = db.table<SyncedRow, string>(entry.table)
@@ -442,6 +445,11 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             followUps = true
           }
           continue
+        }
+        // Any refusal of an undo entry marks the whole undo as refused (the card must not read 'Undone').
+        if (result.status === 'rejected' && entry.undo) {
+          // The first refusal code stays: the card words 'forbidden' and 'not_found' differently and offers no retry.
+          if (!(await db.getMeta(undoRefusedGroupKey(entry.undo.group)))) await db.setMeta(undoRefusedGroupKey(entry.undo.group), result.code ?? true)
         }
         if (result.status === 'rejected' && entry.undo && UNDO_REFUSALS.includes(result.code ?? '')) {
           if (entry.data.undo_with) await db.setMeta(undoRefusedKey(entry.key), true)

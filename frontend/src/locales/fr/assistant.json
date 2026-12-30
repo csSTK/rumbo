@@ -110,6 +110,8 @@
     "undoCant": "Cette action ne peut plus être annulée.",
     "undoFailed": "Impossible d’annuler.",
     "undoRefused": "Annulation impossible. Quelque chose a été ajouté ou modifié depuis.",
+    "undoRefusedForbidden": "Annulation impossible. Tu ne peux plus modifier ce voyage. Rien n’a été supprimé.",
+    "undoRefusedNotFound": "Annulation impossible. Une partie de cette modification n’existe plus.",
     "moves": {
       "label": "Étapes des jours supprimés",
       "removed": "Cette étape sera supprimée avec son jour.",

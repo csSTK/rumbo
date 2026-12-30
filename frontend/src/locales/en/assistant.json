@@ -105,6 +105,8 @@
     "undoCant": "This can't be undone any more.",
     "undoFailed": "Could not undo this.",
     "undoRefused": "Not undone. Something was added or changed since.",
+    "undoRefusedForbidden": "Not undone. You can no longer edit this trip. Nothing was removed.",
+    "undoRefusedNotFound": "Not undone. Part of this change no longer exists.",
     "moves": {
       "label": "Stops on the removed days",
       "removed": "This stop will be removed with its day.",

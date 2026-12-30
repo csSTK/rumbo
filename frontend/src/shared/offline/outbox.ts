@@ -38,6 +38,12 @@ export const MAX_CHANGES = 500
 /** Meta key saying the server refused the undo delete of this outbox key. */
 export const undoRefusedKey = (key: string) => `undoRefused:${key}`
 
+/**
+ * Meta key saying the server refused an undo, whatever the code (a guarded delete, `forbidden` after a demotion,
+ * `not_found`). The group is the chat message id. The card reads it as 'refused' once the rows are back.
+ */
+export const undoRefusedGroupKey = (group: string) => `undoRefusedGroup:${group}`
+
 /** A deletion held behind a refused earlier step: only an explicit discard clears it, later edits keep it held. */
 export const isHeldDeletion = (entry: OutboxEntry, deleting = false) =>
   !!entry.quarantined && !!entry.after?.length && entry.heldByRefusal !== false && (entry.deleted || deleting)
@@ -58,12 +64,31 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
     for (const e of all) {
       if (gone.has(e.key) || !e.after?.some((k) => gone.has(k))) continue
       gone.add(e.key)
-      held.push(e.key)
       grew = true
+      if (e.voidIfRefused) {
+        await voidColumns(db, e)
+        continue
+      }
+      held.push(e.key)
       if (!e.quarantined || e.heldByRefusal !== true) await db.outbox.put({ ...e, quarantined: true, heldByRefusal: true })
     }
   }
   return held
+}
+
+/** Takes the `voidIfRefused` values out of the entry and puts the local row back to `before` there; an entry with nothing else is dropped. */
+async function voidColumns(db: RumboDb, entry: OutboxEntry): Promise<void> {
+  const { after: _after, voidIfRefused, ...rest } = entry
+  const data = { ...entry.data }
+  const row = await db.table<SyncedRow, string>(entry.table).get(entry.id)
+  for (const [k, v] of Object.entries(voidIfRefused!)) {
+    if (data[k] !== v) continue // written again since: the user's own value stays
+    delete data[k]
+    if (row && entry.before) row[k] = entry.before[k]
+  }
+  if (row) await db.table<SyncedRow, string>(entry.table).put(row)
+  if (Object.keys(data).length > 0) await db.outbox.put({ ...rest, data, rev: entry.rev + 1 })
+  else await db.outbox.delete(entry.key)
 }
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`

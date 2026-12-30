@@ -477,6 +477,20 @@ describe('SyncConflictWarning refused rows', () => {
     await db.delete()
   })
 
+  it('tells a refused split-drive undo with its own text, once', async () => {
+    addSyncErrors([
+      { table: 'days', id: 'n1', code: 'split_undo_has_content' },
+      { table: 'days', id: 'n2', code: 'split_undo_has_content' },
+    ])
+    const db = new RumboDb('warn-split-refused')
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Split not fully undone: days with photos or tracks were kept. The moved stops were already put back and the sleep stops removed.')
+    clearSyncErrors()
+    await db.delete()
+  })
+
   it('says which edit was lost with a refused undo', async () => {
     addSyncErrors([{ table: 'stops', id: 's9', code: 'undo_edit_lost' }])
     const db = new RumboDb('warn-undo-lost')
@@ -524,6 +538,19 @@ describe('SyncConflictWarning names the item', () => {
     await waitFor(() => expect(alert).toHaveTextContent('A change (stop “Louvre”) could not be synced and is on hold.'))
     await userEvent.click(screen.getByRole('button', { name: 'Discard change' }))
     expect(screen.getByRole('region', { name: 'Sync problems' })).toHaveTextContent('Discard this change (stop “Louvre”)?')
+    await db.delete()
+  })
+
+  it('says on the discard confirm of a held undo entry that the whole undo and the edits made on it go', async () => {
+    const db = new RumboDb('warn-held-undo')
+    await db.places.put(louvre)
+    await db.stops.put(stop)
+    await db.outbox.put({ ...held, undo: { group: 'm1', wrote: { position: 0 }, deleted: false } })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard change' }))
+    const text = screen.getByRole('region', { name: 'Sync problems' }).textContent ?? ''
+    expect(text).toContain('The whole undo goes with it, and so does every edit you made on it.')
+    expect(text).not.toContain('You lose your edit')
     await db.delete()
   })
 

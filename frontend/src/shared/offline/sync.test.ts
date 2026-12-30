@@ -5,7 +5,7 @@ const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undef
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
 
 import { RumboDb, SYNC_TABLES } from './db'
-import { enqueueChange, isHeldDeletion, undoRefusedKey } from './outbox'
+import { enqueueChange, isHeldDeletion, undoRefusedGroupKey, undoRefusedKey } from './outbox'
 import {
   readDays,
   readLodgings,
@@ -2881,6 +2881,44 @@ describe('a refused undo', () => {
     expect(await db.getMeta(undoRefusedKey('days:d2'))).toBe(true)
     expect(getSyncErrors().map((e) => e.code)).toEqual(['undo_has_content', 'undo_has_content', 'undo_has_content'])
   })
+
+  it.each(['forbidden', 'not_found'])('marks the undo as refused when the server answers %s, and brings the rows back', async (code) => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+    await db.stays.put({ id: 'y1', trip_id: T1, version: 2, nights: 2, deleted_at: null } as never)
+    await enqueueChange(db, 'stays', 'y1', { nights: 1 }, { undo: 'm1' })
+    route({
+      post: ({ changes }) => Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: 'rejected', code })) }, { status: 409 }),
+    })
+    await engine.syncNow()
+    expect((await db.stays.get('y1'))?.nights).toBe(2)
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.getMeta(undoRefusedGroupKey('m1'))).toBe(code)
+    expect(getSyncErrors().map((e) => e.code)).toEqual([code])
+  })
+
+  it("brings back a split-drive day the server refuses to delete, holds the lodging delete behind it and reports the split code", async () => {
+    await db.trips.put(tripRow() as never)
+    await db.memberships.put({ trip_id: T1, role: "owner" })
+    await db.days.put({ id: "n1", trip_id: T1, version: 3, position: 1, deleted_at: null } as never)
+    await db.lodgings.put({ id: "L2", trip_id: T1, version: 2, deleted_at: null } as never)
+    await enqueueChange(db, "days", "n1", { undo_guard: true }, { deleted: true })
+    await enqueueChange(db, "lodgings", "L2", {}, { deleted: true })
+    await db.outbox.update("lodgings:L2", { after: ["days:n1"] })
+    const sent: string[] = []
+    route({
+      post: ({ changes }) => {
+        sent.push(...changes.map((c) => `${c.table}:${c.id}`))
+        return Response.json({ results: changes.map((c) => ({ table: c.table, id: c.id, status: "rejected", code: "split_undo_has_content" })) }, { status: 409 })
+      },
+    })
+    await engine.syncNow()
+    expect(sent).toEqual(["days:n1"])
+    expect((await db.days.get("n1"))?.deleted_at).toBeNull()
+    expect(await db.outbox.get("days:n1")).toBeUndefined()
+    expect(await db.outbox.get("lodgings:L2")).toMatchObject({ quarantined: true, deleted: true })
+    expect(getSyncErrors().map((e) => e.code)).toEqual(["split_undo_has_content"])
+  })
 })
 
 describe('the entries of one undo', () => {
@@ -3001,6 +3039,18 @@ describe('the entries of one undo', () => {
     expect(await db.stops.get('fresh')).toBeUndefined()
     expect(await db.outbox.count()).toBe(0)
     expect(getSyncErrors().filter((e) => e.code === 'undo_edit_lost')).toEqual([{ table: 'stops', id: 'fresh', code: 'undo_edit_lost' }])
+  })
+
+  it('do not reorder the original day with a position the user set on the day the undo moved a stop to', async () => {
+    await shrink()
+    await db.stops.put({ id: 'o', day_id: 'd9', version: 1, position: 0, place_id: 'p', deleted_at: null } as never)
+    await db.stops.put({ id: 'mv', day_id: 'd9', version: 1, position: 1, place_id: 'p', deleted_at: null } as never)
+    await enqueueChange(db, 'stops', 'mv', { day_id: D1, position: 0 }, { undo })
+    await enqueueChange(db, 'stops', 'mv', { position: 2 }) // reordered on that day before the refusal
+    const posts = await refusedThenAccepted()
+    expect(posts.slice(1).flat().filter((c) => c.table === 'stops')).toEqual([])
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.stops.get('mv')).toMatchObject({ day_id: 'd9', position: 1 })
   })
 
   it('drop a held-back follow-up of the refused undo with it', async () => {

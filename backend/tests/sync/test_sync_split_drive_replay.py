@@ -13,9 +13,11 @@ import uuid
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from rumbo.integrations.routing import RoutedLeg
-from rumbo.trips.models import Place
+from rumbo.journal.models import JournalPhoto, TripTrack
+from rumbo.trips.models import Day, Place
 from tests.helpers.routing import FakeRouter, _use
 from tests.helpers.sync import _id, change, pull, push, trip_change
 
@@ -356,8 +358,10 @@ def _enqueue_undo(c: Client, i: dict[str, str], lodging_on_d2: bool) -> None:
     e("lodgings", i["N5"], deleted=True, after=after_days, rebase=True)
     e("lodgings", i["N6"], deleted=True, after=after_days, rebase=True)
     e("lodgings", i["L1"], {"place_id": i["hotel"], "booking_id": None, "notes": "Late check-in"})
-    e("stays", i["stay"], {"nights": 3})
-    e("trips", i["trip"], {"end_date": "2027-05-03"})
+    # Nights and end date wait for the day deletes (the client voids them when one is refused).
+    deletes = k("days", "N1", "N2")
+    e("stays", i["stay"], {"nights": 3}, after=deletes, rebase=True)
+    e("trips", i["trip"], {"end_date": "2027-05-03"}, after=deletes, rebase=True)
 
 
 def _live(body: dict, table: str) -> list[dict]:  # type: ignore[type-arg]
@@ -509,3 +513,45 @@ async def test_stale_replay_conflicts_when_another_member_changed_a_moved_stop( 
     moved = next(s for s in body["stops"] if s["id"] == ids["d"])
     assert moved["notes"] == "Closed on Sunday" and moved["day_id"] == ids["d1"]
     assert next(e for e in c.entries if e["key"] == "stops:" + ids["d"])["conflict"]
+
+
+@pytest.mark.parametrize("kind", ["photo", "track"])
+async def test_undo_delete_of_a_created_day_with_an_upload_is_refused(  # type: ignore[no-untyped-def]
+    make_actor, db_session, kind
+) -> None:
+    """Photos and GPX tracks are online only, so the device cannot see them: its Undo marks the
+    created days' deletes (`undo_guard`) and the server refuses to delete a day that has one."""
+    a = await make_actor("a@example.com")
+    _use(a, HourPerDegreeRouter())
+    ids = await _seed(a, db_session, False)
+    c = Client(a)
+    await c.pull()
+    _enqueue_apply(c, ids, False)
+    await c.sync()
+    assert not c.entries, _report(c, ids)
+    day = uuid.UUID(ids["N1"])
+    if kind == "photo":
+        db_session.add(
+            JournalPhoto(
+                day_id=day,
+                storage_key=uuid.uuid4().hex,
+                thumb_key=uuid.uuid4().hex,
+                width=10,
+                height=10,
+                content_type="image/jpeg",
+                size=1,
+            )
+        )
+    else:
+        db_session.add(TripTrack(day_id=day, geometry=[(1.0, 1.0), (2.0, 2.0)], point_count=2))
+    await db_session.commit()
+    version = c.known[("days", ids["N1"])]["version"]
+    guard = {"undo_guard": True}
+    r = await push(a, change("days", ids["N1"], guard, version, deleted=True))
+    result = r.json()["results"][0]
+    assert (result["status"], result["code"]) == ("rejected", "split_undo_has_content"), r.text
+    live = (await db_session.execute(select(Day.deleted_at).where(Day.id == day))).scalar_one()
+    assert live is None
+    # Without the marker a plain delete is unchanged (the user's own delete).
+    r = await push(a, change("days", ids["N1"], {}, version, deleted=True))
+    assert r.json()["results"][0]["status"] == "applied", r.text
