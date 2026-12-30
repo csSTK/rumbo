@@ -6,7 +6,7 @@ import { useMapChannel, type MapPreview } from '../assistant/mapChannel'
 import './workerUrl'
 import { trackStyleReady } from './styleReady'
 import { buildMapStyle, PREVIEW_LAYER_IDS, PREVIEW_SOURCE, previewLayers, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
-import { lngLatBounds } from './fitBounds'
+import { lngLatBounds, planarBbox } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
 import type { Bbox } from '../trips/api'
 import './map.css'
@@ -31,6 +31,8 @@ export interface MapMarker {
   home?: boolean
   /** The stay whose section is in view in the itinerary: drawn with an accent ring. */
   active?: boolean
+  /** The place the marker shows (itinerary, poll, POI and charger markers); mergeMarkers drops a POI dot whose place a stop marker already shows. */
+  placeId?: string
   /** Makes the marker a button (tap, Enter or Space); not used for plain itinerary stops. */
   onSelect?: () => void
 }
@@ -405,20 +407,43 @@ export default function TripMap({
   const transportRefFit = useRef(transport)
   transportRefFit.current = transport
   const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
-  const bboxKey = focusBbox ? focusBbox.join(',') : fitBbox && !hasStops ? fitBbox.join(',') : ''
+  // A box that crosses the antimeridian is ignored: the map fits the points instead.
+  const focus = planarBbox(focusBbox)
+  const fit = planarBbox(fitBbox)
+  const bboxKey = focus ? focus.join(',') : fit && !hasStops ? fit.join(',') : ''
   const stopsKey =
     fitPoints(markers, transport, routes)
       .map(([lng, lat]) => `${lng},${lat}`)
       .join(';') + (bboxKey ? `|${bboxKey}` : '')
 
-  useEffect(() => {
-    const map = mapRef.current
+  const appliedPadding = useRef<{ top: number; right: number; bottom: number; left: number } | null>(null)
+  function fitPadding() {
+    return {
+      ...FIT_PADDING,
+      bottom: clampPadding(
+        inset.bottom > 0 ? inset.bottom + SHEET_GAP : 0,
+        FIT_PADDING.bottom,
+        FIT_PADDING.top,
+        container.current?.clientHeight ?? 0,
+      ),
+      left: clampPadding(
+        FIT_PADDING.left + inset.left,
+        FIT_PADDING.left,
+        FIT_PADDING.right,
+        container.current?.clientWidth ?? 0,
+      ),
+    }
+  }
+
+  function runFit(map: NonNullable<typeof mapRef.current>) {
     const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
-    const area = focusBbox ?? (
-      fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
-        ? fitBbox
+    const area = focus ?? (
+      fit && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
+        ? fit
         : null)
-    if (!map || (stops.length === 0 && !area)) return
+    if (stops.length === 0 && !area) return false
+    const padding = fitPadding()
+    appliedPadding.current = padding
     map.fitBounds(
       area
         ? [
@@ -426,27 +451,30 @@ export default function TripMap({
             [area[2], area[3]],
           ]
         : lngLatBounds(stops),
-      {
-        padding: {
-          ...FIT_PADDING,
-          bottom: clampPadding(
-            inset.bottom > 0 ? inset.bottom + SHEET_GAP : 0,
-            FIT_PADDING.bottom,
-            FIT_PADDING.top,
-            container.current?.clientHeight ?? 0,
-          ),
-          left: clampPadding(
-            FIT_PADDING.left + inset.left,
-            FIT_PADDING.left,
-            FIT_PADDING.right,
-            container.current?.clientWidth ?? 0,
-          ),
-        },
-        maxZoom: area ? CITY_ZOOM : SINGLE_POINT_ZOOM, animate: !prefersReducedMotion(),
-      },
+      { padding, maxZoom: area ? CITY_ZOOM : SINGLE_POINT_ZOOM, animate: !prefersReducedMotion() },
     )
-    // Refit when the stops change or the sheet moves to another snap point.
-  }, [stopsKey, inset.bottom, inset.left])
+    return true
+  }
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    runFit(map)
+    // Refit only when the stops change; a sheet snap moves the padding below without re-zooming.
+  }, [stopsKey])
+
+  // A sheet snap or panel resize slides the framed area (content inset) and keeps the zoom.
+  // While a fit is still animating, easeTo would cancel it and leave the stops unframed: refit instead.
+  useEffect(() => {
+    const map = mapRef.current
+    const last = appliedPadding.current
+    if (!map || !last) return
+    const padding = fitPadding()
+    if (padding.bottom === last.bottom && padding.left === last.left) return
+    if (map.isMoving?.() && runFit(map)) return
+    appliedPadding.current = padding
+    map.easeTo({ padding, duration: prefersReducedMotion() ? 0 : undefined })
+  }, [inset.bottom, inset.left])
 
   return <div ref={container} className="trip-map" />
 }

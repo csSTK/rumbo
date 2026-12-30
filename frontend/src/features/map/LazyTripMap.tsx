@@ -34,7 +34,7 @@ export default function LazyTripMap(props: TripMapProps) {
   const { t } = useTranslation('common')
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
-  const Map = useMemo(() => lazy(() => import('./TripMap')), [attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  const LazyMap = useMemo(() => lazy(() => import('./TripMap')), [attempt]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!failed) return
     const retry = () => {
@@ -62,7 +62,7 @@ export default function LazyTripMap(props: TripMapProps) {
   return (
     <ChunkBoundary key={attempt} onError={() => setFailed(true)}>
       <Suspense fallback={null}>
-        <Map {...props} />
+        <LazyMap {...props} />
       </Suspense>
     </ChunkBoundary>
   )

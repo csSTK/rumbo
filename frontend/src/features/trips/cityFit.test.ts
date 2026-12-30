@@ -42,6 +42,20 @@ describe('cityFitBbox', () => {
     expect(cityFitBbox('city_trip', [], null, null)).toBeNull()
   })
 
+  it('ignores a crossing stay box and uses that stay point in the union', () => {
+    const crossing: Bbox = [170, 10, -170, 12]
+    const point = { ...stay('s3', 2, crossing, ['d4']), place: { ...place('p-s3', crossing), longitude: 175, latitude: 11 } }
+    expect(cityFitBbox('city_trip', [stays[1], point], null, null)).toEqual([10, 10, 175, 11])
+  })
+
+  it('returns null for a crossing selected stay box', () => {
+    expect(cityFitBbox('city_trip', [stay('s1', 0, [170, 10, -170, 12], ['d1'])], 'd1', place('dest', box(1)))).toBeNull()
+  })
+
+  it('returns null for a crossing destination box while the trip has no stays', () => {
+    expect(cityFitBbox('city_trip', [], null, place('dest', [170, 10, -170, 12]))).toBeNull()
+  })
+
   it('returns null for other travel styles', () => {
     expect(cityFitBbox('road_trip' as Trip['travel_style'], stays, null, place('dest', box(1)))).toBeNull()
   })
@@ -73,6 +87,11 @@ describe('openCityBbox', () => {
   it('uses the stay box when the city has nothing but its place', () => {
     const s = withStops('s1', [{ id: 'd1', stops: [] }], [9.5, 49.5, 10.5, 50.5])
     expect(openCityBbox('s1', null, [s], [])).toEqual([9.5, 49.5, 10.5, 50.5])
+  })
+
+  it('ignores a crossing stay box and frames the stay point instead', () => {
+    const s = withStops('s1', [{ id: 'd1', stops: [] }], [170, 49, -170, 51])
+    expect(openCityBbox('s1', null, [s], [])).toEqual([10, 50, 10, 50])
   })
 
   it('is none when no city is open, a day is open or the city is gone', () => {

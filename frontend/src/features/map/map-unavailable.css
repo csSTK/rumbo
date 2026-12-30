@@ -1,6 +1,8 @@
 /* Fallback when the map chunk cannot load: takes the map's place. Kept apart from map.css (which only the lazy
    chunk loads) so it adds no rule that could change how the host stylesheets size or place the real map. */
-.map-unavailable {
+
+/* The class is doubled so it outranks `.trip-page > *` and `.shared > *` (pointer-events auto on the page children) in any load order. */
+.map-unavailable.map-unavailable {
   position: fixed;
   inset: 0;
   display: flex;

@@ -41,8 +41,9 @@ registerRoute(
   }),
 )
 
-// Tiles and glyphs: cache-first, on a miss the network; nothing is written by the worker (the
-// impossible header means no response qualifies).
+// Tiles and label glyphs (the app stores both, see glyphUrls in tileConstants.ts): cache-first, on
+// a miss the network; nothing is written by the worker (the impossible header means no response
+// qualifies).
 registerRoute(
   ({ url }) => url.hostname === 'tiles.openfreemap.org',
   new CacheFirst({

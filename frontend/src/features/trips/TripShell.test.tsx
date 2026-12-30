@@ -57,7 +57,22 @@ function stubMembersApi() {
   return fetchMock
 }
 
-vi.mock('./useOverviewMap', () => ({ useOverviewMap: () => OVERVIEW }))
+const overviewRuns = vi.hoisted(() => ({ mounted: 0, renders: 0 }))
+vi.mock('./useOverviewMap', async () => {
+  const { useEffect } = await import('react')
+  return {
+    useOverviewMap: () => {
+      overviewRuns.renders += 1
+      useEffect(() => {
+        overviewRuns.mounted += 1
+        return () => {
+          overviewRuns.mounted -= 1
+        }
+      }, [])
+      return OVERVIEW
+    },
+  }
+})
 
 function stubDesktop(desktop: boolean) {
   vi.stubGlobal('matchMedia', () => ({ matches: desktop, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -131,6 +146,8 @@ beforeEach(async () => {
   await db.clearAll()
   mapMounts.count = 0
   mapMounts.last = null
+  overviewRuns.mounted = 0
+  overviewRuns.renders = 0
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -223,6 +240,27 @@ describe('TripShell', () => {
     await user.click(screen.getByRole('link', { name: 'go budget' }))
     await screen.findByRole('heading', { name: 'Budget screen' })
     await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview'))
+  })
+
+  it('skips the overview queries on Plan and shows no overview frame while entering it', async () => {
+    stubDesktop(true)
+    const user = userEvent.setup()
+    renderAt('/trips/t1')
+    await screen.findByRole('heading', { name: 'Plan screen' })
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan'))
+    expect(overviewRuns.renders).toBe(0)
+    await user.click(screen.getByRole('link', { name: 'go budget' }))
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'overview'))
+    expect(overviewRuns.mounted).toBe(1)
+    const seen: string[] = []
+    const watch = new MutationObserver(() => seen.push(screen.getByTestId('map').getAttribute('data-markers') ?? ''))
+    watch.observe(screen.getByTestId('map'), { attributes: true })
+    await user.click(screen.getByRole('link', { name: 'go bookings' }))
+    await user.click(await screen.findByRole('link', { name: 'go plan' }))
+    await waitFor(() => expect(screen.getByTestId('map')).toHaveAttribute('data-markers', 'plan'))
+    watch.disconnect()
+    expect(seen).not.toContain('overview')
+    expect(overviewRuns.mounted).toBe(0)
   })
 
   it('puts non-Plan sections in the panel slot and leaves Plan outside it', async () => {

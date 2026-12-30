@@ -221,6 +221,11 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
           {t('offline.outdated')}
         </p>
       )}
+      {ready && info.labelsMissing === true && !downloading && (
+        <p className="offline-map__outdated" role="status">
+          {t('offline.labelsMissing')}
+        </p>
+      )}
       {removing && (
         <p className="offline-map__status" role="status" aria-live="polite">
           {t('offline.removing')}
@@ -256,7 +261,7 @@ export function OfflineMapControl({ tripId, routes, points, ready: inputsReady =
             {info && !info.complete && !downloading ? t('offline.resume') : t('offline.make')}
           </button>
         )}
-        {((ready && outdated) || templateOutdated) && !downloading && !removing && (
+        {((ready && (outdated || info.labelsMissing === true)) || templateOutdated) && !downloading && !removing && (
           <button type="button" className="offline-map__button" disabled={blocked} onClick={() => void download()}>
             {t('offline.update')}
           </button>

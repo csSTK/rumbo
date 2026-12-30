@@ -68,9 +68,40 @@ describe('TripMap', () => {
     expect(first.left).toBe(48)
 
     rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
-    const second = map.fitBounds.mock.calls.at(-1)![1].padding
+    const second = map.easeTo.mock.calls.at(-1)![0].padding
     expect(second.bottom).toBeGreaterThanOrEqual(600)
     expect(second.bottom).toBeGreaterThan(first.bottom)
+  })
+
+  it('slides the content inset on a sheet snap without refitting or re-zooming', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    const map = MockMap.instances[0]
+    const fits = map.fitBounds.mock.calls.length
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.fitBounds.mock.calls).toHaveLength(fits)
+    expect(map.easeTo).toHaveBeenCalledTimes(1)
+    expect(map.easeTo.mock.calls[0][0]).not.toHaveProperty('zoom')
+    rerender(<TripMap markers={[lisbon, faro, { ...lisbon, id: 'x', lngLat: [0, 45] }]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.fitBounds.mock.calls).toHaveLength(fits + 1)
+  })
+
+  it('refits with the new padding instead of easing while a fit is still animating', () => {
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    const map = MockMap.instances[0]
+    map.moving = true
+    map.fitBounds.mockClear()
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(map.easeTo).not.toHaveBeenCalled()
+    expect(map.fitBounds).toHaveBeenCalledTimes(1)
+    expect(map.fitBounds.mock.calls[0][1].padding.bottom).toBeGreaterThan(300)
+  })
+
+  it('eases the inset with duration 0 under prefers-reduced-motion', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 300, left: 0 }} />)
+    rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 600, left: 0 }} />)
+    expect(MockMap.instances[0].easeTo.mock.calls.at(-1)![0]).toMatchObject({ duration: 0 })
+    vi.unstubAllGlobals()
   })
 
   it('caps the padding on a small map so a visible band remains', () => {
@@ -96,13 +127,13 @@ describe('TripMap', () => {
     ])
   })
 
-  it('refits with the larger left padding when the desktop panel widens', () => {
+  it('eases to the larger left padding when the desktop panel widens', () => {
     const { rerender } = render(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 400 }} />)
     const map = MockMap.instances[0]
     const before = map.fitBounds.mock.calls.at(-1)![1].padding.left
     rerender(<TripMap markers={[lisbon, faro]} inset={{ bottom: 0, left: 800 }} />)
-    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThanOrEqual(800)
-    expect(map.fitBounds.mock.calls.at(-1)![1].padding.left).toBeGreaterThan(before)
+    expect(map.easeTo.mock.calls.at(-1)![0].padding.left).toBeGreaterThanOrEqual(800)
+    expect(map.easeTo.mock.calls.at(-1)![0].padding.left).toBeGreaterThan(before)
   })
 
   it('keeps the view when POI search results are added to the stops', () => {
@@ -209,6 +240,24 @@ describe('TripMap fitBbox', () => {
 
   it('keeps fitting the stops when there are some', () => {
     render(<TripMap markers={[stay, lisbon, faro]} fitBbox={[9.7, 53.4, 10.3, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [-9.14, 37.02],
+      [-7.93, 38.72],
+    ])
+  })
+
+  it('ignores a fitBbox that crosses the antimeridian and fits the stop points', () => {
+    render(<TripMap markers={[stay]} fitBbox={[170, 53.4, -170, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [10, 53.55],
+      [10, 53.55],
+    ])
+  })
+
+  it('ignores a focusBbox that crosses the antimeridian and keeps fitting the stops', () => {
+    render(<TripMap markers={[stay, lisbon, faro]} focusBbox={[170, 53.4, -170, 53.7]} />)
     const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
     expect(bounds).toEqual([
       [-9.14, 37.02],

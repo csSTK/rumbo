@@ -39,6 +39,7 @@ export function ChargerSuggestions({ tripId, legId, onMarkers, onPick }: Props) 
       (targets ?? []).flatMap((target) =>
         target.chargers.map((c) => ({
           id: c.id,
+          placeId: c.id,
           name: c.name,
           lngLat: [c.longitude, c.latitude] as [number, number],
           destination: false,

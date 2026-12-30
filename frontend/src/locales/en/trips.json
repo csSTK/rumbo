@@ -124,6 +124,7 @@
     "tiles_one": "{{n}} tile",
     "tiles_other": "{{n}} tiles",
     "outdated": "Offline map outdated · stops or routes changed since it was downloaded.",
+    "labelsMissing": "Download again to show place names offline.",
     "failed": "The download failed. Your progress is kept.",
     "ticketsFailed": "Some tickets could not be downloaded. They are retried when you are back online.",
     "ticketsQuota": "Not enough storage space on this device to keep all tickets. Free up space or remove other offline data, then try again.",

@@ -33,6 +33,15 @@ describe("origin on the map", () => {
     expect(homeMarkers(origin, days[0], legs)).toHaveLength(1);
     expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), legs)).toEqual([]);
   });
+
+  it("shows the home pin on a day whose transport starts or ends at the origin, without origin legs", () => {
+    const home: [number, number] = [10, 53.5];
+    const flightHome = { from: [-9, 40] as [number, number], to: home };
+    const trainAway = { from: [-9, 40] as [number, number], to: [-8, 41] as [number, number] };
+    expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), [], [flightHome])).toHaveLength(1);
+    expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), [], [trainAway])).toEqual([]);
+    expect(homeMarkers(origin, day("d3", [stop("s3", -7)]), [])).toEqual([]);
+  });
 });
 
 describe("origin helpers with the shared payload shape", () => {

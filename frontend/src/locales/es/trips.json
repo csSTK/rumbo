@@ -127,6 +127,7 @@
     "tiles_one": "{{n}} tesela",
     "tiles_other": "{{n}} teselas",
     "outdated": "Mapa sin conexión desactualizado · las paradas o rutas han cambiado desde la descarga.",
+    "labelsMissing": "Vuelve a descargar el mapa para ver los nombres de los lugares sin conexión.",
     "failed": "La descarga ha fallado. Se conserva tu progreso.",
     "ticketsFailed": "No se pudieron descargar algunos billetes. Se reintentará cuando vuelvas a tener conexión.",
     "ticketsQuota": "No hay espacio suficiente en este dispositivo para conservar todos los billetes. Libera espacio o elimina otros datos sin conexión e inténtalo de nuevo.",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TILE_CACHE_NAME } from './tileConstants'
+import { TILE_CACHE_NAME, glyphUrls, isGlyphUrl } from './tileConstants'
 import {
   TILEJSON_URL,
   abortTileDownloads,
@@ -45,6 +45,8 @@ afterEach(async () => {
   await clearTileIndex()
 })
 
+const tilesOnly = (urls: string[]) => urls.filter((u) => !isGlyphUrl(u))
+
 const line: [number, number][] = [
   [-9.14, 38.72],
   [-9.0, 38.8],
@@ -58,7 +60,7 @@ describe('downloadTripTiles', () => {
     await downloadTripTiles('t1', plan, { fetchFn, onProgress: (d) => progress.push(d) })
     expect(cache.store.has(TILEJSON_URL)).toBe(true)
     expect(cache.store.has('https://tiles.example/planet/v1/10/486/392.pbf')).toBe(true)
-    expect(progress.at(-1)).toBe(plan.count)
+    expect(progress.at(-1)).toBe(plan.count + glyphUrls().length)
     expect(progress).toEqual([...progress].sort((a, b) => a - b))
     const info = await readTripTiles('t1')
     expect(info?.complete).toBe(true)
@@ -94,7 +96,7 @@ describe('downloadTripTiles', () => {
     const second = fakeFetch()
     await downloadTripTiles('t1', plan, { fetchFn: second })
     const tileCalls = second.mock.calls.filter(([u]) => String(u) !== TILEJSON_URL).length
-    expect(tileCalls).toBeLessThan(plan.count - 20) // the tiles stored before the failure are skipped
+    expect(tileCalls).toBeLessThan(plan.count + glyphUrls().length - 20) // the tiles stored before the failure are skipped
     expect((await readTripTiles('t1'))?.complete).toBe(true)
     // all tiles of the plan now cached exactly once
     expect(cache.store.size).toBe(1 + (await readTripTiles('t1'))!.urls.length)
@@ -112,6 +114,76 @@ describe('downloadTripTiles', () => {
       }),
     ).rejects.toThrow(/abort/i)
     expect((await readTripTiles('t1'))?.complete).toBe(false)
+  })
+})
+
+describe('label glyphs', () => {
+  it('flags a record from before glyphs as missing labels, still complete, and a new download fetches only the glyphs', async () => {
+    const plan = planCorridor([line], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    const info = (await readTripTiles('t1'))!
+    for (const url of glyphUrls()) cache.store.delete(url)
+    const { default: Dexie } = await import('dexie')
+    const raw = new Dexie('rumbo-tile-index')
+    raw.version(1).stores({ trips: 'tripId' })
+    const old = tilesOnly(info.urls)
+    await raw.table('trips').put({
+      ...info,
+      urls: old,
+      sizes: Object.fromEntries(Object.entries(info.sizes).filter(([u]) => !isGlyphUrl(u))),
+    })
+    raw.close()
+    const verified = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
+    expect(verified?.complete).toBe(true)
+    expect(verified?.labelsMissing).toBe(true)
+    const fetchFn = fakeFetch()
+    await downloadTripTiles('t1', plan, { fetchFn })
+    const fetched = fetchFn.mock.calls.map((c) => String(c[0])).filter((u) => u !== TILEJSON_URL)
+    expect(fetched.sort()).toEqual(glyphUrls().sort())
+    expect((await readTripTiles('t1'))?.complete).toBe(true)
+  })
+
+  it('skips a glyph file the host answers non-OK for and still completes the download', async () => {
+    const missing = glyphUrls()[3]
+    const fetchFn = fakeFetch((url) => url === missing)
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
+    const info = (await readTripTiles('t1'))!
+    expect(info.complete).toBe(true)
+    expect(cache.store.has(missing)).toBe(false)
+    expect(info.urls).toContain(missing)
+    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(true)
+  })
+
+  it('still fails the download when a tile answers non-OK', async () => {
+    const fetchFn = fakeFetch((url) => url.startsWith('https://tiles.example/planet/v1/10/'))
+    await expect(downloadTripTiles('t1', planCorridor([line], []), { fetchFn })).rejects.toThrow()
+  })
+
+  it('stores the glyph PBFs of every font stack and range the style needs', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const urls = glyphUrls()
+    expect(urls).toContain('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf')
+    expect(urls).toContain('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Bold/256-511.pbf')
+    for (const url of urls) expect(cache.store.has(url)).toBe(true)
+    expect((await readTripTiles('t1'))!.urls).toEqual(expect.arrayContaining(urls))
+  })
+
+  it('keeps shared glyphs while another trip needs them and removes them with the last trip', async () => {
+    const plan = planCorridor([line], [])
+    const other = planCorridor([[[2.3, 48.8], [2.4, 48.9]]], [])
+    await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
+    await downloadTripTiles('t2', other, { fetchFn: fakeFetch() })
+    await deleteTripTiles('t1')
+    for (const url of glyphUrls()) expect(cache.store.has(url)).toBe(true)
+    await deleteTripTiles('t2')
+    for (const url of glyphUrls()) expect(cache.store.has(url)).toBe(false)
+  })
+
+  it('does not read glyphs as an outdated tile template for records without a template', async () => {
+    await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
+    const info = (await readTripTiles('t1'))!
+    expect(tilesOnly(info.urls).length).toBeLessThan(info.urls.length)
+    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(true)
   })
 })
 
@@ -222,8 +294,8 @@ describe('verifyTripTiles', () => {
   it('marks the trip incomplete when tiles were evicted, and drops them from the sizes', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
     const before = (await readTripTiles('t1'))!
-    cache.store.delete(before.urls[0])
-    cache.store.delete(before.urls[1])
+    cache.store.delete(tilesOnly(before.urls)[0])
+    cache.store.delete(tilesOnly(before.urls)[1])
     const info = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
     expect(info?.complete).toBe(false)
     expect(Object.keys(info!.sizes)).toHaveLength(before.urls.length - 2)
@@ -249,12 +321,13 @@ describe('verifyTripTiles', () => {
   it('marks the trip incomplete when the whole cache is gone', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
     cache.store.clear()
-    expect((await verifyTripTiles('t1', { fetchFn: fakeFetch() }))?.complete).toBe(false)
+    const verified = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
+    expect(verified?.complete).toBe(false)
   })
 
   it('does not resurrect a trip removed while it was being verified', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
-    const urls = (await readTripTiles('t1'))!.urls
+    const urls = tilesOnly((await readTripTiles('t1'))!.urls)
     cache.store.delete(urls[0]) // forces a write at the end of verify
     const realMatch = cache.match.bind(cache)
     let removed: Promise<void> | undefined
@@ -282,7 +355,7 @@ describe('verifyTripTiles', () => {
 
   it('does not write the evicted-tile update after a wipe during the scan', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
-    const urls = (await readTripTiles('t1'))!.urls
+    const urls = tilesOnly((await readTripTiles('t1'))!.urls)
     cache.store.delete(urls[0])
     const realMatch = cache.match.bind(cache)
     let wiped: Promise<void> | undefined
@@ -302,7 +375,7 @@ describe('verifyTripTiles', () => {
   it('a resume refetches only the evicted tiles', async () => {
     const plan = planCorridor([line], [])
     await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
-    const urls = (await readTripTiles('t1'))!.urls
+    const urls = tilesOnly((await readTripTiles('t1'))!.urls)
     cache.store.delete(urls[0])
     const second = fakeFetch()
     await downloadTripTiles('t1', plan, { fetchFn: second })
@@ -388,7 +461,7 @@ describe('corridorFingerprint', () => {
     expect(info.complete).toBe(true)
     expect(info.fingerprint).toBe(corridorFingerprint(newPlan))
     const fetched = fetchFn.mock.calls.map((c) => String(c[0])).filter((u) => u !== TILEJSON_URL)
-    expect(fetched.length).toBe(info.urls.filter((u) => !oldUrls.includes(u)).length)
+    expect(fetched.length).toBe(info.urls.filter((u) => !oldUrls.includes(u) && !isGlyphUrl(u)).length)
     expect(fetched.length).toBeGreaterThan(0)
   })
 })
@@ -413,7 +486,7 @@ describe('tile template refresh', () => {
     const fetchFn = fakeFetch()
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
     const info = (await readTripTiles('t1'))!
-    expect(info.urls.every((u) => u.startsWith('https://tiles.example/planet/v1/'))).toBe(true)
+    expect(tilesOnly(info.urls).every((u) => u.startsWith('https://tiles.example/planet/v1/'))).toBe(true)
     expect(info.template).toBe(TEMPLATE)
     const cached = await (await cache.match(TILEJSON_URL))!.json()
     expect(cached.tiles[0]).toBe(TEMPLATE)
@@ -435,7 +508,7 @@ describe('tile template refresh', () => {
     seedTileJson(TEMPLATE)
     const fetchFn = fakeFetch((url) => url === TILEJSON_URL)
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn })
-    expect((await readTripTiles('t1'))?.urls[0].startsWith('https://tiles.example/planet/v1/')).toBe(true)
+    expect(tilesOnly((await readTripTiles('t1'))!.urls)[0].startsWith('https://tiles.example/planet/v1/')).toBe(true)
   })
 
   it('throws when the fetch fails and nothing is cached', async () => {
@@ -474,7 +547,7 @@ describe('template change detection', () => {
 
   it('does not flag a complete trip whose tiles were only evicted', async () => {
     await downloadTripTiles('t1', planCorridor([line], []), { fetchFn: fakeFetch() })
-    cache.store.delete([...cache.store.keys()].find((k) => k !== TILEJSON_URL)!)
+    cache.store.delete([...cache.store.keys()].find((k) => k !== TILEJSON_URL && !isGlyphUrl(k))!)
     const info = await verifyTripTiles('t1', { fetchFn: fakeFetch() })
     expect(info?.complete).toBe(false)
     expect(info?.templateChanged).toBeUndefined()
@@ -513,13 +586,13 @@ describe('template change detection', () => {
   it('a resume after a template change stores the new URLs and removes old ones no other trip needs', async () => {
     const plan = planCorridor([line], [])
     await downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
-    const oldUrls = (await readTripTiles('t1'))!.urls
+    const oldUrls = tilesOnly((await readTripTiles('t1'))!.urls)
     await verifyTripTiles('t1', { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
     await downloadTripTiles('t1', plan, { fetchFn: tileJsonFetch(NEW_TEMPLATE) })
     const info = (await readTripTiles('t1'))!
     expect(info.complete).toBe(true)
     expect(info.template).toBe(NEW_TEMPLATE)
-    expect(info.urls.every((u) => u.includes('/v2/'))).toBe(true)
+    expect(tilesOnly(info.urls).every((u) => u.includes('/v2/'))).toBe(true)
     expect(oldUrls.some((u) => cache.store.has(u))).toBe(false)
     expect(cache.store.size).toBe(1 + info.urls.length)
   })
@@ -698,10 +771,10 @@ describe('download registry', () => {
     const seen: (number | undefined)[] = []
     const off = subscribeTileDownloads(() => seen.push(getTileDownload('t1')?.done))
     const run = downloadTripTiles('t1', plan, { fetchFn: fakeFetch() })
-    expect(getTileDownload('t1')).toEqual({ done: 0, total: plan.count })
+    expect(getTileDownload('t1')).toEqual({ done: 0, total: plan.count + glyphUrls().length })
     await run
     off()
-    expect(seen).toContain(plan.count)
+    expect(seen).toContain(plan.count + glyphUrls().length)
     await vi.waitFor(() => expect(getTileDownload('t1')).toBeUndefined())
     expect(tileDownloadFailed('t1')).toBe(false)
   })

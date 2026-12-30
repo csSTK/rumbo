@@ -124,6 +124,7 @@
     "tiles_one": "{{n}} Kachel",
     "tiles_other": "{{n}} Kacheln",
     "outdated": "Offline-Karte veraltet · Stopps oder Routen haben sich seit dem Download geändert.",
+    "labelsMissing": "Lade die Karte erneut herunter, damit Ortsnamen offline angezeigt werden.",
     "failed": "Der Download ist fehlgeschlagen. Dein Fortschritt bleibt erhalten.",
     "ticketsFailed": "Einige Tickets konnten nicht geladen werden. Sie werden erneut versucht, sobald du wieder online bist.",
     "ticketsQuota": "Auf diesem Gerät ist nicht genug Speicherplatz für alle Tickets. Schaffe Platz oder entferne andere Offline-Daten und versuche es erneut.",

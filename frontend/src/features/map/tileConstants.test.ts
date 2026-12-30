@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TILE_CACHE_NAME, TILEJSON_URL } from './tileConstants'
+import { FONT, FONT_BOLD, GLYPH_RANGES, GLYPHS_URL, TILE_CACHE_NAME, TILEJSON_URL, glyphUrls } from './tileConstants'
 import { TILE_CACHE } from './offlineTiles'
-import { TILEJSON_URL as STYLE_TILEJSON_URL } from './mapStyle'
+import { buildMapStyle, GLYPHS_URL as STYLE_GLYPHS_URL, TILEJSON_URL as STYLE_TILEJSON_URL } from './mapStyle'
 
 const read = (rel: string) => readFileSync(resolve(__dirname, '../../', rel), 'utf8')
 
@@ -16,6 +16,23 @@ describe('tileConstants', () => {
   it('is the one copy: mapStyle and offlineTiles re-export it', () => {
     expect(STYLE_TILEJSON_URL).toBe(TILEJSON_URL)
     expect(TILE_CACHE).toBe(TILE_CACHE_NAME)
+  })
+
+  it('lists a glyph URL per font stack and range, including the stacks the style uses', () => {
+    const urls = glyphUrls()
+    expect(urls).toHaveLength(2 * GLYPH_RANGES.length)
+    expect(urls).toContain('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf')
+    expect(urls).toContain('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Bold/0-255.pbf')
+    expect(GLYPH_RANGES).toEqual(expect.arrayContaining(['0-255', '256-511']))
+    expect(STYLE_GLYPHS_URL).toBe(GLYPHS_URL)
+    const colors = { land: 'a', water: 'b', road: 'c', label: 'd', labelHalo: 'e', route: 'f', routeEstimate: 'g', transport: 'h' }
+    const used = new Set(
+      buildMapStyle(colors).layers.flatMap((l) => {
+        const font = (l as { layout?: { 'text-font'?: string[] } }).layout?.['text-font']
+        return font ? [font.join(',')] : []
+      }),
+    )
+    for (const stack of used) expect([FONT.join(','), FONT_BOLD.join(',')]).toContain(stack)
   })
 
   it('is imported by the service worker instead of repeating the literals', () => {

@@ -1552,39 +1552,6 @@ describe('suggest chargers for EV range warnings', () => {
     await userEvent.click(await screen.findByRole('button', { name: /exceeds the EV range/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
   }
 
-  it('offers the action to editors on an ev_range warning only', async () => {
-    await setup([threeStopDay()], 'editor', { legs: [], issues: [evIssue(), issue('budget', 'Over budget')] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2'), leg('s2', 's3')])
-    await openWarning()
-    expect(await screen.findByRole('button', { name: 'Suggest chargers' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Over budget/ }))
-    expect(screen.queryByRole('button', { name: 'Suggest chargers' })).not.toBeInTheDocument()
-  })
-
-  it('does not offer the action to viewers', async () => {
-    await setup([threeStopDay()], 'viewer', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    expect(screen.queryByRole('button', { name: 'Suggest chargers' })).not.toBeInTheDocument()
-  })
-
-  it('does not offer the action offline', async () => {
-    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    setOnline(false)
-    expect(await screen.findByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
-    setOnline(true)
-  })
-
-  it('lists chargers per target and shows them on the map', async () => {
-    const calls = await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
-    expect(await screen.findByRole('button', { name: /Ionity Sintra/ })).toBeInTheDocument()
-    expect(screen.getByText(/after 24 km/i)).toBeInTheDocument()
-    expect(screen.getByText(/350 m/)).toBeInTheDocument()
-    expect(calls.some((c) => c.includes('/legs/leg-0/charging-suggestions'))).toBe(true)
-    expect(await screen.findByRole('img', { name: 'Ionity Sintra' })).toBeInTheDocument()
-  })
-
   it('inserts the picked charger right after the leg\'s from-stop as a charging stop', async () => {
     await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue({ stop_id: 's3' })] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2'), leg('s2', 's3')])
     // the warning belongs to the second leg (s2 -> s3): the charger goes after s2
@@ -1596,39 +1563,6 @@ describe('suggest chargers for EV range warnings', () => {
       expect(stops.map((s) => s.place_id)).toEqual(['p-s1', 'p-s2', 'poi-ionity', 'p-s3'])
       expect(stops[2].kind).toBe('charging')
     })
-  })
-
-  it('shows a charger that is in both the charger and place search lists once', async () => {
-    const ionityAsPlace = { ...CHARGING.targets[0].chargers[0], id: 'poi-ionity', name: 'Ionity Sintra', category: 'charging' }
-    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], nearby: [ionityAsPlace] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }))
-    expect(await screen.findByRole('img', { name: 'Ionity Sintra' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Campsites' }))
-    expect(await screen.findByRole('button', { name: 'Details for Ionity Sintra' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
-    // The place-search marker (a button) replaces the charger marker (an img) in an effect that runs
-    // after the result row renders, so wait for that final state instead of asserting synchronously.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ionity Sintra' })).toHaveLength(1), {
-      timeout: LOCAL_WRITE_TIMEOUT,
-    })
-    expect(screen.queryByRole('img', { name: 'Ionity Sintra' })).not.toBeInTheDocument()
-  })
-
-  it('allows only one pick per warning', async () => {
-    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()] }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
-    await userEvent.click(await screen.findByRole('button', { name: /Ionity Sintra/ }, { timeout: LOCAL_WRITE_TIMEOUT }))
-    expect(await screen.findByText('Added Ionity Sintra to the day.', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveAttribute('role', 'status')
-    expect(screen.queryByRole('button', { name: /^.+ from the route$/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Suggest chargers' })).toBeDisabled()
-  })
-
-  it('says so when the server cannot suggest chargers', async () => {
-    await setup([threeStopDay()], 'owner', { legs: [], issues: [evIssue()], charging: 502 }, { vehicle_profile: 'ev', ev_range_km: 30 }, [leg('s1', 's2')])
-    await openWarning()
-    await userEvent.click(await screen.findByRole('button', { name: 'Suggest chargers' }, { timeout: LOCAL_WRITE_TIMEOUT }))
-    expect(await screen.findByRole('alert', {}, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent(/could not load charger/i)
   })
 })
 

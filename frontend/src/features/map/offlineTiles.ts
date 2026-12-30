@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { db } from '../../shared/offline/db'
 import { StaleStoreError, storeGuard, watchStore } from '../../shared/offline/userKey'
-import { TILE_CACHE_NAME, TILEJSON_URL } from './tileConstants'
+import { glyphUrls, isGlyphUrl, TILE_CACHE_NAME, TILEJSON_URL } from './tileConstants'
 import { SOURCE_MAX_ZOOM, tileUrl, type CorridorPlan } from './tiles'
 
 export { TILEJSON_URL }
@@ -31,6 +31,8 @@ export interface TripTiles {
    * rewrites the record and clears it.
    */
   templateChanged?: true
+  /** Tiles are stored but the record predates label glyphs: place names are missing offline until the map is downloaded again. */
+  labelsMissing?: true
   updatedAt: number
 }
 
@@ -158,7 +160,7 @@ function urlsMatchTemplate(urls: string[], template: string): boolean {
     .map((part) => (/^\{[zxy]\}$/.test(part) ? '\\d+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     .join('')
   const re = new RegExp(`^${pattern}$`)
-  return urls.every((u) => re.test(u))
+  return urls.filter((u) => !isGlyphUrl(u)).every((u) => re.test(u))
 }
 
 interface ActiveDownload {
@@ -226,7 +228,7 @@ export function downloadTripTiles(tripId: string, plan: CorridorPlan, options: D
   if (outer?.aborted) controller.abort()
   else outer?.addEventListener('abort', () => controller.abort(), { once: true })
   failedTrips.delete(tripId)
-  const entry: ActiveDownload = { tripId, controller, settled: Promise.resolve(), progress: { done: 0, total: plan.count } }
+  const entry: ActiveDownload = { tripId, controller, settled: Promise.resolve(), progress: { done: 0, total: plan.count + glyphUrls().length } }
   const run = runGuarded(tripId, plan, controller, {
     ...options,
     onProgress: (done, total) => {
@@ -287,9 +289,12 @@ async function runDownload(
 ): Promise<void> {
   const cache = await caches.open(TILE_CACHE)
   const { template } = await currentTemplate(cache, fetchFn, signal, assertFresh)
-  const urls = plan.tiles
-    .filter((t) => t.z <= SOURCE_MAX_ZOOM)
-    .map((t) => tileUrl(template, t))
+  // Label glyphs first: without them a stored map has no place or road names offline. They are
+  // part of the trip's urls, so deleting one trip keeps the glyphs another trip still lists.
+  const urls = [
+    ...glyphUrls(),
+    ...plan.tiles.filter((t) => t.z <= SOURCE_MAX_ZOOM).map((t) => tileUrl(template, t)),
+  ]
   const previous = await index.trips.get(tripId)
   const sizes: Record<string, number> = previous?.sizes ?? {}
   // A resume with a different plan: drop what the trip no longer needs, unless another trip does.
@@ -340,6 +345,11 @@ async function runDownload(
         } else {
           delete sizes[url]
           const res = await fetchFn(url, { signal })
+          // A glyph range the host does not have must not fail the whole map: labels in that range are skipped.
+          if (!res.ok && isGlyphUrl(url)) {
+            onProgress?.(++done, total)
+            continue
+          }
           if (!res.ok) throw new Error(`Tile download failed (${res.status})`)
           sizes[url] = await storeResponse(cache, url, res, assertFresh)
         }
@@ -422,17 +432,20 @@ export async function verifyTripTiles(
   for (const url of trip.urls) {
     if (cache && (await cache.match(url))) {
       if (url in trip.sizes) sizes[url] = trip.sizes[url]
-    } else missing = true
+    } else if (!isGlyphUrl(url)) missing = true // a glyph range the host lacks is skipped, not missing
   }
+  // A record from before glyphs were stored lists none: still usable (tiles are there), flagged so the UI asks for a new download.
+  const labelsMissing = glyphUrls().some((u) => !trip.urls.includes(u))
   // A wipe during the scan: the record it checked is gone, so report what the store holds now.
   if (generation !== wipeGeneration) return index.trips.get(tripId)
-  if (!missing && !templateChanged && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
+  if (!missing && !templateChanged && !!trip.labelsMissing === labelsMissing && Object.keys(sizes).length === Object.keys(trip.sizes).length) return trip
   const next: TripTiles = {
     ...trip,
     sizes,
     bytes: Object.values(sizes).reduce((a, b) => a + b, 0),
     complete: trip.complete && !missing && !templateChanged,
     ...(templateChanged && trip.complete ? { templateChanged: true as const } : {}),
+    ...(labelsMissing ? { labelsMissing: true as const } : {}),
     updatedAt: Date.now(),
   }
   // Write only if the entry is still the one we checked and no wipe happened since: a concurrent

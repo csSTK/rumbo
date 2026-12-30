@@ -273,8 +273,8 @@ export function TripPage({
   );
   const homePins = useMemo(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- marker names follow the active language
-    () => (dayList ? homeMarkers(origin, selected, originLegs ?? []) : []),
-    [dayList, selected, originLegs, origin, i18n.language],
+    () => (dayList ? homeMarkers(origin, selected, originLegs ?? [], transport) : []),
+    [dayList, selected, originLegs, origin, transport, i18n.language],
   );
   const itineraryMarkers = useMemo(
     () => (dayList ? markersFor(dayList, selected) : []),

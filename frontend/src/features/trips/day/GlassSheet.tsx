@@ -139,16 +139,6 @@ export function GlassSheet({
   reportSnap.current = onSnapChange
   useEffect(() => reportSnap.current?.(snap), [snap])
 
-  // Keep the current snap height on viewport changes, unless an animation or drag is running.
-  useEffect(() => {
-    const onResize = () => {
-      if (desktop || cancel.current || drag.current) return
-      apply(heights()[snapRef.current])
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [apply, desktop, heights])
-
   // Report the resting snap height (not the animated one), so the map refits once per snap.
   const reportInset = useRef(onInsetChange)
   reportInset.current = onInsetChange
@@ -177,6 +167,18 @@ export function GlassSheet({
   )
   // A spring that ends after a header change reports the inset then (see goTo).
   settled.current = () => report(true)
+
+  // Keep the current snap height on viewport changes, unless an animation or drag is running (those report on
+  // settle or release). The new snap heights are reported at once, only when they changed.
+  useEffect(() => {
+    const onResize = () => {
+      if (desktop || cancel.current || drag.current) return
+      apply(heights()[snapRef.current])
+      report(true)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [apply, desktop, heights, report])
 
   // The trip header can change height (padding transition), and so can the page (the sync panel above it opens,
   // collapses or goes away, without a window resize): re-apply the current snap. A running spring is retargeted from its current

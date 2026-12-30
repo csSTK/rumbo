@@ -1,4 +1,15 @@
+import type { Bbox } from '../trips/api'
 import type { LngLat } from './geodesic'
+
+/**
+ * A stored [min_lon, min_lat, max_lon, max_lat] box that fits the plain map, or null without one. A box whose west edge
+ * lies east of its east edge crosses the antimeridian; fitting it would frame the whole globe the wrong way, so callers
+ * fall back to the points inside it.
+ */
+export function planarBbox(bbox: Bbox | null | undefined): Bbox | null {
+  if (!bbox || bbox[0] > bbox[2]) return null
+  return bbox
+}
 
 /**
  * The south-west / north-east corners of the smallest box holding `points`, on the narrower side of the globe:

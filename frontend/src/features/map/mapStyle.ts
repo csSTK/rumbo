@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl'
-import { TILEJSON_URL } from './tileConstants'
+import { FONT, FONT_BOLD, GLYPHS_URL, TILEJSON_URL } from './tileConstants'
 
 export interface MapColors {
   land: string
@@ -19,10 +19,7 @@ export interface MapColors {
 export { TILEJSON_URL }
 
 const SOURCE = 'openfreemap'
-/** OpenFreeMap glyph PBFs (same host as the tiles; fetched on demand, so labels are absent offline). */
-export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
-const FONT = ['Noto Sans Regular']
-const FONT_BOLD = ['Noto Sans Bold']
+export { GLYPHS_URL }
 
 /** Read the Glass Coast map colors from the active theme's CSS variables. */
 export function readMapColors(): MapColors {

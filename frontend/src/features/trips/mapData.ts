@@ -15,6 +15,7 @@ export function markersFor(days: Day[], day: Day | null): MapMarker[] {
         : i === shown.length - 1 && last;
       return {
         id: s.id,
+        placeId: s.place.id,
         name: s.place.name,
         lngLat: [s.place.longitude, s.place.latitude],
         destination,

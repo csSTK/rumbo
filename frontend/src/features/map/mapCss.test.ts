@@ -47,3 +47,49 @@ describe('selectable marker states', () => {
     expect(pressed?.body).toMatch(/opacity:\s*1/)
   })
 })
+
+/** Top-level-ish rules of a stylesheet as selector and declaration body pairs (comments removed). */
+function rulesOf(source: string): { selector: string; body: string }[] {
+  return [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+    selector: m[1].trim(),
+    body: m[2],
+  }))
+}
+
+/** Specificity as [ids, classes and attributes and pseudo-classes, types] of one selector. */
+function specificity(selector: string): number[] {
+  const ids = (selector.match(/#[\w-]+/g) ?? []).length
+  const classes = (selector.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):[\w-]+/g) ?? []).length
+  const types = (selector.replace(/[.#:[][^\s>+~,]*/g, ' ').match(/(^|[\s>+~,])[a-z][\w-]*/gi) ?? []).length
+  return [ids, classes, types]
+}
+
+function outranks(a: number[], b: number[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return false
+}
+
+describe('map-unavailable pointer events', () => {
+  const fallbackRule = rulesOf(readFileSync(join(__dirname, 'map-unavailable.css'), 'utf8')).find(
+    (r) => /pointer-events:\s*none/.test(r.body) && r.selector.includes('.map-unavailable'),
+  )
+
+  // The host stylesheets that make their direct children pointer-events auto (the trip page and the shared page).
+  const hosts = [
+    { file: '../trips/trips.css', selector: '.trip-page > *' },
+    { file: '../sharing/sharing.css', selector: '.shared > *' },
+  ]
+
+  it('the fallback keeps pointer-events none', () => {
+    expect(fallbackRule).toBeDefined()
+  })
+
+  for (const host of hosts) {
+    it(`outranks the host rule ${host.selector} from ${host.file}, so it holds in every host`, () => {
+      const hostRule = rulesOf(readFileSync(join(__dirname, host.file), 'utf8')).find((r) => r.selector === host.selector)
+      // Guards against the host rule being renamed, which would make the check vacuous.
+      expect(hostRule?.body).toMatch(/pointer-events:\s*auto/)
+      expect(outranks(specificity(fallbackRule!.selector), specificity(host.selector))).toBe(true)
+    })
+  }
+})

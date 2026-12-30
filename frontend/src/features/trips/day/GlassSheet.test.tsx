@@ -44,6 +44,24 @@ describe('GlassSheet inset', () => {
     expect(onInset).toHaveBeenLastCalledWith({ bottom: heights().peek, left: 0 })
   })
 
+  it('re-reports the snap height after a window resize', () => {
+    stubReducedMotion(true)
+    const onInset = vi.fn()
+    render(
+      <GlassSheet label="Test" onInsetChange={onInset}>
+        <p>content</p>
+      </GlassSheet>,
+    )
+    const old = window.innerHeight
+    window.innerHeight = 500
+    try {
+      act(() => void window.dispatchEvent(new Event('resize')))
+      expect(onInset).toHaveBeenLastCalledWith({ bottom: Math.round(snapHeights(500).half), left: 0 })
+    } finally {
+      window.innerHeight = old
+    }
+  })
+
   it('reports the panel width as the left inset on desktop', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: q.includes('min-width'),

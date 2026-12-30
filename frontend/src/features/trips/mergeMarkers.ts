@@ -6,13 +6,18 @@ import type { Lodging, Stay } from "./api";
  * Merges marker lists for the map. Markers are keyed by their id (the place id for search and
  * charger results, the stop id for itinerary stops); a repeated id is dropped, the first list wins. A wishlist
  * pin is also dropped when another marker sits at its place: the itinerary (or a search result) wins.
+ * A POI-style dot (search, Explore, charger and poll-option markers, all `poi`) is dropped when a stop marker
+ * already shows the same `placeId`. Poll options are treated like any other POI dot (simplest rule: the stop
+ * marker wins; the option stays in the poll card).
  */
 export function mergeMarkers(...lists: MapMarker[][]): MapMarker[] {
   const seen = new Set<string>();
   const merged: MapMarker[] = [];
   const all = lists.flat();
   const taken = new Set(all.filter((m) => !m.wish).map((m) => m.lngLat.join(",")));
+  const stopPlaces = new Set(all.filter((m) => m.placeId && !m.poi && !m.wish).map((m) => m.placeId));
   for (const marker of all) {
+    if (marker.poi && marker.placeId && stopPlaces.has(marker.placeId)) continue;
     if (seen.has(marker.id) || (marker.wish && taken.has(marker.lngLat.join(",")))) continue;
     seen.add(marker.id);
     merged.push(marker);
