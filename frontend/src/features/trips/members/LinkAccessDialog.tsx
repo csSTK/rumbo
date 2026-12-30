@@ -87,7 +87,7 @@ export function LinkAccessDialog({ tripId, title, message, confirmLabel, newRole
         message={message}
         confirmLabel={confirmLabel}
         // A demotion waits until we know whether a live link would let the person back in.
-        confirmDisabled={newRole !== undefined && online && links.isPending}
+        confirmDisabled={newRole !== undefined && links.isPending}
         cancelRef={cancelRef}
         onConfirm={onConfirm}
         onCancel={onCancel}

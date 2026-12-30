@@ -19,8 +19,9 @@ from rumbo.auth.service import MAGIC_LINK_TTL
 from rumbo.config import Settings
 
 # With https the cookie carries the __Host- prefix (Secure, Path=/, no Domain): a sibling subdomain
-# cannot plant one under that name. The plain name is what dev without https uses, and what
-# earlier versions set (Path=/api/auth): it is still read, and cleared, for one link lifetime.
+# cannot plant one under that name. The plain name is what dev without https uses. Earlier versions
+# set it with https too (Path=/api/auth): there it is only cleared, never read, because anyone on a
+# sibling subdomain can plant a validly signed value of their own.
 NONCE_COOKIE = "rumbo_login_nonce"
 HOST_NONCE_COOKIE = f"__Host-{NONCE_COOKIE}"
 
@@ -35,8 +36,8 @@ def cookie_name(settings: Settings) -> str:
 
 
 def presented_cookie(settings: Settings, cookies: Mapping[str, str]) -> str | None:
-    """The request's nonce cookie: under the current name, else under the old one."""
-    return cookies.get(cookie_name(settings)) or cookies.get(NONCE_COOKIE)
+    """The request's nonce cookie, under the current name only."""
+    return cookies.get(cookie_name(settings))
 
 
 def set_nonce_cookie(
