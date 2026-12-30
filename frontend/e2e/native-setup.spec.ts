@@ -42,19 +42,60 @@ async function stubCapacitor(context: BrowserContext) {
   })
 }
 
+type Served = { status: number; headers: Record<string, string>; body: Buffer }
+const SKIP_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'etag']
+// The app loads about 600 unbundled modules at once. Opening that many sockets to the dev server in one burst
+// overflows its accept queue (connect ETIMEDOUT on ::1, refused on 127.0.0.1), and on this origin a failed module
+// cannot fall back to the browser (nothing listens on https://localhost), so the page would never render.
+// Bounded concurrency, a retry with backoff and a per-worker cache of the (never changing) modules avoid that.
+const MAX_IN_FLIGHT = 12
+const served = new Map<string, Served>()
+let inFlight = 0
+const waiting: Array<() => void> = []
+async function withSlot<T>(work: () => Promise<T>): Promise<T> {
+  while (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((resolve) => waiting.push(resolve))
+  inFlight++
+  try {
+    return await work()
+  } finally {
+    inFlight--
+    waiting.shift()?.()
+  }
+}
+
+async function fetchModule(baseURL: string, pathAndSearch: string): Promise<Served> {
+  const hit = served.get(pathAndSearch)
+  if (hit) return hit
+  let lastError: unknown
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 200 * attempt))
+    try {
+      const out = await withSlot(async () => {
+        const res = await fetch(new URL(pathAndSearch, baseURL), { redirect: 'manual', signal: AbortSignal.timeout(20_000) })
+        let body = Buffer.from(await res.arrayBuffer())
+        const headers: Record<string, string> = {}
+        res.headers.forEach((value, key) => {
+          if (!SKIP_HEADERS.includes(key)) headers[key] = value
+        })
+        if (new URL(pathAndSearch, baseURL).pathname === '/@vite/client') body = Buffer.from(noReloadOnDisconnect(body.toString('utf8')))
+        return { status: res.status, headers, body }
+      })
+      if (out.status === 200 && !pathAndSearch.startsWith('/api/')) served.set(pathAndSearch, out)
+      return out
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError
+}
+
 /** Serves the dev server's app under the bundled origin https://localhost. */
 async function serveShellOrigin(context: BrowserContext, baseURL: string) {
   await context.route(`${SHELL_ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url())
     try {
-      const res = await fetch(new URL(`${url.pathname}${url.search}`, baseURL), { redirect: 'manual', signal: AbortSignal.timeout(20_000) })
-      let body = Buffer.from(await res.arrayBuffer())
-      const headers: Record<string, string> = {}
-      res.headers.forEach((value, key) => {
-        if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'etag'].includes(key)) headers[key] = value
-      })
-      if (url.pathname === '/@vite/client') body = Buffer.from(noReloadOnDisconnect(body.toString('utf8')))
-      await route.fulfill({ status: res.status, headers, body })
+      const { status, headers, body } = await fetchModule(baseURL, `${url.pathname}${url.search}`)
+      await route.fulfill({ status, headers, body })
     } catch {
       await route.abort()
     }
