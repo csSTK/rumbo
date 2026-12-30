@@ -6,7 +6,7 @@ import { useMapChannel, type MapPreview } from '../assistant/mapChannel'
 import './workerUrl'
 import { trackStyleReady } from './styleReady'
 import { buildMapStyle, PREVIEW_LAYER_IDS, PREVIEW_SOURCE, previewLayers, readMapColors, ROUTE_SOURCE, routeLayers, TRANSPORT_SOURCE, transportLayers } from './mapStyle'
-import { lngLatBounds } from './fitBounds'
+import { lngLatBounds, planarBbox } from './fitBounds'
 import { transportBounds, type TransportLine } from './transportLines'
 import type { Bbox } from '../trips/api'
 import './map.css'
@@ -405,7 +405,10 @@ export default function TripMap({
   const transportRefFit = useRef(transport)
   transportRefFit.current = transport
   const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
-  const bboxKey = focusBbox ? focusBbox.join(',') : fitBbox && !hasStops ? fitBbox.join(',') : ''
+  // A box that crosses the antimeridian is ignored: the map fits the points instead.
+  const focus = planarBbox(focusBbox)
+  const fit = planarBbox(fitBbox)
+  const bboxKey = focus ? focus.join(',') : fit && !hasStops ? fit.join(',') : ''
   const stopsKey =
     fitPoints(markers, transport, routes)
       .map(([lng, lat]) => `${lng},${lat}`)
@@ -433,9 +436,9 @@ export default function TripMap({
   useEffect(() => {
     const map = mapRef.current
     const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
-    const area = focusBbox ?? (
-      fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
-        ? fitBbox
+    const area = focus ?? (
+      fit && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
+        ? fit
         : null)
     if (!map || (stops.length === 0 && !area)) return
     const padding = fitPadding()

@@ -236,6 +236,24 @@ describe('TripMap fitBbox', () => {
     ])
   })
 
+  it('ignores a fitBbox that crosses the antimeridian and fits the stop points', () => {
+    render(<TripMap markers={[stay]} fitBbox={[170, 53.4, -170, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [10, 53.55],
+      [10, 53.55],
+    ])
+  })
+
+  it('ignores a focusBbox that crosses the antimeridian and keeps fitting the stops', () => {
+    render(<TripMap markers={[stay, lisbon, faro]} focusBbox={[170, 53.4, -170, 53.7]} />)
+    const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
+    expect(bounds).toEqual([
+      [-9.14, 37.02],
+      [-7.93, 38.72],
+    ])
+  })
+
   it('fits the single stay point as before without a bbox', () => {
     render(<TripMap markers={[stay]} />)
     const [bounds] = MockMap.instances[0].fitBounds.mock.calls.at(-1)!
