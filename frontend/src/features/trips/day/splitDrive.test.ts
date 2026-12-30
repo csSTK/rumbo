@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RumboDb } from '../../../shared/offline/db'
 import { enqueueChange } from '../../../shared/offline/outbox'
+import { createSyncEngine } from '../../../shared/offline/sync'
 import { readDays } from '../local'
 import { assignParts, readSplitUndoState, splitParts, writeSplitDrive, writeUndoSplitDrive } from './splitDrive'
 import type { OvernightSuggestions } from './splitDriveTypes'
@@ -281,6 +282,8 @@ describe('after the apply synced', () => {
     expect(out.get('stays:stay-1')!.data).toEqual({ nights: 3 })
     expect(out.get(`trips:${T}`)!.data).toEqual({ end_date: '2026-12-03' })
     expect([...out.keys()].filter((k) => k.startsWith('lodgings:') && out.get(k)!.deleted).length).toBe(2)
+    // The server derives nights and end date from the day deletes: the restores wait for them.
+    for (const k of ['stays:stay-1', `trips:${T}`]) expect(out.get(k)!.after).toEqual([`days:${n1}`, `days:${n2}`])
     // Local rows are back as before (apart from versions the server bumped).
     const after = await snapshot()
     const strip = (rows: Record<string, unknown>[]) => rows.map(({ version: _v, ...r }) => r)
@@ -423,5 +426,71 @@ describe('records of deleted days', () => {
     await writeSplitDrive(db, T, 'd1', suggestion())
     await second()
     expect(await keys()).toEqual(expect.arrayContaining(['splitDriveHold:d1', 'splitDriveUndo:d1']))
+  })
+})
+
+describe('Undo against the server', () => {
+  type Change = { table: string; id: string; data: Record<string, unknown>; deleted: boolean }
+
+  /** Split, synced, undone; then one sync in which the server refuses the deletes of `refused` (indexes into the new days). */
+  async function syncUndo(refused: number[], meanwhile?: () => Promise<unknown>) {
+    const result = await writeSplitDrive(db, T, 'd1', suggestion())
+    if (result.status !== 'applied') throw new Error('refused')
+    await acknowledge()
+    await writeUndoSplitDrive(db, 'd1')
+    await meanwhile?.()
+    const doomed = refused.map((i) => result.newDayIds[i])
+    const rounds: Change[][] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method !== 'POST') {
+          return Response.json({ cursor: NOW, memberships: [{ trip_id: T, role: 'editor' }], trips: [], days: [], stops: [], places: [], route_legs: [] })
+        }
+        const { changes } = JSON.parse(init.body as string) as { changes: Change[] }
+        rounds.push(changes)
+        const results = await Promise.all(
+          changes.map(async (c) => {
+            if (c.table === 'days' && doomed.includes(c.id)) return { table: c.table, id: c.id, status: 'rejected', code: 'split_undo_has_content' }
+            const row = (await db.table(c.table).get(c.id)) as { version?: number }
+            return { table: c.table, id: c.id, status: 'applied', row: { ...row, ...c.data, version: (row.version ?? 0) + 1, deleted_at: c.deleted ? NOW : null } }
+          }),
+        )
+        return Response.json({ results })
+      }),
+    )
+    const engine = createSyncEngine(db)
+    try {
+      await engine.syncNow()
+    } finally {
+      engine.stop()
+      vi.unstubAllGlobals()
+    }
+    return { rounds, sent: rounds.flat() }
+  }
+
+  it.each([[[0, 1]], [[1]]])('keeps the stay nights and end date when day deletes %j are refused', async (refused) => {
+    const { sent } = await syncUndo(refused)
+    expect(sent.filter((c) => c.table === 'stays' || c.table === 'trips')).toEqual([])
+    expect((await db.stays.get('stay-1'))!.nights).toBe(5)
+    expect((await db.trips.get(T))!.end_date).toBe('2026-12-05')
+    expect(await db.outbox.get('stays:stay-1')).toBeUndefined()
+    expect(await db.outbox.get(`trips:${T}`)).toBeUndefined()
+  })
+
+  it('still sends an edit made to the trip meanwhile, without the void end date', async () => {
+    const { sent } = await syncUndo([0], () => enqueueChange(db, 'trips', T, { title: 'Renamed' }))
+    expect(sent.filter((c) => c.table === 'trips').map((c) => c.data)).toEqual([{ title: 'Renamed' }])
+    expect(await db.trips.get(T)).toMatchObject({ title: 'Renamed', end_date: '2026-12-05' })
+  })
+
+  it('sends the stay and trip restores after the accepted day deletes, without conflicts', async () => {
+    const { rounds } = await syncUndo([])
+    const round = (table: string, deleted: boolean) => rounds.findIndex((r) => r.some((c) => c.table === table && c.deleted === deleted))
+    expect(round('stays', false)).toBeGreaterThan(round('days', true))
+    expect(round('trips', false)).toBeGreaterThan(round('days', true))
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.stays.get('stay-1'))!.nights).toBe(3)
+    expect((await db.trips.get(T))!.end_date).toBe('2026-12-03')
   })
 })
