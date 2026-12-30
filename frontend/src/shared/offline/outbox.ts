@@ -74,6 +74,21 @@ export async function holdAfterDependents(db: RumboDb, key: string): Promise<str
 
 export const outboxKey = (table: SyncTableName, id: string) => `${table}:${id}`
 
+/** The tables the server allows one live row per target in, and the columns naming that target. */
+const UNIQUE_TARGETS: Partial<Record<SyncTableName, readonly string[]>> = {
+  day_absences: ['day_id', 'user_id'],
+  expenses: ['booking_id'],
+  private_notes: ['trip_id', 'day_id', 'stop_id'],
+}
+
+/** What a create of `data` occupies on the server, or undefined when other rows may share it. */
+export function uniqueTarget(table: SyncTableName, data: Record<string, unknown>): string | undefined {
+  const columns = UNIQUE_TARGETS[table]
+  // An expense without a booking has no target.
+  if (!columns || (table === 'expenses' && !data.booking_id)) return undefined
+  return [table, ...columns.map((c) => data[c] ?? '')].join(':')
+}
+
 /** Per table the columns with something the user typed. A refused create with any of them is kept on the device. */
 export const WRITTEN_COLUMNS: Partial<Record<SyncTableName, readonly string[]>> = {
   trips: ['title'],
@@ -133,7 +148,7 @@ export async function enqueueChange(
     if (existing && existing.base_version === null && deleted && existing.sent && !existing.refused && !existing.quarantined && !existing.failures) {
       // The create went out at least once, so the server may have it without us knowing: keep it queued (same rev, so an
       // answer of a push in flight still counts) and delete the row once the resend is answered.
-      await db.outbox.put({ ...existing, deleteOnArrival: true })
+      await db.outbox.put({ ...existing, deleteOnArrival: true, frees: uniqueTarget(table, existing.data) })
       await rows.delete(id)
       return
     }
@@ -166,7 +181,7 @@ export async function enqueueChange(
           deleted: existing.deleted || deleted,
           rev: existing.rev + 1,
           // Written again after a delete that waited for the answer: the row is wanted again.
-          ...(!deleted && existing.deleteOnArrival ? { deleteOnArrival: undefined } : {}),
+          ...(!deleted && existing.deleteOnArrival ? { deleteOnArrival: undefined, frees: undefined } : {}),
           ...(undo ? { undo } : {}),
         }
       : {

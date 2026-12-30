@@ -4140,3 +4140,119 @@ describe('keeping a day without a stay: the push never splits a lodging (rumbo-1
     await expectConverged(server)
   })
 })
+
+// One live row per target on the server (private note: per target; absence: per day and member; expense: per booking),
+// so a create must not reach it while the create it replaces is still to be deleted there.
+describe('delete and create again while the first create is unanswered', () => {
+  type Change = { table: string; id: string; base_version: number | null; deleted: boolean; data: Record<string, unknown> }
+  type Row = Record<string, unknown> & { id: string; version: number; deleted_at: string | null }
+  let server: Map<string, Row>
+
+  const targets: Record<string, { columns: string[]; code?: string }> = {
+    private_notes: { columns: ['trip_id', 'day_id', 'stop_id'] },
+    day_absences: { columns: ['day_id', 'user_id'], code: 'already_absent' },
+    expenses: { columns: ['booking_id'], code: 'booking_expense_exists' },
+  }
+  function apply(c: Change) {
+    const key = `${c.table}:${c.id}`
+    let row = server.get(key)
+    const result = (status: string, of: Row | null | undefined = row, code?: string) => ({ table: c.table, id: c.id, status, code, row: of ? { ...of } : null })
+    if (c.base_version === null) {
+      if (row) return result('applied')
+      const { columns, code } = targets[c.table]
+      const clash = [...server.entries()].find(([k, r]) => k.startsWith(`${c.table}:`) && !r.deleted_at && columns.every((col) => (r[col] ?? null) === (c.data[col] ?? null)))?.[1]
+      if (clash) return code ? result('rejected', null, code) : result('conflict', clash)
+      row = { id: c.id, version: 1, deleted_at: null, ...c.data }
+      server.set(key, row)
+      return result('applied')
+    }
+    if (!row) return result('rejected', null, 'not_found')
+    if (c.deleted && row.deleted_at) return result('applied')
+    if (row.version !== c.base_version) return result('conflict')
+    Object.assign(row, c.deleted ? { deleted_at: NOW } : c.data, { version: row.version + 1 })
+    return result('applied')
+  }
+
+  beforeEach(() => {
+    server = new Map()
+  })
+
+  const note = async (text: string) => {
+    const { writeSaveNote } = await import('../../features/notes/local')
+    await writeSaveNote(db, T1, { kind: 'day', id: D1 }, text)
+  }
+  const absent = async (value: boolean) => {
+    const { writeSetAbsent } = await import('../../features/trips/local')
+    await writeSetAbsent(db, D1, 'u2', value)
+  }
+  let expense: string | null = null
+  const booked = async (note: string) => {
+    if (note) {
+      expense = crypto.randomUUID()
+      await enqueueChange(db, 'expenses', expense, { trip_id: T1, booking_id: 'b1', note })
+    } else await enqueueChange(db, 'expenses', expense!, {}, { deleted: true })
+  }
+  const cases = [
+    { table: 'private_notes', first: () => note('first'), remove: () => note(''), again: () => note('second'), expected: { text: 'second' } },
+    { table: 'day_absences', first: () => absent(true), remove: () => absent(false), again: () => absent(true), expected: { user_id: 'u2' } },
+    { table: 'expenses', first: () => booked('first'), remove: () => booked(''), again: () => booked('second'), expected: { note: 'second' } },
+  ] as const
+
+  async function endsWithTheSecondCreate(table: (typeof cases)[number]['table'], expected: Record<string, unknown>) {
+    const live = [...server.values()].filter((r) => !r.deleted_at)
+    expect(live).toEqual([expect.objectContaining(expected)])
+    const rows = (await db.table(table).toArray()).filter((r) => !r.deleted_at)
+    expect(rows).toEqual([expect.objectContaining({ id: live[0].id, ...expected })])
+    expect(await db.outbox.toArray()).toEqual([])
+    expect(getSyncErrors()).toEqual([])
+  }
+
+  async function seed() {
+    await db.trips.put(tripRow() as never)
+    await db.days.put({ id: D1, version: 1, trip_id: T1, position: 0, deleted_at: null } as never)
+    await db.memberships.put({ trip_id: T1, role: 'owner' })
+  }
+  const answer = (init: RequestInit) => {
+    const results = (JSON.parse(init.body as string) as { changes: Change[] }).changes.map(apply)
+    return Response.json({ results })
+  }
+
+  it.each(cases)('$table: the first push applied but its answer was lost', async ({ table, first, remove, again, expected }) => {
+    await seed()
+    let lost = true
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Promise.resolve(Response.json(pullBody()))
+      const response = answer(init)
+      if (!lost) return Promise.resolve(response)
+      lost = false
+      return Promise.reject(new TypeError('network'))
+    })
+    await first()
+    await engine.syncNow()
+    await remove()
+    await again()
+    await engine.syncNow()
+    await endsWithTheSecondCreate(table, expected)
+  })
+
+  it.each(cases)('$table: the first push is still in flight', async ({ table, first, remove, again, expected }) => {
+    await seed()
+    let release: (() => void) | undefined
+    let held = false
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Promise.resolve(Response.json(pullBody()))
+      const response = answer(init)
+      if (held) return Promise.resolve(response)
+      held = true
+      return new Promise<Response>((resolve) => (release = () => resolve(response)))
+    })
+    await first()
+    const run = engine.syncNow()
+    await vi.waitFor(() => expect(release).toBeDefined())
+    await remove()
+    await again()
+    release!()
+    await run
+    await endsWithTheSecondCreate(table, expected)
+  })
+})

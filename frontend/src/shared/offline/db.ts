@@ -51,6 +51,8 @@ export interface OutboxEntry {
   sent?: boolean
   /** The user deleted this sent create before an answer came: when the resend is answered, the row is deleted on the server too. */
   deleteOnArrival?: boolean
+  /** Set with `deleteOnArrival` and kept on the delete that follows: the target (outbox.ts `uniqueTarget`) a new create waits for until this entry is gone. */
+  frees?: string
   /** The local row before the first edit (null = none), restored if the server refuses the change. */
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */

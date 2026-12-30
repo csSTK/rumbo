@@ -29,6 +29,7 @@ import {
   UNDO_REFUSALS,
   undoRefusedGroupKey,
   undoRefusedKey,
+  uniqueTarget,
 } from './outbox'
 import { StaleStoreError, storeGuard, USER_KEY } from './userKey'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
@@ -528,7 +529,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             await holdAfterDependents(db, entry.key)
           } else if (server && !server.deleted_at) {
             await rows.put({ ...server, deleted_at: new Date().toISOString() })
-            await db.outbox.put({ key: entry.key, uid: newEntryUid(), seq: nextSeq(), table: entry.table, id: entry.id, base_version: server.version, deleted: true, data: {}, rev: 1, before: null })
+            await db.outbox.put({ key: entry.key, uid: newEntryUid(), seq: nextSeq(), table: entry.table, id: entry.id, base_version: server.version, deleted: true, data: {}, rev: 1, before: null, frees: current.frees })
             followUps = true
           } else {
             if (server) await rows.put(server)
@@ -564,6 +565,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
               data: {},
               rev: 1,
               before: null,
+              frees: current.frees,
             })
             followUps = true
           } else if (deferredRelease.has(entry.key)) {
@@ -739,7 +741,10 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     const overnight = deferredOvernightKeys(all)
     const release = deferredReleaseKeys(all)
     const keys = new Set(all.map((e) => e.key))
-    const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k))).map((e) => e.key))
+    // A create whose target the server still gives to a row the user deleted before its create was answered.
+    const taken = new Set(all.flatMap((e) => (e.frees ? [e.frees] : [])))
+    const occupied = (e: OutboxEntry) => isCreate(e) && !e.frees && taken.has(uniqueTarget(e.table, e.data) ?? '')
+    const waiting = new Set(all.filter((e) => e.after?.some((k) => keys.has(k)) || occupied(e)).map((e) => e.key))
     // An undo with one entry in conflict or on hold waits as a whole.
     const stuck = new Set(all.flatMap((e) => (e.undo && (e.conflict || e.quarantined || held.has(e.id)) ? [e.undo.group] : [])))
     const sendable = (e: OutboxEntry) =>
