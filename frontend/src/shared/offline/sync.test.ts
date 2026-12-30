@@ -14,6 +14,7 @@ import {
   writeCreateStay,
   writeCreateTripWithDestination,
   writeDeleteStay,
+  writeDeleteDay,
   writeMoveStay,
   writeSetStayNights,
 } from '../../features/trips/local'
@@ -681,6 +682,57 @@ describe('pull', () => {
     expect(left.map((e) => [e.key, e.data, e.quarantined, e.after])).toEqual([['days:a1', { title: 'Beach' }, undefined, undefined]])
     offline.mockRestore()
     await engine.syncNow()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  /** Moves stay B offline, makes `edit`, pushes (B conflicts) and takes 'theirs' offline. */
+  async function moveBThenTheirs(edit: () => Promise<void>) {
+    const server = await seedTwoStays()
+    await writeMoveStay(db, 'B', 0)
+    await edit()
+    route({
+      get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+      post: (body) => {
+        const theirs = { id: 'B', version: 2, trip_id: T1, place_id: 'p1', position: 1, nights: 2, notes: 'theirs', deleted_at: null }
+        const moved = body.changes.filter((c) => c.id === 'B')
+        const rest = body.changes.filter((c) => c.id !== 'B')
+        return server.post({ changes: rest }).json().then(({ results }) =>
+          Response.json({ results: body.changes.map((c) => (moved.includes(c) ? { table: c.table, id: c.id, status: 'conflict', row: theirs } : results[rest.indexOf(c)])) }),
+        )
+      },
+    })
+    await engine.syncNow()
+    expect((await db.outbox.get('stays:B'))?.conflict).toBeDefined()
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await engine.resolveConflict('stays:B', 'theirs')
+    offline.mockRestore()
+    return server
+  }
+
+  it.each([false, true])('keep theirs on a stay move keeps the queued delete of a sibling stay (with its days: %s)', async (deleteDays) => {
+    const server = await moveBThenTheirs(() => writeDeleteStay(db, 'A', deleteDays))
+    expect(await db.outbox.get('stays:A')).toMatchObject({ deleted: true, data: {}, after: undefined })
+    await engine.syncNow()
+    expect(server.stays.map((s) => s.id)).toEqual(['B'])
+    expect(server.days.map((d) => [d.id, d.stay])).toEqual(
+      deleteDays ? [['b1', 'B'], ['b2', 'B']] : [['a1', null], ['a2', null], ['b1', 'B'], ['b2', 'B']],
+    )
+    expect((await db.stays.get('A'))?.deleted_at).toBeTruthy()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keep theirs on a stay move keeps the delete of a day of another stay', async () => {
+    const server = await moveBThenTheirs(() => writeDeleteDay(db, 'a1'))
+    await engine.syncNow()
+    expect(server.days.map((d) => d.id).sort()).toEqual(['a2', 'b1', 'b2'])
+    expect((await readDays(db, T1)).map((d) => d.id)).toEqual(['a2', 'b1', 'b2'])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keep theirs on a stay move leaves a day of that stay deleted offline either gone on both sides or back on both', async () => {
+    const server = await moveBThenTheirs(() => writeDeleteDay(db, 'b1'))
+    await engine.syncNow()
+    expect((await readDays(db, T1)).map((d) => d.id).sort()).toEqual(server.days.map((d) => d.id).sort())
     expect(await db.outbox.count()).toBe(0)
   })
 
