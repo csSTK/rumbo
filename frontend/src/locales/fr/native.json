@@ -36,7 +36,8 @@
     "unsynced_other": "{{count}} modifications ne sont pas synchronisées et seront perdues.",
     "cancel": "Annuler",
     "confirm": "Se déconnecter et changer",
-    "error": "Impossible de changer de serveur. Réessaie."
+    "error": "Impossible de changer de serveur. Réessaie.",
+    "outdated": "Cette application n’est plus à jour. Installe la version actuelle pour changer de serveur."
   },
   "unreachable": {
     "title": "Impossible de joindre ton serveur",
