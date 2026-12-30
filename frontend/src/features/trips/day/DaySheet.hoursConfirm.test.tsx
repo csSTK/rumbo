@@ -45,7 +45,8 @@ async function setup(role: "editor" | "viewer", code: Issue["code"]) {
     if (!days) return null;
     return (
       <DaySheet tripId={T} days={days} selectedId={selectedId} onSelect={vi.fn()} canEdit={role !== "viewer"} role={role} legs={[]} travelStyle="city_trip"
-        issues={issues} dailyBudget={null} onRetryLegs={vi.fn()} retryingLegs={false} onPoiMarkers={vi.fn()} onChargerMarkers={vi.fn()} onPollMarkers={vi.fn()} />
+        issues={issues} dailyBudget={null} onRetryLegs={vi.fn()} retryingLegs={false} onPoiMarkers={vi.fn()} onChargerMarkers={vi.fn()} onPollMarkers={vi.fn()}
+        planView="days" onPlanViewChange={vi.fn()} openStayId={null} onOpenStay={vi.fn()} />
     );
   }
   const ui = (selectedId: string, issues = [issue(code)]) => (
