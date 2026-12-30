@@ -14,29 +14,36 @@ import { fuelState, type FuelLeg, type FuelState } from './fuelEstimate'
 import { readDays, readTrip } from '../trips/local'
 import { readSettlements, type Settlement } from './settlements'
 
-export function useExpenses(tripId: string, tripCurrency: string): Expense[] | undefined {
-  return useLive(() => readExpenses(db, tripId, tripCurrency), [tripId, tripCurrency])
+/** `undefined` while the trip's currency is not known yet (the amounts would be converted to a guess). */
+export function useExpenses(tripId: string, tripCurrency: string | undefined): Expense[] | undefined {
+  const rows = useLive(async () => (tripCurrency ? readExpenses(db, tripId, tripCurrency) : undefined), [tripId, tripCurrency])
+  return tripCurrency ? rows : undefined
 }
 
-export function useSettlements(tripId: string, tripCurrency: string): Settlement[] | undefined {
-  return useLive(() => readSettlements(db, tripId, tripCurrency), [tripId, tripCurrency])
-}
-
-/**
- * The trip's own (synced) currency. A row without it (pulled before the column existed) falls back
- * to what the server backfills: the daily budget currency, else the home currency, else EUR.
- */
-export function useTripCurrency(tripId: string): string {
-  return useCurrencyOf(useTrip(tripId).data)
+export function useSettlements(tripId: string, tripCurrency: string | undefined): Settlement[] | undefined {
+  const rows = useLive(async () => (tripCurrency ? readSettlements(db, tripId, tripCurrency) : undefined), [tripId, tripCurrency])
+  return tripCurrency ? rows : undefined
 }
 
 /**
- * `useTripCurrency` for a caller that reads the trip itself: a second read of the same trip answers in its
+ * The trip currency for a caller that reads the trip itself: a second read of the same trip answers in its
  * own time, and until then the amounts would show in the fallback currency.
  */
 export function useCurrencyOf(trip: Trip | undefined): string {
-  const home = useQuery(meQuery).data?.home_currency
-  return trip?.currency || trip?.daily_budget_currency || home || 'EUR'
+  return useKnownCurrencyOf(trip) ?? 'EUR'
+}
+
+/**
+ * Like `useCurrencyOf`, but `undefined` until the currency is really known: no trip yet, or a trip row without any
+ * currency while /auth/me (the home currency) has not answered. Screens show no amount and offer no currency until then.
+ */
+export function useKnownCurrencyOf(trip: Trip | undefined): string | undefined {
+  const me = useQuery(meQuery)
+  if (!trip) return undefined
+  const own = trip.currency || trip.daily_budget_currency
+  if (own) return own
+  if (me.isPending) return undefined
+  return me.data?.home_currency || 'EUR'
 }
 
 /**

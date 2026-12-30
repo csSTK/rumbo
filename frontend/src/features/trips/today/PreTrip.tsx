@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IndoorIdeasCard } from "../../indoor/IndoorIdeasCard";
 import { formatPrice } from "../../bookings/api";
 import { flowsFromExpenses } from "../../budget/balances";
-import { useExpenses, useSettlements, useTripCurrency } from "../../budget/hooks";
+import { useExpenses, useSettlements, useKnownCurrencyOf } from "../../budget/hooks";
 import { useChecklist } from "../../checklist/hooks";
 import { documentsQuery } from "../../documents/api";
 import { formatDateRange, type Day, type Trip } from "../api";
@@ -38,7 +38,7 @@ export function PreTrip({ trip, days }: { trip: Trip; days: Day[] }) {
   const docs = useQuery(documentsQuery).data;
   const stays = useStays(tripId);
   const transport = useTransportByDay(tripId, trip, days);
-  const currency = useTripCurrency(tripId);
+  const currency = useKnownCurrencyOf(trip);
   const expenses = useExpenses(tripId, currency);
   const settlements = useSettlements(tripId, currency);
   const members = useTripMembers(tripId);
@@ -96,7 +96,7 @@ export function PreTrip({ trip, days }: { trip: Trip; days: Day[] }) {
           )}
         </Card>
       )}
-      {balance && balance.open > 0 && (
+      {balance && currency && balance.open > 0 && (
         <Card title={t("pretrip.balance.title")}>
           <p className="today__pretrip-value">{t("pretrip.balance.open", { count: balance.open })}</p>
           {balance.mine !== 0 && (

@@ -21,7 +21,7 @@ import { StayPriceHints } from './StayPriceHints'
 import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 import { categoryLabel, type Expense } from './api'
 import { FuelEstimateSection } from './FuelEstimateSection'
-import { useBudgetPeople, useExpenses, useFuelEstimate, useTripCurrency } from './hooks'
+import { useBudgetPeople, useExpenses, useFuelEstimate, useKnownCurrencyOf } from './hooks'
 import { writeDeleteExpense } from './local'
 import { comparableBudgetMinor, dailySpendLabel, expenseDefaultDate, groupExpenses, spreadNights, totalSpent } from './summary'
 import './budget.css'
@@ -33,8 +33,10 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   const desktop = useDesktopLayout()
   const trip = useTrip(tripId)
   const days = useDays(tripId)
-  const currency = useTripCurrency(tripId)
-  const expenses = useExpenses(tripId, currency)
+  // undefined until the trip is read: no amount and no add sheet before the currency is known.
+  const knownCurrency = useKnownCurrencyOf(trip.data)
+  const currency = knownCurrency ?? 'EUR'
+  const expenses = useExpenses(tripId, knownCurrency)
   const bookings = useBookings(tripId)
   const fuel = useFuelEstimate(tripId)
   const zones = usePlaceZones(days)
@@ -92,7 +94,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
         />
       )}
       <StayPriceHints tripId={tripId} />
-      {canEdit && (
+      {canEdit && knownCurrency && (
         <button type="button" className="budget__button budget__button--start" onClick={() => setAdding(true)}>
           {t('add')}
         </button>
@@ -187,7 +189,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
       {expenses !== undefined && (
         <BalancesSection tripId={tripId} currency={currency} expenses={expenses} canEdit={canEdit} today={today} />
       )}
-      {adding && (
+      {adding && knownCurrency && (
         <AddExpenseSheet
           tripId={tripId}
           tripCurrency={currency}
@@ -195,7 +197,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           onClose={() => setAdding(false)}
         />
       )}
-      {fuelAdd && (
+      {fuelAdd && knownCurrency && (
         <AddExpenseSheet
           tripId={tripId}
           tripCurrency={currency}
@@ -217,7 +219,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
           }}
         />
       )}
-      {editing && (
+      {editing && knownCurrency && (
         <AddExpenseSheet
           key={editing.id}
           tripId={tripId}
