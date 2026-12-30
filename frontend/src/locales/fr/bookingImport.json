@@ -4,7 +4,7 @@
   "title": "Import de réservations",
   "offline": "Tu es hors ligne. La vérification des réservations importées nécessite une connexion.",
   "loadError": "Impossible de charger tes e-mails importés.",
-  "empty": "Rien à vérifier. Transfère une confirmation de réservation à ton adresse Rumbo et elle apparaîtra ici.",
+  "empty": "Rien à vérifier. Transfère un e-mail de réservation à ton adresse Rumbo ou ajoute un PDF, une image, un pass Wallet ou un fichier de calendrier depuis la page Réservations. Il apparaîtra ici.",
   "reading": "Lecture…",
   "aiSettings": "Réglages IA",
   "retry": "Réessayer",

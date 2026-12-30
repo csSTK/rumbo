@@ -4,7 +4,7 @@
   "title": "Buchungsimport",
   "offline": "Du bist offline. Zum Prüfen importierter Buchungen brauchst du eine Verbindung.",
   "loadError": "Deine importierten E-Mails konnten nicht geladen werden.",
-  "empty": "Nichts zu prüfen. Leite eine Buchungsbestätigung an deine Rumbo-Adresse weiter, dann erscheint sie hier.",
+  "empty": "Nichts zu prüfen. Leite eine Buchungs-E-Mail an deine Rumbo-Adresse weiter oder füge auf der Buchungsseite eine PDF, ein Bild, einen Wallet-Pass oder eine Kalenderdatei hinzu. Sie erscheint dann hier.",
   "reading": "Wird gelesen…",
   "aiSettings": "KI-Einstellungen",
   "retry": "Erneut versuchen",

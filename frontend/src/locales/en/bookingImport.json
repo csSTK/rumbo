@@ -4,7 +4,7 @@
   "title": "Booking import",
   "offline": "You are offline. Reviewing imported bookings needs a connection.",
   "loadError": "Could not load your imported emails.",
-  "empty": "Nothing to review. Forward a booking confirmation to your Rumbo address and it shows up here.",
+  "empty": "Nothing to review. Forward a booking email to your Rumbo address, or add a PDF, image, Wallet pass or calendar file on the Bookings page. It shows up here.",
   "reading": "Reading…",
   "aiSettings": "AI settings",
   "retry": "Retry",

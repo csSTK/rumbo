@@ -4,7 +4,7 @@
   "title": "Importar reservas",
   "offline": "Estás sin conexión. Revisar las reservas importadas necesita conexión.",
   "loadError": "No se pudieron cargar tus correos importados.",
-  "empty": "Nada que revisar. Reenvía una confirmación de reserva a tu dirección de Rumbo y aparecerá aquí.",
+  "empty": "Nada que revisar. Reenvía un correo de reserva a tu dirección de Rumbo o añade un PDF, una imagen, un pase de Wallet o un archivo de calendario desde la página de Reservas. Aparecerá aquí.",
   "reading": "Leyendo…",
   "aiSettings": "Ajustes de IA",
   "retry": "Reintentar",

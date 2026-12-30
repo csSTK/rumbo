@@ -96,6 +96,21 @@ describe('import inbox list', () => {
     expect(await screen.findByText(/Nothing to review/)).toBeInTheDocument()
   })
 
+  it('says that files and forwarded emails both land here in the empty message', async () => {
+    await setup([])
+    renderAt('/inbox')
+    const text = await screen.findByText(/Nothing to review/)
+    expect(text).toHaveTextContent('Forward a booking email')
+    expect(text).toHaveTextContent('PDF')
+    expect(text).toHaveTextContent('Bookings page')
+  })
+
+  it('announces the pending read as a live status', async () => {
+    await setup([email('e1', { status: 'pending', drafts: [] })])
+    renderAt('/inbox')
+    expect(await screen.findByText('Reading…')).toHaveAttribute('role', 'status')
+  })
+
   it('links to AI settings for ai_key_required and offers retry only with raw mail', async () => {
     const { calls } = await setup(
       [
@@ -1559,5 +1574,25 @@ describe('no editable trip', () => {
     expect(screen.getByText(/Mail e1/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add 1 train' }))
     expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveFocus()
+  })
+})
+
+const BOOKING_IMPORT_CATALOGS = import.meta.glob<Record<string, string>>('../../../locales/*/bookingImport.json', {
+  eager: true,
+  import: 'default',
+})
+
+describe('empty inbox text in every UI language', () => {
+  it.each([
+    ['en', 'email'],
+    ['de', 'E-Mail'],
+    ['es', 'correo'],
+    ['fr', 'e-mail'],
+  ])('mentions files and %s mail in the %s empty message', (lang, mailWord) => {
+    const entry = Object.entries(BOOKING_IMPORT_CATALOGS).find(([path]) => path.includes(`/locales/${lang}/`))
+    expect(entry).toBeDefined()
+    const text = entry![1].empty
+    expect(text).toContain('PDF')
+    expect(text.toLowerCase()).toContain(mailWord.toLowerCase())
   })
 })
