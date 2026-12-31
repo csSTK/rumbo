@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { waitFor } from '@testing-library/react'
 import type { Language } from '../../shared/i18n/languages'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import { VisitedPage } from './VisitedPage'
@@ -26,5 +27,9 @@ export async function renderVisitedPage(language: Language = 'en') {
     </QueryClientProvider>,
     { language },
   )
+  // A navigation started before the router's first load has settled can be lost under load (CI).
+  await waitFor(() => {
+    if (router.state.status !== 'idle') throw new Error('router still loading')
+  })
   return router
 }

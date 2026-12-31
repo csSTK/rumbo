@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../../../shared/offline/db'
 import { USER_KEY } from '../../../shared/offline/userKey'
@@ -29,9 +29,9 @@ describe('useBookingScope', () => {
     await db.setMeta(USER_KEY, 'u1')
     localStorage.setItem(`rumbo:bookings-mine:${TRIP}`, '1')
     const { result } = renderHook(() => useBookingScope(TRIP))
-    await act(async () => {})
     expect(result.current.mine).toBe(true)
-    expect(result.current.ready).toBe(true)
+    // The user id comes from a live Dexie read, which can take more than one tick under load.
+    await waitFor(() => expect(result.current.ready).toBe(true))
     expect(result.current.inScope(list)).toEqual([everyone, mineOnly])
   })
 

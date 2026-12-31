@@ -69,7 +69,8 @@ describe('VisitedPage', () => {
   it('goes Home when the page is the first entry of the tab', async () => {
     apiFetch.mockResolvedValue(PAYLOAD)
     const router = await renderPage()
-    await userEvent.click(await screen.findByRole('link', { name: 'Back' }))
+    await screen.findByLabelText('Summary')
+    await userEvent.click(screen.getByRole('link', { name: 'Back' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
