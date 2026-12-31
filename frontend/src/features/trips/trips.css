@@ -237,7 +237,11 @@
 .trip-page[data-layout='phone'] .trip-page__header {
   padding-block: var(--space-2);
   padding-inline: var(--space-3) var(--space-8);
-  /* The bar ends before the floating assistant and planner buttons (same right inset as the page padding). */
+}
+
+/* The bar ends before the floating assistant and planner buttons (same right inset as the page padding), but only
+   while one of them renders: a viewer or a user without AI gets the full width (rumbo-zmi.297). */
+.trip-page[data-layout='phone']:has(> .sparkle-button, > .planner-button) .trip-page__header {
   margin-right: calc(var(--size-touch) + var(--space-3));
 }
 
