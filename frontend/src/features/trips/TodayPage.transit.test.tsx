@@ -181,7 +181,7 @@ describe('TodayPage transit now', () => {
     const { user } = await setup({ zones: { 'p-a': 'Asia/Tokyo' } })
     const next = await nextCard()
     await user.click(within(next).getByRole('button', { name: 'Transit now' }))
-    expect(await within(next).findByTestId('transit-summary')).toHaveTextContent('05:05 PM')
+    expect(await within(next).findByTestId('transit-summary')).toHaveTextContent('17:05')
   })
 
   it('keeps the loaded plan when the clock moves into the next 5-minute slot', async () => {

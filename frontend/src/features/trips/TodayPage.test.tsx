@@ -590,7 +590,7 @@ describe('TodayPage on desktop', () => {
     for (const id of ['d0', 'd1', 'd2']) await db.days.update(id, { stay_id: 'st1' })
     vi.setSystemTime(new Date('2027-06-02T09:00:00Z'))
     renderToday()
-    expect(await screen.findByText('Sunrise 06:04 AM · Sunset 09:01 PM')).toBeInTheDocument()
+    expect(await screen.findByText('Sunrise 06:04 · Sunset 21:01')).toBeInTheDocument()
   })
 
   it('shows no sun line without trip dates', async () => {

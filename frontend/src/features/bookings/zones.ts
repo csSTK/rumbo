@@ -72,7 +72,7 @@ export function timeRangeParts(b: Booking, placeZones?: PlaceZones): TimeRangePa
   return { head: `${start} – ${end}`, offset: days > 0 && isTransport(b) ? days : 0, tail }
 }
 
-/** Plain text of the time range, e.g. "10:10 PM – 07:05 AM +1 (Europe/Madrid)". */
+/** Plain text of the time range, e.g. "22:10 – 07:05 +1 (Europe/Madrid)". */
 export function bookingTimeRange(b: Booking, placeZones?: PlaceZones): string | null {
   const p = timeRangeParts(b, placeZones)
   if (!p) return null

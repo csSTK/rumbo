@@ -55,7 +55,7 @@ export function useDayWeather(tripId: string, dayId: string | null): DayWeatherV
 }
 
 /**
- * "As of" time of a device copy in the active language, e.g. "9:41" for today and "10 Nov, 9:41"
+ * "As of" time of a device copy, always on a 24-hour clock: "09:41" or "21:41" for today and "10 Nov, 21:41"
  * otherwise. Null when the stored time is not a date.
  */
 export function formatAsOf(iso: string, locale: string = i18n.language, now = new Date()): string | null {
@@ -63,8 +63,8 @@ export function formatAsOf(iso: string, locale: string = i18n.language, now = ne
   if (Number.isNaN(at.getTime())) return null;
   const sameDay = at.toDateString() === now.toDateString();
   const options: Intl.DateTimeFormatOptions = sameDay
-    ? { hour: "2-digit", minute: "2-digit" }
-    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+    ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
   return new Intl.DateTimeFormat(locale, options).format(at);
 }
 

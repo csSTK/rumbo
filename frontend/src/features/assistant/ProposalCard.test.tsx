@@ -244,7 +244,7 @@ describe('ProposalCard skeleton ops', () => {
 
   it('shows the add_transport label with mode, date and local times with +1', async () => {
     await transport()
-    expect(screen.getByText('Train Berlin to Paris, 05/05/2027 10:00 PM-08:10 AM (+1)')).toBeInTheDocument()
+    expect(screen.getByText('Train Berlin to Paris, 05/05/2027 22:00-08:10 (+1)')).toBeInTheDocument()
   })
 
   it('words add_transport in German with 24 h times', async () => {

@@ -62,7 +62,7 @@ describe('groupBookings', () => {
 
   it('shows the time range in the booking time zone', () => {
     const tokyo = { ...b('jp', '2026-11-10T15:30:00Z'), ends_at: '2026-11-10T17:00:00Z', timezone: 'Asia/Tokyo' }
-    expect(timeRange(tokyo)).toMatch(/12:30 AM.*02:00 AM/)
+    expect(timeRange(tokyo)).toMatch(/00:30.*02:00/)
   })
 })
 
@@ -71,18 +71,18 @@ describe('bookingTimeRange', () => {
   const train: Booking = { ...b('t', '2026-11-10T22:10:00Z'), type: 'train', ends_at: '2026-11-11T06:05:00Z', start_place_id: 'lis', end_place_id: 'mad' }
 
   it('marks an overnight arrival with +1 and names the arrival zone', () => {
-    expect(bookingTimeRange(train, zones)).toBe('10:10 PM – 07:05 AM +1 (Europe/Madrid)')
+    expect(bookingTimeRange(train, zones)).toBe('22:10 – 07:05 +1 (Europe/Madrid)')
   })
 
   it('shows the end date of a multi-day booking', () => {
     const hotel: Booking = { ...b('h', '2026-11-10T14:00:00Z'), type: 'accommodation', ends_at: '2026-11-13T10:00:00Z', timezone: 'Europe/Lisbon' }
-    expect(bookingTimeRange(hotel, zones)).toMatch(/^02:00 PM – .*13.*, 10:00 AM$/)
+    expect(bookingTimeRange(hotel, zones)).toMatch(/^14:00 – .*13.*, 10:00$/)
     expect(endDateLabel(hotel, zones)).toMatch(/13/)
   })
 
   it('shows neither +1 nor an end date for a same-day booking', () => {
     const same = { ...b('s', '2026-11-10T10:00:00Z'), ends_at: '2026-11-10T12:00:00Z', timezone: 'Europe/Lisbon' }
-    expect(bookingTimeRange(same)).toBe('10:00 AM – 12:00 PM')
+    expect(bookingTimeRange(same)).toBe('10:00 – 12:00')
   })
 
   it('groups by the start place zone when the booking has no zone of its own', () => {
@@ -102,7 +102,7 @@ describe('zone precedence', () => {
     const place = (timezone: string) => ({ name: 'x', timezone })
     expect(bookingZones(conflict, zones).start).toBe(zoneOf(place('Europe/Lisbon'), conflict))
     expect(bookingZones(conflict, zones).end).toBe(zoneOf(place('Europe/Madrid'), conflict))
-    expect(bookingTimeRange(conflict, zones)).toBe('10:10 PM – 07:05 AM +1 (Europe/Madrid)')
+    expect(bookingTimeRange(conflict, zones)).toBe('22:10 – 07:05 +1 (Europe/Madrid)')
   })
 
   it('treats an unknown booking zone as unset when grouping', () => {

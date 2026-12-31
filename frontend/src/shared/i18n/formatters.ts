@@ -17,7 +17,7 @@ export function createFormatters(language: Language) {
   const clock24 = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h24', timeZone: 'UTC' })
   const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' })
   const number = new Intl.NumberFormat(language)
-  const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
+  const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' })
 
   const timeFormats = new Map<string, Intl.DateTimeFormat>()
   /** One cached time format per zone; '' is the device zone, also used for an unknown zone name. */
@@ -25,7 +25,7 @@ export function createFormatters(language: Language) {
     let f = timeFormats.get(zone)
     if (!f) {
       try {
-        f = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', timeZone: zone || undefined })
+        f = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone || undefined })
       } catch {
         f = timeFormat('')
       }
@@ -65,7 +65,7 @@ export function createFormatters(language: Language) {
     formatNumber: (n: number) => number.format(n),
     /** An instant (ISO 8601 with offset) as local date and time. */
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
-    /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 (de), 09:17 PM (en). */
+    /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 in every language. */
     formatTime: (instant: number | string, zone?: string | null) => timeFormat(zone ?? '').format(new Date(instant)),
     /** A major amount (45.5) as currency text; unknown currency codes fall back to "45.5 XYZ". `maximumFractionDigits` fixes the decimals (0 gives whole units, also in the fallback). */
     formatCurrency,
