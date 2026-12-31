@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Map as MapIcon, Route, Ticket, Wallet } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import './tab-bar.css'
@@ -27,6 +27,13 @@ export function TabBar({
 }) {
   const desktop = useDesktopLayout()
   const { t } = useTranslation('trips')
+  // Floating UI outside the trip screens (the update toast) reads this marker to clear the bar.
+  useEffect(() => {
+    if (desktop) return
+    const root = document.documentElement
+    root.setAttribute('data-has-tab-bar', '')
+    return () => root.removeAttribute('data-has-tab-bar')
+  }, [desktop])
   if (desktop) return null
 
   const current = (tab: TabId) => (active === tab ? ('page' as const) : undefined)

@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GlassSheet } from './GlassSheet'
@@ -138,6 +139,46 @@ describe('GlassSheet trip header', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('trip-page__header') ? ({ bottom: 64 } as DOMRect) : real.call(this)
     })
+    const headerRef = createRef<HTMLDivElement>()
+    render(
+      <div>
+        <div className="trip-page__header" ref={headerRef} />
+        <GlassSheet label="Test" snap="full" reservedTopRef={headerRef}>
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    expect(sheetHeight()).toBeCloseTo(window.innerHeight - 64)
+    expect(sheetHeight()).toBeGreaterThan(window.innerHeight * 0.8)
+  })
+
+  it('takes the reserved top from the ref it is given before the header in its page', () => {
+    stubReducedMotion(true)
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('trip-page__header')) return { bottom: 64 } as DOMRect
+      if (this.hasAttribute('data-top-ref')) return { bottom: 100 } as DOMRect
+      return real.call(this)
+    })
+    const headerRef = createRef<HTMLDivElement>()
+    render(
+      <div>
+        <div className="trip-page__header" />
+        <div data-top-ref="" ref={headerRef} />
+        <GlassSheet label="Test" snap="full" reservedTopRef={headerRef}>
+          <p>content</p>
+        </GlassSheet>
+      </div>,
+    )
+    expect(sheetHeight()).toBeCloseTo(snapHeights(window.innerHeight, 100).full)
+  })
+
+  it('still caps full by the header in its page when no ref is given (chat and planner sheets)', () => {
+    stubReducedMotion(true)
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('trip-page__header') ? ({ bottom: 64 } as DOMRect) : real.call(this)
+    })
     render(
       <div>
         <div className="trip-page__header" />
@@ -147,7 +188,6 @@ describe('GlassSheet trip header', () => {
       </div>,
     )
     expect(sheetHeight()).toBeCloseTo(window.innerHeight - 64)
-    expect(sheetHeight()).toBeGreaterThan(window.innerHeight * 0.8)
   })
 
   it('bounds the reserved header height so peek, half and full stay distinct under a tall header', () => {
@@ -156,10 +196,11 @@ describe('GlassSheet trip header', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('trip-page__header') ? ({ bottom: window.innerHeight * 0.66 } as DOMRect) : real.call(this)
     })
+    const headerRef = createRef<HTMLDivElement>()
     render(
       <div>
-        <div className="trip-page__header" />
-        <GlassSheet label="Test">
+        <div className="trip-page__header" ref={headerRef} />
+        <GlassSheet label="Test" reservedTopRef={headerRef}>
           <p>content</p>
         </GlassSheet>
       </div>,
@@ -185,10 +226,11 @@ describe('GlassSheet trip header', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('trip-page__header') ? ({ bottom: state.bottom } as DOMRect) : real.call(this)
     })
+    const headerRef = createRef<HTMLDivElement>()
     render(
       <div>
-        <div className="trip-page__header" />
-        <GlassSheet label="Test" snap={startSnap} onInsetChange={onInset}>
+        <div className="trip-page__header" ref={headerRef} />
+        <GlassSheet label="Test" snap={startSnap} onInsetChange={onInset} reservedTopRef={headerRef}>
           <p>content</p>
         </GlassSheet>
       </div>,
@@ -355,10 +397,11 @@ describe('GlassSheet in a page made shorter by the sync panel', () => {
       if (this.classList.contains('trip-page__header')) return { bottom: state.top + HEADER } as DOMRect
       return { bottom: VIEWPORT - CLEARANCE, height: 200 } as DOMRect
     })
+    const headerRef = createRef<HTMLDivElement>()
     render(
       <div className="trip-page">
-        <div className="trip-page__header" />
-        <GlassSheet label="Test" aboveBar onInsetChange={onInset}>
+        <div className="trip-page__header" ref={headerRef} />
+        <GlassSheet label="Test" aboveBar onInsetChange={onInset} reservedTopRef={headerRef}>
           <p>content</p>
         </GlassSheet>
       </div>,
