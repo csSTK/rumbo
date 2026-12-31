@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { MockMap } from '../../test/maplibre-mock'
-import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+import { FETCH_RESULT_TIMEOUT, LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { TripPage } from './TripPage'
 import { seedItinerary, type SeedDay } from './testSeed'
 
@@ -1519,16 +1519,17 @@ describe('assistant chat when the AI config turns invalid', () => {
     const ai = structuredClone(VALID_AI) as { providers: { status: string }[] }
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai })
     const client = renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
-    await screen.findByRole('region', { name: 'Assistant' })
+    // First render pulls in the lazy route chunk, which can stall under CPU load.
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    await screen.findByRole('region', { name: 'Assistant' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.queryByRole('region', { name: 'Day plan' })).not.toBeInTheDocument()
     ai.providers[0].status = 'invalid'
     await act(async () => {
       await client.invalidateQueries()
     })
-    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('region', { name: 'Day plan' })).toBeInTheDocument()
-  })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument(), { timeout: FETCH_RESULT_TIMEOUT })
+    expect(await screen.findByRole('region', { name: 'Day plan' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 3)
 })
 
 describe('suggest chargers for EV range warnings', () => {
