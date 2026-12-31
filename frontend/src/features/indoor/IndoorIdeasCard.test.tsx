@@ -116,7 +116,7 @@ describe('IndoorIdeasCard rows', () => {
   it('shows category, distance and hours, and Hours unknown when unknown', async () => {
     await renderCard('owner', [row()])
     expect(await screen.findByText('Aquarium · 4.2 km · Mo-Su 10:00-20:00')).toBeInTheDocument()
-    expect(screen.getByText('Cafe · 0.6 km · Hours unknown')).toBeInTheDocument()
+    expect(screen.getByText('Cafe · 600 m · Hours unknown')).toBeInTheDocument()
     expect(screen.queryByText(/May be outdated/)).toBeNull()
   })
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { i18n } from '../../../shared/i18n'
 import type { Day, Leg, OriginLeg } from '../api'
 import { formatBudget, formatDistance, formatDuration, legsForDay, summarize, withPlaceholderLegs } from './stats'
 
@@ -22,7 +23,18 @@ describe('formatters', () => {
     expect(formatDuration(3600 + 20 * 60)).toBe('1 h 20 min')
     expect(formatDuration(2 * 3600)).toBe('2 h')
     expect(formatDistance(40000)).toBe('40 km')
-    expect(formatDistance(800)).toBe('0.8 km')
+    expect(formatDistance(800)).toBe('800 m')
+    expect(formatDistance(1500)).toBe('1.5 km')
+  })
+
+  it('formats distances in the UI language', async () => {
+    await i18n.changeLanguage('de')
+    try {
+      expect(formatDistance(800)).toBe('800 m')
+      expect(formatDistance(1500)).toBe('1,5 km')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 })
 

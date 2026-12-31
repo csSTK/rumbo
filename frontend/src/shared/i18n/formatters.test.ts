@@ -28,6 +28,23 @@ describe('createFormatters: weekday date, relative age and decimals', () => {
   })
 })
 
+describe('createFormatters: distances', () => {
+  it('formats metres below one kilometre in the language, whole metres', () => {
+    expect(createFormatters('en').formatDistance(800)).toBe('800 m')
+    expect(createFormatters('de').formatDistance(800)).toBe('800 m')
+    expect(createFormatters('de').formatDistance(12.4)).toBe('12 m')
+  })
+
+  it('formats kilometres with one decimal below 10 km and whole kilometres from 10 km', () => {
+    expect(createFormatters('en').formatDistance(800)).toBe('800 m')
+    expect(createFormatters('en').formatDistance(1500)).toBe('1.5 km')
+    expect(createFormatters('en').formatDistance(40000)).toBe('40 km')
+    expect(createFormatters('en').formatDistance(12345)).toBe('12 km')
+    expect(createFormatters('de').formatDistance(1500)).toBe('1,5 km')
+    expect(createFormatters('de').formatDistance(40000)).toBe('40 km')
+  })
+})
+
 describe('direct Intl calls', () => {
   // Display formatting goes through the shared formatters: these files must not build an Intl formatter
   // with a display language. A fixed 'en-US' parse (zone arithmetic, not shown to anyone) is allowed.

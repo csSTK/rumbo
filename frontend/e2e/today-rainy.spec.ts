@@ -66,7 +66,7 @@ test('on a rainy day an editor adds an indoor idea to this day and the stop appe
   const card = page.getByRole('region', { name: 'Rainy day? Indoor ideas' })
   await expect(card).toBeVisible()
   await expect(card.getByText('Aquarium · 4.2 km · Mo-Su 10:00-20:00')).toBeVisible()
-  await expect(card.getByText('Cafe · 0.6 km · Hours unknown')).toBeVisible()
+  await expect(card.getByText('Cafe · 600 m · Hours unknown')).toBeVisible()
 
   await card.getByRole('button', { name: 'Add Oceanario to this day' }).click()
   await expect(card.getByRole('button', { name: 'Oceanario is added' })).toBeDisabled()
