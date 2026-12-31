@@ -101,6 +101,9 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
             known = g.country_code if g.country_code != UNKNOWN_COUNTRY else None
             lon, lat = place.location
             place.country_code = known or country_for_point(lon, lat) or UNKNOWN_COUNTRY
+        if place.category is None and g.settlement and g.category:
+            # A city cached before settlements stored a category: fill it, never overwrite one.
+            place.category = g.category
         if g.opening_hours is not None:
             # Hours change at the provider; a result without hours keeps what is stored.
             place.opening_hours = g.opening_hours

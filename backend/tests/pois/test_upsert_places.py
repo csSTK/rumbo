@@ -122,3 +122,35 @@ async def test_known_country_is_never_overwritten_by_the_lookup(db_session: Asyn
     await upsert_places(db_session, [g])
     await upsert_places(db_session, [g])
     assert (await _stored(db_session, "osm:node/77")).country_code == "MC"
+
+
+def _city(category: str | None = "city", settlement: bool = True) -> GeocodedPlace:
+    return replace(
+        _place(ref="maptiler:city/1", bbox=BBOX),
+        name="Hamburg",
+        category=category,
+        settlement=settlement,
+    )
+
+
+async def test_cached_city_without_category_gets_the_settlement_category(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_places(db_session, [_city(category=None)])  # stored before the category fix
+    [place] = await upsert_places(db_session, [_city()])
+    assert place.category == "city"
+    assert (await _stored(db_session, "maptiler:city/1")).category == "city"
+
+
+async def test_cached_category_is_never_overwritten(db_session: AsyncSession) -> None:
+    await upsert_places(db_session, [_city(category="municipality")])
+    [place] = await upsert_places(db_session, [_city(category="city")])
+    assert place.category == "municipality"
+
+
+async def test_cached_place_without_category_stays_so_for_a_poi(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_places(db_session, [_city(category=None, settlement=False)])
+    [place] = await upsert_places(db_session, [_city(category="campsite", settlement=False)])
+    assert place.category is None
