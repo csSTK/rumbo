@@ -48,6 +48,9 @@ export interface InboxEmail {
   file_name?: string | null
   /** Upload only: the same file is already waiting for review and this is that entry. */
   already_waiting?: boolean
+  /** Only with `already_waiting`: the trip the entry belongs to (when I am a member of it). */
+  waiting_trip_id?: string | null
+  waiting_trip_title?: string | null
 }
 
 export interface InboxAddress {
@@ -77,15 +80,26 @@ export const takeInboxReturnTrip = (): string | null => {
   returnTripId = null
   return id
 }
-/** Whether the upload found the file already waiting for review (read once, like the focus). */
-let alreadyWaitingId: string | null = null
-export const setInboxAlreadyWaiting = (id: string | null) => {
-  alreadyWaitingId = id
+/** The entry the upload found already waiting for review; `otherTrip` is set when it belongs to another trip than the upload came from. */
+export interface AlreadyWaiting {
+  id: string
+  otherTrip: { id: string; title: string } | null
 }
-export const takeInboxAlreadyWaiting = (): string | null => {
-  const id = alreadyWaitingId
-  alreadyWaitingId = null
-  return id
+/** Read once, like the focus. */
+let alreadyWaiting: AlreadyWaiting | null = null
+export const setInboxAlreadyWaiting = (value: AlreadyWaiting | null) => {
+  alreadyWaiting = value
+}
+export const takeInboxAlreadyWaiting = (): AlreadyWaiting | null => {
+  const value = alreadyWaiting
+  alreadyWaiting = null
+  return value
+}
+
+/** The trip that holds the bookings of an already imported file (409 `file_already_imported`), when the server names one. */
+export function alreadyImportedTrip(error: unknown): { id: string; title: string } | null {
+  const body = (error as { body?: { trip_id?: unknown; trip_title?: unknown } } | null)?.body
+  return typeof body?.trip_id === 'string' && typeof body.trip_title === 'string' ? { id: body.trip_id, title: body.trip_title } : null
 }
 export const takeInboxFocus = (): string | null => {
   const id = focusId

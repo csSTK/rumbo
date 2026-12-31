@@ -356,18 +356,52 @@ async def _find_duplicate(
     )
     if waiting is not None or again:
         return waiting
-    imported = await db.scalar(
-        select(Booking.id)
-        .join(InboundEmail, InboundEmail.id == Booking.inbound_email_id)
-        .join(Trip, Trip.id == Booking.trip_id)
-        # only trips the user is still a member of (get_trip_access): nothing leaks about others
-        .join(TripMember, (TripMember.trip_id == Trip.id) & (TripMember.user_id == user.id))
-        .where(*same, Booking.deleted_at.is_(None), Trip.deleted_at.is_(None))
-        .limit(1)
-    )
+    imported = (
+        await db.execute(
+            select(Trip.id, Trip.title)
+            .select_from(Booking)
+            .join(InboundEmail, InboundEmail.id == Booking.inbound_email_id)
+            .join(Trip, Trip.id == Booking.trip_id)
+            # only trips the user is still a member of (get_trip_access): nothing leaks about others
+            .join(TripMember, (TripMember.trip_id == Trip.id) & (TripMember.user_id == user.id))
+            .where(*same, Booking.deleted_at.is_(None), Trip.deleted_at.is_(None))
+            .order_by(Booking.created_at, Booking.id)
+            .limit(1)
+        )
+    ).first()
     if imported is not None:
-        raise CodedHTTPException(409, "file_already_imported", ALREADY_IMPORTED_MESSAGE)
+        raise FileAlreadyImported(imported[0], imported[1])
     return None
+
+
+class FileAlreadyImported(CodedHTTPException):
+    """409 `file_already_imported`; names the trip (of the user) that holds the bookings."""
+
+    def __init__(self, trip_id: uuid.UUID, trip_title: str) -> None:
+        super().__init__(409, "file_already_imported", ALREADY_IMPORTED_MESSAGE)
+        self.trip_id = trip_id
+        self.trip_title = trip_title
+
+
+async def waiting_trip(db: AsyncSession, user: User, row: InboundEmail) -> tuple[str, str] | None:
+    """The trip a waiting file entry was uploaded for, when it still exists and the user is a
+    member of it (id and title), else None."""
+    # What the review screen preselects: the drafts' trip once read, else the one chosen at upload.
+    raw = next((d["trip_id"] for d in _drafts(row) if d.get("trip_id")), None)
+    if raw is None and isinstance(row.extracted, dict):
+        raw = row.extracted.get("trip_id")
+    try:
+        trip_id = uuid.UUID(str(raw))
+    except ValueError:
+        return None
+    found = (
+        await db.execute(
+            select(Trip.id, Trip.title)
+            .join(TripMember, (TripMember.trip_id == Trip.id) & (TripMember.user_id == user.id))
+            .where(Trip.id == trip_id, Trip.deleted_at.is_(None))
+        )
+    ).first()
+    return (str(found[0]), found[1]) if found is not None else None
 
 
 async def create_file_import(

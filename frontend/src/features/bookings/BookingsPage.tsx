@@ -4,7 +4,7 @@ import { useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
-import { IMPORT_FILE_ACCEPT, setInboxAlreadyWaiting, setInboxFocus, uploadBookingFile } from './import/api'
+import { alreadyImportedTrip, IMPORT_FILE_ACCEPT, setInboxAlreadyWaiting, setInboxFocus, uploadBookingFile } from './import/api'
 import { importErrorKey } from './import/errors'
 import { useBookings } from './hooks'
 import { canEditTrip, useDays, useTrip } from '../trips/hooks'
@@ -120,11 +120,15 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
     mutationFn: ({ file, again }: { file: File; again?: boolean }) => uploadBookingFile(file, tripId, again),
     onSuccess: (item) => {
       setInboxFocus(item.id, tripId)
-      setInboxAlreadyWaiting(item.already_waiting ? item.id : null)
+      const other = item.waiting_trip_id && item.waiting_trip_title && item.waiting_trip_id !== tripId
+      setInboxAlreadyWaiting(
+        item.already_waiting ? { id: item.id, otherTrip: other ? { id: item.waiting_trip_id!, title: item.waiting_trip_title! } : null } : null,
+      )
       void navigate({ to: '/inbox' })
     },
   })
   const imported = upload.error instanceof ApiError && upload.error.code === 'file_already_imported'
+  const heldBy = imported ? alreadyImportedTrip(upload.error) : null
   const errorKey = upload.isError && !imported ? importErrorKey(upload.error) : null
 
   return (
@@ -170,8 +174,13 @@ function ImportFromFile({ tripId, children }: { tripId: string; children: ReactN
       {imported && (
         <div className="bookings__actions bookings__feedback">
           <p role="alert" className="bookings__notice">
-            {tImport('alreadyImported')}
+            {heldBy ? tImport('alreadyImportedIn', { trip: heldBy.title }) : tImport('alreadyImported')}
           </p>
+          {heldBy && (
+            <Link to="/trips/$tripId/bookings" params={{ tripId: heldBy.id }} className="bookings__notice-link">
+              {tImport('openTripBookings', { trip: heldBy.title })}
+            </Link>
+          )}
           <button
             type="button"
             className="bookings__button bookings__button--quiet"

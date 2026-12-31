@@ -12,6 +12,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.ai_settings.deps import AiAccess, require_ai
@@ -178,13 +179,31 @@ async def upload_file(
     await db.commit()
     data, file_name, trip_id = await read_form_file(request, settings.document_max_bytes)
     now = datetime.now(UTC)
-    row, waiting = await inbox_service.create_file_import(
-        db, user, settings, inbound, data, file_name, trip_id, now, again=again
-    )
+    try:
+        row, waiting = await inbox_service.create_file_import(
+            db, user, settings, inbound, data, file_name, trip_id, now, again=again
+        )
+    except inbox_service.FileAlreadyImported as exc:
+        return JSONResponse(  # type: ignore[return-value]
+            {
+                "code": exc.code,
+                "message": exc.detail,
+                "trip_id": str(exc.trip_id),
+                "trip_title": exc.trip_title,
+            },
+            status_code=exc.status_code,
+        )
     if waiting:
         response.status_code = status.HTTP_200_OK
         out = await inbox_service.to_out(db, row)
-        return out.model_copy(update={"already_waiting": True})
+        trip = await inbox_service.waiting_trip(db, user, row)
+        return out.model_copy(
+            update={
+                "already_waiting": True,
+                "waiting_trip_id": uuid.UUID(trip[0]) if trip else None,
+                "waiting_trip_title": trip[1] if trip else None,
+            }
+        )
     args = (sessionmaker, inbound, settings, geocoder, row.id, now)
     if row.file_content_type in inbox_service.AI_FILE_TYPES:
         response.status_code = status.HTTP_202_ACCEPTED

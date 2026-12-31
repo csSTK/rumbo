@@ -18,6 +18,7 @@ import {
   NO_RETRY_FOR_FILES,
   retryEmail,
   takeInboxFocus,
+  type AlreadyWaiting,
   type InboxEmail,
 } from './api'
 import { DoneCard, type Added, type AddedFrom } from './DoneCard'
@@ -46,7 +47,7 @@ export function ImportInboxPage() {
   const writable = (trips.data ?? []).filter((t) => t.role !== 'viewer')
   // Set by the Bookings page after an upload; read once, so a later visit does not scroll.
   const [focusId] = useState(takeInboxFocus)
-  const [alreadyWaitingId] = useState(takeInboxAlreadyWaiting)
+  const [alreadyWaiting] = useState(takeInboxAlreadyWaiting)
   const [returnTripId] = useState(takeInboxReturnTrip)
   const [added, setAdded] = useState<Record<string, AddedFrom>>({})
   const listed = new Set((emails.data ?? []).map((e) => e.id))
@@ -92,7 +93,7 @@ export function ImportInboxPage() {
               trips={writable}
               online={online}
               focused={email.id === focusId}
-              alreadyWaiting={email.id === alreadyWaitingId}
+              alreadyWaiting={alreadyWaiting?.id === email.id ? alreadyWaiting : null}
               added={added[email.id]}
               onAdded={(item) =>
                 setAdded((all) => ({
@@ -121,7 +122,7 @@ function EmailCard({
   trips: Trip[]
   online: boolean
   focused: boolean
-  alreadyWaiting: boolean
+  alreadyWaiting: AlreadyWaiting | null
   added: AddedFrom | undefined
   onAdded: (item: Added) => void
 }) {
@@ -144,7 +145,7 @@ function EmailCard({
   const review = email.status === 'needs_review'
   const waiting = alreadyWaiting && (
     <p id={waitingId} role="status" className="import__status">
-      {t('alreadyWaiting')}
+      {alreadyWaiting.otherTrip ? t('alreadyWaitingOtherTrip', { trip: alreadyWaiting.otherTrip.title }) : t('alreadyWaiting')}
     </p>
   )
   // one element for every state, so focus stays when a pending item has been read

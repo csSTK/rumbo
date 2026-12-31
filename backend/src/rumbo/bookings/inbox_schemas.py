@@ -50,6 +50,10 @@ class InboundEmailOut(BaseModel):
     file_name: str | None = None
     # Only on an upload: the same file is already waiting for review, and this is that entry.
     already_waiting: bool = False
+    # Only on that entry: its trip (when the user is still a member of it), so the review screen
+    # can say which trip it belongs to.
+    waiting_trip_id: uuid.UUID | None = None
+    waiting_trip_title: str | None = None
 
 
 class ConfirmDraftIn(BaseModel):

@@ -9,7 +9,7 @@ import asyncio
 import errno
 import logging
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from rumbo.bookings import extraction, inbox_service
 from rumbo.bookings.models import Booking, InboundEmail
 from rumbo.common.storage import FileStorage, StorageError
 from rumbo.documents import quota
+from rumbo.trips.models import Trip
 from tests.bookings.conftest import new_trip, stored_files
 from tests.bookings.extraction_helpers import FakeGeocoder, answer, hotel
 from tests.helpers.ai import save_key
@@ -778,3 +779,82 @@ async def test_parallel_uploads_of_one_file_make_one_entry(  # type: ignore[no-u
             await s.execute(delete(User).where(User.id == user_id))
             await s.commit()
         await engine.dispose()
+
+
+# --- which trip holds the file (rumbo-11y.329) ------------------------------------------------
+
+
+async def titled_trip(a, title: str) -> str:  # type: ignore[no-untyped-def]
+    r = await a.post("/api/trips", {"title": title, "travel_style": "road_trip"})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_waiting_file_uploaded_from_another_trip_names_the_first_trip(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip_a = await titled_trip(a, "Alpha")
+    trip_b = await titled_trip(a, "Beta")
+    first = await upload_file(a, ICS, "trip.ics", trip_id=trip_a)
+    assert first.status_code == 201
+    assert first.json()["waiting_trip_id"] is None and first.json()["waiting_trip_title"] is None
+    r = await upload_file(a, ICS, "trip.ics", trip_id=trip_b)
+    assert r.status_code == 200 and r.json()["already_waiting"] is True
+    assert r.json()["waiting_trip_id"] == trip_a and r.json()["waiting_trip_title"] == "Alpha"
+
+
+async def test_waiting_file_does_not_name_a_deleted_or_foreign_trip(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip_a = await titled_trip(a, "Alpha")
+    trip_b = await titled_trip(a, "Beta")
+    first = await upload_file(a, ICS, "trip.ics", trip_id=trip_a)
+    row = await db_session.get(InboundEmail, uuid.UUID(first.json()["id"]))
+    assert row is not None
+    row.extracted = {"trip_id": str(uuid.uuid4())}  # a trip the user never belonged to
+    await db_session.flush()
+    r = await upload_file(a, ICS, "trip.ics", trip_id=trip_b)
+    assert r.status_code == 200
+    assert r.json()["waiting_trip_id"] is None and r.json()["waiting_trip_title"] is None
+    row.extracted = {"trip_id": trip_a}
+    trip = await db_session.get(Trip, uuid.UUID(trip_a))
+    assert trip is not None
+    trip.deleted_at = datetime.now(UTC)
+    await db_session.flush()
+    r = await upload_file(a, ICS, "trip.ics", trip_id=trip_b)
+    assert r.json()["waiting_trip_id"] is None and r.json()["waiting_trip_title"] is None
+
+
+async def test_already_added_file_names_the_trip_that_holds_the_bookings(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip_a = await titled_trip(a, "Alpha")
+    trip_b = await titled_trip(a, "Beta")
+    first = (await upload_file(a, ICS, "trip.ics", trip_id=trip_a)).json()
+    assert (await a.post(confirm_url(first["id"], 0), body(trip_a))).status_code == 201
+    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    r = await upload_file(a, ICS, "trip.ics", trip_id=trip_b)
+    assert r.status_code == 409 and r.json()["code"] == "file_already_imported"
+    assert r.json()["trip_id"] == trip_a and r.json()["trip_title"] == "Alpha"
+
+
+async def test_already_added_file_names_one_of_the_users_trips(  # type: ignore[no-untyped-def]
+    make_actor, db_session, storage, inbound
+) -> None:
+    a = await actor(make_actor, db_session, storage, inbound)
+    trip_a = await titled_trip(a, "Alpha")
+    trip_b = await titled_trip(a, "Beta")
+    first = (await upload_file(a, ICS, "trip.ics", trip_id=trip_a)).json()
+    assert (await a.post(confirm_url(first["id"], 0), body(trip_a))).status_code == 201
+    assert (await a.post(f"{BASE}/{first['id']}/drafts/1/dismiss")).status_code == 200
+    # the same bytes also saved into trip B: the answer names a trip the user is a member of
+    second = (await upload_again(a, ICS)).json()
+    assert (await a.post(confirm_url(second["id"], 0), body(trip_b))).status_code == 201
+    assert (await a.post(f"{BASE}/{second['id']}/drafts/1/dismiss")).status_code == 200
+    r = await upload_file(a, ICS, "trip.ics", trip_id=trip_a)
+    assert r.status_code == 409
+    assert r.json()["trip_id"] in (trip_a, trip_b)
+    assert r.json()["trip_title"] == {trip_a: "Alpha", trip_b: "Beta"}[r.json()["trip_id"]]

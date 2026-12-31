@@ -632,6 +632,25 @@ describe('import of a file imported before', () => {
     expect((form.get('file') as File).name).toBe('ticket.pdf')
     expect(form.get('trip_id')).toBe(TRIP)
   })
+
+  it('names the other trip when the waiting entry belongs to it', async () => {
+    const { router } = await arrange(() => Response.json({ ...item, already_waiting: true, waiting_trip_id: 'other-trip', waiting_trip_title: 'Alpha' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+    const card = await screen.findByRole('article', { name: 'ticket.pdf' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(within(card).getByRole('status')).toHaveTextContent('It is set to the trip Alpha, not this one.')
+  })
+
+  it('does not name the trip when the waiting entry belongs to this one', async () => {
+    await arrange(() => Response.json({ ...item, already_waiting: true, waiting_trip_id: TRIP, waiting_trip_title: 'Here' }))
+    const card = await screen.findByRole('article', { name: 'ticket.pdf' }, { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(within(card).getByRole('status')).toHaveTextContent(/^This file is already waiting for review\.$/)
+  })
+
+  it('names and links the trip that holds the added bookings', async () => {
+    await arrange(() => Response.json({ code: 'file_already_imported', message: 'x', trip_id: 'trip-a', trip_title: 'Alpha' }, { status: 409 }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The bookings from this file were already added to Alpha.')
+    expect(screen.getByRole('link', { name: 'Open the bookings of Alpha' })).toHaveAttribute('href', '/trips/trip-a/bookings')
+  })
 })
 
 describe('ticket files', () => {
