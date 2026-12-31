@@ -12,6 +12,8 @@ import { formatPrice } from '../bookings/api'
 import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 // Tests with a scoped wait get a per-test budget of twice the largest wait (Vitest's default cap is 5 s), so the wait's own error surfaces.
 
+vi.setConfig({ testTimeout: LAZY_CHUNK_TIMEOUT * 2 + LOCAL_WRITE_TIMEOUT })
+
 const TRIP = '11111111-1111-4111-8111-111111111111'
 const ME = { id: 'u1', email: 'ada@example.com', display_name: null }
 const MEMBERS = [
@@ -50,7 +52,9 @@ async function setup(role: Role, rows: Record<string, unknown>[] = [], budget = 
   }))
 }
 
-function renderAt(path: string) {
+// Resolves once the page has mounted and its expenses have loaded, so a test's first query does not race the lazy chunk and
+// the Dexie read under load (the default 1 s findBy timeout is too short when workers share the CPU).
+async function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createAppRouter(client, createMemoryHistory({ initialEntries: [path] }))
   render(
@@ -58,6 +62,8 @@ function renderAt(path: string) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  await screen.findByRole('heading', { name: 'Budget', level: 1 }, { timeout: LAZY_CHUNK_TIMEOUT })
+  await waitFor(() => expect(document.querySelector('.budget [aria-busy]')).toBeNull(), { timeout: LOCAL_WRITE_TIMEOUT })
 }
 
 afterEach(() => {
@@ -71,7 +77,7 @@ describe('budget in the desktop panel', () => {
   it('renders inside the shell panel without a back-to-trip link', async () => {
     await setup('owner', [expense('e1')])
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
-    renderAt(`/trips/${TRIP}/budget`)
+    await renderAt(`/trips/${TRIP}/budget`)
     await screen.findByRole('heading', { name: 'Budget', level: 1 }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(document.querySelector('.trip-shell__panel .budget')).toHaveAttribute('data-layout', 'desktop')
     expect(screen.queryByRole('link', { name: 'Back to trip' })).not.toBeInTheDocument()
@@ -81,7 +87,7 @@ describe('budget in the desktop panel', () => {
 describe('expense sheet on a phone', () => {
   it('floats above the tab bar via the phone backdrop, and not on desktop', async () => {
     await setup('owner')
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
     await screen.findByRole('dialog', { name: 'Add expense' })
     expect(document.querySelector('.budget-backdrop')).toHaveAttribute('data-bar', 'true')
@@ -93,7 +99,7 @@ describe('expense sheet on a phone', () => {
 describe('budget list', () => {
   it('shows spent vs the daily budget per trip day and lists expenses with their category', async () => {
     await setup('owner', [expense('e1'), expense('e2', { category: 'fuel', note: 'Diesel', amount_minor: 1000, amount_trip_minor: 1000 })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day).findByText(/52.*of.*120/)).toBeInTheDocument()
     expect(within(day).getByText('Dinner')).toBeInTheDocument()
@@ -103,7 +109,7 @@ describe('budget list', () => {
 
   it('shows who paid on each card, with you for the current user', async () => {
     await setup('owner', [expense('e1'), expense('e2', { note: 'Fuel', paid_by_user_id: 'u2' })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day).findByText('Paid by you')).toBeInTheDocument()
     expect(within(day).getByText('Paid by Bo')).toBeInTheDocument()
@@ -118,7 +124,7 @@ describe('budget list', () => {
       confirmation_code: null, starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T09:00:00Z', timezone: 'Europe/Lisbon',
       start_place_id: null, end_place_id: null, price_minor: 30000, currency: 'EUR', details: {}, has_attachment: false, source: 'manual',
     } as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     const day1 = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day1).findByText('Spread over 3 nights')).toBeInTheDocument()
     expect(await within(day1).findByText(/100.*of.*120/)).toBeInTheDocument()
@@ -129,7 +135,7 @@ describe('budget list', () => {
 
   it('marks a day over budget', async () => {
     await setup('owner', [expense('e1', { amount_minor: 13000, amount_trip_minor: 13000 })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day).findByText(/over budget/i)).toBeInTheDocument()
   })
@@ -137,7 +143,7 @@ describe('budget list', () => {
   it('compares a day with the budget times the members joining it', async () => {
     await setup('owner', [expense('e1'), expense('e2', { spent_on: '2026-11-11' })])
     await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     const day1 = await screen.findByRole('region', { name: /^Day 1/ })
     const day2 = await screen.findByRole('region', { name: /^Day 2/ })
     expect(await within(day2).findByText(/42.*of.*120/)).toBeInTheDocument()
@@ -146,7 +152,7 @@ describe('budget list', () => {
 
   it('does not call a day over budget when its spend fits the budget of all joining members', async () => {
     await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day).findByText(/100.*of.*120/)).toBeInTheDocument()
     expect(within(day).queryByText(/over budget/i)).not.toBeInTheDocument()
@@ -158,7 +164,7 @@ describe('budget list', () => {
       { id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u1' },
       { id: 'a2', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' },
     ] as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     await waitFor(() => expect(within(day).queryByText(/of.*60|of.*120/)).not.toBeInTheDocument())
     expect(within(day).queryByText(/over budget/i)).not.toBeInTheDocument()
@@ -168,7 +174,7 @@ describe('budget list', () => {
   it('falls back to one budget when the member list is neither fetched nor stored', async () => {
     await setup('owner', [expense('e1')])
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(await within(day).findByText(/42.*of.*60/)).toBeInTheDocument()
   })
@@ -179,7 +185,7 @@ describe('budget list', () => {
     const seen: string[] = []
     const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ''))
     observer.observe(document.body, { childList: true, subtree: true, characterData: true })
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     await within(day).findByText(/100.*of.*120/)
     observer.disconnect()
@@ -189,13 +195,13 @@ describe('budget list', () => {
 
   it('labels the budget chip per person', async () => {
     await setup('owner', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     expect(await screen.findByText(/Daily budget per person/)).toBeInTheDocument()
   })
 
   it('shows a foreign-currency expense in its own currency, not yet in the totals', async () => {
     await setup('owner', [expense('e1', { currency: 'NOK', amount_minor: 50000, amount_trip_minor: null })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const day = await screen.findByRole('region', { name: /^Day 1/ })
     expect(within(day).getByText(/NOK/)).toBeInTheDocument()
     expect(within(day).getByText(/converted after sync/i)).toBeInTheDocument()
@@ -203,13 +209,13 @@ describe('budget list', () => {
 
   it('shows an empty state', async () => {
     await setup('owner')
-    renderAt(PATH)
+    await renderAt(PATH)
     expect(await screen.findByText('No expenses yet.')).toBeInTheDocument()
   })
 
   it('hides add and delete for viewers', async () => {
     await setup('viewer', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByText('Dinner')
     expect(screen.queryByRole('button', { name: 'Add expense' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
@@ -217,7 +223,7 @@ describe('budget list', () => {
 
   it('marks no budget on dates outside the trip days', async () => {
     await setup('owner', [expense('e1', { spent_on: '2026-11-20', amount_minor: 7000, amount_trip_minor: 7000 })])
-    renderAt(PATH)
+    await renderAt(PATH)
     const group = await screen.findByRole('region', { name: /20/ })
     expect(within(group).queryByText(/of.*60/)).not.toBeInTheDocument()
     expect(within(group).queryByText(/over budget/i)).not.toBeInTheDocument()
@@ -226,7 +232,7 @@ describe('budget list', () => {
 
   it('asks before deleting and keeps the expense on cancel', async () => {
     await setup('owner', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Dinner' }))
     const dialog = await screen.findByRole('alertdialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -237,7 +243,7 @@ describe('budget list', () => {
 
   it('queues a delete after confirming', async () => {
     await setup('owner', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Dinner' }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(async () => expect(await db.outbox.get('expenses:e1')).toMatchObject({ deleted: true }))
@@ -247,14 +253,14 @@ describe('budget list', () => {
 
 describe('edit expense', () => {
   async function openEdit(label = 'Edit Dinner') {
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: label }))
     return screen.findByRole('dialog', { name: 'Edit expense' })
   }
 
   it('hides Edit for viewers', async () => {
     await setup('viewer', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByText('Dinner')
     expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument()
   })
@@ -323,7 +329,7 @@ describe('edit expense', () => {
 
 describe('add expense sheet', () => {
   async function open() {
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
     return screen.findByRole('dialog', { name: 'Add expense' })
   }
@@ -485,7 +491,7 @@ function settlement(id: string, over: Record<string, unknown> = {}) {
 describe('balances and settle up', () => {
   it('shows who owes whom and the suggested transfer', async () => {
     await setup('owner', [split('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     // First balances render of the test: waits for the settlements read and the members fetch, so it gets the longer budget.
     const balances = await screen.findByRole('region', { name: 'Balances' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(await within(balances).findByText(/You/)).toBeInTheDocument()
@@ -499,13 +505,13 @@ describe('balances and settle up', () => {
   it('says everyone is settled when there is nothing to pay', async () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1', { amount_minor: 500 }) as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     expect(await screen.findByText(/all settled/i, {}, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   }, LAZY_CHUNK_TIMEOUT * 2)
 
   it('records a settlement from a suggestion and shows it in the list', async () => {
     await setup('owner', [split('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: /^Mark as settled: Bo pays you$/ }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await waitFor(async () => expect(await db.outbox.get(`settlements:${(await db.settlements.toArray())[0]?.id}`)).toBeTruthy())
     const [entry] = await db.outbox.toArray()
@@ -526,7 +532,7 @@ describe('balances and settle up', () => {
       await setup('owner', [split('e1')])
       await db.places.put({ id: 'p-auck', version: 1, deleted_at: null, name: 'Auckland', longitude: 174.76, latitude: -36.85, country_code: 'NZ', timezone: 'Pacific/Auckland' } as never)
       await db.stops.put({ id: 's1', version: 1, deleted_at: null, day_id: 'd2', position: 0, place_id: 'p-auck', kind: 'sight', planned_arrival: null, planned_departure: null, duration_minutes: null, notes: null, source: 'manual' } as never)
-      renderAt(PATH)
+      await renderAt(PATH)
       await userEvent.click(await screen.findByRole('button', { name: /^Mark as settled: Bo pays you$/ }, { timeout: LAZY_CHUNK_TIMEOUT }))
       await waitFor(async () => expect((await db.outbox.toArray())[0]?.data).toMatchObject({ settled_on: '2026-11-11' }))
     } finally {
@@ -539,7 +545,7 @@ describe('balances and settle up', () => {
   it('undoes a recorded settlement', async () => {
     await setup('owner', [split('e1')])
     await db.settlements.put(settlement('s1') as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: /^Undo settlement: Bo paid you$/ }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await waitFor(async () => expect(await db.outbox.get('settlements:s1')).toMatchObject({ deleted: true }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument())
@@ -548,7 +554,7 @@ describe('balances and settle up', () => {
   it('is read-only for viewers', async () => {
     await setup('viewer', [split('e1')])
     await db.settlements.put(settlement('s1') as never)
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByRole('region', { name: 'Settlements' }, { timeout: LAZY_CHUNK_TIMEOUT })
     expect(screen.getByRole('region', { name: 'Settle up' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Mark as settled/ })).not.toBeInTheDocument()
@@ -557,7 +563,7 @@ describe('balances and settle up', () => {
 
   it('hides the section for a trip with only personal expenses, shows it once a settlement exists', async () => {
     await setup('owner', [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByText('Dinner')
     expect(screen.queryByRole('region', { name: 'Balances' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Settlements' })).not.toBeInTheDocument()
@@ -568,20 +574,20 @@ describe('balances and settle up', () => {
 
   it('notes split expenses the server has not converted yet', async () => {
     await setup('owner', [split('e1'), split('e2', { amount_trip_minor: null, currency: 'NOK' })])
-    renderAt(PATH)
+    await renderAt(PATH)
     expect(await screen.findByText(/1 split expense.*after sync/i)).toBeInTheDocument()
   })
 })
 
 describe('expense money in currencies with other minor-unit exponents', () => {
   async function openEditing(label: string) {
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: label }))
     return screen.findByRole('dialog', { name: 'Edit expense' })
   }
 
   async function openAdd() {
-    renderAt(PATH)
+    await renderAt(PATH)
     await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
     return screen.findByRole('dialog', { name: 'Add expense' })
   }
@@ -676,7 +682,7 @@ describe('fuel estimate', () => {
 
   it('shows the trip total and a line per day, labelled as an estimate', async () => {
     await setupFuel()
-    renderAt(PATH)
+    await renderAt(PATH)
     const section = await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(within(section).getByText(formatPrice(1878, 'EUR'))).toBeInTheDocument()
     expect(within(section).getByText(/150 km/)).toBeInTheDocument()
@@ -693,7 +699,7 @@ describe('fuel estimate', () => {
 
   it('shows the charging wording and kWh for an EV', async () => {
     await setupFuel({ vehicle_profile: 'ev' })
-    renderAt(PATH)
+    await renderAt(PATH)
     const section = await screen.findByRole('region', { name: 'Charging estimate' })
     expect(within(section).getByText(/10\.5 kWh/)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Fuel estimate' })).not.toBeInTheDocument()
@@ -701,7 +707,7 @@ describe('fuel estimate', () => {
 
   it('names the rate date when the price currency differs from the trip currency', async () => {
     await setupFuel({ fuel_price_currency: 'NOK', fuel_price: '20.0000', fuel_price_rate_date: '2026-11-09' })
-    renderAt(PATH)
+    await renderAt(PATH)
     const section = await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(within(section).getByText(/rate from/i)).toBeInTheDocument()
     expect(within(section).getByText(/11\/0?9\/2026/)).toBeInTheDocument()
@@ -712,14 +718,14 @@ describe('fuel estimate', () => {
     ['price', { fuel_price: null }],
   ])('hides the estimate while the %s is missing', async (_name, over) => {
     await setupFuel(over, [expense('e1')])
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByText('Dinner')
     expect(screen.queryByRole('region', { name: /estimate/i })).not.toBeInTheDocument()
   })
 
   it('explains that the estimate waits for the price conversion, without an amount or Add as expense', async () => {
     await setupFuel({ fuel_price_currency: 'NOK', fuel_price_trip: null })
-    renderAt(PATH)
+    await renderAt(PATH)
     const section = await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(within(section).getByText(/after the next sync, once the price is converted/)).toBeInTheDocument()
     expect(within(section).queryByText(/€/)).not.toBeInTheDocument()
@@ -729,7 +735,7 @@ describe('fuel estimate', () => {
   it('explains that the estimate waits for routes instead of showing a zero total', async () => {
     await setupFuel()
     await db.route_legs.clear()
-    renderAt(PATH)
+    await renderAt(PATH)
     const section = await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(within(section).getByText(/once routes between your stops are calculated/)).toBeInTheDocument()
     expect(within(section).queryByText(/0[.,]00/)).not.toBeInTheDocument()
@@ -739,7 +745,7 @@ describe('fuel estimate', () => {
   it('shows no hint without consumption or price even when there are no routes', async () => {
     await setupFuel({ fuel_consumption_per_100: null, fuel_price_trip: null })
     await db.route_legs.clear()
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByText(/Spent|No expenses yet/)
     expect(screen.queryByRole('region', { name: /estimate/i })).not.toBeInTheDocument()
   })
@@ -747,7 +753,7 @@ describe('fuel estimate', () => {
   it('never changes what was spent, the daily budget comparison or the balances', async () => {
     const shares = [{ user_id: 'u1', share_minor: 2100, weight: null }, { user_id: 'u2', share_minor: 2100, weight: null }]
     await setupFuel({}, [expense('e1', { split_method: 'equal', shares })])
-    renderAt(PATH)
+    await renderAt(PATH)
     await screen.findByRole('region', { name: 'Fuel estimate' })
     expect(screen.getByText(/^Spent/)).toHaveTextContent(formatPrice(4200, 'EUR'))
     const day = screen.getByRole('region', { name: /^Day 1 · / })
@@ -759,7 +765,7 @@ describe('fuel estimate', () => {
   describe('add as expense', () => {
     it('opens the sheet with the day amount, fuel and that days date', async () => {
       await setupFuel()
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       const day2 = within(section).getByRole('listitem', { name: /^Day 2/ })
       await userEvent.click(within(day2).getByRole('button', { name: /^Add as expense/ }))
@@ -773,7 +779,7 @@ describe('fuel estimate', () => {
     it('saves the expense to the outbox with the days participants as the equal split', async () => {
       await setupFuel()
       await db.day_absences.put({ id: 'a1', version: 1, deleted_at: null, trip_id: TRIP, day_id: 'd1', user_id: 'u2' } as never)
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       const day1 = within(section).getByRole('listitem', { name: /^Day 1/ })
       await userEvent.click(within(day1).getByRole('button', { name: /^Add as expense/ }))
@@ -791,7 +797,7 @@ describe('fuel estimate', () => {
 
     it('prefills the trip total', async () => {
       await setupFuel()
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
       const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
@@ -802,7 +808,7 @@ describe('fuel estimate', () => {
 
     it('uses the charging wording for an EV', async () => {
       await setupFuel({ vehicle_profile: 'ev' })
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Charging estimate' })
       await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
       expect(await screen.findByLabelText('Note')).toHaveValue('Charging estimate')
@@ -810,7 +816,7 @@ describe('fuel estimate', () => {
 
     it('creates nothing when the sheet is cancelled', async () => {
       await setupFuel()
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       await userEvent.click(within(section).getByRole('button', { name: 'Add as expense: trip total' }))
       const sheet = await screen.findByRole('dialog', { name: 'Add expense' })
@@ -822,7 +828,7 @@ describe('fuel estimate', () => {
     it('shows no button to viewers', async () => {
       await setupFuel()
       await db.memberships.put({ trip_id: TRIP, role: 'viewer' })
-      renderAt(PATH)
+      await renderAt(PATH)
       const section = await screen.findByRole('region', { name: 'Fuel estimate' })
       expect(within(section).queryByRole('button')).not.toBeInTheDocument()
     })
@@ -834,7 +840,7 @@ describe('daily budget in another currency than the trip', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 10, 10, 12))
     await setup('owner', [expense('e1', { amount_minor: 10000, amount_trip_minor: 10000 })], 6000, 'USD')
-    renderAt(PATH)
+    await renderAt(PATH)
     const mine = await screen.findByRole('region', { name: 'My summary' }, { timeout: LAZY_CHUNK_TIMEOUT })
     // The expenses can render before the trip row is read.
     expect(await screen.findByText(`Daily budget per person ${formatPrice(6000, 'USD')}`, undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
