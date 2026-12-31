@@ -400,6 +400,9 @@ class SyncChange(BaseModel):
     id: uuid.UUID
     base_version: Annotated[int, Field(ge=1)] | None = None
     deleted: bool = False
+    # Update only: 'Keep mine' on a row someone else deleted. Brings the row back for everyone
+    # (applying `data`), or is refused with `restore_impossible` when it cannot come back.
+    restore: bool = False
     data: dict[str, Any] = Field(default_factory=dict)
 
 

@@ -148,6 +148,9 @@ class SyncTable:
     create: Create | None = None
     update: Update | None = None
     delete: Delete | None = None
+    # Brings a soft-deleted row back (a `restore` push, 'Keep mine' on a deleted row): flushes only
+    # and raises `restore_impossible` when it cannot (deleted parent). None = no restore.
+    restore: Delete | None = None
     delete_role: str = "editor"
     # Minimum role for an update (private notes: every member writes their own).
     update_role: str = "editor"
@@ -473,6 +476,18 @@ async def _delete_stop(ctx: Ctx, row: Stop, access: TripAccess) -> None:
     await itinerary.delete_stop(ctx.db, access, ctx.routing, row.id)
 
 
+def _cannot_restore(error: HTTPException) -> SyncRejected:
+    """A restore the service refused (deleted parent, booking taken) is `restore_impossible`."""
+    return SyncRejected(409, "restore_impossible", "This row cannot be restored")
+
+
+async def _restore_stop(ctx: Ctx, row: Stop, access: TripAccess) -> None:
+    try:
+        await itinerary.restore_stop(ctx.db, access, ctx.routing, row.id)
+    except HTTPException as error:
+        raise _cannot_restore(error) from None
+
+
 # --- places (shared cache: clients may add their own, never edit) ---
 
 
@@ -673,6 +688,13 @@ async def _delete_booking(ctx: Ctx, row: Booking, access: TripAccess) -> None:
     await booking_service.delete_booking(ctx.db, access, row.id)
 
 
+async def _restore_booking(ctx: Ctx, row: Booking, access: TripAccess) -> None:
+    try:
+        await booking_service.restore_booking(ctx.db, access, row.id)
+    except HTTPException as error:
+        raise _cannot_restore(error) from None
+
+
 # --- expenses (each row carries its full share list; shares are replaced as a whole) ---
 
 
@@ -772,6 +794,13 @@ async def _update_expense(ctx: Ctx, row: Expense, access: TripAccess, data: Data
 
 async def _delete_expense(ctx: Ctx, row: Expense, access: TripAccess) -> None:
     await budget.delete_expense(ctx.db, access, row.id)
+
+
+async def _restore_expense(ctx: Ctx, row: Expense, access: TripAccess) -> None:
+    try:
+        await budget.restore_expense(ctx.db, access, row.id)
+    except HTTPException as error:
+        raise _cannot_restore(error) from None
 
 
 # --- settlements (immutable for clients: create and soft delete; no update) ---
@@ -933,6 +962,13 @@ async def _update_wishlist(ctx: Ctx, row: WishlistItem, access: TripAccess, data
 
 async def _delete_wishlist(ctx: Ctx, row: WishlistItem, access: TripAccess) -> None:
     await wishlist.delete_item(ctx.db, access, row.id)
+
+
+async def _restore_wishlist(ctx: Ctx, row: WishlistItem, access: TripAccess) -> None:
+    try:
+        await wishlist.restore_item(ctx.db, access, row.id)
+    except HTTPException as error:
+        raise _cannot_restore(error) from None
 
 
 # --- journal entries (author = creator, set by the server; text only) ---
@@ -1153,6 +1189,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_stop,
             update=_update_stop,
             delete=_delete_stop,
+            restore=_restore_stop,
         ),
         SyncTable(
             "bookings",
@@ -1168,6 +1205,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_booking,
             update=_update_booking,
             delete=_delete_booking,
+            restore=_restore_booking,
         ),
         SyncTable(
             "expenses",
@@ -1182,6 +1220,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_expense,
             update=_update_expense,
             delete=_delete_expense,
+            restore=_restore_expense,
         ),
         SyncTable(
             "settlements",
@@ -1223,6 +1262,7 @@ TABLES: dict[str, SyncTable] = {
             create=_create_wishlist,
             update=_update_wishlist,
             delete=_delete_wishlist,
+            restore=_restore_wishlist,
         ),
         SyncTable(
             "journal_entries",

@@ -511,3 +511,20 @@ async def read_attachment(
     if content_type is None:
         raise _not_found()
     return StoredAttachment(data, content_type)
+
+
+async def restore_booking(db: AsyncSession, access: TripAccess, booking_id: uuid.UUID) -> None:
+    """Brings a soft-deleted booking back (flush only, the caller commits). Its stop link and
+    lodging links were cleared by the delete and stay cleared. A live booking is left alone."""
+    await lock_trip(db, access.trip.id)
+    booking = await db.scalar(
+        select(Booking)
+        .where(Booking.id == booking_id, Booking.trip_id == access.trip.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
+    if booking.deleted_at is not None:
+        booking.deleted_at = None
+        await db.flush()

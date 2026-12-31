@@ -568,3 +568,36 @@ async def member_has_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid
             )
         )
     )
+
+
+async def restore_expense(db: AsyncSession, access: TripAccess, expense_id: uuid.UUID) -> None:
+    """Brings a soft-deleted expense back (flush only, the caller commits). A link to a booking
+    or a day that is deleted now is cleared; 409 `booking_expense_exists` when another live
+    expense took the booking meanwhile. A live expense is left alone."""
+    await lock_trip(db, access.trip.id)
+    expense = await db.scalar(
+        select(Expense)
+        .where(Expense.id == expense_id, Expense.trip_id == access.trip.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if expense is None:
+        raise _not_found()
+    if expense.deleted_at is None:
+        return
+    if expense.booking_id is not None:
+        booking_live = await db.scalar(
+            select(Booking.id).where(Booking.id == expense.booking_id, Booking.deleted_at.is_(None))
+        )
+        if booking_live is None:
+            expense.booking_id = None
+        else:
+            await _check_booking_free(db, expense.booking_id, except_expense=expense.id)
+    if expense.day_id is not None:
+        day_live = await db.scalar(
+            select(Day.id).where(Day.id == expense.day_id, Day.deleted_at.is_(None))
+        )
+        if day_live is None:
+            expense.day_id = None
+    expense.deleted_at = None
+    await db.flush()

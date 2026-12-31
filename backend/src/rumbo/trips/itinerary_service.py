@@ -562,3 +562,30 @@ async def delete_stop(
     rest = [s for s in await live_stops(db, day.id) if s.id != stop.id]
     await resequence(db, Stop, [(s, day.id, i) for i, s in enumerate(rest)])
     await finish(db, access, routing, before, commit=commit)
+
+
+async def restore_stop(
+    db: AsyncSession,
+    access: TripAccess,
+    routing: Router | None,
+    stop_id: uuid.UUID,
+    *,
+    commit: bool = True,
+) -> None:
+    """Brings a soft-deleted stop back at the end of its day ('Keep mine' on a stop someone else
+    deleted). 404 when its day is deleted too. Bookings and notes the delete detached stay
+    detached. A live stop is left alone."""
+    trip_id = access.trip.id
+    await lock_trip(db, trip_id)
+    before = await legs.snapshot(db, trip_id)
+    stop = await db.get(Stop, stop_id, populate_existing=True)
+    if stop is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Stop not found")
+    day = await _get_day(db, trip_id, stop.day_id)
+    if stop.deleted_at is None:
+        return
+    live = await live_stops(db, day.id)
+    stop.position = max((s.position for s in live), default=-1) + 1
+    stop.deleted_at = None
+    await db.flush()
+    await finish(db, access, routing, before, commit=commit)

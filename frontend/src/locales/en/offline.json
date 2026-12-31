@@ -24,6 +24,7 @@
   "refusals": {
     "forbidden": "you are not allowed to make this change",
     "not_found": "it no longer exists",
+    "restore_impossible": "someone else deleted it and it cannot be brought back",
     "invalid": "the server did not accept the values",
     "conflict": "it clashes with the current data",
     "error": "the server could not process it",
@@ -69,6 +70,7 @@
   "empty": "empty",
   "youDeleted": "You deleted it, but it was changed meanwhile.",
   "theyDeleted": "Deleted by someone else meanwhile.",
+  "theyDeletedRestore": "Deleted by someone else meanwhile. Keep mine brings it back for everyone.",
   "change": "{{field}}: yours “{{mine}}”, newer “{{theirs}}”",
   "fields": {
     "title": "Title",
@@ -191,6 +193,7 @@
   },
   "keptRefusals": {
     "not_found": "the day or item it belongs to was deleted",
+    "restore_impossible": "someone else deleted it and it cannot be brought back",
     "note_exists": "you already have a note here from another device"
   },
   "collapse": "Hide",

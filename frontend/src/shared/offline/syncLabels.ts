@@ -9,7 +9,7 @@ const KNOWN_TABLES: readonly string[] = SYNC_TABLES
 const KNOWN_REFUSALS = [
   'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
-  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'restore_impossible',
 ]
 
 /** Refusals that may pass by themselves (no rate yet, a daily quota): a kept change with one of them offers "Try again". */
@@ -65,3 +65,6 @@ export const CLIENT_WRITABLE_COLUMNS: Record<SyncTableName, readonly string[]> =
   private_notes: ['text'],
   transport_status: [],
 }
+
+/** Tables whose deleted row the server can bring back ('Keep mine' sends `restore`); mirrors `SyncTable.restore` in backend/src/rumbo/sync/tables.py. Any other deleted row can only be accepted as deleted. */
+export const RESTORABLE_TABLES: readonly string[] = ['stops', 'bookings', 'expenses', 'wishlist_items']

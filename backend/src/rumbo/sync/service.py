@@ -649,6 +649,8 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         raise SyncRejected(403, "read_only", f"{table.name} cannot be changed by clients")
     if change.deleted and not updating:
         raise SyncRejected(422, "invalid", "A delete needs the base_version")
+    if change.restore and (change.deleted or not updating):
+        raise SyncRejected(422, "invalid", "A restore is an update with the base_version")
     data = {k: v for k, v in change.data.items() if k not in SERVER_KEYS | table.ignored}
     if table.normalize is not None:
         data = table.normalize(data)
@@ -748,22 +750,43 @@ async def _apply(ctx: Ctx, change: SyncChange) -> ChangeResult:
         await _record_bumps(ctx, change, trip_id, before)
         return _result(table, await _load(db, table, change.id), "applied")
 
+    restored_before: dict[str, int] | None = None
     if row.deleted_at is not None:
-        return _result(table, row, "conflict")
+        if not change.restore:
+            return _result(table, row, "conflict")
+        # 'Keep mine' on a row someone else deleted: bring it back for everyone, then apply the
+        # user's data like any update. Only when the user saw the deleted version.
+        if row.version != change.base_version:
+            return _result(table, row, "conflict")
+        if table.restore is None:
+            raise SyncRejected(409, "restore_impossible", "This row cannot be restored")
+        access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
+        restored_before = await _versions_before(ctx, change, trip_id)
+        await table.restore(ctx, row, access)
+        row = await _load(db, table, change.id)
+        current = _json(table, row)
     differing = {k: v for k, v in data.items() if not _same_value(table, row, current, k, v)}
     for key, trigger in table.keep_with.items():
         if key in data and trigger in differing:
             differing[key] = data[key]
+    if restored_before is not None and not differing and not directives:
+        await _record_bumps(ctx, change, trip_id, restored_before)
+        return _result(table, row, "applied")
     if not differing and not directives:
         # Nothing to write, so no version bump. This holds for a stale base_version too: the row
         # already is what the client asks for, typically because the server shifted its position
         # when it inserted, moved or deleted a neighbour (day and stay positions), which bumps the
         # neighbour's version before the client's own position write for it arrives.
         return _result(table, row, "applied")
-    if differing and row.version != change.base_version and not _own_bump(ctx, change, row.version):
+    if (
+        differing
+        and restored_before is None
+        and row.version != change.base_version
+        and not _own_bump(ctx, change, row.version)
+    ):
         return _result(table, row, "conflict")
     access = await get_trip_access(db, ctx.user, trip_id, table.update_role)
-    before = await _versions_before(ctx, change, trip_id)
+    before = restored_before or await _versions_before(ctx, change, trip_id)
     await handler(ctx, row, access, differing | directives)  # type: ignore[call-arg,arg-type]
     await _record_bumps(ctx, change, trip_id, before)
     return _result(table, await _load(db, table, change.id), "applied")

@@ -544,7 +544,7 @@ describe('SyncConflictWarning refused rows', () => {
 const PUSH_CODES = [
   'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
-  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'restore_impossible',
 ]
 
 describe('SyncConflictWarning names the item', () => {
@@ -980,6 +980,52 @@ describe('SyncConflictWarning screen reader behaviour', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
       expect(screen.getAllByRole('button', { name: 'Discard change' })[index]).toHaveFocus()
     }
+    await db.delete()
+  })
+
+  it('says that keep mine brings back a row someone else deleted, and resolves it as mine', async () => {
+    const user = userEvent.setup()
+    const db = new RumboDb('warn-they-deleted')
+    await db.outbox.put({
+      key: 'wishlist_items:w1', table: 'wishlist_items', id: 'w1', base_version: 1, deleted: false, data: { note: 'Mine' }, rev: 1,
+      conflict: { row: { id: 'w1', version: 3, note: 'old', deleted_at: '2026-11-09T10:00:00Z' } },
+    })
+    const resolveConflict = vi.fn().mockResolvedValue(undefined)
+    render(<SyncConflictWarning db={db} engine={{ resolveConflict } as unknown as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Deleted by someone else meanwhile. Keep mine brings it back for everyone.')
+    await user.click(screen.getByRole('button', { name: 'Keep mine' }))
+    expect(resolveConflict).toHaveBeenCalledWith('wishlist_items:w1', 'mine')
+    await db.delete()
+  })
+
+  it('offers only the deletion for a deleted row of a table that cannot be restored', async () => {
+    const db = new RumboDb('warn-unrestorable')
+    await db.outbox.put({
+      key: 'days:d1', table: 'days', id: 'd1', base_version: 1, deleted: false, data: { position: 2 }, rev: 1,
+      conflict: { row: { id: 'd1', version: 3, deleted_at: '2026-11-09T10:00:00Z' } },
+    })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Deleted by someone else meanwhile.')
+    expect(alert).not.toHaveTextContent('brings it back')
+    expect(screen.getByRole('button', { name: 'Keep theirs' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull()
+    await db.delete()
+  })
+
+  it('offers no keep mine for a row the server could not restore, only the readable kept text', async () => {
+    const db = new RumboDb('warn-restore-impossible')
+    await db.outbox.put({
+      key: 'stops:s1', table: 'stops', id: 's1', base_version: 3, deleted: false, data: { notes: 'Sunset at the pier' }, rev: 2,
+      before: null, quarantined: true, heldByRefusal: false, refused: { code: 'restore_impossible' },
+    })
+    render(<SyncConflictWarning db={db} engine={{} as SyncEngine} />)
+    const content = await screen.findByRole('group', { name: 'Unsaved text' })
+    expect(content).toHaveTextContent('Sunset at the pier')
+    expect(screen.getByRole('alert')).toHaveTextContent('someone else deleted it and it cannot be brought back')
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeInTheDocument()
     await db.delete()
   })
 

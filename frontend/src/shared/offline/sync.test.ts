@@ -1367,6 +1367,86 @@ describe('conflicts', () => {
     expect(posts).toHaveLength(1)
   })
 
+  describe('keep mine on a row someone else deleted', () => {
+    const W1 = '00000000-0000-4000-8000-0000000000a1'
+    const wish = (over: Record<string, unknown> = {}) => ({ id: W1, trip_id: T1, version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, note: 'old', ...over })
+    async function deletedByOther(answer: (n: number) => Response) {
+      await db.wishlist_items.put(wish() as never)
+      await enqueueChange(db, 'wishlist_items', W1, { note: 'mine' })
+      const posts: { changes: Record<string, unknown>[] }[] = []
+      route({
+        post: (body) => {
+          posts.push(body)
+          return answer(posts.length)
+        },
+      })
+      await engine.syncNow()
+      return posts
+    }
+    const deleted = () => wish({ version: 3, deleted_at: NOW })
+
+    it('sends an explicit restore on the deleted version and ends with the live row', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: deleted() }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'applied', row: wish({ version: 4, note: 'mine' }) }] }),
+      )
+      const [entry] = await db.outbox.toArray()
+      expect(posts[0].changes[0]).not.toHaveProperty('restore')
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).toMatchObject({ base_version: 3, restore: true, data: { note: 'mine' } })
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.wishlist_items.get(W1)).toMatchObject({ version: 4, note: 'mine', deleted_at: null })
+    })
+
+    it('does not ask for a restore when the server row is live', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: wish({ version: 2, note: 'theirs' }) }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'applied', row: wish({ version: 3, note: 'mine' }) }] }),
+      )
+      const [entry] = await db.outbox.toArray()
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).not.toHaveProperty('restore')
+    })
+
+    it('keeps the written text to read when the server cannot restore the row', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: deleted() }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'rejected', code: 'restore_impossible', message: 'x' }] }, { status: 409 }),
+      )
+      const [entry] = await db.outbox.toArray()
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).toMatchObject({ base_version: 3, restore: true })
+      const [kept] = await db.outbox.toArray()
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'restore_impossible' }, data: { note: 'mine' } })
+      expect(kept.conflict).toBeUndefined()
+    })
+  })
+
+  describe('a deleted row of a table the server cannot restore', () => {
+    const DAY = '00000000-0000-4000-8000-0000000000d2'
+    const day = (over: Record<string, unknown> = {}) => ({ id: DAY, trip_id: T1, version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, title: 'Old', ...over })
+
+    it('keeps the typed text to read at once, without a Keep mine round trip', async () => {
+      await db.days.put(day() as never)
+      await enqueueChange(db, 'days', DAY, { title: 'Mine' })
+      const posts: unknown[] = []
+      route({
+        post: (body) => {
+          posts.push(body)
+          return Response.json({ results: [{ table: 'days', id: DAY, status: 'conflict', row: day({ version: 3, deleted_at: NOW }) }] }, { status: 409 })
+        },
+      })
+      await engine.syncNow()
+      const [kept] = await db.outbox.toArray()
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'restore_impossible' }, data: { title: 'Mine' } })
+      expect(kept.conflict).toBeUndefined()
+      expect(posts).toHaveLength(1)
+    })
+  })
+
   describe('a private note created for a target that already has the author\'s own note', () => {
     const existing = { id: 'n-old', version: 4, deleted_at: null, trip_id: T1, day_id: D1, stop_id: null, author_user_id: 'u1', text: 'From the phone' }
     async function clash() {
