@@ -868,6 +868,17 @@ describe('stays', () => {
     expect((await db.outbox.get('trips:' + T))).toBeUndefined()
   })
 
+  it('an inserted day shifting a day with a queued edit marks that entry to rebase on our own version moves', async () => {
+    await seedStays()
+    await db.trips.update(T, { start_date: null, end_date: null }) // undated: nights + inserts instead of taking the kept day
+    await writeSetStayNights(db, 'A', 1, true)
+    await writeSetStayNights(db, 'A', 2)
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', null, 'B', null])
+    expect(await db.outbox.get('days:d2')).toMatchObject({ data: { stay_id: null, position: 2 }, rebaseOnConflict: true })
+    expect((await db.outbox.get('days:d3'))?.rebaseOnConflict).toBe(true)
+  })
+
   it('nights + takes only as many kept days as it needs, then adds new ones before the rest', async () => {
     await seedStays()
     await db.days.update('d3', { stay_id: null })

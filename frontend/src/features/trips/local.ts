@@ -890,7 +890,12 @@ async function insertDaysAt(db: RumboDb, tripId: string, index: number, count: n
   for (let k = 0; k < count; k++) ids.push(await addDay(db, tripId, stayId, index + k));
   for (const [i, d] of days.entries()) {
     const target = i < index ? i : i + count;
-    if (d.position !== target) await enqueueChange(db, "days", d.id, { position: target });
+    if (d.position === target) continue;
+    await enqueueChange(db, "days", d.id, { position: target });
+    // The server shifts these positions itself when it inserts our new days, which moves the version of a day
+    // with an earlier queued edit (a kept day's detach): retry that push once on the server's version.
+    const queued = await db.outbox.get(outboxKey("days", d.id));
+    if (queued && queued.base_version !== null && !queued.deleted) await db.outbox.update(queued.key, { rebaseOnConflict: true });
   }
   return ids;
 }

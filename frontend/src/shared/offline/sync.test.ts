@@ -3145,6 +3145,106 @@ describe('split drive (rumbo-1g4.3): push order the server needs', () => {
     expect((await db.outbox.get('days:d3'))!.conflict).toBeDefined()
   })
 
+  it('rebases a kept day detach shifted by our own inserted day, but a foreign edit of that day stays a conflict', async () => {
+    await seed([])
+    const run = async (id: string, serverExtra: Record<string, unknown>) => {
+      const before = (await db.days.get(id))!
+      await enqueueChange(db, 'days', id, { stay_id: null })
+      await enqueueChange(db, 'days', id, { position: 4 })
+      await db.outbox.update(`days:${id}`, { rebaseOnConflict: true })
+      let first = true
+      route({
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => {
+              if (first) {
+                first = false
+                return { table: c.table, id: c.id, status: 'conflict', row: { ...before, version: 7, position: 3, ...serverExtra } }
+              }
+              return { table: c.table, id: c.id, status: 'applied', row: { ...before, version: 8, stay_id: null, position: 4 } }
+            }),
+          }),
+      })
+      await engine.syncNow()
+    }
+    await run('d2', {})
+    expect(await db.outbox.get('days:d2')).toBeUndefined()
+    await run('d3', { title: 'Theirs' })
+    expect((await db.outbox.get('days:d3'))!.conflict).toBeDefined()
+  })
+
+  describe('keeping a day, then nights + before the first sync', () => {
+    /** A strict server like the backend: an insert renumbers (bumps) the days behind it, a stale base_version is a conflict. */
+    async function seedKept(foreign?: Record<string, unknown>) {
+      await db.trips.put(tripRow({ start_date: null, end_date: null, travel_style: 'road_trip' }) as never)
+      await db.memberships.put({ trip_id: T1, role: 'owner' })
+      await db.setMeta('cursor', 'c')
+      await db.places.put({ id: 'p1', version: 1, name: 'X', longitude: 0, latitude: 0, country_code: 'PT', deleted_at: null })
+      await db.stays.bulkPut(
+        ['A', 'B'].map((id, i) => ({ id, version: 1, trip_id: T1, place_id: 'p1', position: i, nights: 2, notes: null, deleted_at: null })),
+      )
+      const ids = ['a1', 'a2', 'b1', 'b2']
+      await db.days.bulkPut(
+        ids.map((id, i) => ({ id, version: 1, trip_id: T1, position: i, stay_id: i < 2 ? 'A' : 'B', title: null, notes: null, overnight_stop_id: null, lodging_id: null, deleted_at: null })),
+      )
+      const order: Record<string, unknown>[] = (await db.days.toArray())
+        .sort((a, b) => (a.position as number) - (b.position as number))
+        .map((d) => ({ ...d }))
+      if (foreign) Object.assign(order[1], foreign, { version: 2 })
+      const conflicts: string[] = []
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => {
+              const data = c.data as Record<string, unknown>
+              if (c.table !== 'days') return { table: c.table, id: c.id, status: 'applied', row: { id: c.id, trip_id: T1, ...data, version: 2, deleted_at: null } }
+              let at = order.findIndex((d) => d.id === c.id)
+              if (at >= 0 && c.base_version !== null && order[at].version !== c.base_version) {
+                conflicts.push(c.id as string)
+                return { table: 'days', id: c.id, status: 'conflict', row: order[at] }
+              }
+              const prior = new Map(order.map((d, i) => [d.id, i]))
+              const cur = at >= 0 ? order.splice(at, 1)[0] : { id: c.id, trip_id: T1, version: 0, deleted_at: null }
+              Object.assign(cur, data)
+              cur.version = (cur.version as number) + 1
+              at = Math.min(typeof data.position === 'number' ? data.position : order.length, order.length)
+              order.splice(at, 0, cur)
+              order.forEach((d, i) => {
+                if (d !== cur && prior.get(d.id as string) !== i) d.version = (d.version as number) + 1
+              })
+              order.forEach((d, i) => (d.position = i))
+              return { table: 'days', id: c.id, status: 'applied', row: { ...cur } }
+            }),
+          }),
+      })
+      return { order, conflicts }
+    }
+    const keepThenGrow = async () => {
+      await writeSetStayNights(db, 'A', 1, true)
+      await writeSetStayNights(db, 'A', 2)
+    }
+
+    it('syncs without a conflict and the server ends like the device', async () => {
+      const server = await seedKept()
+      await keepThenGrow()
+      await engine.syncNow()
+      await engine.syncNow()
+      expect((await db.outbox.toArray()).filter((e) => e.conflict)).toEqual([])
+      expect(await db.outbox.count()).toBe(0)
+      const local = (await readDays(db, T1)).map((d) => [d.position, d.stay_id])
+      expect(server.order.map((d) => [d.position, d.stay_id ?? null])).toEqual(local)
+      expect(local.map((x) => x[1])).toEqual(['A', 'A', null, 'B', 'B'])
+    })
+
+    it.each([[{ stay_id: 'B' }], [{ title: 'Theirs' }]])('still a conflict when another user changed that day: %j', async (foreign) => {
+      await seedKept(foreign)
+      await keepThenGrow()
+      await engine.syncNow()
+      expect((await db.outbox.get('days:a2'))?.conflict).toBeDefined()
+    })
+  })
+
   it('keeps a foreign overnight_stop_id change a conflict when the entry itself writes that column', async () => {
     await seed([])
     const before = (await db.days.get('d2'))!
