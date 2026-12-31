@@ -54,10 +54,10 @@ export class FakeSyncServer {
     this.memberships.push({ trip_id: seed.trip.id, role: seed.role ?? 'owner' })
   }
 
-  addPlace(id: string, name: string, longitude: number, latitude: number) {
+  addPlace(id: string, name: string, longitude: number, latitude: number, timezone = 'Europe/Lisbon') {
     this.places.push({
       id, version: 1, name, longitude, latitude, address: null, country_code: 'PT',
-      timezone: 'Europe/Lisbon', category: null, created_at: NOW, updated_at: NOW, deleted_at: null,
+      timezone, category: null, created_at: NOW, updated_at: NOW, deleted_at: null,
     })
   }
 

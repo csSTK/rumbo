@@ -23,9 +23,8 @@ test('add a flight from the day view: departure and arrival in each place zone b
   api.signedIn()
   await blockTiles(page)
   const server = new FakeSyncServer({ trip, role: 'owner' })
-  server.addPlace('p-ham', 'Hamburg', 10, 53.5)
-  server.addPlace('p-pek', 'Beijing', 116.4, 39.9)
-  for (const p of server.places) p.timezone = p.id === 'p-ham' ? 'Europe/Berlin' : 'Asia/Shanghai'
+  server.addPlace('p-ham', 'Hamburg', 10, 53.5, 'Europe/Berlin')
+  server.addPlace('p-pek', 'Beijing', 116.4, 39.9, 'Asia/Shanghai')
   server.addStay('st1', TRIP_ID, 0, 'p-pek', 2)
   server.addDay('d1', TRIP_ID, 0, null)
   server.addDay('d2', TRIP_ID, 1, 'st1')
