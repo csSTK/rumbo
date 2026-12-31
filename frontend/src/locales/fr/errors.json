@@ -22,7 +22,7 @@
     "geocoding_daily_limit": "Ce serveur a atteint sa limite quotidienne de recherche de lieux. Réessaie demain.",
     "routing_daily_limit": "Ce serveur a atteint sa limite quotidienne de calcul d’itinéraires. Réessaie demain.",
     "poi_daily_limit": "Ce serveur a atteint sa limite quotidienne de suggestions de lieux. Réessaie demain.",
-    "member_has_budget_entries": "Règle ou réattribue d’abord les dépenses de ce membre.",
+    "member_has_budget_entries": "Ce membre a un solde ouvert. Règle-le d’abord.",
     "trip_currency_locked": "La devise du voyage ne peut plus changer dès qu’il compte des dépenses ou des règlements.",
     "rate_limited": "Trop de requêtes. Réessaie dans un instant.",
     "invite_link_exists": "Un lien d’invitation existe déjà pour ce rôle. Renouvelle-le pour en obtenir un nouveau.",

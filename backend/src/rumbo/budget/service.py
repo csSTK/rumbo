@@ -50,6 +50,15 @@ _FINANCIAL = frozenset(
 _PLAIN = ("day_id", "booking_id", "category", "note")
 
 
+class _FormerMemberEntry(CodedHTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status.HTTP_409_CONFLICT,
+            "former_member_entry",
+            "This entry involves someone who left the trip; the change would shift their balance.",
+        )
+
+
 def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "Expense not found")
 
@@ -126,14 +135,18 @@ async def _split(
     payer: uuid.UUID,
     shares_in: list[ShareIn],
     members: set[uuid.UUID],
+    kept: frozenset[uuid.UUID] = frozenset(),
     proportional: bool = False,
 ) -> dict[uuid.UUID, tuple[int, int | None]]:
     """The shares as `{user_id: (share_minor, weight)}`; 422 for an invalid split.
 
     `proportional`: exact amounts that are already in the trip currency from an earlier write
     are used as weights without the sum check (the total may have changed through the rate).
+    `kept`: former members an edited expense already names; they may stay payer or share holder
+    but are never added by default.
     """
-    if payer not in members:
+    allowed = members | kept
+    if payer not in allowed:
         raise invalid("paid_by_user_id must be a trip member")
     if method == "none":
         if shares_in:
@@ -142,7 +155,7 @@ async def _split(
     users = [s.user_id for s in shares_in]
     if len(set(users)) != len(users):
         raise invalid("a member can appear only once in shares")
-    if not set(users) <= members:
+    if not set(users) <= allowed:
         raise invalid("shares can only name trip members")
     try:
         if method == "equal":
@@ -421,6 +434,7 @@ async def update_expense(
             payer=payer,
             shares_in=shares_in,
             members=await _member_ids(db, trip.id),
+            kept=frozenset({expense.paid_by_user_id, *(s.user_id for s in expense.shares)}),
             proportional=proportional,
         )
         expense.amount_minor = amount
@@ -433,6 +447,7 @@ async def update_expense(
         # Touch the row so the version bumps even when only the shares changed.
         expense.updated_at = func.now()
         await _replace_shares(db, expense, shares)
+        await _check_former_members_settled(db, trip.id)
 
     await db.commit()
     return ExpenseOut.model_validate(await _load(db, trip.id, expense_id))
@@ -449,16 +464,25 @@ async def delete_expense(db: AsyncSession, access: TripAccess, expense_id: uuid.
         raise _not_found()
     if expense.deleted_at is None:
         expense.deleted_at = func.now()
+        await _check_former_members_settled(db, access.trip.id)
         await db.commit()
 
 
-async def get_balances(db: AsyncSession, trip: Trip) -> BalancesOut:
-    """Balances per member in the trip currency plus greedy settle-up suggestions."""
+async def _live_balances(
+    db: AsyncSession, trip_id: uuid.UUID, *, fresh: bool = False
+) -> dict[uuid.UUID, int]:
+    """Balance per member in the trip currency from live rows only (deleted expenses and
+    settlements do not count); a former member who still appears in a live row is included."""
+    options = {"populate_existing": fresh}
     expenses = await db.scalars(
-        select(Expense).where(Expense.trip_id == trip.id, Expense.deleted_at.is_(None))
+        select(Expense)
+        .where(Expense.trip_id == trip_id, Expense.deleted_at.is_(None))
+        .execution_options(**options)
     )
     settlements = await db.scalars(
-        select(Settlement).where(Settlement.trip_id == trip.id, Settlement.deleted_at.is_(None))
+        select(Settlement)
+        .where(Settlement.trip_id == trip_id, Settlement.deleted_at.is_(None))
+        .execution_options(**options)
     )
     flows = [
         ExpenseFlow(
@@ -467,7 +491,12 @@ async def get_balances(db: AsyncSession, trip: Trip) -> BalancesOut:
         for e in expenses
     ]
     paid = [Transfer(s.from_user_id, s.to_user_id, s.amount_minor) for s in settlements]
-    balances = compute_balances(await _member_ids(db, trip.id), flows, paid)
+    return compute_balances(await _member_ids(db, trip_id), flows, paid)
+
+
+async def get_balances(db: AsyncSession, trip: Trip) -> BalancesOut:
+    """Balances per member in the trip currency plus greedy settle-up suggestions."""
+    balances = await _live_balances(db, trip.id)
     return BalancesOut(
         currency=await trip_currency(db, trip),
         balances=[
@@ -545,29 +574,31 @@ async def delete_settlement(db: AsyncSession, access: TripAccess, id: uuid.UUID)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Settlement not found")
     if row.deleted_at is None:
         row.deleted_at = func.now()
+        await _check_former_members_settled(db, access.trip.id)
         await db.commit()
 
 
-async def member_has_entries(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    """Any expense paid, share held or settlement of this member in the trip, soft-deleted rows
-    included: they keep referencing the membership (composite FKs). Used by the trips service
-    to block removing a member who still has budget rows."""
-    return bool(
-        await db.scalar(
-            select(
-                or_(
-                    exists().where(Expense.trip_id == trip_id, Expense.paid_by_user_id == user_id),
-                    exists().where(
-                        ExpenseShare.trip_id == trip_id, ExpenseShare.user_id == user_id
-                    ),
-                    exists().where(
-                        Settlement.trip_id == trip_id,
-                        or_(Settlement.from_user_id == user_id, Settlement.to_user_id == user_id),
-                    ),
-                )
-            )
-        )
-    )
+async def _check_former_members_settled(
+    db: AsyncSession, trip_id: uuid.UUID, *, rollback: bool = True
+) -> None:
+    """Raises 409 `former_member_entry` when the change just flushed left someone who is no longer
+    a member with a balance: their rows may only change in ways that keep them at zero, so the
+    other members' balances never shift. Rolls the transaction back on a raise unless the caller
+    owns it (`rollback=False`, flush-only restore)."""
+    await db.flush()
+    members = await _member_ids(db, trip_id)
+    balances = await _live_balances(db, trip_id, fresh=True)
+    if any(balance != 0 for user, balance in balances.items() if user not in members):
+        if rollback:
+            await db.rollback()
+        raise _FormerMemberEntry()
+
+
+async def member_has_open_balance(db: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """True when the member's balance in the trip is not zero. Counted from live rows only:
+    settled members and members whose only rows were deleted may leave. Balances are whole minor
+    units of the trip currency (shares are already rounded), so zero is exact."""
+    return (await _live_balances(db, trip_id)).get(user_id, 0) != 0
 
 
 async def restore_expense(db: AsyncSession, access: TripAccess, expense_id: uuid.UUID) -> None:
@@ -601,3 +632,4 @@ async def restore_expense(db: AsyncSession, access: TripAccess, expense_id: uuid
             expense.day_id = None
     expense.deleted_at = None
     await db.flush()
+    await _check_former_members_settled(db, access.trip.id, rollback=False)

@@ -431,9 +431,8 @@ class _LinkPull:
         }
         if stop.planned_departure is not None:
             leave = time(end.hour, end.minute)
-            values["planned_departure"] = (
-                leave if end.date() == start.date() and leave > values["planned_arrival"] else None
-            )
+            # a departure before the arrival means the next day, so an event past midnight keeps it
+            values["planned_departure"] = leave if minutes < 24 * 60 else None
         access = await self._access()
         try:
             async with self.ls.begin_nested():

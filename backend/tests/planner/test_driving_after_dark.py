@@ -202,3 +202,14 @@ def test_issue_lands_on_the_end_stops_day_number() -> None:
     stops = [_stop(A, D0, LISBON), _stop(B, D1, LISBON, planned_arrival=time(23))]
     (i,) = _run(stops, [_drive()])
     assert i.day_id == D1 and i.params["day"] == 2
+
+
+def test_next_day_departure_dates_the_fallback_arrival_on_the_next_day() -> None:
+    # A: arrival 12:00, departure 11:00 means the next day; 8 h drive arrives 19:00 on Nov 10
+    stops = [
+        _stop(A, D0, TROMSO, planned_arrival=time(12), planned_departure=time(11)),
+        _stop(B, D0, TROMSO),
+    ]
+    (i,) = _run(stops, [_drive(480)])
+    sunset = _sunset(TROMSO, date(2026, 11, 10))
+    assert i.params["minutes_after_sunset"] == 19 * 60 - (sunset.hour * 60 + sunset.minute)

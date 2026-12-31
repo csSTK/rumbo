@@ -25,6 +25,7 @@
     "forbidden": "no tienes permiso para este cambio",
     "not_found": "ya no existe",
     "restore_impossible": "otra persona lo eliminó y no se puede recuperar",
+    "former_member_entry": "afecta a alguien que dejó el viaje y el cambio alteraría su saldo",
     "invalid": "el servidor no aceptó los valores",
     "conflict": "choca con los datos actuales",
     "error": "el servidor no pudo procesarlo",

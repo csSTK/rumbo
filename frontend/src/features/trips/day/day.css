@@ -205,6 +205,17 @@
   color: var(--color-ink-muted);
 }
 
+.stop-detail__hint {
+  margin: 0;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--color-ink-muted);
+}
+
+.stop-detail__hint:empty {
+  display: none;
+}
+
 .add-stop__input,
 .stop-detail__field input,
 .stop-detail__field select,

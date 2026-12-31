@@ -25,6 +25,7 @@
     "forbidden": "Du darfst diese Änderung nicht vornehmen",
     "not_found": "Der Eintrag existiert nicht mehr",
     "restore_impossible": "Jemand anderes hat es gelöscht, und es lässt sich nicht wiederherstellen",
+    "former_member_entry": "Es betrifft jemanden, der die Reise verlassen hat, und die Änderung würde dessen Saldo verschieben",
     "invalid": "Der Server hat die Werte nicht akzeptiert",
     "conflict": "Das passt nicht zu den aktuellen Daten",
     "error": "Der Server konnte sie nicht verarbeiten",

@@ -22,7 +22,7 @@
     "geocoding_daily_limit": "Dieser Server hat sein Tageslimit für die Ortssuche erreicht. Versuch es morgen noch einmal.",
     "routing_daily_limit": "Dieser Server hat sein Tageslimit für Routenberechnungen erreicht. Versuch es morgen noch einmal.",
     "poi_daily_limit": "Dieser Server hat sein Tageslimit für Ortsvorschläge erreicht. Versuch es morgen noch einmal.",
-    "member_has_budget_entries": "Begleiche oder übertrage zuerst die Ausgaben dieses Mitglieds.",
+    "member_has_budget_entries": "Dieses Mitglied hat noch einen offenen Saldo. Gleiche ihn zuerst aus.",
     "trip_currency_locked": "Die Reisewährung lässt sich nicht mehr ändern, sobald die Reise Ausgaben oder Ausgleichszahlungen hat.",
     "rate_limited": "Zu viele Anfragen. Versuch es gleich noch einmal.",
     "invite_link_exists": "Für diese Rolle gibt es schon einen Einladungslink. Erneuere ihn, um einen neuen zu bekommen.",

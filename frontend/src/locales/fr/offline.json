@@ -25,6 +25,7 @@
     "forbidden": "tu n’as pas le droit d’effectuer cette modification",
     "not_found": "il n’existe plus",
     "restore_impossible": "quelqu’un d’autre l’a supprimé et il ne peut pas être récupéré",
+    "former_member_entry": "cela concerne quelqu’un qui a quitté le voyage et la modification changerait son solde",
     "invalid": "le serveur n’a pas accepté les valeurs",
     "conflict": "cela entre en conflit avec les données actuelles",
     "error": "le serveur n’a pas pu la traiter",

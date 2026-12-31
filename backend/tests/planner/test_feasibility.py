@@ -688,6 +688,13 @@ def test_zero_duration_uses_planned_span_in_day_overfull() -> None:
     assert f.check_day_overfull(trip(), days(D0), no_times, []) == []
 
 
+def test_departure_before_arrival_counts_across_midnight() -> None:
+    s = stop(0, D0, 0, duration_minutes=0, planned_arrival=time(22), planned_departure=time(1))
+    assert f._stop_minutes(s) == 180
+    arrival = datetime(2026, 11, 9, 22)
+    assert f._visit_end(s, arrival) == datetime(2026, 11, 10, 1)
+
+
 def test_visit_end_never_passes_planned_departure() -> None:
     arrival = datetime(2026, 11, 9, 16, 30)
     s = stop(

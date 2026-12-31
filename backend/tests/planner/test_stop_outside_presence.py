@@ -128,3 +128,22 @@ def test_same_day_transport_warns_for_stop_during_the_trip() -> None:
     s = _stop(0, planned_arrival=time(9, 0))
     (issue,) = f.check_stop_outside_presence(TRIP, _days(SAME_DAY), [s])
     assert issue.params["boundary"] == "during" and issue.params["time"] == "09:00"
+
+
+def test_stop_ending_after_midnight_overlaps_a_late_same_day_transport() -> None:
+    # 23:00-23:30 CET train; the stop runs 22:00 until 01:00 the next day
+    short = _flight(
+        datetime(2026, 11, 9, 22, 0, tzinfo=UTC),
+        datetime(2026, 11, 9, 22, 30, tzinfo=UTC),
+        "Europe/Berlin",
+    )
+    s = _stop(0, planned_arrival=time(22, 0), planned_departure=time(1, 0))
+    (issue,) = f.check_stop_outside_presence(TRIP, _days(short), [s])
+    assert issue.params["boundary"] == "during"
+
+
+def test_stop_ending_after_midnight_is_after_a_night_departure() -> None:
+    # NIGHT departs 18:40 on the 9th; a stop 17:00-01:00 leaves after it
+    s = _stop(0, planned_arrival=time(17, 0), planned_departure=time(1, 0))
+    (issue,) = f.check_stop_outside_presence(TRIP, _days(NIGHT), [s])
+    assert issue.params["boundary"] == "departure"

@@ -1,14 +1,14 @@
 """Budget tables: expenses, expense_shares, settlements.
 
-Amounts are integers in minor units. "Members only" is enforced by the database with composite
-foreign keys `(trip_id, user_id) -> trip_members`, so payer, share holders and settlement parties
-must belong to the row's own trip. Those FKs use the default NO ACTION: removing a member who still
-appears in a budget row fails, while deleting a whole trip still cascades. Settle or reassign
-before removing a member.
-The member FKs are DEFERRABLE INITIALLY IMMEDIATE (booking_travellers uses the same convention).
+Amounts are integers in minor units. "Participants only" is enforced by the database with composite
+foreign keys `(trip_id, user_id) -> trip_participants` (everyone who ever was a member, kept after
+they leave), so payer, share holders and settlement parties must belong to the row's own trip.
+A member with a zero balance may leave or be removed: the `trip_members` row goes (all access
+ends), the participant row and the budget rows stay, and they are shown as a former member.
+The participant FKs are DEFERRABLE INITIALLY IMMEDIATE (as booking_travellers).
 Any hard-delete path that removes a whole trip must run `SET CONSTRAINTS ALL DEFERRED` before the
-delete, because the cascade removes trip_members before the budget rows, or delete the budget rows
-first. No such path exists in the app today; the budget tests exercise the deferred delete.
+delete, or delete the budget rows first. No such path exists in the app today; the budget tests
+exercise the deferred delete.
 
 Sync: Expense and Settlement are synced rows (SyncMixin). ExpenseShare has no sync columns of its
 own; shares sync as part of their expense. Any share change bumps the expense's `version`, and the
@@ -65,8 +65,8 @@ class Expense(SyncMixin, Base):
         UniqueConstraint("id", "trip_id", name="uq_expenses_id_trip_id"),
         ForeignKeyConstraint(
             ["trip_id", "paid_by_user_id"],
-            ["trip_members.trip_id", "trip_members.user_id"],
-            name="fk_expenses_trip_id_paid_by_user_id_trip_members",
+            ["trip_participants.trip_id", "trip_participants.user_id"],
+            name="fk_expenses_trip_id_paid_by_user_id_trip_participants",
             deferrable=True,
             initially="IMMEDIATE",
         ),
@@ -115,8 +115,8 @@ class ExpenseShare(Base):
         ),
         ForeignKeyConstraint(
             ["trip_id", "user_id"],
-            ["trip_members.trip_id", "trip_members.user_id"],
-            name="fk_expense_shares_trip_id_user_id_trip_members",
+            ["trip_participants.trip_id", "trip_participants.user_id"],
+            name="fk_expense_shares_trip_id_user_id_trip_participants",
             deferrable=True,
             initially="IMMEDIATE",
         ),
@@ -137,15 +137,15 @@ class Settlement(SyncMixin, Base):
         CheckConstraint("from_user_id <> to_user_id", name="distinct_users"),
         ForeignKeyConstraint(
             ["trip_id", "from_user_id"],
-            ["trip_members.trip_id", "trip_members.user_id"],
-            name="fk_settlements_trip_id_from_user_id_trip_members",
+            ["trip_participants.trip_id", "trip_participants.user_id"],
+            name="fk_settlements_trip_id_from_user_id_trip_participants",
             deferrable=True,
             initially="IMMEDIATE",
         ),
         ForeignKeyConstraint(
             ["trip_id", "to_user_id"],
-            ["trip_members.trip_id", "trip_members.user_id"],
-            name="fk_settlements_trip_id_to_user_id_trip_members",
+            ["trip_participants.trip_id", "trip_participants.user_id"],
+            name="fk_settlements_trip_id_to_user_id_trip_participants",
             deferrable=True,
             initially="IMMEDIATE",
         ),

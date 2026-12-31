@@ -17,6 +17,7 @@ from rumbo.trips.access import TripAccess, require_trip_role
 from rumbo.trips.invite_limit import enforce_invite_limits
 from rumbo.trips.schemas import (
     DuplicateRequest,
+    FormerMemberOut,
     InvitationOut,
     InviteLinkCreate,
     InviteLinkCreated,
@@ -109,6 +110,13 @@ async def update_my_membership(
 @router.get("/{trip_id}/members")
 async def list_members(trip_id: uuid.UUID, access: AnyMember, db: Db) -> list[MemberOut]:
     return await service.list_members(db, access.trip.id)
+
+
+@router.get("/{trip_id}/former-members")
+async def list_former_members(
+    trip_id: uuid.UUID, access: AnyMember, db: Db
+) -> list[FormerMemberOut]:
+    return await service.list_former_members(db, access.trip.id)
 
 
 @router.post("/{trip_id}/members", status_code=status.HTTP_201_CREATED)

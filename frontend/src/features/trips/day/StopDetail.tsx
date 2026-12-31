@@ -84,9 +84,12 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
     setEditing(false);
   }
 
-  const times = [timeLabel(stop.planned_arrival), timeLabel(stop.planned_departure)]
-    .filter(Boolean)
-    .join(" – ");
+  // A departure earlier than the arrival means the next day (22:00 – 01:00).
+  const endsNextDay = (a: string | null, d: string | null) => Boolean(a && d && d.slice(0, 5) < a.slice(0, 5));
+  const nextDayHint = endsNextDay(arrival, departure);
+  const times =
+    [timeLabel(stop.planned_arrival), timeLabel(stop.planned_departure)].filter(Boolean).join(" – ") +
+    (endsNextDay(stop.planned_arrival, stop.planned_departure) ? ` ${t("detail.nextDay")}` : "");
 
   return (
     <section ref={root} className="stop-detail" aria-label={t("detail.label")}>
@@ -117,8 +120,16 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
           </label>
           <label className="stop-detail__field">
             <span>{t("detail.departure")}</span>
-            <input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} />
+            <input
+              type="time"
+              value={departure}
+              aria-describedby={nextDayHint ? "stop-detail-next-day" : undefined}
+              onChange={(e) => setDeparture(e.target.value)}
+            />
           </label>
+          <p id="stop-detail-next-day" className="stop-detail__hint" role="status">
+            {nextDayHint ? t("detail.endsNextDay") : null}
+          </p>
           <label className="stop-detail__field">
             <span>{t("detail.notes")}</span>
             <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />

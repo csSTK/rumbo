@@ -44,7 +44,8 @@ function etaFor(stop: Stop, computed: StopEta | undefined): StopEta {
     duration_minutes: stop.duration_minutes ?? 0,
     duration_is_default: stop.duration_minutes === null,
     unknown: false,
-    next_day: false,
+    // A departure earlier than the arrival ends the next day, so the stop stays current past midnight.
+    next_day: Boolean(stop.planned_departure && stop.planned_arrival && stop.planned_departure < stop.planned_arrival),
   };
 }
 

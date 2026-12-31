@@ -11,8 +11,7 @@ Minutes = Annotated[int, Field(ge=0, le=2_000_000_000)]
 
 
 def _check_times(arrival: time | None, departure: time | None) -> None:
-    if arrival is not None and departure is not None and departure < arrival:
-        raise ValueError("planned_departure must not be before planned_arrival")
+    """Any pair is valid: a departure earlier than the arrival means the next day (22:00-01:00)."""
 
 
 class DayCreate(BaseModel):

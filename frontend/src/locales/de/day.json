@@ -72,6 +72,8 @@
     "kind": "Art",
     "arrival": "Ankunft",
     "departure": "Abfahrt",
+    "nextDay": "(nächster Tag)",
+    "endsNextDay": "Endet am nächsten Tag",
     "notes": "Notizen",
     "time": "Zeit",
     "duration": "Dauer",

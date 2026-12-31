@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +12,7 @@ from rumbo.assistant import service as assistant_service
 from rumbo.auth.models import User
 from rumbo.bookings.service import clear_travellers
 from rumbo.budget.fx import FxError, convert
-from rumbo.budget.service import member_has_entries, trip_has_entries
+from rumbo.budget.service import member_has_open_balance, trip_has_entries
 from rumbo.calendar_feeds.service import revoke_member_feed
 from rumbo.calendar_sync.links import mark_removing
 from rumbo.checklist.service import clear_assignments
@@ -24,9 +24,10 @@ from rumbo.polls.service import clear_open_votes
 from rumbo.trips import absences, legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.locks import lock_trip
-from rumbo.trips.models import Place, Trip, TripMember
+from rumbo.trips.models import Place, Trip, TripMember, TripParticipant
 from rumbo.trips.places import usable_in_trip
 from rumbo.trips.schemas import (
+    FormerMemberOut,
     MemberOut,
     MyMembershipOut,
     OriginOut,
@@ -82,7 +83,7 @@ class _MemberHasBudgetEntries(CodedHTTPException):
         super().__init__(
             status.HTTP_409_CONFLICT,
             "member_has_budget_entries",
-            "Settle or reassign this member's expenses first.",
+            "This member has an open balance. Settle up first.",
         )
 
 
@@ -328,6 +329,24 @@ async def list_members(db: AsyncSession, trip_id: uuid.UUID) -> list[MemberOut]:
     ]
 
 
+async def list_former_members(db: AsyncSession, trip_id: uuid.UUID) -> list[FormerMemberOut]:
+    """People who left or were removed but still appear in the budget (named there as former
+    members). Only a name: display name, else the email local part; no email."""
+    rows = await db.scalars(
+        select(User)
+        .join(TripParticipant, TripParticipant.user_id == User.id)
+        .where(
+            TripParticipant.trip_id == trip_id,
+            ~exists().where(TripMember.trip_id == trip_id, TripMember.user_id == User.id),
+        )
+        .order_by(User.email)
+    )
+    return [
+        FormerMemberOut(user_id=u.id, name=u.display_name.strip() or u.email.split("@")[0])
+        for u in rows
+    ]
+
+
 async def _lock_owners(db: AsyncSession, trip_id: uuid.UUID) -> int:
     """Lock the trip's owner rows and return how many there are.
 
@@ -383,7 +402,7 @@ async def remove_member(db: AsyncSession, access: TripAccess, user_id: uuid.UUID
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     if member.role == "owner" and owners <= 1:
         raise conflict("A trip needs at least one owner")
-    if await member_has_entries(db, access.trip.id, user_id):
+    if await member_has_open_balance(db, access.trip.id, user_id):
         raise _MemberHasBudgetEntries()
     await clear_assignments(db, access.trip.id, user_id)
     await clear_travellers(db, access.trip.id, user_id)

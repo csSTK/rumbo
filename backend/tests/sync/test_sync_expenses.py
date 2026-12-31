@@ -374,3 +374,38 @@ async def test_coded_409_with_a_concurrent_create_of_the_same_id_is_judged_as_ex
     res = (await push(a, expense_change(e, t, uid))).json()["results"][0]
     # The same user's identical create: a no-op retry, not the handler's code.
     assert res["status"] == "applied", res
+
+
+async def test_changes_to_a_former_members_expense_are_refused_over_sync(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, b, t, uid = await _two_user_trip(make_actor, db_session)
+    for actor in (a, b):
+        actor.app.dependency_overrides[get_rate_source] = OfflineSource
+    e = _id()
+    await push(a, expense_change(e, t, uid))
+    await push(
+        a,
+        change(
+            "settlements",
+            _id(),
+            {
+                "trip_id": t,
+                "from_user_id": uid["b"],
+                "to_user_id": uid["a"],
+                "amount_minor": 500,
+                "settled_on": "2027-05-02",
+            },
+        ),
+    )
+    first = (await pull(a))["expenses"][0]
+    assert (await b.delete(f"/api/trips/{t}/members/{uid['b']}")).status_code == 204
+
+    res = (await push(a, expense_change(e, t, uid, first["version"], amount_minor=1200))).json()
+    assert res["results"][0]["status"] == "rejected"
+    assert res["results"][0]["code"] == "former_member_entry"
+    res = (await push(a, change("expenses", e, {}, first["version"], deleted=True))).json()
+    assert res["results"][0]["code"] == "former_member_entry"
+    # A note-only edit passes.
+    res = (await push(a, change("expenses", e, {"note": "x"}, first["version"]))).json()
+    assert res["results"][0]["status"] == "applied", res

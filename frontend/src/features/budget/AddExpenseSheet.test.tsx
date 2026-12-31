@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { meQuery } from '../auth/api'
-import { membersQuery, type Member } from '../trips/members/api'
+import { formerMembersQuery, membersQuery, type Member } from '../trips/members/api'
 import type { Expense } from './api'
 import { AddExpenseSheet, type ExpensePrefill } from './AddExpenseSheet'
 
@@ -350,5 +350,43 @@ describe('prefill', () => {
     await setupSplit({ prefill, date: '2026-11-10' })
     await waitFor(() => expect(checked('Bo')).toBe(false))
     expect(checked('You')).toBe(true)
+  })
+})
+
+describe('add expense sheet with a former member', () => {
+  const withFormer = {
+    id: 'e1', version: 1, deleted_at: null, trip_id: TRIP, day_id: null, booking_id: null, paid_by_user_id: 'u9',
+    category: 'food', amount_minor: 3000, currency: 'EUR', amount_trip_minor: 3000, fx_rate: '1', spent_on: '2026-11-10',
+    note: null, split_method: 'equal', shares: [{ user_id: 'u9', share_minor: 1500, weight: null }, { user_id: 'u1', share_minor: 1500, weight: null }],
+    created_at: '', updated_at: '',
+  } as unknown as Expense
+
+  async function open() {
+    await db.clearAll()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12', travel_style: 'road_trip' } as never)
+    await db.expenses.put(withFormer as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
+    client.setQueryData(formerMembersQuery(TRIP).queryKey, [{ user_id: 'u9', name: 'Zed' }])
+    render(
+      <QueryClientProvider client={client}>
+        <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" expense={withFormer} onClose={() => undefined} />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('button', { name: 'Save expense' })
+  }
+
+  it('shows the former payer by name, locks amount, payer and split, and saves only the note', async () => {
+    await open()
+    expect(screen.getByText(/Zed \(former member\)/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Amount')).toBeDisabled()
+    expect(screen.getByLabelText('Currency')).toBeDisabled()
+    expect(screen.queryByLabelText('Paid by')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Equally' })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Note'), 'lunch')
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+    await waitFor(async () => expect((await db.outbox.get('expenses:e1'))?.data).toEqual({ note: 'lunch' }))
   })
 })

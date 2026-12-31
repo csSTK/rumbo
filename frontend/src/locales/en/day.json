@@ -72,6 +72,8 @@
     "kind": "Kind",
     "arrival": "Arrival",
     "departure": "Departure",
+    "nextDay": "(next day)",
+    "endsNextDay": "Ends the next day",
     "notes": "Notes",
     "time": "Time",
     "duration": "Duration",

@@ -22,7 +22,7 @@
     "geocoding_daily_limit": "This server has reached its daily limit for place search. Try again tomorrow.",
     "routing_daily_limit": "This server has reached its daily limit for route calculations. Try again tomorrow.",
     "poi_daily_limit": "This server has reached its daily limit for place suggestions. Try again tomorrow.",
-    "member_has_budget_entries": "Settle or reassign this member's expenses first.",
+    "member_has_budget_entries": "This member has an open balance. Settle up first.",
     "trip_currency_locked": "The trip currency cannot change once the trip has expenses or settlements.",
     "rate_limited": "{{message}}",
     "invite_link_exists": "An invite link for this role already exists. Rotate it to get a new one.",

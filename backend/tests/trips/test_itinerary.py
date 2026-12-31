@@ -108,13 +108,30 @@ async def test_stop_validation(make_actor, db_session) -> None:  # type: ignore[
         {"kind": "bogus"},
         {"duration_minutes": -1},
         {"position": -1},
-        {"planned_arrival": "10:00:00", "planned_departure": "09:00:00"},
         {"surprise": 1},
     ):
         r = await a.post(url, {"place_id": place, **bad})
         assert r.status_code == 422, bad
     r = await a.post(f"/api/trips/{t}/days/{uuid.uuid4()}/stops", {"place_id": place})
     assert r.status_code == 404
+
+
+async def test_stop_departure_before_arrival_means_next_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    place = await _place(db_session)
+    d = await _day(a, t)
+    r = await a.post(
+        f"/api/trips/{t}/days/{d['id']}/stops",
+        {"place_id": place, "planned_arrival": "22:00:00", "planned_departure": "01:00:00"},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["planned_departure"] == "01:00:00"
+    r = await a.patch(
+        f"/api/trips/{t}/stops/{r.json()['id']}",
+        {"planned_arrival": "23:00:00", "planned_departure": "02:00:00"},
+    )
+    assert r.status_code == 200, r.text
 
 
 async def test_reorder_stops_within_day(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]

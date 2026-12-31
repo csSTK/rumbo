@@ -109,6 +109,31 @@ describe('budget list', () => {
     expect(within(day).getByText('Paid by Bo')).toBeInTheDocument()
   })
 
+  it('says someone paid when the former members are not known', async () => {
+    await setup('owner', [expense('e1', { note: 'Fuel', paid_by_user_id: 'u9' })])
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day).findByText('Paid by someone')).toBeInTheDocument()
+  })
+
+  it('names a former member who paid, and in the balances', async () => {
+    await setup('owner', [expense('e1', { note: 'Fuel', paid_by_user_id: 'u9', split_method: 'equal', amount_minor: 1000, amount_trip_minor: 1000, shares: [{ user_id: 'u9', share_minor: 500, weight: null }, { user_id: 'u1', share_minor: 500, weight: null }] })])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url === '/api/auth/me') return Promise.resolve(Response.json(ME))
+        if (url === `/api/trips/${TRIP}/members`) return Promise.resolve(Response.json(MEMBERS))
+        if (url === `/api/trips/${TRIP}/former-members`) return Promise.resolve(Response.json([{ user_id: 'u9', name: 'Zed' }]))
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }),
+    )
+    renderAt(PATH)
+    const day = await screen.findByRole('region', { name: /^Day 1/ })
+    expect(await within(day).findByText('Paid by Zed (former member)')).toBeInTheDocument()
+    const balances = await screen.findByRole('region', { name: 'Balances' })
+    expect(await within(balances).findByText(/Zed \(former member\)/)).toBeInTheDocument()
+  })
+
   it('spreads a linked hotel over its nights and notes it on the card', async () => {
     await setup('owner', [
       expense('h', { booking_id: 'b1', category: 'accommodation', note: 'Hotel Sol', amount_minor: 30000, amount_trip_minor: 30000 }),

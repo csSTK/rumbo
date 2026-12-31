@@ -42,6 +42,7 @@
     "date": "Fecha",
     "note": "Nota",
     "paidBy": "Pagado por",
+    "formerLocked": "En este gasto participa alguien que dejó el viaje. Ya no se pueden cambiar el importe, quién pagó ni el reparto, pero sí la categoría, la fecha y la nota.",
     "split": "Reparto",
     "weightOf": "Peso de {{name}}",
     "amountFor": "Importe de {{name}}",
@@ -103,6 +104,7 @@
   "nightOf": "Noche {{n}} de {{count}}",
   "paidByYou": "Pagado por ti",
   "paidByName": "Pagado por {{name}}",
+  "paidBySomeone": "Pagado por alguien",
   "dayNumber": "Día {{n}}",
   "fuel": {
     "title": "Estimación de combustible",

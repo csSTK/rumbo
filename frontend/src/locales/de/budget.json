@@ -42,6 +42,7 @@
     "date": "Datum",
     "note": "Notiz",
     "paidBy": "Bezahlt von",
+    "formerLocked": "An dieser Ausgabe ist jemand beteiligt, der die Reise verlassen hat. Betrag, Zahler und Aufteilung lassen sich nicht mehr ändern, Kategorie, Datum und Notiz schon.",
     "split": "Aufteilen",
     "weightOf": "Anteil von {{name}}",
     "amountFor": "Betrag für {{name}}",
@@ -102,6 +103,7 @@
   "nightOf": "Nacht {{n}} von {{count}}",
   "paidByYou": "Bezahlt von dir",
   "paidByName": "Bezahlt von {{name}}",
+  "paidBySomeone": "Bezahlt von jemandem",
   "dayNumber": "Tag {{n}}",
   "fuel": {
     "title": "Spritkosten (Schätzung)",

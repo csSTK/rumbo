@@ -116,7 +116,7 @@ async def test_member_with_budget_rows_cannot_be_removed_so_balances_stay_whole(
 ) -> None:
     a, b, _, _, ids, t = await _setup(make_actor, db_session)
     await _expense(a, t, ids["a"], 900, [ids["a"], ids["b"]])
-    # b holds a share: removal by the owner and leaving are both blocked.
+    # b holds an open share: removal by the owner and leaving are both blocked.
     for actor, who in ((a, "b"), (b, "b")):
         r = await actor.delete(f"/api/trips/{t}/members/{ids[who]}")
         assert r.status_code == 409, r.text
@@ -126,7 +126,7 @@ async def test_member_with_budget_rows_cannot_be_removed_so_balances_stay_whole(
     assert ids["b"] in by and sum(by.values()) == 0
 
 
-async def test_member_with_only_a_settlement_cannot_be_removed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+async def test_member_with_a_lone_settlement_cannot_be_removed(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
     a, _, _, _, ids, t = await _setup(make_actor, db_session)
     r = await a.post(
         f"/api/trips/{t}/settlements",

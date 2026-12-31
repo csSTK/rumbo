@@ -185,3 +185,17 @@ export function rotateInviteLink(tripId: string, linkId: string): Promise<Invite
 export function revokeInviteLink(tripId: string, linkId: string): Promise<void> {
   return apiFetch<void>(`/trips/${tripId}/invite-links/${linkId}`, { method: "DELETE" });
 }
+
+/** Someone who left or was removed but still appears in the budget: a name only. */
+export interface FormerMember {
+  user_id: string;
+  name: string;
+}
+
+export function formerMembersQuery(tripId: string) {
+  return queryOptions({
+    queryKey: ["trips", tripId, "former-members"],
+    queryFn: () => apiFetch<FormerMember[]>(`/trips/${tripId}/former-members`),
+    retry: false,
+  });
+}

@@ -52,3 +52,18 @@ describe('memberNameById', () => {
     expect(i18n).toBeDefined()
   })
 })
+
+describe('memberNameById with former members', () => {
+  const former = [{ user_id: 'u9', name: 'Zed' }]
+  it('names someone who left with a former member suffix', () => {
+    expect(memberNameById([ada], 'u9', 'u1', former)).toBe('Zed (former member)')
+  })
+  it('prefers the current member entry, and stays null without a former entry', () => {
+    expect(memberNameById([ada], 'u1', 'u2', [{ user_id: 'u1', name: 'Old' }])).toBe('Ada')
+    expect(memberNameById([ada], 'u8', 'u1', former)).toBeNull()
+  })
+  it('uses the German suffix', async () => {
+    await setLanguage('de')
+    expect(memberNameById([], 'u9', 'u1', former)).toBe('Zed (ehemaliges Mitglied)')
+  })
+})

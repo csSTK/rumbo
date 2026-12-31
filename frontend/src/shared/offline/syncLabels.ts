@@ -9,7 +9,7 @@ const KNOWN_TABLES: readonly string[] = SYNC_TABLES
 const KNOWN_REFUSALS = [
   'forbidden', 'not_found', 'invalid', 'conflict', 'error', 'read_only', 'id_taken', 'place_limit', 'place_quota',
   'already_absent', 'booking_no_price', 'trip_currency_locked', 'fuel_settings_not_applicable', 'fuel_price_missing',
-  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'restore_impossible',
+  'UNKNOWN_CURRENCY', 'FX_RATE_UNAVAILABLE', 'restore_impossible', 'former_member_entry',
 ]
 
 /** Refusals that may pass by themselves (no rate yet, a daily quota): a kept change with one of them offers "Try again". */

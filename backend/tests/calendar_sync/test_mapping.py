@@ -237,7 +237,8 @@ def test_duration_beats_departure_and_default_is_one_hour() -> None:
     day = _day()
     both = _stop(day, duration_minutes=45, planned_departure=time(13, 0))
     leave = _stop(day, planned_arrival=time(11, 0), planned_departure=time(12, 15))
-    bad_leave = _stop(day, planned_arrival=time(12, 0), planned_departure=time(11, 0))
+    # a departure before the arrival ends the next day: 22:00-01:00 is 3 hours
+    bad_leave = _stop(day, planned_arrival=time(22, 0), planned_departure=time(1, 0))
     plain = _stop(day, planned_arrival=time(14, 0))
     events = {
         e.subject_id: e.event
@@ -249,7 +250,7 @@ def test_duration_beats_departure_and_default_is_one_hour() -> None:
         e = events[s.id]
         return int((_dt(e.end) - _dt(e.start)).total_seconds() // 60)
 
-    assert [length(s) for s in (both, leave, bad_leave, plain)] == [45, 75, 60, 60]
+    assert [length(s) for s in (both, leave, bad_leave, plain)] == [45, 75, 180, 60]
 
 
 def test_stop_without_place_zone_falls_back_to_day_zone_then_utc() -> None:

@@ -206,6 +206,26 @@ describe('StopDetail editing', () => {
     expect(onSave).toHaveBeenCalledWith({ kind: 'food' })
   })
 
+  it('saves 22:00-01:00 and shows it as ending the next day', async () => {
+    const { onSave, rerender } = await mount({ ...base(), planned_arrival: null, planned_departure: null } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.type(screen.getByLabelText('Arrival'), '22:00')
+    await userEvent.type(screen.getByLabelText('Departure'), '01:00')
+    expect(screen.getByText('Ends the next day')).toBeInTheDocument()
+    expect(screen.getByLabelText('Departure')).toHaveAccessibleDescription('Ends the next day')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ planned_arrival: '22:00', planned_departure: '01:00' })
+    rerender({ ...base(), planned_arrival: '22:00:00', planned_departure: '01:00:00' } as Stop)
+    expect(screen.getByText('22:00 – 01:00 (next day)')).toBeInTheDocument()
+  })
+
+  it('shows no next-day hint when the departure is later than the arrival', async () => {
+    await mount(base())
+    expect(screen.getByText('10:00 – 11:00')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByText('Ends the next day')).not.toBeInTheDocument()
+  })
+
   it('starts the next Edit from the stored values after Cancel', async () => {
     await mount(base())
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))

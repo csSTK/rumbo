@@ -25,6 +25,7 @@
     "forbidden": "you are not allowed to make this change",
     "not_found": "it no longer exists",
     "restore_impossible": "someone else deleted it and it cannot be brought back",
+    "former_member_entry": "it involves someone who left the trip, and the change would shift their balance",
     "invalid": "the server did not accept the values",
     "conflict": "it clashes with the current data",
     "error": "the server could not process it",

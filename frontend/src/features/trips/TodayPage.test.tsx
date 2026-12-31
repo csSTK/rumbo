@@ -275,6 +275,17 @@ describe('TodayPage', () => {
     expect(within(next[0]).queryByText('Done')).not.toBeInTheDocument()
   })
 
+  it('keeps a 22:00-01:00 stop current at 23:30 and not done, offline', async () => {
+    const night = [day('d1', 1, [stop('n', 'Bar', 0, { planned_arrival: '22:00:00', planned_departure: '01:00:00' })])]
+    await seedItinerary(trip, 'owner', night, [])
+    await db.places.toCollection().modify({ timezone: 'Europe/Lisbon' })
+    vi.setSystemTime(new Date('2027-06-02T22:30:00Z')) // Lisbon 23:30
+    renderToday()
+    const list = await screen.findByRole('list', { name: "Today's stops" }, { timeout: LOCAL_WRITE_TIMEOUT })
+    const [item] = within(list).getAllByRole('listitem')
+    expect(within(item).queryByText('Done')).not.toBeInTheDocument()
+  })
+
   it('does not fade done rows with opacity', () => {
     const css = readFileSync('src/features/trips/today/today.css', 'utf8')
     const start = css.indexOf('.today__stop[data-done]')
