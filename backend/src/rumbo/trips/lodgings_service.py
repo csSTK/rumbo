@@ -90,6 +90,45 @@ async def require_still_consecutive(
         raise invalid("A lodging's days must be consecutive")
 
 
+async def split_lodging_at_gap(
+    db: AsyncSession, trip_id: uuid.UUID, lodging_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Split a lodging whose live days are no longer consecutive into one lodging per run of
+    consecutive days (a day inserted or moved into the middle of a multi-night lodging).
+
+    The first run keeps the row, with its booking link; each later run gets a fresh lodging with
+    the same place and notes and no booking link. Day links change through the ORM, so versions
+    bump and the change syncs. Returns the new lodging ids in day order (empty when the lodging
+    is consecutive or not live). The caller owns the transaction and the trip lock."""
+    await db.flush()
+    lodging = await db.get(Lodging, lodging_id)
+    if lodging is None or lodging.trip_id != trip_id or lodging.deleted_at is not None:
+        return []
+    days = list(
+        await db.scalars(
+            select(Day)
+            .where(Day.trip_id == trip_id, Day.deleted_at.is_(None), Day.lodging_id == lodging_id)
+            .order_by(Day.position)
+        )
+    )
+    runs: list[list[Day]] = []
+    for day in days:
+        if runs and day.position == runs[-1][-1].position + 1:
+            runs[-1].append(day)
+        else:
+            runs.append([day])
+    new_ids: list[uuid.UUID] = []
+    for run in runs[1:]:
+        fresh = Lodging(trip_id=trip_id, place_id=lodging.place_id, notes=lodging.notes)
+        db.add(fresh)
+        await db.flush()
+        for day in run:
+            day.lodging_id = fresh.id
+        new_ids.append(fresh.id)
+    await db.flush()
+    return new_ids
+
+
 async def drop_if_empty(
     db: AsyncSession, lodging_ids: Iterable[uuid.UUID | None], now: datetime
 ) -> None:

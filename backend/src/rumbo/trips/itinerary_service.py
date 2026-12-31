@@ -256,6 +256,13 @@ async def create_day(
     await _flush_new(db, day, commit=commit, message="A day with this id already exists")
     if lodging_id is not None:
         await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
+    else:
+        i = order.index(day)
+        if 0 < i < len(order) - 1:
+            before_id, after_id = order[i - 1].lodging_id, order[i + 1].lodging_id
+            if before_id is not None and before_id == after_id:
+                # A day inserted inside a lodging's run splits it; the new day has no lodging.
+                await lodgings_service.split_lodging_at_gap(db, trip_id, before_id)
     await finish(db, access, routing, before, commit=commit)
     await db.refresh(day)
     return _day_out(day, [])
