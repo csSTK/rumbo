@@ -110,3 +110,54 @@ async def test_trip_from_a_template_of_a_split_lodging_works(make_actor, db_sess
     r = await a.post(f"/api/templates/{saved.json()['id']}/trips", {})
     assert r.status_code == 201, r.text
     assert _layout(await _days(a, r.json()["id"])) == [0, None, 1, None]
+
+
+async def _move(a, t, day: str, position: int):  # type: ignore[no-untyped-def]
+    r = await a.patch(f"/api/trips/{t}/days/{day}", {"position": position})
+    assert r.status_code == 200, r.text
+
+
+async def test_moving_a_night_out_of_a_lodging_splits_it_instead_of_refusing(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    book = await _booking(a, t)
+    lod = await _lodging(a, t, place, days[:3], notes="doorcode", booking_id=book)
+    await _move(a, t, days[1], 3)  # the middle night goes after the free one
+    after = await _days(a, t)
+    assert [d["id"] for d in after] == [days[0], days[2], days[3], days[1]]
+    assert _layout(after) == [0, 0, None, 1]
+    assert after[0]["lodging_id"] == lod["id"]
+    rows = {str(r.id): r for r in await _live_lodgings(db_session, t)}
+    moved = rows[after[3]["lodging_id"]]
+    assert moved.notes == "doorcode" and moved.booking_id is None
+    assert rows[lod["id"]].booking_id is not None
+
+
+async def test_moving_the_last_night_of_a_lodging_later_splits_it(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    await _lodging(a, t, place, days[:3])
+    await _move(a, t, days[2], 3)
+    assert _layout(await _days(a, t)) == [0, 0, None, 1]
+
+
+async def test_moving_a_free_day_into_a_lodging_splits_it(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a, t, place, days = await _setup(make_actor, db_session)
+    await _lodging(a, t, place, days[:3])
+    await _move(a, t, days[3], 1)
+    after = await _days(a, t)
+    assert _layout(after) == [0, None, 1, 1]
+    assert len(await _live_lodgings(db_session, t)) == 2
+
+
+async def test_moving_a_day_within_or_around_a_lodging_changes_no_lodging(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a, t, place, days = await _setup(make_actor, db_session)
+    await _lodging(a, t, place, days[:3])
+    await _move(a, t, days[0], 2)  # inside the run
+    await _move(a, t, days[3], 0)  # the free day to the front
+    assert _layout(await _days(a, t)) == [None, 0, 0, 0]
+    assert len(await _live_lodgings(db_session, t)) == 1

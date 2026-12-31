@@ -1197,6 +1197,43 @@ describe('lodgings', () => {
     vi.restoreAllMocks()
   })
 
+  it('moving the last night of a lodging later splits it: a fresh lodging goes out with the day position', async () => {
+    await seedLodgings()
+    await db.days.update('d3', { lodging_id: 'L1' })
+    await writeMoveDay(db, 'd3', 3)
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.id)).toEqual(['d1', 'd2', 'd4', 'd3'])
+    const fresh = days[3].lodging_id as string
+    expect(fresh).toBeTruthy()
+    expect(fresh).not.toBe('L1')
+    expect(days.map((d) => d.lodging_id)).toEqual(['L1', 'L1', null, fresh])
+    expect(await db.outbox.get(`lodgings:${fresh}`)).toMatchObject({ base_version: null, data: { trip_id: T, place_id: 'p-s1', booking_id: null } })
+    expect((await db.outbox.get('days:d3'))?.data).toMatchObject({ position: 3, lodging_id: fresh })
+    expect((await db.outbox.get('days:d3'))?.releasesLodging).toBeUndefined()
+    expect(await db.outbox.get('days:d1')).toBeUndefined()
+  })
+
+  it('moving a free day into a lodging splits it and moves the later nights to a fresh lodging first', async () => {
+    await seedLodgings()
+    await writeMoveDay(db, 'd4', 1)
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.id)).toEqual(['d1', 'd4', 'd2', 'd3'])
+    const fresh = days[2].lodging_id as string
+    expect(days.map((d) => d.lodging_id)).toEqual(['L1', null, fresh, null])
+    expect(fresh).not.toBe('L1')
+    expect((await db.outbox.get('days:d2'))?.data).toMatchObject({ lodging_id: fresh })
+    expect((await db.outbox.get('days:d4'))?.data).toEqual({ position: 1 })
+    expect((await readLodgings(db, T)).map((l) => l.days.length)).toEqual([1, 1])
+  })
+
+  it('moving a day inside a lodging, or past its edge without breaking it, splits nothing', async () => {
+    await seedLodgings()
+    await writeMoveDay(db, 'd1', 1)
+    await writeMoveDay(db, 'd4', 0)
+    expect((await readDays(db, T)).map((d) => d.lodging_id)).toEqual([null, 'L1', 'L1', null])
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'lodgings')).toEqual([])
+  })
+
   it('moving a day to another lodging deletes the lodging it leaves empty', async () => {
     await seedLodgings()
     const id = await writeAddLodging(db, T, lPlace('p-hotel', 'Hotel Sol'), ['d1', 'd2'])

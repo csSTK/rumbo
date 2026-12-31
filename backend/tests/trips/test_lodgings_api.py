@@ -333,20 +333,6 @@ async def test_day_patch_rejects_removing_a_middle_day(  # type: ignore[no-untyp
     assert r.status_code == 200
 
 
-async def test_day_move_cannot_split_a_lodging(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
-    a, t, place, days = await _setup(make_actor, db_session)
-    lod = await _lodging(a, t, place, days[:3])
-    r = await a.patch(f"/api/trips/{t}/days/{days[1]}", {"position": 3})
-    assert r.status_code == 422
-    await db_session.rollback()  # the request's session ends without commit
-    assert await _day_lodging(a, t) == [lod["id"]] * 3 + [None]
-    r = await a.patch(f"/api/trips/{t}/days/{days[3]}", {"position": 1})  # into the middle
-    assert r.status_code == 422
-    await db_session.rollback()  # the request's session ends without commit
-    r = await a.patch(f"/api/trips/{t}/days/{days[0]}", {"position": 2})  # within the lodging
-    assert r.status_code == 200
-
-
 async def test_deleting_a_middle_day_keeps_the_lodging_consecutive(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:

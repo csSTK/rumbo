@@ -7,7 +7,7 @@ vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs: vi.fn(async () => undefi
 
 import { FakeSyncServer, type Change } from '../../../e2e/fixtures/syncServer'
 import { RumboDb } from './db'
-import { writeAddLodging, writeSetDayTitle, writeUpdateLodging } from '../../features/trips/local'
+import { readDays, writeAddLodging, writeMoveDay, writeSetDayTitle, writeUpdateLodging } from '../../features/trips/local'
 import { createSyncEngine, type SyncEngine } from './sync'
 import { clearSyncErrors, setSyncBlocked } from './syncState'
 
@@ -104,5 +104,36 @@ describe('taking a middle night', () => {
     await writeUpdateLodging(db, 'L1', { dayIds: ['d1', 'd2'] })
     await settle()
     expect([0, 1, 2, 3, 4].map((i) => lodgingOf(`d${i}`))).toEqual([null, 'L1', 'L1', null, null])
+  })
+})
+
+describe('Move earlier / Move later across a lodging edge', () => {
+  /** The days as the server holds them: ids in position order and each day's lodging. */
+  const serverLayout = () =>
+    [...server.days].sort((a, b) => (a.position as number) - (b.position as number)).map((d) => [d.id, d.lodging_id ?? null])
+
+  it('splits the lodging; the positions and lodgings on the server equal the device after the sync', async () => {
+    await seed(['L1', 'L1', 'L1', null, null])
+    await writeMoveDay(db, 'd1', 4)
+    const local = (await readDays(db, T)).map((d) => [d.id, d.lodging_id ?? null])
+    await settle()
+    expect(await db.outbox.count()).toBe(0)
+    const remote = serverLayout()
+    expect(remote.map(([id]) => id)).toEqual(['d0', 'd2', 'd3', 'd4', 'd1'])
+    expect(remote).toEqual(local)
+    expect(remote[0][1]).toBe('L1')
+    expect(remote[1][1]).toBe('L1')
+    expect(remote[4][1]).not.toBe('L1')
+    expect(remote[4][1]).not.toBeNull()
+  })
+
+  it('a free day moved into the middle of a lodging splits it and nothing is rolled back', async () => {
+    await seed(['L1', 'L1', 'L1', null, null])
+    await writeMoveDay(db, 'd4', 1)
+    const local = (await readDays(db, T)).map((d) => [d.id, d.lodging_id ?? null])
+    await settle()
+    expect(await db.outbox.count()).toBe(0)
+    expect(serverLayout()).toEqual(local)
+    expect(new Set(local.map(([, l]) => l).filter(Boolean)).size).toBe(2)
   })
 })

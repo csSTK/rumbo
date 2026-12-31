@@ -306,6 +306,12 @@ async def update_day(
         order = [d for d in await live_days(db, trip_id) if d.id != day.id]
         insert_at(order, day, position)
         await resequence(db, Day, [(d, trip_id, i) for i, d in enumerate(order)])
+        # A move that breaks a multi-night lodging splits it into consecutive rows instead of
+        # refusing (same rule as a day inserted into its run).
+        for broken in sorted(
+            await lodgings_service.non_consecutive_lodgings(db, trip_id) - broken_before, key=str
+        ):
+            await lodgings_service.split_lodging_at_gap(db, trip_id, broken)
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
     if check_lodgings:

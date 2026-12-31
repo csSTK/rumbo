@@ -200,7 +200,7 @@ async function postChanges(
     base_version: e.base_version,
     deleted: e.deleted,
     data: deferredRelease.has(e.key)
-      ? { lodging_id: null }
+      ? { lodging_id: e.data.lodging_id }
       : withMoveDays(e, withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings))),
   }))
   let body: { results?: ChangeResult[]; bumped?: Bump[] } | null
