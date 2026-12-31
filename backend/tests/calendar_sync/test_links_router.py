@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import date
 
 import pytest
 from pydantic import SecretStr
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from rumbo.auth.models import User
 from rumbo.calendar_sync import accounts
 from rumbo.calendar_sync.models import CalendarAccount, CalendarEventMap, TripCalendarLink
-from rumbo.integrations.calendar.base import CalendarInfo
+from rumbo.integrations.calendar.base import CalendarEvent, CalendarInfo
 from rumbo.integrations.calendar.fake import FakeCalendarProvider
 from tests.calendar_sync.conftest import FakeProviders, use_providers
 from tests.helpers.trips import _trip
@@ -299,3 +300,81 @@ async def test_get_returns_the_stored_link_error(make_actor, db_session, provide
     body = (await asyncio.wait_for(owner.get(url(tid)), 30)).json()
     assert body["error"] == "calendar_gone" and body["enabled"] is True
     assert "failure_count" not in body and "next_allowed_at" not in body
+
+
+async def test_second_member_cannot_link_a_calendar_that_already_receives_the_trip(
+    make_actor, db_session, providers
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = await _trip(a)
+    b = await make_actor("b@example.com")
+    assert (await a.invite(tid, "b@example.com", "editor")).status_code == 201
+    for actor in (a, b):
+        use_providers(actor, providers)
+        await connect(actor, db_session)
+    assert (await put(a, tid, "cal-a")).status_code == 200
+
+    # A's event exists remotely and in the event map.
+    link = (await _links(db_session))[0]
+    created = await providers.calendar.create_event(
+        "cal-a",
+        CalendarEvent(
+            rumbo_id="day:x",
+            title="Day 1",
+            start=date(2027, 5, 1),
+            end=date(2027, 5, 2),
+        ),
+    )
+    db_session.add(
+        CalendarEventMap(
+            link_id=link.id,
+            subject_kind="day",
+            subject_id=uuid.uuid4(),
+            rumbo_id="day:x",
+            remote_id=created.remote_id,
+            content_hash="h",
+        )
+    )
+    await db_session.commit()
+
+    r = await put(b, tid, "cal-a")
+    assert r.status_code == 409 and r.json()["code"] == "calendar_already_linked"
+
+    links = await _links(db_session)
+    assert [lk.id for lk in links] == [link.id]
+    rows = list((await db_session.scalars(select(CalendarEventMap))).all())
+    assert [(m.link_id, m.state) for m in rows] == [(link.id, "synced")]
+    assert [e.remote_id for e in providers.calendar.events("cal-a")] == [created.remote_id]
+
+    # Another calendar of the same account is still fine.
+    assert (await put(b, tid, "cal-b")).status_code == 200
+
+
+async def test_calendar_stays_taken_while_the_first_link_is_being_removed(
+    make_actor, db_session, providers
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    tid = await _trip(a)
+    b = await make_actor("b@example.com")
+    assert (await a.invite(tid, "b@example.com", "editor")).status_code == 201
+    for actor in (a, b):
+        use_providers(actor, providers)
+        await connect(actor, db_session)
+    assert (await put(a, tid, "cal-a")).status_code == 200
+    assert (await a.delete(url(tid))).status_code == 204
+    r = await put(b, tid, "cal-a")
+    assert r.status_code == 409 and r.json()["code"] == "calendar_already_linked"
+
+
+async def test_same_calendar_for_another_trip_of_the_same_member_is_allowed(
+    make_actor, db_session, providers
+) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    t1, t2 = await _trip(a), await _trip(a)
+    b = await make_actor("b@example.com")
+    assert (await a.invite(t1, "b@example.com", "editor")).status_code == 201
+    for actor in (a, b):
+        use_providers(actor, providers)
+        await connect(actor, db_session)
+    assert (await put(a, t1, "cal-a")).status_code == 200
+    assert (await put(a, t2, "cal-a")).status_code == 200  # own other trip

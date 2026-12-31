@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.bookings.models import Booking
 from rumbo.calendar_sync import service
 from rumbo.calendar_sync.accounts import CalendarProviders
-from rumbo.calendar_sync.models import CalendarEventMap, TripCalendarLink
+from rumbo.calendar_sync.models import CalendarAccount, CalendarEventMap, TripCalendarLink
 from rumbo.calendar_sync.schemas import CalendarInfoOut, CalendarItemOut, CalendarLinkOut
 from rumbo.common.errors import CodedHTTPException
 from rumbo.trips import itinerary_service
@@ -69,6 +69,40 @@ def _confirm_existing(link: TripCalendarLink, chosen: CalendarInfoOut) -> None:
     link.failure_count = None
 
 
+async def _refuse_if_calendar_taken(
+    db: AsyncSession,
+    trip_id: uuid.UUID,
+    user_id: uuid.UUID,
+    provider: str,
+    calendar_id: str,
+) -> None:
+    """Refuse a calendar another member's link already receives this trip into (409).
+
+    "Same calendar" means same account provider and same `calendar_id`: the Google calendar id,
+    or for CalDAV the collection URL, which already contains the server host, so ids of different
+    servers cannot collide. Links being removed count too: their events are still in the calendar
+    until the push job deleted them. Two links on one calendar would adopt and delete each
+    other's events (the remote event id carries no link or member).
+    """
+    taken = await db.scalar(
+        select(TripCalendarLink.id)
+        .join(CalendarAccount, CalendarAccount.id == TripCalendarLink.account_id)
+        .where(
+            TripCalendarLink.trip_id == trip_id,
+            TripCalendarLink.user_id != user_id,
+            TripCalendarLink.calendar_id == calendar_id,
+            CalendarAccount.provider == provider,
+        )
+        .limit(1)
+    )
+    if taken is not None:
+        raise CodedHTTPException(
+            status.HTTP_409_CONFLICT,
+            "calendar_already_linked",
+            "This calendar already receives this trip through another member",
+        )
+
+
 async def enable(
     db: AsyncSession,
     trip_id: uuid.UUID,
@@ -92,6 +126,7 @@ async def enable(
             "The calendar is not one of your writable calendars",
         )
     link = await get_link(db, trip_id, user_id)
+    await _refuse_if_calendar_taken(db, trip_id, user_id, account.provider, chosen.id)
     if link is None:
         link = TripCalendarLink(
             trip_id=trip_id,

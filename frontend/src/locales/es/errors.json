@@ -63,6 +63,7 @@
     "unknown_calendar": "Rumbo no puede escribir en este calendario. Elige otro.",
     "calendar_link_removing": "Rumbo todavía está quitando sus eventos de tu calendario. Inténtalo de nuevo en un momento.",
     "calendar_change_requires_disable": "Desactiva la sincronización antes de elegir otro calendario.",
+    "calendar_already_linked": "Este calendario ya recibe este viaje de otro miembro. Elige otro calendario.",
     "calendar_item_not_found": "Ese elemento ya no existe.",
     "calendar_link_not_found": "Ese enlace de calendario ya no existe.",
     "invalid_state": "Este enlace de conexión no es válido o ha caducado. Empieza de nuevo en Ajustes.",
