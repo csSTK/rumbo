@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { meQuery } from "../auth/api";
+import { daysBetween, tripDate } from "../../shared/dates/calendar";
 import { fromMinor, toMinor } from "../../shared/money";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
@@ -220,9 +221,19 @@ export function CreateTripSheet({
     for (const [key, value] of Object.entries(fields)) {
       if (value !== (trip[key as keyof Trip] ?? null)) changed[key] = value;
     }
+    // A moved start always sends the end shown, so the server never shifts it on its own.
+    if ("start_date" in changed && end) changed.end_date = end;
     Object.assign(changed, fuel);
     if (Object.keys(changed).length === 0) return onClose();
     void save(changed as TripPatch, Object.keys(fuel).length > 0);
+  }
+
+  /** The end follows the start by the same number of days, so the trip keeps its length. */
+  function changeStart(next: string) {
+    // Native date inputs fire per year keystroke: only complete dates shift the end.
+    const complete = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= "1000-01-01";
+    if (complete(start) && complete(end) && complete(next)) setEnd(tripDate(end, daysBetween(start, next)));
+    setStart(next);
   }
 
   async function save(patch: TripPatch, hasFuel: boolean) {
@@ -336,7 +347,7 @@ export function CreateTripSheet({
               className="sheet__input"
               type="date"
               value={start}
-              onChange={(e) => setStart(e.target.value)}
+              onChange={(e) => changeStart(e.target.value)}
             />
           </div>
           <div className="sheet__field">
