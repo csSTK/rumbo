@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { meQuery } from "../auth/api";
-import { fromMinor, toMinor } from "../../shared/money";
+import { amountProblem, appLanguage, decimalSeparator as appDecimalSeparator, parseAmount, parseAmountMinor } from "../../shared/i18n/amount";
+import { currencyExponent, fromMinor } from "../../shared/money";
 import { ApiError } from "../../shared/api/apiFetch";
 import { db } from "../../shared/offline/db";
 import { useOnlineStatus } from "../../shared/offline/useOnlineStatus";
@@ -62,7 +63,9 @@ function fuelText(value: string | null | undefined): string {
 function parseFuel(text: string): string | null | undefined {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  const n = Number(trimmed.replace(",", "."));
+  // The fuel price and consumption are exempt from the thousands rule: 1,799 and 1.799 stay decimals.
+  const normalized = parseAmount(trimmed, appLanguage(), { thousands: false });
+  const n = normalized === null ? NaN : Number(normalized);
   return Number.isFinite(n) && n > 0 ? String(n) : undefined;
 }
 
@@ -100,7 +103,7 @@ export function CreateTripSheet({
   });
   const [budget, setBudget] = useState(
     trip.daily_budget_minor != null && trip.daily_budget_currency
-      ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency))
+      ? String(fromMinor(trip.daily_budget_minor, trip.daily_budget_currency)).replace(".", appDecimalSeparator())
       : "",
   );
   // Until the user types a currency, the field follows the stored budget currency, else the trip's currency, else the user's home
@@ -144,6 +147,7 @@ export function CreateTripSheet({
   });
   const [failed, setFailed] = useState(false);
   const [dimError, setDimError] = useState<DimensionKey | null>(null);
+  const [budgetError, setBudgetError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const showDims = style === "road_trip" && vehicle === "camper";
   // The vehicle the trip would save: null for every style but road trip, so a switch to another style recalculates too.
@@ -166,12 +170,20 @@ export function CreateTripSheet({
       return setProblem(t("form.endBeforeStart"));
     let minor: number | null = null;
     if (budget.trim()) {
-      const amount = Number(budget.replace(",", "."));
-      if (!Number.isFinite(amount) || amount < 0)
-        return setProblem(t("edit.budgetInvalid"));
       if (!/^[A-Za-z]{3}$/.test(currency.trim()))
         return setProblem(t("edit.currencyInvalid"));
-      minor = toMinor(amount, currency);
+      const exponent = currencyExponent(currency);
+      minor = parseAmountMinor(budget, appLanguage(), exponent);
+      if (minor === null) {
+        setProblem(null);
+        setBudgetError(
+          amountProblem(budget, appLanguage(), exponent) === "decimals"
+            ? t("edit.budgetDecimals", { count: exponent })
+            : t("edit.budgetInvalid"),
+        );
+        formRef.current?.querySelector<HTMLInputElement>("#trip-budget")?.focus();
+        return;
+      }
     }
     const dimValues: Partial<Record<DimensionKey, number | null>> = {};
     if (showDims) {
@@ -444,8 +456,18 @@ export function CreateTripSheet({
               inputMode="decimal"
               autoComplete="off"
               value={budget}
-              onChange={(e) => setBudget(e.target.value)}
+              aria-invalid={budgetError !== null || undefined}
+              aria-describedby={budgetError !== null ? "trip-budget-error" : undefined}
+              onChange={(e) => {
+                setBudget(e.target.value);
+                setBudgetError(null);
+              }}
             />
+            {budgetError !== null && (
+              <p id="trip-budget-error" role="alert" className="sheet__notice">
+                {budgetError}
+              </p>
+            )}
           </div>
           <div className="sheet__field">
             <label className="sheet__label" htmlFor="trip-currency">
