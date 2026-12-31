@@ -1,7 +1,7 @@
 """driving_after_dark: a drive that ends after sunset at the end stop."""
 
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 
 from rumbo.planner import feasibility as f
 from rumbo.planner.sun import sun_times
@@ -202,3 +202,35 @@ def test_issue_lands_on_the_end_stops_day_number() -> None:
     stops = [_stop(A, D0, LISBON), _stop(B, D1, LISBON, planned_arrival=time(23))]
     (i,) = _run(stops, [_drive()])
     assert i.day_id == D1 and i.params["day"] == 2
+
+
+def test_arrival_after_midnight_before_sunrise_warns_from_previous_sunset() -> None:
+    prev_sunset = _sunset(LISBON, START - timedelta(days=1))
+    stops = [_stop(A, D0, LISBON), _stop(B, D0, LISBON, planned_arrival=time(0, 30))]
+    (i,) = _run(stops, [_drive()])
+    arrival = datetime.combine(START, time(0, 30), tzinfo=prev_sunset.tzinfo)
+    expected = int((arrival - prev_sunset).total_seconds() // 60)
+    assert expected > 0
+    assert i.params["minutes_after_sunset"] == expected
+    assert i.params["arrival"] == "00:30"
+
+
+def test_departure_plus_drive_crossing_midnight_warns() -> None:
+    # 20:00 plus 4.5 h of driving arrives at 00:30 the next day, still dark
+    stops = [
+        _stop(A, D0, LISBON, planned_departure=time(20)),
+        _stop(B, D1, LISBON),
+    ]
+    (i,) = _run(stops, [_drive(270)])
+    assert i.params["arrival"] == "00:30"
+    assert i.params["minutes_after_sunset"] > 0
+
+
+def test_arrival_after_sunrise_does_not_warn() -> None:
+    stops = [_stop(A, D0, LISBON), _stop(B, D0, LISBON, planned_arrival=time(11))]
+    assert _run(stops, [_drive()]) == []
+    rise = sun_times(*LISBON[:2], START, LISBON[2]).sunrise
+    assert rise is not None
+    at = time(rise.hour, rise.minute + 1)
+    stops = [_stop(A, D0, LISBON), _stop(B, D0, LISBON, planned_arrival=at)]
+    assert _run(stops, [_drive()]) == []
