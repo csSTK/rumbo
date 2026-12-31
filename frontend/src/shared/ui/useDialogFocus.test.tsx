@@ -130,6 +130,32 @@ describe('useDialogFocus stacking and selector', () => {
     expect(other).not.toHaveBeenCalled()
   })
 
+  it('lets a widget marked data-dialog-escape consume Escape first without closing the dialog', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onWidgetKey = vi.fn()
+    function WithWidget() {
+      const ref = useRef<HTMLDivElement>(null)
+      useDialogFocus(ref, { onClose })
+      return (
+        <div ref={ref} role="dialog" aria-modal="true">
+          <div data-dialog-escape="">
+            <input aria-label="combo" onKeyDown={(e) => e.key === 'Escape' && onWidgetKey()} />
+          </div>
+          <button>plain</button>
+        </div>
+      )
+    }
+    render(<WithWidget />)
+    await user.click(screen.getByLabelText('combo'))
+    await user.keyboard('{Escape}')
+    expect(onWidgetKey).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByText('plain'))
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps Tab trapped when focus lands on an end guard (iframe escape)', async () => {
     const user = userEvent.setup()
     render(<Host />)

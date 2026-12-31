@@ -10,7 +10,7 @@ import type { Formatters } from '../i18n/formatters'
 import { fromMinor } from '../money'
 import { Sheet } from '../ui/Sheet'
 // The shared Sheet's panel and backdrop styles.
-import '../../features/trips/create-trip-sheet.css'
+import '../ui/sheet.css'
 import { syncEngine } from './instance'
 import { isHeldDeletion, UNDO_REFUSALS, writtenValues } from './outbox'
 import type { SyncEngine } from './sync'

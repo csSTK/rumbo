@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MapInset, MapMarker } from "../../map/TripMap";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Bbox, type Day, type Issue, type Leg, type Lodging, type PlaceBrief, type Stay, scheduleQuery, type TravelStyle } from "../api";
 import { useBookings } from "../../bookings/hooks";
@@ -18,7 +18,7 @@ import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { POI_STOP_KIND } from "../../pois/api";
 import { chargerTarget } from "./chargerTarget";
 import { GlassSheet } from "./GlassSheet";
-import type { Snap } from "./sheetSnap";
+import type { Snap } from "../../../shared/ui/sheetSnap";
 import { StopDetail } from "./StopDetail";
 import { OpensLaterHint } from "../hours/OpensLaterHint";
 import { withoutConfirmedHours } from "../hours/confirmed";
@@ -78,6 +78,8 @@ interface Props {
   onSnapChange?: (snap: Snap) => void;
   /** The phone tab bar is shown below the sheet. */
   aboveBar?: boolean;
+  /** The trip header: the sheet's 'full' snap stops below it. */
+  reservedTopRef?: RefObject<HTMLElement | null>;
   /** Opens one stop's detail (e.g. from a chat reply); `nonce` makes the same stop requestable again. */
   openStopRequest?: { stopId: string; nonce: number } | null;
   /** Called once the request was applied, so a remount does not apply it again. */
@@ -159,6 +161,7 @@ export function DaySheet({
   snap,
   onSnapChange,
   aboveBar,
+  reservedTopRef,
   openStopRequest,
   onOpenStopHandled,
   focusRequest,
@@ -618,6 +621,7 @@ export function DaySheet({
       snap={snap}
       onSnapChange={onSnapChange}
       aboveBar={aboveBar}
+      reservedTopRef={reservedTopRef}
       widthKey={expanded}
     >
       {edits.failed && (

@@ -43,10 +43,9 @@ export function TransitAttribution({ sourcesUrl }: { sourcesUrl: string }) {
   );
 }
 
+/** Short walks round to 10 m, like the plan's own precision; the unit comes from the shared formatter. */
 function distanceText(meters: number): string {
-  return meters < 1000
-    ? `${currentFormatters().formatNumber(Math.max(10, Math.round(meters / 10) * 10))} m`
-    : formatDistance(meters);
+  return formatDistance(meters < 1000 ? Math.max(10, Math.round(meters / 10) * 10) : meters);
 }
 
 function Part({ part, zone }: { part: TransitPart; zone: string | null }) {

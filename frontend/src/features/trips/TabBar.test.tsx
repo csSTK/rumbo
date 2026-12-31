@@ -57,4 +57,17 @@ describe('TabBar', () => {
     render(<TabBar tripId="t1" active="plan" onSheetTab={() => {}} />)
     expect(screen.queryByRole('navigation', { name: 'Trip' })).not.toBeInTheDocument()
   })
+
+  it('marks the document while it is mounted so the update toast clears it', () => {
+    const { unmount } = render(<TabBar tripId="t1" active="plan" onSheetTab={() => {}} />)
+    expect(document.documentElement).toHaveAttribute('data-has-tab-bar')
+    unmount()
+    expect(document.documentElement).not.toHaveAttribute('data-has-tab-bar')
+  })
+
+  it('does not mark the document in the desktop layout', () => {
+    stubDesktop(true)
+    render(<TabBar tripId="t1" active="plan" onSheetTab={() => {}} />)
+    expect(document.documentElement).not.toHaveAttribute('data-has-tab-bar')
+  })
 })

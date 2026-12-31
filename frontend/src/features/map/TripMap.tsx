@@ -402,8 +402,6 @@ export default function TripMap({
   // set of stops changes, so adding search results never moves the view.
   const markersRef = useRef(markers)
   markersRef.current = markers
-  const transportRefFit = useRef(transport)
-  transportRefFit.current = transport
   const hasStops = markers.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) || transport.length > 0
   const bboxKey = focusBbox ? focusBbox.join(',') : fitBbox && !hasStops ? fitBbox.join(',') : ''
   const stopsKey =
@@ -413,9 +411,9 @@ export default function TripMap({
 
   useEffect(() => {
     const map = mapRef.current
-    const stops = fitPoints(markersRef.current, transportRefFit.current, routesRef.current)
+    const stops = fitPoints(markersRef.current, transportRef.current, routesRef.current)
     const area = focusBbox ?? (
-      fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRefFit.current.length === 0
+      fitBbox && !markersRef.current.some((m) => !m.poi && !m.wish && !m.stay && !m.lodging && !m.home) && transportRef.current.length === 0
         ? fitBbox
         : null)
     if (!map || (stops.length === 0 && !area)) return

@@ -1,8 +1,7 @@
 .update-prompt {
   position: fixed;
   inset-inline: var(--space-7);
-  /* Phone: above the floating tab bar on trip screens (docs/DESIGN.md). Desktop has no bar. */
-  bottom: var(--size-bar-clearance);
+  bottom: max(var(--space-7), env(safe-area-inset-bottom));
   z-index: var(--z-toast);
   display: flex;
   align-items: center;
@@ -20,8 +19,9 @@
   animation: update-prompt-in var(--duration-base) var(--ease-out) both;
 }
 
-.update-prompt[data-layout='desktop'] {
-  bottom: max(var(--space-7), env(safe-area-inset-bottom));
+/* The floating tab bar (phone trip screens) sets this marker on <html> while it is mounted (TabBar.tsx). */
+html[data-has-tab-bar] .update-prompt {
+  bottom: var(--size-bar-clearance);
 }
 
 .update-prompt__text {

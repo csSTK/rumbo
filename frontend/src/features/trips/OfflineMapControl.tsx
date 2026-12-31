@@ -33,18 +33,11 @@ import type { RouteLine } from '../map/TripMap'
 import { MAX_TILES, planCorridor, type LngLat } from '../map/tiles'
 import './offline-map.css'
 
-/** Fixed number of decimals in the active language (1.5 / 1,5). */
-function fixed(n: number, digits: number): string {
-  return new Intl.NumberFormat(currentFormatters().language, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(n)
-}
-
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${currentFormatters().formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB`
-  if (bytes < 1024 ** 3) return `${fixed(bytes / 1024 ** 2, bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`
-  return `${fixed(bytes / 1024 ** 3, 1)} GB`
+  const f = currentFormatters()
+  if (bytes < 1024 * 1024) return `${f.formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB`
+  if (bytes < 1024 ** 3) return `${f.formatDecimal(bytes / 1024 ** 2, bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`
+  return `${f.formatDecimal(bytes / 1024 ** 3, 1)} GB`
 }
 
 interface Props {

@@ -209,7 +209,7 @@ describe('JoinPage signed in', () => {
     stubApi({ post: { status: 429, body: { code: 'rate_limited', message: 'Too many attempts. Try again later.' } } })
     await renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Join trip' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests. Try again in a moment.')
   })
 
   it('sends a 401 on join to sign-in with the path remembered', async () => {

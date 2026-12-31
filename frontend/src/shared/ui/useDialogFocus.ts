@@ -94,6 +94,8 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, options: Opti
     const onKey = (e: KeyboardEvent) => {
       if (stack[stack.length - 1] !== id) return
       if (e.key === 'Escape') {
+        // An inner widget (combobox, popover) marked data-dialog-escape handles Escape itself first.
+        if (e.target instanceof Element && e.target.closest('[data-dialog-escape]')) return
         e.stopPropagation()
         onCloseRef.current()
         return

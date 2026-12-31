@@ -94,8 +94,11 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.export-menu__item:hover {
-  background: var(--color-surface-tint);
+/* Pointer devices only: a tap on a touch screen would otherwise leave the tint stuck on the item. */
+@media (hover: hover) {
+  .export-menu__item:hover {
+    background: var(--color-surface-tint);
+  }
 }
 
 .export-menu__item:active:not(:disabled) {

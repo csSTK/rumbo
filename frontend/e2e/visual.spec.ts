@@ -291,6 +291,22 @@ test.describe('trip', () => {
     })
   }
 
+  test('without AI buttons the header reaches the right inset (viewer, no AI)', async ({ page, api }, info) => {
+    test.skip(info.project.name !== 'visual-phone', 'phone layout only')
+    aiConfig(api, 'not_set')
+    api.mock('GET', `/api/trips/${TRIP_ID}/planner-runs`, { body: [] })
+    await openTrip(page, api, [], 'viewer')
+    await expect(page.locator('.sparkle-button, .planner-button')).toHaveCount(0)
+    const gap = await page.evaluate(() => {
+      const root = document.querySelector('.trip-page')!
+      const pad = parseFloat(getComputedStyle(root).paddingRight)
+      const header = document.querySelector('.trip-page__header')!.getBoundingClientRect()
+      return Math.abs(root.getBoundingClientRect().right - pad - header.right)
+    })
+    // Full width: no reserved room for floating buttons, only the page's own right padding.
+    expect(gap).toBeLessThan(1)
+  })
+
   test('day planning with route warnings', async ({ page, api }) => {
     await openTrip(page, api, [
       { severity: 'warning', day_id: 'd1', stop_id: null, code: 'day_overfull', message: 'Day 1 has more than fits in a day.' },

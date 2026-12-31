@@ -83,10 +83,10 @@ export function CreateTripSheet({
   // updates the live prop meanwhile is never written back with the form's stale copy.
   const [trip] = useState(liveTrip);
   const titleRef = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState(trip.title ?? "");
+  const [title, setTitle] = useState(trip.title);
   const [start, setStart] = useState(trip.start_date ?? "");
   const [end, setEnd] = useState(trip.end_date ?? "");
-  const [style, setStyle] = useState<TravelStyle>(trip.travel_style ?? "road_trip");
+  const [style, setStyle] = useState<TravelStyle>(trip.travel_style);
   const [vehicle, setVehicle] = useState<VehicleProfile | "">(trip.vehicle_profile ?? "");
   const [dims, setDims] = useState<Record<DimensionKey, string>>(() => {
     const separator = decimalSeparator(i18n.language);
@@ -149,7 +149,7 @@ export function CreateTripSheet({
   // The vehicle the trip would save: null for every style but road trip, so a switch to another style recalculates too.
   const savedVehicle = style === "road_trip" && vehicle ? vehicle : null;
   // The server recalculates the legs when a trip moves to or from a city trip, with or without a vehicle.
-  const cityChanged = (style === "city_trip") !== ((trip.travel_style ?? "road_trip") === "city_trip");
+  const cityChanged = (style === "city_trip") !== (trip.travel_style === "city_trip");
   const dimChanged =
     showDims &&
     DIMENSIONS.some((d) => {

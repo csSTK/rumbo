@@ -201,7 +201,11 @@ async def list_trips(db: AsyncSession, user: User) -> list[TripOut]:
     )
     pairs = rows.all()
     origins = await _origins(db, [t for t, _ in pairs])
-    return [_build(trip, role, origins.get(trip.origin_place_id)) for trip, role in pairs]  # type: ignore[arg-type]
+    out: list[TripOut] = []
+    for trip, role in pairs:
+        origin = origins.get(trip.origin_place_id) if trip.origin_place_id is not None else None
+        out.append(_build(trip, role, origin))
+    return out
 
 
 async def _check_destination(db: AsyncSession, trip_id: uuid.UUID, place_id: uuid.UUID) -> None:

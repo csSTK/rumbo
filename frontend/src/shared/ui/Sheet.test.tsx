@@ -110,6 +110,34 @@ describe('Sheet', () => {
   })
 })
 
+describe('Sheet dismiss spring', () => {
+  it('calls onClose once when Escape closes the sheet while the dismiss spring runs', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const frames = new Map<number, FrameRequestCallback>()
+    let next = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      frames.set(next, cb)
+      return next++
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id))
+    const onClosed = vi.fn()
+    const user = userEvent.setup()
+    render(<Host onClosed={onClosed} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    Object.defineProperty(screen.getByRole('dialog'), 'offsetHeight', { value: 600 })
+    drag(screen.getByTestId('sheet-grabber'), 100, 500)
+    expect(frames.size).toBe(1)
+    await user.keyboard('{Escape}')
+    expect(onClosed).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 400 && frames.size > 0; i++) {
+      const [id, cb] = [...frames][0]
+      frames.delete(id)
+      cb(performance.now() + (i + 1) * 16)
+    }
+    expect(onClosed).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Sheet dismissible=false', () => {
   it('ignores Escape, the backdrop and a long swipe, and springs the panel back', async () => {
     stubReducedMotion()
@@ -144,7 +172,7 @@ describe('Sheet layering', () => {
 
 describe('full-screen overlays and the sync conflict panel', () => {
   it.each([
-    ['src/features/trips/create-trip-sheet.css', '.sheet-backdrop'],
+    ['src/shared/ui/sheet.css', '.sheet-backdrop'],
     ['src/features/budget/budget.css', '.budget-backdrop'],
     ['src/features/documents/documents.css', '.documents-sheet__backdrop'],
     ['src/features/auth/sign-out.css', '.sign-out-confirm__backdrop'],
@@ -156,7 +184,7 @@ describe('full-screen overlays and the sync conflict panel', () => {
   })
 
   it('sheet panels never grow past the space below the panel', () => {
-    for (const file of ['src/features/trips/create-trip-sheet.css', 'src/features/budget/budget.css', 'src/features/documents/documents.css']) {
+    for (const file of ['src/shared/ui/sheet.css', 'src/features/trips/create-trip-sheet.css', 'src/features/budget/budget.css', 'src/features/documents/documents.css']) {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/max-height:\s*9\ddvh;/)
     }
   })

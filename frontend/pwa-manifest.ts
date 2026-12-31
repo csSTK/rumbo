@@ -5,6 +5,8 @@ import type { ManifestOptions } from 'vite-plugin-pwa'
  * src/shared/styles/tokens.css (a manifest cannot follow the color scheme):
  * theme_color = --color-accent (browser/title bar), background_color = --color-bg (splash).
  * Icons are generated placeholders until the logo is decided (docs/DESIGN.md).
+ * The description stays English on purpose: the manifest is one static file for every language and is read by the
+ * browser at install time, not per user (decision in docs/DESIGN.md, "Manifest and HTML language").
  */
 export const manifest: Partial<ManifestOptions> = {
   name: 'Rumbo',

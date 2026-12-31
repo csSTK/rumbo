@@ -14,7 +14,6 @@ import { etaLabel } from "./day/StopRow";
 import { StopHours } from "./hours/StopHours";
 import { meQuery } from "../auth/api";
 import { useBookings } from "../bookings/hooks";
-import { isMine, useMineFilter, useMyId } from "../bookings/mine";
 import { isTransport, isTravelDay, transportForDay } from "../bookings/transport";
 import { useTransportPlaces } from "./day/useTransport";
 import { type Arrival, localClock, mapsUrl, nextStopIndex, pickToday, transitUrl } from "./today/pickToday";
@@ -25,6 +24,7 @@ import { SunLine } from "./sun/SunLine";
 import { HolidayBadge } from "../holidays/HolidayBadge";
 import { usePlaceZones } from "./today/usePlaceZones";
 import { useNow } from "./today/useNow";
+import { useBookingScope } from "./today/useBookingScope";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
 import { useRoutingUnavailable } from "./routingStatus";
 import { useRetryLegs } from "./useRetryLegs";
@@ -139,20 +139,19 @@ export function TodayPage({ tripId }: { tripId: string }) {
 
   const bookings = useBookings(tripId);
   const places = useTransportPlaces();
-  const me = useMyId();
-  const [mine] = useMineFilter(tripId);
+  const { ready: scopeReady, inScope } = useBookingScope(tripId);
   // Arrivals of my transport (Mine respected) switch Today to the arrival zone once they happened.
   const arrivals = useMemo(() => {
     const out: Arrival[] = [];
-    if (!bookings || !places || (mine && me === undefined)) return out;
-    for (const b of bookings) {
-      if (!isTransport(b) || !b.ends_at || !b.end_place_id || (mine && me && !isMine(b, me))) continue;
+    if (!bookings || !places || !scopeReady) return out;
+    for (const b of inScope(bookings)) {
+      if (!isTransport(b) || !b.ends_at || !b.end_place_id) continue;
       const zone = places.get(b.end_place_id)?.timezone;
       const at = new Date(b.ends_at);
       if (zone && !Number.isNaN(at.getTime())) out.push({ at, zone });
     }
     return out;
-  }, [bookings, places, mine, me]);
+  }, [bookings, places, scopeReady, inScope]);
   const pick = useMemo(
     () => (trip && days && zones ? pickToday(trip, days, now, zones, arrivals) : null),
     [trip, days, zones, now, arrivals],

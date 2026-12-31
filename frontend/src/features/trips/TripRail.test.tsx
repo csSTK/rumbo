@@ -6,7 +6,21 @@ import { TripRail } from './TripRail'
 let pathname = '/trips/t1'
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, params, ...rest }: { children: React.ReactNode; to: string; params?: Record<string, string> }) => (
+  // Router-only props (activeOptions, search, params) are consumed here; the rest reaches the anchor.
+  Link: ({
+    children,
+    to,
+    params,
+    activeOptions: _activeOptions,
+    search: _search,
+    ...rest
+  }: {
+    children: React.ReactNode
+    to: string
+    params?: Record<string, string>
+    activeOptions?: unknown
+    search?: unknown
+  }) => (
     <a href={to.replace('$tripId', params?.tripId ?? '')} {...rest}>
       {children}
     </a>
@@ -17,6 +31,8 @@ vi.mock('@tanstack/react-router', () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // Restores the console.error spy of the unknown-prop test.
+  vi.restoreAllMocks()
   pathname = '/trips/t1'
 })
 
@@ -78,6 +94,18 @@ describe('TripRail', () => {
     pathname = '/trips/t1/members'
     render(<TripRail tripId="t1" />)
     expect(document.querySelector('[aria-current]')).toBeNull()
+  })
+
+  it('keeps router-only props off the rendered anchors without unknown-prop warnings', () => {
+    stubDesktop(true)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<TripRail tripId="t1" />)
+    for (const a of screen.getAllByRole('link')) {
+      expect(a.hasAttribute('activeoptions'), a.textContent ?? '').toBe(false)
+      expect(a.hasAttribute('search'), a.textContent ?? '').toBe(false)
+      expect(a.hasAttribute('params'), a.textContent ?? '').toBe(false)
+    }
+    expect(error).not.toHaveBeenCalled()
   })
 
   it('reaches every item by Tab', async () => {

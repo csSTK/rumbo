@@ -106,9 +106,9 @@ export function formatDuration(seconds: number): string {
   return m === 0 ? i18n.t("day:stats.hours", { count: h }) : i18n.t("day:stats.hoursMinutes", { h, m });
 }
 
+/** A distance in the UI language's units: 800 m, 1.5 km (see `formatDistance` in shared/i18n/formatters.ts). */
 export function formatDistance(meters: number): string {
-  const km = meters / 1000;
-  return `${currentFormatters().formatNumber(Number.isInteger(km) || km >= 10 ? Math.round(km) : Math.round(km * 10) / 10)} km`;
+  return currentFormatters().formatDistance(meters);
 }
 
 /** "€60.00 / day" for one day, "€180.00 / 3 days" for the whole trip. */

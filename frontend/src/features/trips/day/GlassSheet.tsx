@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDesktopLayout } from '../../../shared/styles/layout'
-import { rubberBand } from './rubberBand'
-import { animateSpring, detents, type Snap, snapHeights, snapTarget, stepSnap } from './sheetSnap'
+import { rubberBand } from '../../../shared/ui/rubberBand'
+import { animateSpring, detents, type Snap, snapHeights, snapTarget, stepSnap } from '../../../shared/ui/sheetSnap'
 import './sheet.css'
 
 /** Largest share of the viewport 'full' keeps free for the trip header. */
@@ -18,6 +18,14 @@ const SHEET_SPRING = { response: 0.3, damping: 0.8 }
 
 /** Wait this long after the last header size change before re-reporting the map inset. */
 const INSET_DEBOUNCE_MS = 150
+
+/**
+ * The trip header whose bottom edge reserves the top of the page. TripPage passes it; sheets opened from the
+ * trip page without that prop (chat, planner, import) still find the header in their page.
+ */
+function reservedHeader(ref: RefObject<HTMLElement | null> | undefined, page: HTMLElement | null): HTMLElement | null | undefined {
+  return ref ? ref.current : page?.querySelector<HTMLElement>('.trip-page__header')
+}
 
 function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -37,9 +45,12 @@ export function GlassSheet({
   onSnapChange,
   aboveBar = false,
   widthKey,
+  reservedTopRef,
 }: {
   label: string
   children: ReactNode
+  /** The trip header from TripPage: its bottom edge reserves the top of the page, so 'full' stops below it. */
+  reservedTopRef?: RefObject<HTMLElement | null>
   /** Snap point the parent asks for (the tab bar's Plan / Map); the user can still drag elsewhere. */
   snap?: Snap
   /** Called whenever the resting snap point changes (drag, handle, or a requested snap). */
@@ -69,13 +80,13 @@ export function GlassSheet({
     const clearance = aboveBar && rect.height > 0 ? Math.max(0, window.innerHeight - rect.bottom) : 0
     const page = el.parentElement
     const top = Math.max(0, page?.getBoundingClientRect().top ?? 0)
-    const header = page?.querySelector('.trip-page__header')?.getBoundingClientRect().bottom ?? 0
+    const header = reservedHeader(reservedTopRef, page)?.getBoundingClientRect().bottom ?? 0
     // A sheet already at full height still reports its own bottom; the offset is stable (fixed bottom).
     // The header's reserve is bounded so a tall header (desktop-style wrapping) cannot collapse peek, half
     // and full into one height; the phone header is a compact fixed-height bar, so 'full' sits just below it.
     const reserved = top + Math.min(Math.max(0, header - top), window.innerHeight * MAX_HEADER_RESERVE) + clearance
     return snapHeights(window.innerHeight, Math.min(reserved, window.innerHeight - HANDLE_HEIGHT))
-  }, [desktop, aboveBar])
+  }, [desktop, aboveBar, reservedTopRef])
 
   const apply = useCallback((h: number) => {
     height.current = h
@@ -185,7 +196,7 @@ export function GlassSheet({
   useEffect(() => {
     const page = sheet.current?.parentElement
     if (desktop || !page || typeof ResizeObserver === 'undefined') return
-    const header = page.querySelector('.trip-page__header')
+    const header = reservedHeader(reservedTopRef, page)
     let timer: ReturnType<typeof setTimeout> | undefined
     const observer = new ResizeObserver(() => {
       if (drag.current) return
@@ -202,7 +213,7 @@ export function GlassSheet({
       clearTimeout(timer)
       observer.disconnect()
     }
-  }, [apply, desktop, heights, goTo, report, aboveBar])
+  }, [apply, desktop, heights, goTo, report, aboveBar, reservedTopRef])
 
   useLayoutEffect(() => {
     report()

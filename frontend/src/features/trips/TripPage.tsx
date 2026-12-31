@@ -31,7 +31,7 @@ import { WishlistPinLayer } from "../wishlist/WishlistPinLayer";
 import { pickToday } from "./today/pickToday";
 import { usePlaceZones, usePlacesSynced } from "./today/usePlaceZones";
 import { DaySheet } from "./day/DaySheet";
-import type { Snap } from "./day/sheetSnap";
+import type { Snap } from "../../shared/ui/sheetSnap";
 import { TabBar } from "./TabBar";
 import { AssistantLauncher } from "../assistant/AssistantLauncher";
 import { ImportSheet } from "../planner/ImportSheet";
@@ -121,6 +121,8 @@ export function TripPage({
   const transport = useTransportLines(tripId, data, selected);
   const online = useOnlineStatus();
   const desktop = useDesktopLayout();
+  // The trip header: the day sheet's 'full' snap stops below its bottom edge.
+  const headerRef = useRef<HTMLDivElement>(null);
   // Desktop only: the plan panel can widen to two columns (list and opened day); one choice per device.
   const [panelExpandedChoice, setPanelExpanded] = usePanelExpanded();
   const panelExpanded = desktop && panelExpandedChoice;
@@ -335,7 +337,7 @@ export function TripPage({
           <p className="trip-page__hint">{warningsHint}</p>
         </div>
       )}
-      <div className="trip-page__header" hidden={headerHidden}>
+      <div className="trip-page__header" ref={headerRef} hidden={headerHidden}>
         {isPending && <div aria-busy="true" />}
         {missing && (
           <p role="alert" className="trips__notice">
@@ -539,6 +541,7 @@ export function TripPage({
           } : undefined}
           expanded={panelExpanded}
           aboveBar
+          reservedTopRef={headerRef}
         />
       )}
       {!chatOpen && !plannerOpen && !importOpen && (

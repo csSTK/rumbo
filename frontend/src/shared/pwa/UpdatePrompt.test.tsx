@@ -56,15 +56,14 @@ describe('UpdatePrompt', () => {
 describe('update toast placement', () => {
   const css = readFileSync(join(process.cwd(), 'src/shared/pwa/update-prompt.css'), 'utf8')
 
-  it('sits above the phone tab bar at the bar clearance token', () => {
-    const base = css.match(/\.update-prompt\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(base).toMatch(/bottom:\s*var\(--size-bar-clearance\);/)
+  it('clears the tab bar at the bar clearance token only while the tab bar is mounted', () => {
+    expect(css).toMatch(/html\[data-has-tab-bar\]\s+\.update-prompt\s*\{[^}]*bottom:\s*var\(--size-bar-clearance\);/)
   })
 
-  it('keeps the plain safe-area bottom on desktop, where the tab bar is hidden', () => {
-    expect(css).toMatch(
-      /\.update-prompt\[data-layout='desktop'\]\s*\{[^}]*bottom:\s*max\(var\(--space-7\),\s*env\(safe-area-inset-bottom\)\);/,
-    )
+  it('uses the plain safe-area bottom where no tab bar renders (home, settings, login, desktop)', () => {
+    const base = css.match(/^\.update-prompt\s*\{([^}]*)\}/m)?.[1] ?? ''
+    expect(base).toMatch(/bottom:\s*max\(var\(--space-7\),\s*env\(safe-area-inset-bottom\)\);/)
+    expect(base).not.toMatch(/--size-bar-clearance/)
   })
 })
 

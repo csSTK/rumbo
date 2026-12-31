@@ -7,7 +7,6 @@ import { useLive } from "../../../shared/offline/useLive";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { typeLabel } from "../../bookings/api";
 import { useBookings } from "../../bookings/hooks";
-import { isMine, useMineFilter, useMyId } from "../../bookings/mine";
 import { ScopeToggle } from "../../bookings/ScopeToggle";
 import { TicketView } from "../../bookings/TicketView";
 import { bookingTitle, type TransportPlace } from "../../bookings/transport";
@@ -15,6 +14,7 @@ import { useTransportStatuses, type TransportStatus } from "../../bookings/trans
 import { TransportStatusBadge } from "../../bookings/TransportStatusBadge";
 import { useTransportPlaces } from "../day/useTransport";
 import { todaysBookings, type TodayBooking } from "./bookingEvents";
+import { useBookingScope } from "./useBookingScope";
 import type { TodaySectionProps } from "./TodaySections";
 
 function Entry({ tripId, entry, stored, status, places }: { tripId: string; entry: TodayBooking; stored: boolean; status?: TransportStatus; places?: ReadonlyMap<string, TransportPlace> }) {
@@ -44,15 +44,12 @@ function Entry({ tripId, entry, stored, status, places }: { tripId: string; entr
 export function TodayBookings({ tripId, date, timeZone }: TodaySectionProps) {
   const { t, i18n } = useTranslation("today");
   const bookings = useBookings(tripId);
-  const me = useMyId();
-  const [mine, setMine] = useMineFilter(tripId);
+  const { mine, setMine, ready: scopeReady, inScope } = useBookingScope(tripId);
   const places = useTransportPlaces();
   const statuses = useTransportStatuses(tripId);
   const stored = useLive(async () => new Set(await db.attachments.where("trip_id").equals(tripId).primaryKeys()), [tripId]);
-  // Mine waits for the user id: showing everyone meanwhile would contradict the toggle.
-  const scopeReady = !mine || me !== undefined;
-  const entries = useMemo(() => (bookings && scopeReady ? todaysBookings(mine && me ? bookings.filter((b) => isMine(b, me)) : bookings, date, timeZone, places) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
-    [bookings, mine, me, date, timeZone, places, i18n.language]);
+  const entries = useMemo(() => (bookings && scopeReady ? todaysBookings(inScope(bookings), date, timeZone, places) : []), // eslint-disable-next-line react-hooks/exhaustive-deps -- labels depend on the active language
+    [bookings, scopeReady, inScope, date, timeZone, places, i18n.language]);
   if (!bookings) return null;
   return (
     <section className="today__bookings" aria-labelledby="today-bookings-title">

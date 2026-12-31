@@ -42,10 +42,35 @@ describe('VisitedPage', () => {
     expect(screen.getByRole('region', { name: /World map/ })).toBeInTheDocument()
   })
 
+  it('names the summary figures as a region labelled by a heading', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    await renderPage()
+    const region = await screen.findByRole('region', { name: 'Summary' })
+    expect(within(region).getByRole('heading', { level: 2, name: 'Summary' })).toBeInTheDocument()
+    expect(within(region).getByText('Countries').nextSibling).toHaveTextContent('2')
+  })
+
   it('has a back link to Home at the top', async () => {
     apiFetch.mockResolvedValue(PAYLOAD)
     await renderPage()
     expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+  })
+
+  it('goes back to the page that opened it when there is one', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    const router = await renderPage()
+    await screen.findByLabelText('Summary')
+    await router.navigate({ to: '/trips/$tripId', params: { tripId: 't1' } })
+    await router.navigate({ to: '/visited' })
+    await userEvent.click(await screen.findByRole('link', { name: 'Back' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/trips/t1'))
+  })
+
+  it('goes Home when the page is the first entry of the tab', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    const router = await renderPage()
+    await userEvent.click(await screen.findByRole('link', { name: 'Back' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
   it('changes stats, countries and the codes passed to the map when a year chip is picked', async () => {
@@ -81,6 +106,39 @@ describe('VisitedPage', () => {
     await renderPage()
     expect(await screen.findByText(/This may be outdated/)).toBeInTheDocument()
     expect(screen.getByLabelText('Summary')).toBeInTheDocument()
+  })
+
+  it('offers a retry on the stale note that refetches and clears the note', async () => {
+    await db.setMeta(visitedMetaKey, { payload: PAYLOAD, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    apiFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    apiFetch.mockResolvedValue(PAYLOAD)
+    await renderPage()
+    expect(await screen.findByText(/This may be outdated/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/may be outdated/)).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Summary')).toBeInTheDocument()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('disables and marks the retry busy while the refetch runs, and enables it again when the retry fails', async () => {
+    await db.setMeta(visitedMetaKey, { payload: PAYLOAD, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    apiFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    let settle!: (ok: boolean) => void
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settle = (ok) => (ok ? resolve(PAYLOAD) : reject(new TypeError('Failed to fetch')))
+      }),
+    )
+    await renderPage()
+    await screen.findByText(/This may be outdated/)
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    await userEvent.click(retry)
+    expect(retry).toBeDisabled()
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+    settle(false)
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(retry).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByText(/This may be outdated/)).toBeInTheDocument()
   })
 
   it('shows no note for fresh data', async () => {

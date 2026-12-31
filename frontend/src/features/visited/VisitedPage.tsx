@@ -1,8 +1,8 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BackLink } from '../../app/RouteLinks'
 import { useFormatters } from '../../shared/i18n'
+import { BackChevron } from '../../shared/ui/BackControl'
 import type { VisitedPlace, VisitedStats } from './api'
 import { filterByYear, type YearFilter } from './filter'
 import { useVisited } from './useVisited'
@@ -13,6 +13,49 @@ import './visited.css'
 export function visitToOpen(place: VisitedPlace, year: YearFilter) {
   const visits = year === 'all' ? place.visits : place.visits.filter((v) => v.date.startsWith(`${year}-`))
   return [...(visits.length > 0 ? visits : place.visits)].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+}
+
+/**
+ * The leading back control: browser back to the page that opened this one (Settings or Home), or Home
+ * when this page is the first entry of the tab (a link opened from outside, or a fresh load).
+ */
+function BackToPrevious() {
+  const { t } = useTranslation('ui')
+  const router = useRouter()
+  return (
+    <Link
+      to="/"
+      className="back-control back-control--page"
+      onClick={(event) => {
+        if (!router.history.canGoBack()) return
+        event.preventDefault()
+        router.history.back()
+      }}
+    >
+      <BackChevron />
+      <span>{t('back')}</span>
+    </Link>
+  )
+}
+
+/** Try again: disabled and busy while the refetch runs, so a tap visibly does something and a second tap waits. */
+function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
+  const { t } = useTranslation('visited')
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      type="button"
+      className="visited__button"
+      disabled={busy}
+      aria-busy={busy}
+      onClick={() => {
+        setBusy(true)
+        void onRetry().finally(() => setBusy(false))
+      }}
+    >
+      {t('retry')}
+    </button>
+  )
 }
 
 /** Where I've been: stats, year chips, the world map and my trips per country. */
@@ -42,7 +85,7 @@ export function VisitedPage() {
 
   const header = (
     <>
-      <BackLink to="/" />
+      <BackToPrevious />
       <h1 className="visited__title">{t('title')}</h1>
     </>
   )
@@ -67,9 +110,7 @@ export function VisitedPage() {
             <p role="alert" className="visited__note">
               {t('loadError')}
             </p>
-            <button type="button" className="visited__button" onClick={() => void refetch()}>
-              {t('retry')}
-            </button>
+            <RetryButton onRetry={refetch} />
           </div>
         )}
       </section>
@@ -101,9 +142,12 @@ export function VisitedPage() {
       {header}
 
       {stale && (
-        <p role="status" className="visited__note">
-          {t('stale', { date: fetchedAt ? formatDateTime(fetchedAt) : '–' })}
-        </p>
+        <div className="visited__stale">
+          <p role="status" className="visited__note">
+            {t('stale', { date: fetchedAt ? formatDateTime(fetchedAt) : '–' })}
+          </p>
+          <RetryButton onRetry={refetch} />
+        </div>
       )}
 
       {empty ? (
@@ -132,22 +176,27 @@ export function VisitedPage() {
             </div>
           )}
 
-          <dl className="visited__stats" aria-label={t('stats.label')}>
-            {figures.map((f) => (
-              <div key={f.key} className="visited__stat">
-                <dt className="visited__stat-label">{f.label}</dt>
-                <dd className="visited__stat-value">{f.value}</dd>
+          <section className="visited__summary" aria-labelledby="visited-summary-title">
+            <h2 id="visited-summary-title" className="visually-hidden">
+              {t('stats.label')}
+            </h2>
+            <dl className="visited__stats">
+              {figures.map((f) => (
+                <div key={f.key} className="visited__stat">
+                  <dt className="visited__stat-label">{f.label}</dt>
+                  <dd className="visited__stat-value">{f.value}</dd>
+                </div>
+              ))}
+              <div className="visited__stat">
+                <dt className="visited__stat-label">{t('stats.firstTrip')}</dt>
+                <dd className="visited__stat-text">{tripRef(stats.first_trip)}</dd>
               </div>
-            ))}
-            <div className="visited__stat visited__stat--wide">
-              <dt className="visited__stat-label">{t('stats.firstTrip')}</dt>
-              <dd className="visited__stat-text">{tripRef(stats.first_trip)}</dd>
-            </div>
-            <div className="visited__stat visited__stat--wide">
-              <dt className="visited__stat-label">{t('stats.latestTrip')}</dt>
-              <dd className="visited__stat-text">{tripRef(stats.latest_trip)}</dd>
-            </div>
-          </dl>
+              <div className="visited__stat">
+                <dt className="visited__stat-label">{t('stats.latestTrip')}</dt>
+                <dd className="visited__stat-text">{tripRef(stats.latest_trip)}</dd>
+              </div>
+            </dl>
+          </section>
 
           <div className="visited__map" role="region" aria-label={t('map.label')}>
             <VisitedMap countryCodes={codes} places={view.places} onPlaceSelect={openPlace} />

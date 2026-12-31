@@ -18,6 +18,13 @@ export function createFormatters(language: Language) {
   const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' })
   const number = new Intl.NumberFormat(language)
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
+  // Local-zone formats for Dates built from local parts (no zone option, so no shift).
+  const weekdayDay = new Intl.DateTimeFormat(language, { weekday: 'short', day: 'numeric', month: 'short' })
+  const dayMonthTime = new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' })
+  const metres = new Intl.NumberFormat(language, { style: 'unit', unit: 'meter', maximumFractionDigits: 0 })
+  const kilometres = new Intl.NumberFormat(language, { style: 'unit', unit: 'kilometer', maximumFractionDigits: 1 })
+  const wholeKilometres = new Intl.NumberFormat(language, { style: 'unit', unit: 'kilometer', maximumFractionDigits: 0 })
 
   const timeFormats = new Map<string, Intl.DateTimeFormat>()
   /** One cached time format per zone; '' is the device zone, also used for an unknown zone name. */
@@ -63,6 +70,21 @@ export function createFormatters(language: Language) {
     /** Items as a language-correct list: 'a, b and c'. */
     formatList: (items: string[]) => list.format(items),
     formatNumber: (n: number) => number.format(n),
+    /** A number with exactly `digits` decimals: 1.5 (en), 1,5 (de). */
+    formatDecimal: (n: number, digits: number) =>
+      new Intl.NumberFormat(language, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n),
+    /** A distance in metres with its unit word: 800 m, 1.5 km (en), 1,5 km (de); whole kilometres from 10 km. Shorter than 1 km rounds to whole metres. */
+    formatDistance(meters: number): string {
+      if (Math.round(meters) < 1000) return metres.format(Math.round(meters))
+      const km = meters / 1000
+      return (km >= 10 ? wholeKilometres : kilometres).format(km)
+    },
+    /** A local calendar date (a Date built from local parts) as weekday, day and short month: Tue, Nov 10 (en), Di., 10. Nov. (de). */
+    formatWeekdayDate: (date: Date) => weekdayDay.format(date),
+    /** A local date and time without the year, as formatAsOf shows it: Nov 10, 09:41 AM (en), 10. Nov., 09:41 (de). */
+    formatDayMonthTime: (at: Date) => dayMonthTime.format(at),
+    /** A relative time, short style, with a negative value for the past: 2 hr. ago (en), vor 25 Min. (de). */
+    formatRelative: (value: number, unit: Intl.RelativeTimeFormatUnit) => relative.format(value, unit),
     /** An instant (ISO 8601 with offset) as local date and time. */
     formatDateTime: (iso: string) => dateTime.format(new Date(iso)),
     /** An instant (epoch ms or ISO 8601) as clock time in an IANA zone (device zone when missing or invalid): 21:17 (de), 09:17 PM (en). */
