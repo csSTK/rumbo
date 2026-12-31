@@ -51,18 +51,36 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
   }, [focus]);
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
-  const [arrival, setArrival] = useState(timeLabel(stop.planned_arrival) ?? "");
-  const [departure, setDeparture] = useState(timeLabel(stop.planned_departure) ?? "");
-  const [notes, setNotes] = useState(stop.notes ?? "");
+  const [arrival, setArrival] = useState("");
+  const [departure, setDeparture] = useState("");
+  const [notes, setNotes] = useState("");
+  // The stored values the form was filled from: only fields the user changed are sent.
+  const base = useRef<{ kind: StopKind; arrival: string; departure: string; notes: string } | null>(null);
+
+  function startEdit() {
+    const b = {
+      kind: stop.kind as StopKind,
+      arrival: timeLabel(stop.planned_arrival) ?? "",
+      departure: timeLabel(stop.planned_departure) ?? "",
+      notes: stop.notes ?? "",
+    };
+    base.current = b;
+    setKind(b.kind);
+    setArrival(b.arrival);
+    setDeparture(b.departure);
+    setNotes(b.notes);
+    setEditing(true);
+  }
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    onSave({
-      kind,
-      planned_arrival: arrival || null,
-      planned_departure: departure || null,
-      notes: notes.trim() || null,
-    });
+    const b = base.current;
+    const patch: StopPatch = {};
+    if (!b || kind !== b.kind) patch.kind = kind;
+    if (!b || arrival !== b.arrival) patch.planned_arrival = arrival || null;
+    if (!b || departure !== b.departure) patch.planned_departure = departure || null;
+    if (!b || notes !== b.notes) patch.notes = notes.trim() || null;
+    if (Object.keys(patch).length > 0) onSave(patch);
     setEditing(false);
   }
 
@@ -145,7 +163,7 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
           </dl>
           {canEdit && (
             <div className="stop-detail__actions">
-              <button type="button" className="day-sheet__primary" onClick={() => setEditing(true)}>
+              <button type="button" className="day-sheet__primary" onClick={startEdit}>
                 {t("detail.edit")}
               </button>
               <button type="button" className="day-sheet__danger" onClick={onRemove}>

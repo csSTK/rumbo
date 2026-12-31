@@ -172,3 +172,47 @@ describe('StopDetail open confirmation', () => {
     expect(action()).not.toBeInTheDocument()
   })
 })
+
+describe('StopDetail editing', () => {
+  const base = () => ({ ...stop(null), kind: 'sight', planned_arrival: '10:00:00', planned_departure: '11:00:00', notes: 'mine' }) as Stop
+
+  async function mount(value: Stop) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onSave = vi.fn()
+    const ui = (s: Stop) => (
+      <QueryClientProvider client={client}>
+        <StopDetail tripId="t1" date="2026-12-14" stop={s} canEdit onBack={vi.fn()} onSave={onSave} onRemove={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const r = await renderWithI18n(ui(value))
+    return { onSave, rerender: (s: Stop) => r.rerender(ui(s)) }
+  }
+
+  it('fills the form from the stop as it is when Edit is pressed', async () => {
+    const { rerender } = await mount(base())
+    rerender({ ...base(), notes: 'theirs', planned_arrival: '12:30:00' } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Notes')).toHaveValue('theirs')
+    expect(screen.getByLabelText('Arrival')).toHaveValue('12:30')
+  })
+
+  it('sends only the changed field when only the kind changes', async () => {
+    const { onSave, rerender } = await mount(base())
+    rerender({ ...base(), notes: 'theirs' } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'food')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ kind: 'food' })
+  })
+
+  it('starts the next Edit from the stored values after Cancel', async () => {
+    await mount(base())
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.clear(screen.getByLabelText('Notes'))
+    await userEvent.type(screen.getByLabelText('Notes'), 'draft I discard')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Notes')).toHaveValue('mine')
+  })
+})
