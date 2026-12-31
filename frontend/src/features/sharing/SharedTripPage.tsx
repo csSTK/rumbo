@@ -9,6 +9,7 @@ import type { MapMarker, RouteLine } from '../map/TripMap'
 import LazyTripMap from '../map/LazyTripMap'
 import { STOP_KIND_LABEL, formatDateRange, STYLE_LABEL, type StopKind, type TravelStyle } from '../trips/api'
 import { formatDistance, formatDuration } from '../trips/day/stats'
+import { cityBox } from '../trips/cityFit'
 import { homeMarkers, originRoutes } from '../trips/originRoutes'
 import { copySharedTrip, sharedTripQuery, type SharedDay, type SharedPlace, type SharedStay, type SharedTrip } from './api'
 import { SaveTemplateSheet } from '../templates/SaveTemplateSheet'
@@ -78,10 +79,10 @@ function mapData(data: SharedTrip): { markers: MapMarker[]; routes: RouteLine[] 
 const POINT_FIT_SPAN = 0.08
 
 /** The area the map shows while the trip has no stops: the destination's bbox, else a small box around it. */
-function destinationFit(destination: SharedPlace | null): [number, number, number, number] | null {
+function destinationFit(destination: SharedPlace | null, cityTrip: boolean): [number, number, number, number] | null {
   if (!destination) return null
   // A box crossing the antimeridian (min_lon > max_lon) is not fitted; the point view is used instead.
-  const box = destination.bbox && destination.bbox[0] < destination.bbox[2] ? destination.bbox : null
+  const box = destination.bbox && destination.bbox[0] < destination.bbox[2] ? (cityTrip ? cityBox(destination.bbox, destination.longitude, destination.latitude) : destination.bbox) : null
   return (
     box ?? [
       destination.longitude - POINT_FIT_SPAN,
@@ -331,7 +332,7 @@ export function SharedTripPage({
 
   return (
     <section className="shared">
-      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination ?? trip.origin ?? null)} />
+      <LazyTripMap markers={map.markers} routes={map.routes} fitBbox={destinationFit(trip.destination ?? trip.origin ?? null, trip.travel_style === 'city_trip')} />
       <div className="shared__header">
         <h1 className="shared__title">{trip.title}</h1>
         {meta && <p className="shared__meta">{meta}</p>}

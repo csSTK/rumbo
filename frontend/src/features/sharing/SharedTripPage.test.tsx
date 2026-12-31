@@ -118,6 +118,50 @@ describe('SharedTripPage', () => {
     ])
   })
 
+  it('frames a city-sized area for an oversized admin-area box of a city trip', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        trip: {
+          ...shared.trip,
+          travel_style: 'city_trip',
+          destination: { name: 'Hamburg', longitude: 10.0013, latitude: 53.5502, bbox: [8.10449905693531, 53.39511185654728, 10.325280278921127, 54.02765001948981] },
+        },
+        days: [{ position: 0, title: null, stops: [] }],
+        legs: [],
+      },
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
+    const [[w, s], [e, n]] = MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]
+    expect(w).toBeLessThan(10.0013)
+    expect(e).toBeGreaterThan(10.0013)
+    expect((n - s) * 111.32).toBeCloseTo(40, 0)
+  })
+
+  it('keeps the full destination box of a road trip', async () => {
+    MockMap.instances.length = 0
+    stubApi(
+      {},
+      {
+        ...shared,
+        trip: { ...shared.trip, travel_style: 'road_trip', destination: { name: 'Algarve', longitude: -8, latitude: 37.2, bbox: [-9, 36.9, -7.4, 37.6] } },
+        days: [{ position: 0, title: null, stops: [] }],
+        legs: [],
+      },
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    await waitFor(() => expect(MockMap.instances[0]?.fitBounds).toHaveBeenCalled(), { timeout: LAZY_CHUNK_TIMEOUT })
+    expect(MockMap.instances[0].fitBounds.mock.calls.at(-1)![0]).toEqual([
+      [-9, 36.9],
+      [-7.4, 37.6],
+    ])
+  })
+
   it('centres on the point for a destination bbox crossing the antimeridian', async () => {
     MockMap.instances.length = 0
     stubApi(

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Bbox, Day, Lodging, PlaceBrief, Stay, Trip } from './api'
-import { cityFitBbox, openCityBbox } from './cityFit'
+import { cityBox, cityFitBbox, openCityBbox } from './cityFit'
 
-const box = (n: number): Bbox => [n, n, n + 1, n + 1]
+const box = (n: number): Bbox => [n, n, n + 0.2, n + 0.2]
 const place = (id: string, bbox?: Bbox): PlaceBrief => ({
   id,
   name: id,
@@ -24,12 +24,12 @@ describe('cityFitBbox', () => {
   })
 
   it('fits the union of all stay boxes when no day is selected', () => {
-    expect(cityFitBbox('city_trip', stays, null, place('dest', box(1)))).toEqual([10, 10, 21, 21])
+    expect(cityFitBbox('city_trip', stays, null, place('dest', box(1)))).toEqual([10, 10, 20.2, 20.2])
   })
 
   it('uses a stay point where a stay has no box', () => {
     const point = { ...stay('s3', 2, undefined, []), place: { ...place('p-s3'), longitude: 30, latitude: 5 } }
-    expect(cityFitBbox('city_trip', [...stays, point], null, null)).toEqual([10, 5, 30, 21])
+    expect(cityFitBbox('city_trip', [...stays, point], null, null)).toEqual([10, 5, 30, 20.2])
   })
 
   it('uses the destination bbox when the trip has no stays', () => {
@@ -71,8 +71,8 @@ describe('openCityBbox', () => {
   })
 
   it('uses the stay box when the city has nothing but its place', () => {
-    const s = withStops('s1', [{ id: 'd1', stops: [] }], [9.5, 49.5, 10.5, 50.5])
-    expect(openCityBbox('s1', null, [s], [])).toEqual([9.5, 49.5, 10.5, 50.5])
+    const s = withStops('s1', [{ id: 'd1', stops: [] }], [9.9, 49.9, 10.1, 50.1])
+    expect(openCityBbox('s1', null, [s], [])).toEqual([9.9, 49.9, 10.1, 50.1])
   })
 
   it('is none when no city is open, a day is open or the city is gone', () => {
@@ -80,5 +80,32 @@ describe('openCityBbox', () => {
     expect(openCityBbox(null, null, [s], [])).toBeNull()
     expect(openCityBbox('s1', 'd1', [s], [])).toBeNull()
     expect(openCityBbox('gone', null, [s], [])).toBeNull()
+  })
+})
+
+describe('oversized admin-area boxes', () => {
+  const hamburg: Bbox = [8.10449905693531, 53.39511185654728, 10.325280278921127, 54.02765001948981]
+  const hamburgPlace = { ...place('hh', hamburg), longitude: 10.0013, latitude: 53.5502 }
+
+  it('frames a city-sized area around the centre for the recorded Hamburg box', () => {
+    const fit = cityFitBbox('city_trip', [], null, hamburgPlace)!
+    expect(fit[0]).toBeLessThan(10.0013)
+    expect(fit[2]).toBeGreaterThan(10.0013)
+    expect((fit[3] - fit[1]) * 111.32).toBeCloseTo(40, 0)
+    expect(fit[2] - fit[0]).toBeLessThan(1)
+  })
+
+  it('applies to the selected stay and the stay union', () => {
+    const s = { ...stay('s1', 0, hamburg, ['d1']), place: hamburgPlace } as Stay
+    const sel = cityFitBbox('city_trip', [s], 'd1', null)!
+    expect(sel[3] - sel[1]).toBeLessThan(0.5)
+    expect(cityFitBbox('city_trip', [s], null, null)).toEqual(sel)
+  })
+
+  it('keeps a normal city box and returns null without a box', () => {
+    const normal: Bbox = [9.9, 53.45, 10.1, 53.65]
+    expect(cityBox(normal, 10, 53.55)).toEqual(normal)
+    expect(cityBox(null, 10, 53.55)).toBeNull()
+    expect(cityBox(undefined, 10, 53.55)).toBeNull()
   })
 })
