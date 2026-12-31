@@ -10,10 +10,6 @@ Position = Annotated[int, Field(ge=0, le=100_000)]
 Minutes = Annotated[int, Field(ge=0, le=2_000_000_000)]
 
 
-def _check_times(arrival: time | None, departure: time | None) -> None:
-    """Any pair is valid: a departure earlier than the arrival means the next day (22:00-01:00)."""
-
-
 class DayCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,9 +47,6 @@ class StopCreate(BaseModel):
     position: Position | None = None
     hours_confirmed_for: date | None = None
 
-    def model_post_init(self, __context: object) -> None:
-        _check_times(self.planned_arrival, self.planned_departure)
-
 
 class StopUpdate(BaseModel):
     """PATCH body: only sent fields change. `day_id` moves the stop to another day of the trip."""
@@ -74,7 +67,6 @@ class StopUpdate(BaseModel):
         for field in ("day_id", "place_id", "kind"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} must not be null")
-        _check_times(self.planned_arrival, self.planned_departure)
 
 
 class PlaceBrief(BaseModel):
