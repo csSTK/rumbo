@@ -321,3 +321,54 @@ test('Where to?: Cancel and Create trip share the footer row equally', async ({ 
   const panel = (await dialog.boundingBox())!
   expect(cancel.width + create.width).toBeGreaterThan(panel.width * 0.6)
 })
+
+// The longest travel-style labels per language (es, fr, de) must stay inside their pills on a narrow phone at 130% text.
+for (const locale of ['en', 'de', 'es', 'fr'] as const) {
+  test(`Where to?: travel style labels stay inside their pills at 320 px with 130% text (${locale})`, async ({ page, api }) => {
+    await setup(page, api)
+    api.mock('GET', '/api/auth/me', {
+      body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale, theme: 'system' },
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    // ?new=true opens the Where to? sheet directly, so the test does not depend on the translated button label.
+    await page.goto('/?new=true')
+    // 130% of the 16 px browser default; the rem tokens scale with the root font.
+    await page.addStyleTag({ content: 'html { font-size: 20.8px !important; }' })
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('radio')).toHaveCount(3)
+
+    // Measure the real text (a Range over the label's text), not the label box: the label is flex:1, so its box is the pill.
+    const fit = await dialog.locator('fieldset.sheet__segments').evaluate((fieldset) => {
+      const inside = (a: DOMRect, b: DOMRect) =>
+        a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+      const segments = Array.from(fieldset.querySelectorAll<HTMLElement>('.sheet__segment'))
+      const frame = fieldset.getBoundingClientRect()
+      const boxes = segments.map((segment) => segment.getBoundingClientRect())
+      return {
+        frameRight: frame.right,
+        frameOnScreen: frame.right <= window.innerWidth + 1,
+        segments: segments.map((segment, i) => {
+          const label = segment.querySelector<HTMLElement>('.sheet__segment-label')!
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          const text = Array.from(range.getClientRects())
+          return {
+            text: label.textContent,
+            textInPill: text.length > 0 && text.every((r) => inside(r, boxes[i])),
+            pillInFieldset: boxes[i].right <= frame.right + 1,
+            pillOnScreen: boxes[i].right <= window.innerWidth + 1,
+            overlapsNext: i + 1 < boxes.length && boxes[i].right > boxes[i + 1].left + 1,
+          }
+        }),
+      }
+    })
+    expect(fit.frameOnScreen, "the segment fieldset is on screen").toBe(true)
+    expect(fit.segments.map((s) => s.text)).toHaveLength(3)
+    for (const s of fit.segments) {
+      expect(s.textInPill, `${s.text} text stays inside its pill`).toBe(true)
+      expect(s.pillInFieldset, `${s.text} pill stays inside the fieldset`).toBe(true)
+      expect(s.pillOnScreen, `${s.text} pill is on screen`).toBe(true)
+      expect(s.overlapsNext, `${s.text} does not overlap the next pill`).toBe(false)
+    }
+  })
+}
