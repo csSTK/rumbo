@@ -5,7 +5,7 @@ import { TILEJSON_URL, clearTileIndex, getTileDownload, readTripTiles, tileDownl
 import { FakeCache } from '../../test/fakeCaches'
 import { db } from '../../shared/offline/db'
 import { readAttachment, TICKETS_WARN_BYTES } from '../../shared/offline/attachments'
-import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
+import { LAZY_CHUNK_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { OfflineMapControl } from './OfflineMapControl'
 
 // While set, unmarkTripOffline waits for this before running (to widen the ticket remove race).
@@ -442,10 +442,12 @@ describe('OfflineMapControl', () => {
       expect(screen.queryByText(/1 ticket/)).not.toBeInTheDocument()
       release()
       expect(await screen.findByRole('button', { name: 'Make tickets available offline' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeEnabled()
-      expect(screen.queryByText('Removing…')).not.toBeInTheDocument()
+      // The button can reappear before the run settles (the stored mark clears first), so wait for the status to go.
+      await waitFor(() => expect(screen.queryByText('Removing…')).not.toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
       expect(unmarkCalls).toBe(1)
       expect(await readAttachment('b1')).toBeUndefined()
-    })
+      // The body takes over 5 s under CPU load (vitest default), so the whole test gets the named budget.
+    }, LAZY_CHUNK_TIMEOUT * 3)
 
     it('shows an error with retry when removing the tickets fails without Cache Storage, and a retry removes them', async () => {
       await seedTicket()
