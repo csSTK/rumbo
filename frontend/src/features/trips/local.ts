@@ -532,17 +532,89 @@ export async function writePatchStop(db: RumboDb, stopId: string, patch: StopPat
   }
 }
 
-/** Removes a stop (tombstone), closes the gap and clears the day's overnight stop if it was this one. */
-export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<void> {
+/** What a removed stop looked like, so Undo can put it back with its times, notes and position. */
+export interface RemovedStop {
+  dayId: string;
+  placeId: string;
+  name: string;
+  kind: StopKind;
+  position: number;
+  planned_arrival: string | null;
+  planned_departure: string | null;
+  duration_minutes: number | null;
+  notes: string | null;
+  hours_confirmed_for: string | null;
+  /** The stop was the day's overnight stop; Undo links the new stop again when the day has none. */
+  wasOvernight: boolean;
+}
+
+/**
+ * Removes a stop (tombstone), closes the gap and clears the day's overnight stop if it was this one.
+ * Returns what Undo needs (null when there was nothing to remove).
+ */
+export async function writeDeleteStop(db: RumboDb, stopId: string): Promise<RemovedStop | null> {
   await requireRole(db, await tripOfStop(db, stopId));
   const stop = await db.stops.get(stopId);
-  if (!stop) return;
+  if (!stop || !live(stop)) return null;
   const dayId = stop.day_id as string;
+  const removed: RemovedStop = {
+    dayId,
+    placeId: stop.place_id as string,
+    name: ((await db.places.get(stop.place_id as string))?.name as string | undefined) ?? "",
+    kind: stop.kind as StopKind,
+    position: stop.position as number,
+    planned_arrival: (stop.planned_arrival as string | null | undefined) ?? null,
+    planned_departure: (stop.planned_departure as string | null | undefined) ?? null,
+    duration_minutes: (stop.duration_minutes as number | null | undefined) ?? null,
+    notes: (stop.notes as string | null | undefined) ?? null,
+    hours_confirmed_for: (stop.hours_confirmed_for as string | null | undefined) ?? null,
+    wasOvernight: false,
+  };
   await enqueueChange(db, "stops", stopId, {}, { deleted: true });
   await hideNotesOfTargets(db, { stopIds: [stopId] });
   await closeGap(db, "stops", await liveStops(db, dayId));
   const day = await db.days.get(dayId);
-  if (day?.overnight_stop_id === stopId) await db.days.update(dayId, { overnight_stop_id: null });
+  if (day?.overnight_stop_id === stopId) {
+    removed.wasOvernight = true;
+    await db.days.update(dayId, { overnight_stop_id: null });
+  }
+  return removed;
+}
+
+/**
+ * Undo of writeDeleteStop: creates the stop again (a new row, the removed one stays deleted) with the same
+ * place, kind, times, notes and position. Works offline like any other add. False when the day or the
+ * place is gone meanwhile.
+ */
+export async function writeRestoreStop(db: RumboDb, removed: RemovedStop): Promise<boolean> {
+  await requireRole(db, await tripOfDay(db, removed.dayId));
+  const day = await db.days.get(removed.dayId);
+  const place = await db.places.get(removed.placeId);
+  if (!day || !live(day) || !place || !live(place)) return false;
+  const id = crypto.randomUUID();
+  // One transaction, so the list never shows the stop at the end before it moves to its place.
+  await db.transaction("rw", [...db.tables], async () => {
+    const count = (await liveStops(db, removed.dayId)).length;
+    await enqueueChange(db, "stops", id, {
+      day_id: removed.dayId,
+      place_id: removed.placeId,
+      position: count,
+      kind: removed.kind,
+      planned_arrival: removed.planned_arrival,
+      planned_departure: removed.planned_departure,
+      duration_minutes: removed.duration_minutes,
+      notes: removed.notes,
+      ...(removed.hours_confirmed_for ? { hours_confirmed_for: removed.hours_confirmed_for } : {}),
+      source: "manual", // the server owns this column and ignores it
+    });
+    if (removed.position < count) await writePatchStop(db, id, { position: removed.position });
+    // The sync engine holds the day's change back until the stop exists on the server.
+    if (removed.wasOvernight && !day.overnight_stop_id) {
+      await enqueueChange(db, "days", removed.dayId, { overnight_stop_id: id });
+      await db.days.update(removed.dayId, { overnight_stop_id: id });
+    }
+  });
+  return true;
 }
 
 /** Writes the changed trip fields (only those; the server bumps legs when the vehicle changes). */

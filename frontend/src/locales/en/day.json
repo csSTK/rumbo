@@ -64,7 +64,8 @@
     "moved": "Moved {{name}} to position {{position}} of {{count}}",
     "reorder": "Reorder {{name}}",
     "details": "Details for {{name}}",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "removed": "Removed {{name}}"
   },
   "detail": {
     "label": "Stop details",

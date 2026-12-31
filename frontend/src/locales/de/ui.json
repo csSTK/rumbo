@@ -15,5 +15,6 @@
   "settings": "Einstellungen",
   "back": "Zurück",
   "loading": "Lädt…",
-  "retry": "Erneut versuchen"
+  "retry": "Erneut versuchen",
+  "undo": "Rückgängig"
 }

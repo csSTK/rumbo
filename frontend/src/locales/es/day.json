@@ -65,7 +65,8 @@
     "details": "Detalles de {{name}}",
     "remove": "Quitar {{name}}",
     "outdoor": "Al aire libre",
-    "outdoorLabel": "Parada al aire libre, se espera lluvia"
+    "outdoorLabel": "Parada al aire libre, se espera lluvia",
+    "removed": "Se quitó {{name}}"
   },
   "detail": {
     "label": "Detalles de la parada",

@@ -8,6 +8,7 @@ import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { readTrip } from '../trips/local'
+import { readChecklist } from './local'
 
 // Per-test budget for the suggest tests that wait on a Dexie write: the default 5 s test cap would
 // otherwise end the test before its own LOCAL_WRITE_TIMEOUT wait (5 s) can finish under load.
@@ -250,6 +251,34 @@ describe('checklist page', () => {
     expect(screen.queryByRole('checkbox', { name: 'Stove' })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('offers Undo after deleting an item and restores it with its details at its place', async () => {
+    await setup('owner', [item('Tent', 0), item('Stove', 1, { category: 'camping', quantity: 2, checked_at: '2026-11-01T10:00:00Z', checked_by_user_id: 'u1' }), item('Rope', 2)])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Stove' }))
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Stove' })).not.toBeInTheDocument())
+    expect(await screen.findByText('Removed Stove')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('checkbox', { name: /Stove/ })).toBeChecked()
+    expect(screen.queryByText('Removed Stove')).not.toBeInTheDocument()
+    const back = (await db.checklist_items.toArray()).filter((r) => r.title === 'Stove' && !r.deleted_at)
+    expect(back).toHaveLength(1)
+    expect(back[0]).toMatchObject({ category: 'camping', quantity: 2 })
+    const order = (await readChecklist(db, TRIP)).map((i) => i.title)
+    expect(order).toEqual(['Tent', 'Stove', 'Rope'])
+  })
+
+  it('restores a deleted item offline through the outbox', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await setup('owner', [item('Tent', 0)])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Tent' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
+    const created = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items' && !e.deleted)
+    expect(created).toHaveLength(1)
+    expect(created[0].data).toMatchObject({ title: 'Tent' })
   })
 
   it('deletes an item', async () => {

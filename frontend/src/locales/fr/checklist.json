@@ -76,5 +76,6 @@
     "couple": "En couple",
     "friends": "Entre amis",
     "family": "En famille avec enfants"
-  }
+  },
+  "itemRemoved": "{{title}} retiré"
 }

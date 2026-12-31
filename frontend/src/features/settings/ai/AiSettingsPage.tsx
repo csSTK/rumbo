@@ -20,6 +20,7 @@ import {
   type Provider,
   type ProviderState,
 } from './api'
+import { ConfirmDialog } from '../../trips/ConfirmDialog'
 import './ai-settings.css'
 
 type T = TFunction<'settings'>
@@ -218,6 +219,7 @@ function ProviderCard({
   const [model, setModel] = useState(state.model ?? state.default_model ?? '')
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const id = `ai-${provider}`
   const online = useOnlineStatus()
 
@@ -370,7 +372,7 @@ function ProviderCard({
             type="button"
             className="ai-settings__button ai-settings__button--danger"
             disabled={remove.isPending || !online}
-            onClick={() => remove.mutate()}
+            onClick={() => setConfirmRemove(true)}
           >
             {t('ai.removeKey')}
           </button>
@@ -385,6 +387,19 @@ function ProviderCard({
         <p role="alert" className="ai-settings__notice">
           {formError}
         </p>
+      )}
+
+      {confirmRemove && (
+        <ConfirmDialog
+          title={t('ai.removeKeyTitle')}
+          message={t('ai.removeKeyMessage')}
+          confirmLabel={t('ai.removeKey')}
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={() => {
+            setConfirmRemove(false)
+            remove.mutate()
+          }}
+        />
       )}
     </form>
   )

@@ -65,7 +65,8 @@
     "details": "Détails de {{name}}",
     "remove": "Retirer {{name}}",
     "outdoor": "En plein air",
-    "outdoorLabel": "Étape en plein air, pluie attendue"
+    "outdoorLabel": "Étape en plein air, pluie attendue",
+    "removed": "{{name}} retiré"
   },
   "detail": {
     "label": "Détails de l’étape",

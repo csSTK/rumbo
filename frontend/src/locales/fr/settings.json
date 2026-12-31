@@ -98,7 +98,9 @@
       "off": "Si l’option est désactivée, le chat affiche quand même des liens de recherche préremplis vers les sites de réservation, sans frais supplémentaires.",
       "unsupported": "Ton fournisseur actif ne prend pas en charge la recherche web. Choisis-en un autre pour l’activer.",
       "noProvider": "Choisis d’abord un fournisseur d’IA, puis tu pourras activer la recherche web."
-    }
+    },
+    "removeKeyTitle": "Retirer cette clé ?",
+    "removeKeyMessage": "La clé enregistrée est supprimée et ne sera plus jamais affichée. Tu pourras la saisir à nouveau chez le fournisseur plus tard."
   },
   "homeCountry": "Pays d’origine",
   "homeCountryNone": "Non défini",

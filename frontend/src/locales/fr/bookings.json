@@ -133,7 +133,9 @@
     "everyone": "Tout le monde",
     "travellerCount_one": "{{count}} voyageur",
     "travellerCount_many": "{{count}} voyageurs",
-    "travellerCount_other": "{{count}} voyageurs"
+    "travellerCount_other": "{{count}} voyageurs",
+    "removeTicketTitle": "Retirer le fichier du billet ?",
+    "removeTicketMessage": "Le fichier téléversé est supprimé pour tous les participants du voyage. Tu pourras le téléverser à nouveau plus tard."
   },
   "ticketView": {
     "unavailable": "Ce billet n’est pas enregistré sur cet appareil. Connecte-toi à internet pour l’ouvrir, ou rends le voyage disponible hors ligne.",

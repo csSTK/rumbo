@@ -76,5 +76,6 @@
     "couple": "Pareja",
     "friends": "Amigos",
     "family": "Familia con niños"
-  }
+  },
+  "itemRemoved": "Se quitó {{title}}"
 }

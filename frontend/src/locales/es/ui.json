@@ -15,5 +15,6 @@
   "settings": "Ajustes",
   "back": "Atrás",
   "loading": "Cargando…",
-  "retry": "Reintentar"
+  "retry": "Reintentar",
+  "undo": "Deshacer"
 }

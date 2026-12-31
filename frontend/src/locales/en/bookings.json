@@ -131,7 +131,9 @@
     "inBudget": "In budget",
     "everyone": "Everyone",
     "travellerCount_one": "{{count}} traveller",
-    "travellerCount_other": "{{count}} travellers"
+    "travellerCount_other": "{{count}} travellers",
+    "removeTicketTitle": "Remove the ticket file?",
+    "removeTicketMessage": "The uploaded file is deleted for everyone on this trip. You can upload it again later."
   },
   "ticketView": {
     "unavailable": "This ticket is not stored on this device. Connect to the internet to open it, or make the trip available offline.",

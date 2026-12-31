@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDays, readLodgings } from '../trips/local'
@@ -329,5 +329,45 @@ describe('editing a booking', () => {
     await save()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save booking' })).not.toBeInTheDocument(), { timeout: LOCAL_WRITE_TIMEOUT })
     expect(await db.outbox.toArray()).toHaveLength(0)
+  }, LAZY_CHUNK_TIMEOUT * 2)
+})
+
+describe('removing the ticket file', () => {
+  const setupTicket = async () => {
+    const row = booking('b-rm', { has_attachment: true, attachment_version: 1 })
+    await renderDetail(row, {
+      role: 'owner',
+      extra: async () => {
+        await db.attachments.put({ booking_id: 'b-rm', trip_id: TRIP, version: 1, type: 'image/png', size: 3 } as never)
+        await db.attachment_files.put({ booking_id: 'b-rm', data: new Uint8Array([1, 2, 3]).buffer } as never)
+      },
+    })
+    const deleted = vi.fn(async () => Response.json({ ...row, version: 2, has_attachment: false }))
+    const fallback = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (init?.method === 'DELETE' && url.endsWith('/attachment') ? deleted() : fallback(url, init))))
+    return deleted
+  }
+  beforeEach(() => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:ticket'), revokeObjectURL: vi.fn() }))
+  })
+
+  it('asks first and deletes nothing when cancelled', async () => {
+    const deleted = await setupTicket()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Remove ticket' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Remove the ticket file?')
+    expect(deleted).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(deleted).not.toHaveBeenCalled()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
+  it('deletes the file after confirming', async () => {
+    const deleted = await setupTicket()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Remove ticket' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove ticket' }))
+    await waitFor(() => expect(deleted).toHaveBeenCalledTimes(1), { timeout: LOCAL_WRITE_TIMEOUT })
   }, LAZY_CHUNK_TIMEOUT * 2)
 })

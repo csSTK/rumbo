@@ -222,3 +222,34 @@ test('day view says routing is unavailable and Retry asks the server again', asy
   await stats.getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => recomputes).toBeGreaterThan(before)
 })
+
+test('removing a stop offers Undo that restores it with its notes and position', async ({ page, api }) => {
+  api.signedIn()
+  await blockTiles(page)
+  const server = fakeBackend(api)
+  server.stops.find((s) => s.id === 's1')!.notes = 'Book the tram'
+  await onlineEndpoints(page, server)
+  await page.goto(`/trips/${TRIP_ID}`)
+
+  const sheet = page.getByRole('region', { name: 'Day plan' })
+  await sheet.getByRole('button', { name: 'Day 1', exact: true }).click()
+  const rows = sheet.getByRole('list', { name: 'Timeline of Day 1' }).locator('.stop-row')
+  await expect(rows).toHaveCount(2)
+
+  await sheet.getByRole('button', { name: 'Remove Lisbon' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(page.getByRole('status').filter({ hasText: 'Removed Lisbon' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText('Lisbon')
+  await expect(rows.nth(1)).toContainText('Sintra')
+  await expect(page.getByRole('img', { name: 'Lisbon' })).toBeVisible()
+
+  // The restored stop kept its notes and reached the server as a new live stop at position 0.
+  await sheet.getByRole('button', { name: 'Details for Lisbon' }).click()
+  await expect(sheet.getByText('Book the tram')).toBeVisible()
+  await expect
+    .poll(() => server.liveStops('d1').map((s) => [s.place_id, s.notes, s.position]))
+    .toEqual([['p-s1', 'Book the tram', 0], ['p-s2', null, 1]])
+})

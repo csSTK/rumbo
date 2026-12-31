@@ -9,6 +9,7 @@ import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { useLive } from '../../shared/offline/useLive'
 import { Sheet } from '../../shared/ui/Sheet'
+import { UndoNotice } from '../../shared/ui/UndoNotice'
 import '../trips/create-trip-sheet.css'
 import { meQuery } from '../auth/api'
 import { TabBar } from '../trips/TabBar'
@@ -30,6 +31,8 @@ import {
   writeDeleteItem,
   writeMoveItem,
   writeQuantityStep,
+  writeRestoreItem,
+  type RemovedItem,
   writeRenameItem,
   writeSetPrivate,
 } from './local'
@@ -67,6 +70,8 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const keyOk = activeAi?.status === 'valid'
   const sources = useLive(() => readCopySources(db, tripId), [tripId])
   // The item being renamed inline and its draft title.
+  // The last removed item, kept for the Undo notice.
+  const [removed, setRemoved] = useState<RemovedItem | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null)
   // The item whose Rename button gets focus back after the inline form closes.
   const [refocus, setRefocus] = useState<string | null>(null)
@@ -211,6 +216,11 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     setDragging(null)
     const target = all.findIndex((i) => i.id === over)
     if (id !== over && target >= 0 && sameGroup(id, over)) void writeMoveItem(db, id, target)
+  }
+
+  async function removeItem(id: string) {
+    const gone = await writeDeleteItem(db, id)
+    if (gone) setRemoved(gone)
   }
 
   return (
@@ -553,7 +563,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                           type="button"
                           className="checklist__icon"
                           aria-label={t('deleteLabel', { title: item.title })}
-                          onClick={() => void writeDeleteItem(db, item.id)}
+                          onClick={() => void removeItem(item.id)}
                         >
                           <Trash2 size={20} strokeWidth={2} />
                         </button>
@@ -566,6 +576,17 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           </section>
         )
       })}
+      {removed && (
+        <UndoNotice
+          message={t('itemRemoved', { title: removed.item.title })}
+          onDismiss={() => setRemoved(null)}
+          onUndo={() => {
+            const gone = removed
+            setRemoved(null)
+            void writeRestoreItem(db, gone, me?.id ?? null)
+          }}
+        />
+      )}
       <TabBar tripId={tripId} active={null} />
     </section>
   )

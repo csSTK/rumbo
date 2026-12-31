@@ -14,10 +14,12 @@ import {
   writeMoveStay,
   writePatchStop,
   writeReorderStops,
+  writeRestoreStop,
   writeSetDayTitle,
   writeStepStayNights,
   writeUpdateLodging,
   type LodgingEdit,
+  type RemovedStop,
 } from "../local";
 
 /**
@@ -57,7 +59,10 @@ export function useDayEdits(tripId: string) {
     /** Puts the day's stops in `orderedIds` order through the same position writes as manual moves. */
     reorder: (orderedIds: string[]) =>
       run(() => writeReorderStops(db, orderedIds)),
+    /** Removes a stop; resolves to what Undo needs (null/undefined when nothing was removed). */
     remove: (stopId: string) => run(() => writeDeleteStop(db, stopId)),
+    /** Undo of `remove`: puts the stop back with its times, notes and position. */
+    restore: (removed: RemovedStop) => run(() => writeRestoreStop(db, removed)),
     patch: (stopId: string, body: StopPatch) => run(() => writePatchStop(db, stopId, body)),
     addStay: (place: PlaceResult, nights: number) => run(() => writeCreateStay(db, tripId, place, nights)),
     stepNights: (stayId: string, delta: number, keepDays?: boolean) =>

@@ -40,6 +40,7 @@ import { useTransportStatus } from './transportStatus'
 import { TransportStatusBadge } from './TransportStatusBadge'
 import './bookings.css'
 import { TripBackBar } from '../trips/TripBackBar'
+import { ConfirmDialog } from '../trips/ConfirmDialog'
 
 function errorText(error: unknown): string {
   return anyErrorText(error)
@@ -83,6 +84,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   // the row as the edit form opened: later pulls must not leak into what a save sends
   const [opened, setOpened] = useState<Booking | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmTicket, setConfirmTicket] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -287,7 +289,7 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   />
                 </label>
                 {booking.has_attachment && (
-                  <button type="button" className="bookings__button bookings__button--quiet" disabled={uploadBlocked || busy} onClick={() => void removeTicket()}>
+                  <button type="button" className="bookings__button bookings__button--quiet" disabled={uploadBlocked || busy} onClick={() => setConfirmTicket(true)}>
                     {t('detail.removeTicket')}
                   </button>
                 )}
@@ -302,6 +304,18 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
                   </p>
                 )}
               </div>
+            )}
+            {confirmTicket && (
+              <ConfirmDialog
+                title={t('detail.removeTicketTitle')}
+                message={t('detail.removeTicketMessage')}
+                confirmLabel={t('detail.removeTicket')}
+                onCancel={() => setConfirmTicket(false)}
+                onConfirm={() => {
+                  setConfirmTicket(false)
+                  void removeTicket()
+                }}
+              />
             )}
           </section>
 

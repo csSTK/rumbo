@@ -255,7 +255,45 @@ export async function writeMoveItem(db: RumboDb, id: string, index: number): Pro
   await enqueueChange(db, 'checklist_items', id, { position: slots[space.findIndex((i) => i.id === id)] })
 }
 
-export async function writeDeleteItem(db: RumboDb, id: string): Promise<void> {
-  if (!(await db.checklist_items.get(id))) return
+/** A removed item and its place in the list, so Undo can put it back where it was. */
+export interface RemovedItem {
+  item: ChecklistItem
+  /** Index in the merged list (shared items first, then my private ones). */
+  index: number
+}
+
+/** Removes an item; returns what Undo needs (null when it was already gone). */
+export async function writeDeleteItem(db: RumboDb, id: string): Promise<RemovedItem | null> {
+  const row = await db.checklist_items.get(id)
+  if (!row || !live(row)) return null
+  const list = await readChecklist(db, row.trip_id as string)
+  const index = list.findIndex((i) => i.id === id)
+  const item = list[index] ?? toItem(row)
   await enqueueChange(db, 'checklist_items', id, {}, { deleted: true })
+  return { item, index: Math.max(0, index) }
+}
+
+/**
+ * Undo of writeDeleteItem: adds the item again (a new row) with its title, category, quantity,
+ * assignee, private flag and checked state, at its old place. Works offline like any other add.
+ * Null when it cannot be put back (a private item of someone else).
+ */
+export async function writeRestoreItem(db: RumboDb, removed: RemovedItem, userId: string | null): Promise<string | null> {
+  const { item, index } = removed
+  const isPrivate = item.private_user_id !== null
+  if (isPrivate && item.private_user_id !== userId) return null
+  // One transaction, so the list never shows the item half restored.
+  return db.transaction('rw', [...db.tables], async () => {
+    const id = await writeAddItem(
+      db,
+      item.trip_id,
+      { title: item.title, category: item.category, quantity: item.quantity, private: isPrivate },
+      userId,
+    )
+    if (!id) return null
+    if (!isPrivate && item.assignee_user_id) await writeAssignItem(db, id, item.assignee_user_id)
+    if (item.checked_at) await writeCheckItem(db, id, true, item.checked_by_user_id)
+    await writeMoveItem(db, id, index)
+    return id
+  })
 }
