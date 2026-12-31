@@ -1301,10 +1301,10 @@ describe('TripPage ETAs', () => {
       ]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Arrives 09:00 · Leaves ~10:00')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByText('Arrives 09:00 · Leaves ~10:00', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByText('Arrives ~10:30 · Leaves ~11:30')).toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('shows a stop with unknown arrival but a fixed departure without an arrival time', async () => {
     await setup([twoStopDay()], 'owner', {
@@ -1316,9 +1316,9 @@ describe('TripPage ETAs', () => {
       ]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Arrival unknown · Leaves 14:00')).toBeInTheDocument()
-  })
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByText('Arrival unknown · Leaves 14:00', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('says when a stop is reached the next day', async () => {
     await setup([twoStopDay()], 'owner', {
@@ -1327,9 +1327,9 @@ describe('TripPage ETAs', () => {
       schedule: scheduleOf([eta('s1', { arrival: '09:00:00' }), eta('s2', { arrival: '00:30:00', next_day: true })]),
     })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    expect(await screen.findByText('Arrives ~00:30 (next day)')).toBeInTheDocument()
-  })
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    expect(await screen.findByText('Arrives ~00:30 (next day)', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('refreshes the ETAs once an edit has synced', async () => {
     const routing: Routing = {
@@ -1379,19 +1379,19 @@ describe('TripPage ETAs', () => {
     await setup([twoStopDay()], 'owner', { legs: [], issues: [], ai: VALID_AI })
     setOnline(false)
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'More for this day' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More for this day' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(screen.getByRole('button', { name: 'Fix this day' })).toBeDisabled()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 
   it('offers Fix this day to editors with a valid AI key, not to viewers', async () => {
     await setup([twoStopDay()], 'viewer', { legs: [], issues: [], ai: VALID_AI })
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }, { timeout: LAZY_CHUNK_TIMEOUT }))
     await act(async () => {})
-    await userEvent.click(await screen.findByRole('button', { name: 'More for this day' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'More for this day' }, { timeout: LOCAL_WRITE_TIMEOUT }))
     expect(screen.queryByRole('button', { name: 'Fix this day' })).not.toBeInTheDocument()
-  })
+  }, LAZY_CHUNK_TIMEOUT * 3)
 })
 
 describe('day and stop links in assistant replies', () => {
