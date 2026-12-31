@@ -722,6 +722,10 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                     f"(local times, {zone})" + (", estimated times" if op.estimated else "")
                 )
                 shown = transport_display(op, plan)
+                # The add_stay ops it needs: the card unticks it with them (not compared).
+                shown["params"]["stay_ops"] = sorted(
+                    {int(r[3:]) for r in (op.from_ref, op.to_ref) if r.startswith("op:")}
+                )
             case AddStop():
                 target = day(op.day_id)
                 if op.place_id not in trip_places and op.place_id not in ctx.known_place_ids:

@@ -352,3 +352,81 @@ async def test_stored_shrink_without_listed_moves_still_applies(  # type: ignore
     r = await a.post(confirm_url(mid))
     assert r.status_code == 200, r.text
     assert len(await days_of(a, tid)) == 3
+
+
+# Skeleton proposals: a subset of stays and transport on an unchanged trip
+
+
+async def _skeleton(make_actor, db_session, llm):  # type: ignore[no-untyped-def]
+    from tests.assistant.test_transport_tools import _chat, _propose, _stay, _train
+
+    a, tid, sid, ids = await _chat(make_actor, db_session, llm)
+    ops = [
+        _stay(ids["Beijing"], 3),
+        _stay(ids["Pingyao"], 2),
+        _stay(ids["Beijing"], 4),
+        _train("op:1", "op:2"),
+    ]
+    card, _ = await _propose(a, llm, sid, ops)
+    assert card is not None
+    assert card["ops"][3]["params"]["stay_ops"] == [1, 2]  # the card unticks the train with them
+    return a, tid, card["message_id"], ids
+
+
+async def _stay_nights(a, tid):  # type: ignore[no-untyped-def]
+    return [(s["place_id"], s["nights"]) for s in (await a.get(f"/api/trips/{tid}/stays")).json()]
+
+
+@pytest.mark.parametrize("subset", [[1, 2, 3], [0, 2], [1, 2], [2]])
+async def test_skeleton_subset_applies_exactly_the_ticked_ops(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm, subset
+) -> None:
+    a, tid, mid, ids = await _skeleton(make_actor, db_session, llm)
+    r = await a.post(confirm_url(mid), {"op_indexes": subset})
+    assert r.status_code == 200, r.text
+    nights = [3, 2, 4]
+    assert [n for _, n in await _stay_nights(a, tid)] == [nights[i] for i in subset if i < 3]
+    bookings = (await a.get(f"/api/trips/{tid}/bookings")).json()
+    assert len(bookings) == (1 if 3 in subset else 0)
+    if bookings:  # op:1 and op:2 were remapped to the ticked stays
+        stays = (await a.get(f"/api/trips/{tid}/stays")).json()
+        assert bookings[0]["start_place_id"] == stays[0]["place_id"] == ids["Pingyao"]
+        assert bookings[0]["end_place_id"] == stays[1]["place_id"] == ids["Beijing"]
+
+
+async def test_skeleton_transport_with_an_unticked_stay_is_refused_and_stays_pending(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, _ = await _skeleton(make_actor, db_session, llm)
+    r = await a.post(confirm_url(mid), {"op_indexes": [0, 2, 3]})  # train needs stay 1
+    assert r.status_code == 422, r.text
+    assert await _stay_nights(a, tid) == []
+    message = await db_session.get(ChatMessage, uuid.UUID(mid))
+    await db_session.refresh(message)
+    assert message.proposal_status == "pending"
+    again = await a.post(confirm_url(mid), {"op_indexes": [1, 2, 3]})
+    assert again.status_code == 200, again.text
+
+
+async def test_skeleton_subset_after_a_real_trip_change_is_still_stale(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, ids = await _skeleton(make_actor, db_session, llm)
+    r = await a.post(f"/api/trips/{tid}/stays", {"place_id": ids["Beijing"], "nights": 6})
+    assert r.status_code == 201, r.text
+    r = await a.post(confirm_url(mid), {"op_indexes": [1, 2]})
+    assert r.status_code == 409, r.text
+    message = await db_session.get(ChatMessage, uuid.UUID(mid))
+    await db_session.refresh(message)
+    assert message.proposal_status == "rejected"
+
+
+async def test_skeleton_transport_alone_is_refused_and_stays_pending(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, mid, _ = await _skeleton(make_actor, db_session, llm)
+    r = await a.post(confirm_url(mid), {"op_indexes": [3]})
+    assert r.status_code == 422, r.text
+    message = await db_session.get(ChatMessage, uuid.UUID(mid))
+    await db_session.refresh(message)
+    assert message.proposal_status == "pending"
