@@ -160,7 +160,8 @@ MapLibre with a custom style built at runtime from the `--color-map-*` tokens (l
 
 **Wishlist pins:** on the trip map a tapped wishlist pin (role button, Enter/Space) opens the pin card: focus moves into the card, Escape or Close closes only the card and returns focus to the pin (found again by its id when the map rebuilt its markers, focus without scrolling the map); after Remove or a successful Add to day the pin is gone, so focus goes to the trip title (synchronously, via a callback from the trip page); it is not a modal, so there is no focus trap. On the desktop overview map (non-index trip routes, `useOverviewMap`) the pins are display-only: role img, no tabindex, no card, because the card belongs to the Plan screen's sheets; open Plan to act on a wishlist place.
 
+**App icon and logo mark (decided 2026-12-31):** a white route curve from a start dot to a coral destination pin (white centre) on an accent rounded square (radius 14/64): the route is `--color-accent`'s job on the map, the pin is the one `--color-pop` highlight. One vector source, `MARK` in `frontend/scripts/nativeAssets.mjs`, draws the favicon (`public/favicon.svg`, `favicon.ico`), the PWA and touch icons, the monochrome push badge and the Android/iOS launcher icons; launch screens show the mark without the square, in the accent and pop colours of the light or dark theme, with the pin's centre showing the launch background. Change the mark there and rerun `node scripts/nativeAssets.mjs`, never edit the images by hand.
+
 ## Not decided yet
 
-- App icon and logo mark.
 - Final dark palette check against real map tiles.

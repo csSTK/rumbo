@@ -13,7 +13,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       manifest,
-      includeAssets: ['apple-touch-icon.png'],
+      includeAssets: ['apple-touch-icon.png', 'favicon.svg', 'favicon.ico'],
       // Custom worker (src/sw.ts): precache, navigation fallback, offline map tiles and web push.
       strategies: 'injectManifest',
       srcDir: 'src',

@@ -3,10 +3,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 // @ts-expect-error plain .mjs script without types
-import { decodePng, generate, measureSource } from '../../../scripts/nativeAssets.mjs'
+import { decodePng, faviconSvg, generate, MARK } from '../../../scripts/nativeAssets.mjs'
 
-// Launcher icons and splash images are generated from public/icon-512.png by scripts/nativeAssets.mjs. Nothing builds the
-// native projects here, so the files are checked as files.
+// The favicon, PWA icons, push badge, launcher icons and splash images are all drawn from one vector mark by
+// scripts/nativeAssets.mjs. Nothing builds the native projects here, so the files are checked as files.
 const FRONTEND = resolve(__dirname, '../../..')
 const read = (path: string) => readFileSync(resolve(FRONTEND, path))
 
@@ -49,7 +49,7 @@ function pngs(dir: string): string[] {
   })
 }
 
-describe('native launcher icons and splash', () => {
+describe('app icons, launcher icons and splash', () => {
   const files = [...pngs('android/app/src/main/res'), ...pngs('ios/App/App/Assets.xcassets')]
 
   it('keeps none of the Capacitor template images', () => {
@@ -72,17 +72,22 @@ describe('native launcher icons and splash', () => {
     expect(read('ios/App/App/Base.lproj/LaunchScreen.storyboard').toString()).not.toContain('"Splash"')
   })
 
-  // One small and one large size per kind (launcher, round, foreground, splash light/night, iOS icon and splash icon).
-  const SUBSET = /mipmap-(mdpi|xxxhdpi)\/|drawable-(night-)?(mdpi|xxxhdpi)\/splash_icon|AppIcon-512|splash-icon(-dark)?-(1|3)x/
+  // One small and one large size per kind (launcher, round, foreground, splash light/night, iOS icon and splash icon),
+  // plus every web file (favicon, PWA icons, touch icon, badge).
+  const SUBSET = /mipmap-(mdpi|xxxhdpi)\/|drawable-(night-)?(mdpi|xxxhdpi)\/splash_icon|AppIcon-512|splash-icon(-dark)?-(1|3)x|^public\//
   let rendered: Map<string, Buffer>
   // Drawing the subset takes about 1 s here; the full set takes 2.6 s, so a loaded CI machine gets 30 s of room.
   beforeAll(() => {
     rendered = generate(FRONTEND, (path: string) => SUBSET.test(path)) as Map<string, Buffer>
   }, 30_000)
 
-  it('renders the same pixels as the script from the PWA icon', () => {
-    expect(rendered.size).toBe(15)
+  it('renders the same pixels as the script', () => {
+    expect(rendered.size).toBe(22)
     for (const [path, body] of rendered) {
+      if (!path.endsWith('.png')) {
+        expect(read(path).equals(body), path).toBe(true)
+        continue
+      }
       const a = decodePng(body)
       const b = decodePng(read(path))
       expect(b.width, path).toBe(a.width)
@@ -90,10 +95,23 @@ describe('native launcher icons and splash', () => {
     }
   }, 30_000)
 
-  it('measures the ring of the PWA icon', () => {
-    const geo = measureSource(FRONTEND)
-    expect(geo.outer).toBeGreaterThan(0.3)
-    expect(geo.inner).toBeLessThan(geo.outer)
+  it('writes public/favicon.svg from the same mark', () => {
+    const svg = read('public/favicon.svg').toString()
+    expect(svg).toBe(faviconSvg())
+    expect(svg).toContain(`rx="${MARK.radius}"`)
+    expect(svg).toContain('fill="#0B6E8F"')
+    expect(svg).toContain('fill="#FF6B4A"')
+  })
+
+  it('has web icons in the declared sizes, the touch icon without alpha and an ICO with 16, 32 and 48 px', () => {
+    for (const [file, size] of [['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512], ['badge-96.png', 96]] as const) {
+      expect(decodePng(read(`public/${file}`)).width, file).toBe(size)
+    }
+    const touch = decodePng(read('public/apple-touch-icon.png'))
+    expect([touch.width, touch.channels]).toEqual([180, 3])
+    const ico = read('public/favicon.ico')
+    expect(ico.readUInt16LE(2)).toBe(1)
+    expect([0, 1, 2].map((i) => ico[6 + 16 * i])).toEqual([16, 32, 48])
   })
 
   it('has an iOS app icon of 1024 px without alpha', () => {
