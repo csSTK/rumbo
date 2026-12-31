@@ -63,7 +63,7 @@ export interface OutboxEntry {
   moveDays?: boolean
   /** Column values only true if every `after` entry is applied: when one is refused or dropped they are taken out of `data` and the local row, instead of holding the entry (split-drive Undo's stay nights and trip end date). */
   voidIfRefused?: Record<string, unknown>
-  /** Set on a day whose `lodging_id` this entry clears so the lodging stays on consecutive days; the value is the day's position then. sync.ts pushes these first, farthest day first. */
+  /** Set on a day whose `lodging_id` this entry clears or hands to another lodging so the lodging stays on consecutive days; the value is the day's position then. sync.ts pushes these first, farthest day first. */
   releasesLodging?: number
   /** A change of a row whose server version may move under it by our own earlier changes (a stop leaving a day clears its overnight stop, a deleted day closes up the positions): on `conflict` the push retries once against the server's version, but only when the server row differs from the row we based it on just in such columns (sync.ts onlyOurOwnChanges); anything else stays a conflict for the user. Set only by writers that know the change is theirs. */
   rebaseOnConflict?: boolean

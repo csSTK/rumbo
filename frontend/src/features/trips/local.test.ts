@@ -1251,6 +1251,71 @@ describe('lodgings', () => {
     expect(await db.outbox.get('lodgings:L1')).toMatchObject({ deleted: true })
   })
 
+  describe('taking nights from the middle of a lodging', () => {
+    /** d1..d5 all sleep at L1 (booking b1, notes 'n'). */
+    async function seedFive() {
+      await db.days.clear()
+      await db.stops.clear()
+      await db.days.bulkPut([0, 1, 2, 3, 4].map((i) => day(`d${i + 1}`, i, { lodging_id: 'L1' })))
+      await db.lodgings.put(lodging('L1', 'p-s1', { booking_id: 'b1', notes: 'n' }))
+    }
+    const lodgingOf = async (id: string) => (await readDays(db, T)).find((d) => d.id === id)?.lodging_id
+    /** The day changes marked for an ordered push, farthest day first (sync.ts sorts on this, see syncLodgingSplit.test.ts). */
+    const dayOrder = async () =>
+      (await db.outbox.toArray()).filter((e) => e.table === 'days' && e.releasesLodging !== undefined).sort((a, b) => (b.releasesLodging ?? 0) - (a.releasesLodging ?? 0)).map((e) => e.id)
+    const groups = async () => (await readLodgings(db, T)).map((l) => l.days.map((d) => d.id)).sort()
+
+    it('adding a lodging for a middle night splits the old one: the later nights get a fresh row without the booking', async () => {
+      await seedFive()
+      const camp = await writeAddLodging(db, T, lPlace('p-camp', 'Camping Sea'), ['d3'])
+      const fresh = (await db.outbox.toArray()).find((e) => e.table === 'lodgings' && e.id !== camp)!
+      expect(fresh).toMatchObject({ base_version: null, data: { trip_id: T, place_id: 'p-s1', booking_id: null, notes: 'n' } })
+      expect(await lodgingOf('d1')).toBe('L1')
+      expect(await lodgingOf('d2')).toBe('L1')
+      expect(await lodgingOf('d3')).toBe(camp)
+      expect(await lodgingOf('d4')).toBe(fresh.id)
+      expect(await lodgingOf('d5')).toBe(fresh.id)
+      expect(await db.outbox.get('lodgings:L1')).toBeUndefined()
+      // Every lodging keeps consecutive days and none is left without days.
+      expect(await groups()).toEqual([['d1', 'd2'], ['d3'], ['d4', 'd5']])
+    })
+
+    it('queues the day changes farthest first so the server never sees a split lodging', async () => {
+      await seedFive()
+      await writeAddLodging(db, T, lPlace('p-camp', 'Camping Sea'), ['d3'])
+      expect(await dayOrder()).toEqual(['d5', 'd4', 'd3'])
+    })
+
+    it('moving another lodging onto a middle night with writeUpdateLodging splits the old one the same way', async () => {
+      await seedFive()
+      await db.days.put(day('d6', 5, { lodging_id: 'L2' }))
+      await db.lodgings.put(lodging('L2', 'p-s2'))
+      await writeUpdateLodging(db, 'L2', { dayIds: ['d3'] })
+      const fresh = (await db.outbox.toArray()).find((e) => e.table === 'lodgings' && e.id !== 'L2')!
+      expect(fresh.data).toMatchObject({ place_id: 'p-s1', booking_id: null, notes: 'n' })
+      expect(await lodgingOf('d3')).toBe('L2')
+      expect(await lodgingOf('d4')).toBe(fresh.id)
+      expect(await lodgingOf('d5')).toBe(fresh.id)
+      expect(await lodgingOf('d6')).toBeNull()
+      expect(await groups()).toEqual([['d1', 'd2'], ['d3'], ['d4', 'd5']])
+    })
+
+    it('taking the last night does not split', async () => {
+      await seedFive()
+      await writeAddLodging(db, T, lPlace('p-camp', 'Camping Sea'), ['d5'])
+      expect((await db.outbox.toArray()).filter((e) => e.table === 'lodgings')).toHaveLength(1)
+    })
+
+    it('two separate middle nights give every night its own row, the booking staying on the first', async () => {
+      await seedFive()
+      await writeAddLodging(db, T, lPlace('p-camp', 'Camping Sea'), ['d2'])
+      await writeAddLodging(db, T, lPlace('p-camp2', 'Camping Two'), ['d4'])
+      expect(await groups()).toEqual([['d1'], ['d2'], ['d3'], ['d4'], ['d5']])
+      expect(await db.outbox.get('lodgings:L1')).toBeUndefined()
+      expect((await db.lodgings.get('L1'))?.booking_id).toBe('b1')
+    })
+  })
+
   it('a viewer cannot write lodgings', async () => {
     await seedLodgings()
     await db.memberships.put({ trip_id: T, role: 'viewer' })

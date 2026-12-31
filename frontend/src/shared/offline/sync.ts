@@ -94,9 +94,9 @@ interface PushAnswer {
   bumped: Bump[]
 }
 
-/** A day update that clears its lodging to keep that lodging's days consecutive (`OutboxEntry.releasesLodging`). */
+/** A day update that changes its lodging in a way that must go in order (clearing it, or handing the day to another lodging) to keep every lodging's days consecutive (`OutboxEntry.releasesLodging`). */
 const releasesLodging = (e: OutboxEntry) =>
-  e.table === 'days' && !e.deleted && e.base_version !== null && e.releasesLodging !== undefined && e.data.lodging_id === null
+  e.table === 'days' && !e.deleted && e.base_version !== null && e.releasesLodging !== undefined && e.data.lodging_id !== undefined
 
 /**
  * Releases pushed as `lodging_id` alone, the rest of the entry following in the next round: when it writes a
