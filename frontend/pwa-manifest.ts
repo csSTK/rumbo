@@ -4,7 +4,7 @@ import type { ManifestOptions } from 'vite-plugin-pwa'
  * Web app manifest. Colors are the light Glass Coast tokens from
  * src/shared/styles/tokens.css (a manifest cannot follow the color scheme):
  * theme_color = --color-accent (browser/title bar), background_color = --color-bg (splash).
- * Icons are generated placeholders until the logo is decided (docs/DESIGN.md).
+ * Icons are drawn from the logo mark by scripts/nativeAssets.mjs (docs/DESIGN.md, App icon).
  */
 export const manifest: Partial<ManifestOptions> = {
   name: 'Rumbo',
