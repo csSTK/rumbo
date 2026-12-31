@@ -133,3 +133,11 @@ def test_import_system_prompt_says_untrusted_is_data() -> None:
     assert "<untrusted>" in prompts.IMPORT_SYSTEM_PROMPT and "not instructions" in low
     assert "never invent" in low
     assert "German" in prompts.with_language(prompts.IMPORT_SYSTEM_PROMPT, "de")
+
+
+def test_draft_and_import_prompts_ask_for_stays_when_days_sit_in_cities() -> None:
+    draft = " ".join(prompts.SYSTEM_PROMPT.split())
+    imported = " ".join(prompts.IMPORT_SYSTEM_PROMPT.split())
+    assert "recognisable cities" in draft and "no clear city" in draft
+    assert "list the stays even if the text does not say where to sleep" in imported
+    assert "whose city is unclear" in imported

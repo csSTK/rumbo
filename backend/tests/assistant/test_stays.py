@@ -826,3 +826,76 @@ async def test_outcome_has_no_others_when_only_moves_were_unticked(  # type: ign
     outcome = await _outcome_after(a, llm, sid, card["message_id"], [0])
     assert "removed with its day" in outcome and "operation 4:" in outcome
     assert "others" not in outcome
+
+
+async def test_add_stop_on_stayless_days_of_a_dated_trip_asks_for_stays_first(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, ids = await _skeleton_chat(make_actor, db_session, llm, last="2027-05-03")
+    day = (await a.get(f"/api/trips/{tid}/days")).json()[0]
+    ops = [{"op": "rename_day", "day_id": day["id"], "title": "Beijing"}]
+    card, result = await _propose_ops(a, llm, sid, ops)
+    assert card is None and "Offer the stays first" in result
+    assert (await a.get(f"/api/trips/{tid}/days")).json()[0]["title"] != "Beijing"
+
+
+async def test_without_stays_flag_lets_day_edits_through_on_a_stayless_dated_trip(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, ids = await _skeleton_chat(make_actor, db_session, llm, last="2027-05-03")
+    day = (await a.get(f"/api/trips/{tid}/days")).json()[0]
+    llm.script = [
+        reply(
+            tool(
+                "propose_changes",
+                "p1",
+                summary="Name it",
+                without_stays=True,
+                ops=[{"op": "rename_day", "day_id": day["id"], "title": "Beijing"}],
+            )
+        ),
+        reply("Please confirm."),
+    ]
+    events = _events(await send_message(a, sid, "just rename"))
+    assert any(n == "proposal" for n, _ in events)
+
+
+async def test_day_edits_go_through_once_the_trip_has_a_stay(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, ids = await _skeleton_chat(make_actor, db_session, llm, last="2027-05-03")
+    card, _ = await _propose_ops(a, llm, sid, [_add(ids["Beijing"], 2)])
+    assert (await a.post(f"/api/chat-messages/{card['message_id']}/confirm")).status_code == 200
+    day = (await a.get(f"/api/trips/{tid}/days")).json()[2]  # still without a stay
+    ops = [{"op": "rename_day", "day_id": day["id"], "title": "Spare"}]
+    card, _ = await _propose_ops(a, llm, sid, ops)
+    assert card is not None
+
+
+async def test_undated_trip_without_stays_is_not_asked_for_stays(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    llm.script = [
+        reply(
+            tool(
+                "propose_changes",
+                "p1",
+                summary="Name it",
+                ops=[{"op": "rename_day", "day_id": d1["id"], "title": "Start"}],
+            )
+        ),
+        reply("Please confirm."),
+    ]
+    events = _events(await send_message(a, sid, "rename"))
+    assert any(n == "proposal" for n, _ in events)
+
+
+async def test_add_stop_on_a_stayless_dated_trip_asks_for_stays_first(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, ids = await _skeleton_chat(make_actor, db_session, llm, last="2027-05-03")
+    day = (await a.get(f"/api/trips/{tid}/days")).json()[0]
+    ops = [{"op": "add_stop", "day_id": day["id"], "place_id": ids["Beijing"]}]
+    card, result = await _propose_ops(a, llm, sid, ops)
+    assert card is None and "Offer the stays first" in result

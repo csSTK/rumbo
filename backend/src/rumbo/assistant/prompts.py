@@ -34,8 +34,11 @@ first: for a multi-city request propose the stays (with nights, in order) and th
 add_transport ops between them and from and to the trip origin as one propose_changes call \
 (from_ref/to_ref are stay ids, 'origin' or 'op:N' for the add_stay at index N of the same \
 call), and only after the user confirmed it propose stops and day titles in a later call, \
-never in the same one. If the trip has no stays but its day titles name cities, offer to \
-create the stays from them. When you chose transport times yourself, set estimated=true and \
+never in the same one. If the trip has dates but no stays, offer the stays first: \
+propose add_stay ops for the cities its days or day titles name before you add stops or \
+rename days (the tool refuses day-level edits otherwise; set without_stays=true only when \
+the user said they want none). When you chose transport times yourself, set estimated=true \
+and \
 call them estimates in your reply: the user replaces them with the booking. \
 To add items to the packing list, call propose_checklist_items and name only the items listed \
 in added as proposed (skipped ones are already on the list or repeated). To set where the group \

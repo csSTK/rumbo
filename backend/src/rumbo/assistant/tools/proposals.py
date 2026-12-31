@@ -562,6 +562,31 @@ class ProposeChangesArgs(Args):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
     ] = Field(description="One or two sentences for the user: what this change does.")
     ops: list[ItineraryOp] = Field(min_length=1, max_length=MAX_OPS)
+    without_stays: bool = Field(
+        default=False,
+        description=(
+            "Set true only when the user said they want no stays (cities with nights) on this "
+            "dated trip, so day-level edits may go on days that have none."
+        ),
+    )
+
+
+STAYS_FIRST_MESSAGE = (
+    "This dated trip has no stays, so these days would all sit under 'Other days'. Offer the "
+    "stays first: propose add_stay ops (place_id from search_places, nights) for the cities of "
+    "the days in one propose_changes call, and add the stops and day titles after the user "
+    "confirmed. Only when the user said they want no stays, repeat this call with "
+    "without_stays=true."
+)
+
+
+def needs_stays_first(trip: Trip, days: Iterable[Any], stays: Iterable[Any], args: Any) -> bool:
+    """A dated trip with no stays at all: add_stop and rename_day on its days would leave them
+    all without a stay, so the stays are offered first (unless the user declined them)."""
+    if trip.start_date is None or args.without_stays or any(True for _ in stays):
+        return False
+    stayless = {d.id for d in days if d.stay_id is None}
+    return any(isinstance(o, AddStop | RenameDay) and o.day_id in stayless for o in args.ops)
 
 
 def doomed_days(days: Iterable[Any], ops: Iterable[Any]) -> set[uuid.UUID]:
@@ -662,6 +687,8 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
     stay_changed: set[uuid.UUID] = set()
     if mixes_skeleton(args.ops):
         raise ToolError(MIXED_SKELETON_MESSAGE)
+    if needs_stays_first(ctx.trip, days.values(), stays.values(), args):
+        raise ToolError(STAYS_FIRST_MESSAGE)
     plans = (
         await plan_stays(ctx.db, ctx.access, [o for o in args.ops if isinstance(o, AddStay)])
         if any(isinstance(o, AddStay) for o in args.ops)

@@ -72,3 +72,9 @@ def test_add_stop_texts_name_search_nearby_and_add_stay_keeps_search_places() ->
     desc = _description("propose_changes")
     assert "place_ids for add_stop from search_places or search_nearby" in desc
     assert "add_stay (place_id from search_places," in desc
+
+
+def test_prompt_offers_stays_before_filling_a_dated_trip_without_stays() -> None:
+    text = " ".join(SYSTEM_PROMPT.split())
+    assert "dates but no stays, offer the stays first" in text
+    assert "without_stays=true" in text

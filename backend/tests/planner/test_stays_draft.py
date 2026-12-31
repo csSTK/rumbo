@@ -319,3 +319,16 @@ async def test_tampered_stored_nights_are_not_applied(make_actor, db_session, ll
     await db_session.commit()
     assert (await a.post(url, {})).status_code == 422
     assert (await a.get(f"/api/trips/{t}/stays")).json() == []
+
+
+async def test_draft_with_unclear_cities_has_no_stays_and_names_the_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, t, job, rid = await _start(make_actor)
+    body = json.loads(stay_draft(stays=[]))
+    body["assumptions"] = ["Days 4-5 have no clear city, so they have no stay."]
+    llm.script = [reply(json.dumps(body))]
+    run = await _run(db_session, job, rid)
+    assert run.status == "proposed", run.error
+    p = DraftProposal.model_validate(run.proposal)
+    assert p.stays == [] and "Days 4-5" in p.assumptions[0]

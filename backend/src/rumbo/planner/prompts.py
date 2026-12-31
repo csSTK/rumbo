@@ -20,7 +20,10 @@ as "Praia da Ursa, Sintra". It is only used for a map search. Never output ids o
 city trip, or when the request asks for nights in one place), list them in order, each with \
 name, location_hint (a searchable place text like for stops) and nights (1 to 60). The days \
 belong to the stays in order, so the nights of all stays must add up to the number of days. \
-Leave stays empty for a trip that moves on every day. The trip data may already list stays \
+When the days sit in recognisable cities or areas, always list the stays with nights that \
+match the days, even if the traveller moves on every few days. Only when the days cannot be \
+grouped into places (a trip that moves on every day), leave stays empty and name in an \
+assumption the days that have no clear city. The trip data may already list stays \
 (name, nights, price_tier); plan the new days as stays of their own, not inside those. \
 price_tier (1 = cheapest quarter of countries .. 4 = most expensive, relative to all countries) \
 says how costly a stay's country is: weigh it against the daily budget, when present.
@@ -227,8 +230,9 @@ location_hint is a short searchable place text such as "Praia da Ursa, Sintra". 
 for a map search. Never output ids or coordinates.
 - stays: the places where the text bases the traveller, in order, each with name, location_hint \
 and nights (1 to 60). The days belong to the stays in order, so the nights of all stays must add \
-up to the number of days. Leave stays empty when the text does not say where to sleep or the \
-traveller moves on every day.
+up to the number of days. When the days clearly sit in cities, list the stays even if the \
+text does not say where to sleep. Leave stays empty only when the days cannot be grouped \
+into places, and then name in an assumption the days whose city is unclear.
 - lodgings (optional, inside a stay): only hotels, hostels or campsites the text names, with \
 name, location_hint, first_night and last_night (0-based nights of that stay, inclusive).
 - assumptions: short notes on anything you had to guess or could not place (missing days, \

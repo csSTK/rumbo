@@ -296,3 +296,16 @@ async def test_unexpected_error_while_building_the_prompt_fails_the_run(  # type
     assert run.status == "failed" and run.error_code == "unexpected"
     assert "secret" not in (run.error or "")
     assert llm.requests == []
+
+
+async def test_import_without_stays_keeps_the_assumption_naming_unclear_days(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    job, rid = await _start(make_actor)
+    llm.script = [
+        reply(blog_import(stays=[], assumptions=["Day 2 has no clear city, so no stay."]))
+    ]
+    run = await _run(db_session, job, rid)
+    assert run.status == "proposed", run.error
+    p = DraftProposal.model_validate(run.proposal)
+    assert p.stays == [] and "Day 2" in p.assumptions[0]
