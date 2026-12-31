@@ -276,7 +276,12 @@ async def update_day(
     body: DayUpdate,
     *,
     commit: bool = True,
+    join_neighbour_stay: bool = False,
 ) -> DayOut:
+    """`join_neighbour_stay` (REST): a position change without `stay_id` hands the moved day to
+    the stay of its new neighbours when keeping its own would leave a stay's days non-contiguous
+    (see `stay_after_move`). Sync sends each renumbered day on its own, so it never sets this:
+    the device sends the moved day's `stay_id` itself."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -312,8 +317,14 @@ async def update_day(
             await lodgings_service.non_consecutive_lodgings(db, trip_id) - broken_before, key=str
         ):
             await lodgings_service.split_lodging_at_gap(db, trip_id, broken)
+        if join_neighbour_stay and "stay_id" not in changes:
+            joined = stay_after_move(order, day)
+            if joined != day.stay_id:
+                new_stay, day.stay_id, stay_moved = joined, joined, True
     if stay_moved:
         await _follow_day_stay_change(db, trip_id, old_stay, new_stay)
+    if position is not None and join_neighbour_stay:
+        await _order_stays_by_days(db, trip_id)
     if check_lodgings:
         await lodgings_service.require_still_consecutive(db, trip_id, broken_before)
     if old_lodging is not None and day.lodging_id != old_lodging:
@@ -431,6 +442,40 @@ async def has_added_content(
         if await db.scalar(query.limit(1)) is not None:
             return True
     return False
+
+
+def stay_after_move(order: list[Day], day: Day) -> uuid.UUID | None:
+    """The stay a day moved to `order` belongs to, so every stay keeps one contiguous block: it
+    keeps its own stay when a neighbour has it (or it is that stay's only day), joins the stay
+    on both sides when it lands inside another stay's block, else the stay before it (the one
+    after at the start), else none. Mirror of `stayAfterMove` in the frontend `local.ts`."""
+    i = order.index(day)
+    before = order[i - 1].stay_id if i > 0 else None
+    after = order[i + 1].stay_id if i + 1 < len(order) else None
+    own = day.stay_id
+    if before is not None and before == after:
+        return before
+    if own is not None and own in (before, after):
+        return own
+    if own is None or not any(d is not day and d.stay_id == own for d in order):
+        return own
+    return before if before is not None else after
+
+
+async def _order_stays_by_days(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """A stay moved with its only day: stay order follows the day order again (skipped while a
+    stay has no days, its slot is not derivable)."""
+    await db.flush()
+    stays = await live_stays(db, trip_id)
+    first: dict[uuid.UUID, int] = {}
+    for d in await live_days(db, trip_id):
+        if d.stay_id is not None:
+            first.setdefault(d.stay_id, d.position)
+    if not stays or any(s.id not in first for s in stays):
+        return
+    ordered = sorted(stays, key=lambda s: first[s.id])
+    if ordered != stays:
+        await resequence_stays(db, ordered)
 
 
 async def _follow_day_stay_change(

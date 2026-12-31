@@ -1058,6 +1058,106 @@ describe('stays', () => {
     await expect(writeDeleteStay(db, 'A', true)).rejects.toBeInstanceOf(ForbiddenError)
     expect(await db.outbox.count()).toBe(0)
   })
+
+  describe('moving a day across a stay boundary', () => {
+    const stayIds = async () => (await order()).map((r) => r[2])
+
+    it('moving the last night of A later joins the next stay: A loses a night, B gains one', async () => {
+      await seedStays()
+      await db.days.update('d4', { stay_id: 'B' })
+      await db.stays.update('B', { nights: 2 })
+      await writeMoveDay(db, 'd2', 2)
+      expect(await order()).toEqual([['d1', 0, 'A'], ['d3', 1, 'B'], ['d2', 2, 'B'], ['d4', 3, 'B']])
+      expect((await db.stays.get('A'))?.nights).toBe(1)
+      expect((await db.stays.get('B'))?.nights).toBe(3)
+      expect((await db.outbox.get('days:d2'))?.data).toEqual({ position: 2, stay_id: 'B' })
+      expect((await db.outbox.get('stays:A'))?.data).toEqual({ nights: 1 })
+      expect((await db.outbox.get('stays:B'))?.data).toEqual({ nights: 3 })
+    })
+
+    it('moving the first night of B earlier into A joins A', async () => {
+      await seedStays()
+      await db.days.update('d4', { stay_id: 'B' })
+      await db.stays.update('B', { nights: 2 })
+      await writeMoveDay(db, 'd3', 1)
+      expect(await stayIds()).toEqual(['A', 'A', 'A', 'B'])
+      expect((await db.stays.get('A'))?.nights).toBe(3)
+      expect((await db.stays.get('B'))?.nights).toBe(1)
+    })
+
+    it('a move along the boundary or inside its own stay changes no stay', async () => {
+      await seedStays()
+      await writeMoveDay(db, 'd1', 1)
+      expect(await stayIds()).toEqual(['A', 'A', 'B', null])
+      expect((await db.outbox.toArray()).filter((e) => e.table === 'stays')).toEqual([])
+      expect((await db.outbox.get('days:d1'))?.data).toEqual({ position: 1 })
+    })
+
+    it('the only night of a stay moved into another stay removes the emptied stay, like deleting its last day', async () => {
+      await seedStays()
+      await db.days.update('d2', { stay_id: 'B' })
+      await db.stays.update('A', { nights: 1 })
+      await db.stays.update('B', { nights: 2 })
+      await writeMoveDay(db, 'd1', 1)
+      expect(await stayIds()).toEqual(['B', 'B', 'B', null])
+      expect((await readStays(db, T)).map((s) => s.id)).toEqual(['B'])
+      expect((await db.stays.get('B'))?.nights).toBe(3)
+      expect((await db.stays.get('B'))?.position).toBe(0)
+      expect((await db.outbox.get('days:d1'))?.data).toEqual({ position: 1, stay_id: 'B' })
+      // The delete waits for the day change: pushed first it would detach the day and conflict with it.
+      expect(await db.outbox.get('stays:A')).toMatchObject({ deleted: true, after: ['days:d1'] })
+      expect((await db.stays.get('A'))?.deleted_at).toBeTruthy()
+    })
+
+    it('an emptied stay that was never pushed is forgotten, not queued', async () => {
+      await seedStays()
+      await db.days.update('d2', { stay_id: 'B' })
+      await db.stays.delete('A')
+      await enqueueChange(db, 'stays', 'A', { trip_id: T, place_id: 'p-s1', position: 0, nights: 1, notes: null })
+      expect((await db.outbox.get('stays:A'))?.base_version).toBeNull()
+      await writeMoveDay(db, 'd1', 1)
+      expect(await db.outbox.get('stays:A')).toBeUndefined()
+      expect((await db.outbox.get('days:d1'))?.data).toEqual({ position: 1, stay_id: 'B' })
+    })
+
+    it('the stay delete waits on the day entry, so a refused day change holds it', async () => {
+      await seedStays()
+      await db.days.update('d2', { stay_id: 'B' })
+      await writeMoveDay(db, 'd1', 1)
+      expect((await db.outbox.get('stays:A'))?.after).toEqual(['days:d1'])
+    })
+
+    it('a day leaving its stay for a spot with no stay around it becomes stayless instead of tearing the stay apart', async () => {
+      await seedStays()
+      await db.days.update('d1', { stay_id: null })
+      await db.days.update('d3', { stay_id: 'A' })
+      await db.days.update('d4', { stay_id: null })
+      await db.stays.update('A', { nights: 2 })
+      await db.stays.delete('B')
+      await writeMoveDay(db, 'd3', 0)
+      expect(await stayIds()).toEqual([null, null, 'A', null])
+      expect((await db.stays.get('A'))?.nights).toBe(1)
+      expect((await db.outbox.get('days:d3'))?.data).toEqual({ position: 0, stay_id: null })
+    })
+
+    it('the only night of a stay moved past another stay moves the stay with it', async () => {
+      await seedStays()
+      await db.days.update('d2', { stay_id: 'B' })
+      await db.stays.update('A', { nights: 1 })
+      await db.stays.update('B', { nights: 2 })
+      await writeMoveDay(db, 'd1', 3)
+      expect(await stayIds()).toEqual(['B', 'B', null, 'A'])
+      expect((await readStays(db, T)).map((s) => s.id)).toEqual(['B', 'A'])
+      expect((await db.outbox.get('days:d1'))?.data).toEqual({ position: 3 })
+    })
+
+    it('a day without a stay dropped between two nights of a stay joins it', async () => {
+      await seedStays()
+      await writeMoveDay(db, 'd4', 1)
+      expect(await stayIds()).toEqual(['A', 'A', 'A', 'B'])
+      expect((await db.stays.get('A'))?.nights).toBe(3)
+    })
+  })
 })
 
 describe('day absences', () => {

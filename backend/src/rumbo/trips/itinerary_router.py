@@ -54,7 +54,7 @@ async def create_day(
 async def update_day(
     trip_id: uuid.UUID, day_id: uuid.UUID, body: DayUpdate, access: Editor, db: Db, routing: Route
 ) -> DayOut:
-    return await service.update_day(db, access, routing, day_id, body)
+    return await service.update_day(db, access, routing, day_id, body, join_neighbour_stay=True)
 
 
 @router.delete("/days/{day_id}", status_code=status.HTTP_204_NO_CONTENT)
