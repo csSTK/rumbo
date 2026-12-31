@@ -299,3 +299,35 @@ async def test_fetched_rates_survive_a_caller_rollback(committed_engine: AsyncEn
         await caller.rollback()
     async with AsyncSession(committed_engine) as check:
         assert len((await check.scalars(select(FxRate))).all()) == 1
+
+
+@pytest.mark.parametrize("code", ["VND", "ARS", "RSD", "MAD", "AED"])
+async def test_same_currency_without_an_ecb_rate_is_identity(
+    db_session: AsyncSession, code: str
+) -> None:
+    source = _down()
+    result = await convert(db_session, 120000, code, code, FRI, source=source, today=FRI)
+    assert (result.amount_minor, result.rate, result.rate_date) == (120000, Decimal(1), None)
+    assert source.calls == 0 and source.history_calls == 0
+
+
+@pytest.mark.parametrize(("src", "dst"), [("VND", "EUR"), ("EUR", "VND"), ("RSD", "USD")])
+async def test_foreign_currency_without_an_ecb_rate_stays_refused(
+    db_session: AsyncSession, src: str, dst: str
+) -> None:
+    await _seed(db_session, FRI, USD="1.25")
+    with pytest.raises(UnknownCurrencyError) as info:
+        await convert(db_session, 100, src, dst, FRI, source=_down(), today=FRI)
+    assert info.value.code == "UNKNOWN_CURRENCY"
+
+
+async def test_unknown_code_is_refused_even_as_same_currency(db_session: AsyncSession) -> None:
+    with pytest.raises(UnknownCurrencyError):
+        await convert(db_session, 100, "XYZ", "XYZ", FRI, source=_down(), today=FRI)
+
+
+def test_conversion_allow_list_exponents_equal_the_money_table() -> None:
+    from rumbo.budget.fx import MINOR_UNIT_EXPONENTS
+    from rumbo.common.money import currency_exponent
+
+    assert {c: currency_exponent(c) for c in MINOR_UNIT_EXPONENTS} == MINOR_UNIT_EXPONENTS

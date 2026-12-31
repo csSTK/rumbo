@@ -2,6 +2,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -437,3 +438,35 @@ async def test_update_to_a_booking_with_a_live_expense_is_refused(make_actor, db
     assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b1})).status_code == 200
     assert (await a.patch(f"{url}/{e1['id']}", {"booking_id": b2})).status_code == 200
     assert (await a.patch(f"{url}/{e2['id']}", {"booking_id": b1})).status_code == 200
+
+
+@pytest.mark.parametrize(("code", "amount"), [("VND", 120000), ("ARS", 4550), ("RSD", 990)])
+async def test_expense_in_the_trips_own_currency_needs_no_ecb_rate(  # type: ignore[no-untyped-def]
+    make_actor, db_session, code, amount
+) -> None:
+    a, _, _, _, ids, t = await _setup(make_actor, db_session, currency=code)
+    body = _body(
+        ids["a"],
+        amount_minor=amount,
+        currency=code,
+        split_method="equal",
+        shares=[{"user_id": ids[k]} for k in "ab"],
+    )
+    r = await a.post(f"/api/trips/{t}/expenses", body)
+    assert r.status_code == 201, (code, r.text)
+    e = r.json()
+    assert (e["currency"], e["amount_minor"], e["amount_trip_minor"]) == (code, amount, amount)
+    assert Decimal(e["fx_rate"]) == 1
+    assert sum(s["share_minor"] for s in e["shares"]) == amount
+    r = await a.patch(f"/api/trips/{t}/expenses/{e['id']}", {"amount_minor": amount + 1})
+    assert r.status_code == 200, r.text
+
+
+async def test_foreign_currency_without_an_ecb_rate_is_refused_on_a_vnd_trip(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    await _seed_rates(db_session)
+    a, _, _, _, _, t = await _setup(make_actor, db_session, currency="VND")
+    r = await a.post(f"/api/trips/{t}/expenses", _body(currency="USD"))
+    assert r.status_code == 422
+    assert r.json()["code"] == "UNKNOWN_CURRENCY"

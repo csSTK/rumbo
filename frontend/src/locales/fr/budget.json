@@ -60,7 +60,11 @@
       "currency": "La devise doit être un code à 3 lettres, comme EUR.",
       "amount": "Saisis un montant, comme 12,50.",
       "date": "Choisis la date de la dépense.",
-      "payer": "Le payeur est encore en cours de chargement. Réessaie dans un instant."
+      "payer": "Le payeur est encore en cours de chargement. Réessaie dans un instant.",
+      "noRate": "Il n’existe pas de taux de change pour {{currencies}}, la conversion est donc impossible. Saisis le montant dans la devise du voyage, {{trip}}.",
+      "amountDecimals": "{{currency}} accepte au maximum {{digits}} décimales.",
+      "amountWhole": "{{currency}} n’a pas de décimales. Saisis un nombre entier.",
+      "amountTooLarge": "Ce montant est trop grand."
     },
     "leftToAssign": "Reste à attribuer : {{amount}}",
     "overAssigned": "Dépassement de {{amount}}",

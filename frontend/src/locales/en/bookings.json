@@ -131,7 +131,8 @@
     "inBudget": "In budget",
     "everyone": "Everyone",
     "travellerCount_one": "{{count}} traveller",
-    "travellerCount_other": "{{count}} travellers"
+    "travellerCount_other": "{{count}} travellers",
+    "expenseNoRate": "The price is in {{currency}}, which can't be converted to the trip currency {{trip}} (no exchange rate). It was not added to the budget."
   },
   "ticketView": {
     "unavailable": "This ticket is not stored on this device. Connect to the internet to open it, or make the trip available offline.",

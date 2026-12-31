@@ -28,8 +28,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.budget.models import FxFetch, FxRate
+from rumbo.common.currency import ISO_4217_ACTIVE_CODES
 from rumbo.common.db import get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
+from rumbo.common.money import currency_exponent
 from rumbo.integrations.fx import DailyRates, EcbClient, RateSource
 
 logger = logging.getLogger(__name__)
@@ -38,11 +40,13 @@ BASE_CURRENCY = "EUR"
 _RATE_PLACES = Decimal("1e-8")
 RETRY_HOURS = 6  # a failed or pre-publication fetch is retried after this many hours
 
-# ISO 4217 minor-unit exponents: EUR, every currency the ECB publishes, and a few 3-digit ones.
-# BGN left the active list when Bulgaria adopted the euro (2026-01-01). The entry stays so that
-# exponent lookups still work for historic rows: the conversion allow-list in `convert` and
-# bookings/extraction.py read this table. New expense and trip input is validated by CurrencyCode,
-# which rejects BGN, and the ECB no longer publishes its rate.
+# The currencies a conversion between two different currencies can use: EUR and every currency the
+# ECB publishes (plus a few 3-digit ones without a stored rate). Only an allow-list: exponents come
+# from `common.money`, and a test keeps the values equal to it. BGN left the active list when
+# Bulgaria adopted the euro (2026-01-01); the entry stays for historic rows, new input is validated
+# by CurrencyCode (which rejects BGN) and the ECB no longer publishes its rate. The frontend list
+# of currencies the expense form can convert (`shared/rateCurrencies.ts`) is this table minus BGN,
+# checked by a test.
 MINOR_UNIT_EXPONENTS: dict[str, int] = {
     "EUR": 2,
     "AUD": 2,
@@ -210,10 +214,13 @@ async def convert(
     today: date | None = None,
     now: datetime | None = None,
 ) -> Conversion:
+    if from_currency == to_currency and from_currency in ISO_4217_ACTIVE_CODES:
+        # The same currency needs no rate: every currency Settings accept works, ECB or not.
+        return Conversion(amount_minor, Decimal(1), None)
     for currency in (from_currency, to_currency):
         if currency not in MINOR_UNIT_EXPONENTS:
             raise UnknownCurrencyError(currency)
-    if from_currency == to_currency:
+    if from_currency == to_currency:  # BGN: historic rows only
         return Conversion(amount_minor, Decimal(1), None)
 
     if now is None:  # a given `today` without a clock pins the first retry interval of that day
@@ -223,7 +230,7 @@ async def convert(
     to_rate, to_date = await _rate_per_eur(session, to_currency, on_date)
 
     ratio = to_rate / from_rate
-    exponent_shift = MINOR_UNIT_EXPONENTS[to_currency] - MINOR_UNIT_EXPONENTS[from_currency]
+    exponent_shift = currency_exponent(to_currency) - currency_exponent(from_currency)
     converted = (Decimal(amount_minor) * ratio).scaleb(exponent_shift)
     dates = [d for d in (from_date, to_date) if d is not None]
     return Conversion(

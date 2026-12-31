@@ -4088,6 +4088,13 @@ describe('a refused create keeps what the user wrote', () => {
       expect(await db.expenses.get('e1')).toMatchObject({ note: 'Ferry snacks', version: 1 })
     })
 
+    it('keeps the typed expense when the server refuses its currency', async () => {
+      route({ post: refuse('UNKNOWN_CURRENCY') })
+      await enqueueChange(db, 'expenses', 'e1', { trip_id: T1, day_id: D1, amount_minor: 120000, currency: 'VND', note: 'Pho' })
+      await engine.syncNow()
+      expect(await db.outbox.get('expenses:e1')).toMatchObject({ refused: { code: 'UNKNOWN_CURRENCY' }, data: { amount_minor: 120000, note: 'Pho' } })
+    })
+
     it('sends a refused edit again and keeps it when it is refused again', async () => {
       let ok = false
       const post = vi.fn((body: { changes: Record<string, unknown>[] }) => (ok ? applied(body) : refuse('place_quota')(body)))

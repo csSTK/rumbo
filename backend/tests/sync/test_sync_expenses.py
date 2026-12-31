@@ -1,8 +1,11 @@
 import uuid
 
+from sqlalchemy import select
+
+from rumbo.auth.models import User
 from rumbo.budget.fx import get_rate_source
 from tests.helpers.budget import OfflineSource
-from tests.helpers.sync import _id, _two_user_trip, change, pull, push, trip_change
+from tests.helpers.sync import _id, _two_user_trip, change, invite, pull, push, trip_change
 from tests.helpers.sync import ids as row_ids
 
 
@@ -374,3 +377,25 @@ async def test_coded_409_with_a_concurrent_create_of_the_same_id_is_judged_as_ex
     res = (await push(a, expense_change(e, t, uid))).json()["results"][0]
     # The same user's identical create: a no-op retry, not the handler's code.
     assert res["status"] == "applied", res
+
+
+async def test_expense_in_the_trips_own_currency_without_ecb_rate_is_applied(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    b = await make_actor("b@example.com")
+    a.app.dependency_overrides[get_rate_source] = OfflineSource
+    t = _id()
+    assert (await push(a, trip_change(t, currency="VND"))).status_code == 200
+    await invite(a, t, "b@example.com", "editor")
+    uid = {
+        "a": str(await db_session.scalar(select(User.id).where(User.email == "a@example.com"))),
+        "b": str(await db_session.scalar(select(User.id).where(User.email == "b@example.com"))),
+    }
+    e = _id()
+    r = await push(a, expense_change(e, t, uid, currency="VND", amount_minor=120000))
+    res = r.json()["results"][0]
+    assert res["status"] == "applied", res
+    assert sorted(s["share_minor"] for s in res["row"]["shares"]) == [60000, 60000]
+    assert res["row"]["amount_trip_minor"] == 120000
+    assert row_ids((await pull(b))["expenses"]) == {e}

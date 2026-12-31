@@ -32,6 +32,7 @@ from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, automatic_context, main_place, normalize
+from rumbo.common.money import currency_exponent
 from rumbo.trips import itinerary_service, lodgings_service, stays_service
 from rumbo.trips import places as places_service
 from rumbo.trips.access import TripAccess
@@ -430,7 +431,10 @@ async def expense_problem(
 ) -> str | None:
     """Why `op` cannot be created in the current trip, or None. `payer` is the paying member
     (the op's own or, by default, the user who confirms)."""
-    if op.currency not in MINOR_UNIT_EXPONENTS:
+    # The trip's own currency needs no rate, so it works even when the ECB does not publish it.
+    if op.currency not in MINOR_UNIT_EXPONENTS and op.currency != await db.scalar(
+        select(Trip.currency).where(Trip.id == trip_id)
+    ):
         return f"Unsupported currency: {op.currency}."
     members = set(await db.scalars(select(TripMember.user_id).where(TripMember.trip_id == trip_id)))
     if payer not in members:
@@ -457,7 +461,7 @@ async def expense_problem(
 
 
 def format_amount(amount_minor: int, currency: str) -> str:
-    exponent = MINOR_UNIT_EXPONENTS.get(currency, 2)
+    exponent = currency_exponent(currency)
     if exponent == 0:
         return str(amount_minor)
     whole, frac = divmod(amount_minor, 10**exponent)

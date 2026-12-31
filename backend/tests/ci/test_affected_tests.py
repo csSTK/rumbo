@@ -191,6 +191,10 @@ def test_sync_labels_change_selects_tests_sync(backend: Path) -> None:
     assert run(backend, "frontend/src/shared/offline/syncLabels.ts") == ["tests/sync"]
 
 
+def test_rate_currencies_change_selects_tests_budget(backend: Path) -> None:
+    assert "tests/budget" in run(backend, "frontend/src/shared/rateCurrencies.ts")
+
+
 def test_every_external_file_is_in_the_ci_backend_filter() -> None:
     # A file the mapping reads but the filter lacks would skip the backend job on its own change.
     for path in mod.EXTERNAL_TESTS_PKG:
@@ -211,6 +215,7 @@ def _ci_filter(name: str) -> str:
         ".github/workflows/release.yml",
         "frontend/nginx/app-links.sh",
         "frontend/src/shared/offline/syncLabels.ts",
+        "frontend/src/shared/rateCurrencies.ts",
     ],
 )
 def test_ci_backend_filter_lists_files_that_tests_read(path: str) -> None:
