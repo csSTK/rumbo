@@ -1,11 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
 import { anyErrorText } from '../../shared/api/errorText'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { AsyncListState } from '../../shared/ui/AsyncListState'
-import { accommodationSearchQuery, type AccommodationResult, type Bbox } from '../trips/api'
+import type { AccommodationResult, Bbox } from '../trips/api'
+import { useAccommodationSearch } from '../trips/day/useAccommodationSearch'
 
 const KINDS = ['hotel', 'hostel', 'guest_house', 'camp_site', 'caravan_site', 'motel', 'apartment', 'chalet', 'address']
 
@@ -36,7 +36,14 @@ export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) 
 
   const searching = name === null || changing
   const enabled = searching && online && near !== null && q.length >= 2
-  const results = useQuery({ ...accommodationSearchQuery(q, near ?? [0, 0], bbox), enabled })
+  const results = useAccommodationSearch(q, near, bbox, enabled)
+  const input = useRef<HTMLInputElement>(null)
+  const message = !enabled ? '' : results.searchingWider ? t('day:add.searchingWider') : results.widened ? t(results.wasEmptyInArea ? 'day:add.nothingInArea' : 'day:add.includingWider') : ''
+  const widen = () => {
+    // The button goes away: focus moves to the field rather than to the page.
+    input.current?.focus({ preventScroll: true })
+    results.searchWider()
+  }
   const failure = (error: unknown) => {
     if (!(error instanceof ApiError)) return anyErrorText(error)
     if (error.status === 503) return t('form.place.notSetUp')
@@ -64,6 +71,7 @@ export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) 
       {searching && (
         <>
           <input
+            ref={input}
             type="search"
             className="booking-form__place-input"
             aria-labelledby={`${id}-label`}
@@ -76,12 +84,13 @@ export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) 
           {!online && <p className="bookings__hint">{t('form.place.needsConnection')}</p>}
           {online && near === null && <p className="bookings__hint">{t('form.place.needsAnchor')}</p>}
           {enabled && (
-            <AsyncListState loading={results.isLoading} error={results.isError ? failure(results.error) : null} onRetry={() => void results.refetch()} />
+            <AsyncListState loading={results.isLoading} error={results.error ? failure(results.error) : null} onRetry={results.retry} />
           )}
-          {enabled && results.data?.length === 0 && <p className="bookings__hint">{t('form.place.none')}</p>}
+          <p role="status" className={message ? 'bookings__hint' : 'visually-hidden'}>{message}</p>
+          {enabled && results.none && <p className="bookings__hint">{t('form.place.none')}</p>}
           {enabled && (
             <div className="booking-form__place-results">
-              {results.data?.map((p) => (
+              {results.results?.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -98,6 +107,11 @@ export function BookingPlaceField({ name, near, bbox, onPick, onClear }: Props) 
                 </button>
               ))}
             </div>
+          )}
+          {enabled && results.offerWider && (
+            <button type="button" className="booking-form__place-wider" onClick={widen}>
+              {t('day:add.searchWider')}
+            </button>
           )}
         </>
       )}

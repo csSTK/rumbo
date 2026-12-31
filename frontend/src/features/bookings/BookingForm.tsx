@@ -23,6 +23,7 @@ import { TransportPlaces, type PlaceValue } from './TransportPlaces'
 import { isTransport } from './transport'
 import { knownZone } from '../../shared/dates/calendar'
 import { allZones } from './dates'
+import { searchArea } from '../trips/day/searchArea'
 
 export type { DraftPlace } from './bookingValues'
 
@@ -199,7 +200,7 @@ export function BookingForm({
         <BookingPlaceField
           name={placeName}
           near={anchor ? [anchor.longitude, anchor.latitude] : null}
-          bbox={trip?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null}
+          bbox={trip?.travel_style === 'city_trip' ? searchArea(anchor ?? undefined, trip.destination ?? null) : null}
           onPick={(p) => {
             set({ pickedPlace: p })
             cachePickedPlace(tripId, p)

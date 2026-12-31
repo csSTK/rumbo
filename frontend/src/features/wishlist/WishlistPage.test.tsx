@@ -293,3 +293,32 @@ describe('wishlist page', () => {
     expect(screen.getByRole('searchbox', { name: 'Search places' })).toBeDisabled()
   })
 })
+
+describe('wishlist search area', () => {
+  async function withDestination(box: number[], style = 'city_trip') {
+    await setup('editor')
+    await db.trips.update(TRIP, { travel_style: style, destination_place_id: 'p-dest' } as never)
+    await db.places.put({ id: 'p-dest', version: 1, deleted_at: null, name: 'Alfama', longitude: -9.14, latitude: 38.72, country_code: 'PT', bbox: box } as never)
+  }
+  const searchUrl = () => {
+    const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([u]) => new URL(String(u), 'http://x'))
+    return calls.find((u) => u.pathname === '/api/places/search')
+  }
+
+  it('grows a neighbourhood-sized destination box to a city-sized area', async () => {
+    await withDestination([-9.142, 38.716, -9.137, 38.723])
+    renderPage()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search places' }), 'ribeira')
+    await waitFor(() => expect(searchUrl()).toBeDefined())
+    const [w, , e] = searchUrl()!.searchParams.get('bbox')!.split(',').map(Number)
+    expect((e - w) * 111.32 * Math.cos((38.7 * Math.PI) / 180)).toBeGreaterThan(15)
+  })
+
+  it('sends no box on a road trip', async () => {
+    await withDestination([-9.142, 38.716, -9.137, 38.723], 'road_trip')
+    renderPage()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search places' }), 'ribeira')
+    await waitFor(() => expect(searchUrl()).toBeDefined())
+    expect(searchUrl()!.searchParams.has('bbox')).toBe(false)
+  })
+})

@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../shared/api/apiFetch";
@@ -7,13 +6,14 @@ import { anyErrorText } from "../../../shared/api/errorText";
 import { useOnlineStatus } from "../../../shared/offline/useOnlineStatus";
 import { AsyncListState } from "../../../shared/ui/AsyncListState";
 import { Sheet } from "../../../shared/ui/Sheet";
-import { accommodationSearchQuery, type AccommodationResult, type Bbox, type Day, type Lodging, type PlaceResult } from "../api";
+import { type AccommodationResult, type Bbox, type Day, type Lodging, type PlaceResult } from "../api";
 import { isLodgingBooking } from "../../bookings/lodging";
 import type { Booking } from "../../bookings/api";
 import { weekdayDate } from "../../bookings/dates";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useTrip } from "../hooks";
 import { dateOfPosition } from "./transportDefaults";
+import { useAccommodationSearch } from "./useAccommodationSearch";
 import type { LodgingEdit } from "../local";
 import "../create-trip-sheet.css";
 import "./day.css";
@@ -211,7 +211,14 @@ function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: B
   }, [text]);
 
   const enabled = online && near !== null && q.length >= 2;
-  const results = useQuery({ ...accommodationSearchQuery(q, near ?? [0, 0], bbox), enabled });
+  const results = useAccommodationSearch(q, near, bbox, enabled);
+  const input = useRef<HTMLInputElement>(null);
+  const message = !enabled ? "" : results.searchingWider ? t("add.searchingWider") : results.widened ? t(results.wasEmptyInArea ? "add.nothingInArea" : "add.includingWider") : "";
+  const widen = () => {
+    // The button goes away: focus moves to the field rather than to the page.
+    input.current?.focus({ preventScroll: true });
+    results.searchWider();
+  };
   const failure = (error: unknown) => {
     if (!(error instanceof ApiError)) return anyErrorText(error);
     if (error.status === 503) return t("lodging.notSetUp");
@@ -226,6 +233,7 @@ function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: B
       </label>
       <input
         id={id}
+        ref={input}
         type="search"
         className="add-stop__input"
         placeholder={t("lodging.placeholder")}
@@ -239,14 +247,15 @@ function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: B
       {enabled && (
         <AsyncListState
           loading={results.isLoading}
-          error={results.isError ? failure(results.error) : null}
-          onRetry={() => void results.refetch()}
+          error={results.error ? failure(results.error) : null}
+          onRetry={results.retry}
         />
       )}
-      {enabled && results.data?.length === 0 && <p className="day-sheet__hint">{t("lodging.none")}</p>}
+      <p role="status" className={message ? "day-sheet__hint" : "visually-hidden"}>{message}</p>
+      {enabled && results.none && <p className="day-sheet__hint">{t("lodging.none")}</p>}
       <div className="add-stop__results">
         {enabled &&
-          results.data?.map((p) => (
+          results.results?.map((p) => (
             <button key={p.id} type="button" className="add-stop__result" onClick={() => onPick(p)}>
               <span className="stop-row__text">
                 <span className="stop-row__name">{p.name}</span>
@@ -256,6 +265,11 @@ function Search({ near, bbox, onPick }: { near: [number, number] | null; bbox: B
               </span>
             </button>
           ))}
+        {enabled && results.offerWider && (
+          <button type="button" className="day-sheet__text-button" onClick={widen}>
+            {t("add.searchWider")}
+          </button>
+        )}
       </div>
     </div>
   );

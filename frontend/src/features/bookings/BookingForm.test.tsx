@@ -497,3 +497,67 @@ describe('BookingForm Starts and Ends layout', () => {
     expect(row).toHaveClass('booking-form__row--stacked')
   })
 })
+
+describe('BookingForm accommodation search area on city trips', () => {
+  const NEAR = { id: 'p-near', name: 'Hotel Near', longitude: -9.13, latitude: 38.71, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel', kind: 'hotel' }
+  const FAR = { ...NEAR, id: 'p-far', name: 'Hotel Cascais Far', longitude: -9.42, latitude: 38.7 }
+
+  async function seed(style: string) {
+    await db.setMeta('cursor', 'c0')
+    await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'Portugal', travel_style: style, destination_place_id: 'p-lisbon', start_date: null, end_date: null } as never)
+    // A neighbourhood-sized box (about 0.5 x 0.8 km).
+    await db.places.put({ id: 'p-lisbon', version: 1, deleted_at: null, name: 'Alfama', longitude: -9.14, latitude: 38.72, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'suburb', bbox: [-9.142, 38.716, -9.137, 38.723] } as never)
+    await db.memberships.put({ trip_id: TRIP, role: 'owner' })
+  }
+  const accommodation = (f: ReturnType<typeof vi.fn>) => f.mock.calls.map(([u]) => new URL(String(u), 'http://x')).filter((u) => u.pathname === '/api/places/accommodation')
+  const box = (u: URL) => u.searchParams.get('bbox')?.split(',').map(Number)
+
+  async function search(text: string) {
+    const input = await screen.findByLabelText('Place')
+    await waitFor(() => expect(input).toBeEnabled())
+    await userEvent.type(input, text)
+  }
+
+  it('grows a neighbourhood-sized box to a city-sized area', async () => {
+    await seed('city_trip')
+    const fetchMock = vi.fn(() => Promise.resolve(Response.json([NEAR])))
+    vi.stubGlobal('fetch', fetchMock)
+    renderForm(vi.fn())
+    await search('Near')
+    await waitFor(() => expect(accommodation(fetchMock).length).toBeGreaterThan(0))
+    const [w, , e] = box(accommodation(fetchMock)[0])!
+    expect((e - w) * 111.32 * Math.cos((38.7 * Math.PI) / 180)).toBeGreaterThan(15)
+  })
+
+  it('finds a hotel outside the area by searching further away', async () => {
+    await seed('city_trip')
+    const fetchMock = vi.fn((url: string) => Promise.resolve(Response.json(new URL(url, 'http://x').searchParams.has('bbox') ? [NEAR] : [NEAR, FAR])))
+    vi.stubGlobal('fetch', fetchMock)
+    renderForm(vi.fn())
+    await search('Hotel')
+    await userEvent.click(await screen.findByRole('button', { name: 'Search further away' }))
+    expect(screen.getByLabelText('Place')).toHaveFocus()
+    expect(await screen.findByRole('button', { name: /Hotel Cascais Far/ })).toBeInTheDocument()
+    expect(accommodation(fetchMock).some((u) => !u.searchParams.has('bbox'))).toBe(true)
+  })
+
+  it('searches further away by itself when the area has nothing', async () => {
+    await seed('city_trip')
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(Response.json(new URL(url, 'http://x').searchParams.has('bbox') ? [] : [FAR]))))
+    renderForm(vi.fn())
+    await search('Cascais')
+    expect(await screen.findByRole('button', { name: /Hotel Cascais Far/ })).toBeInTheDocument()
+    expect(screen.getByText('Nothing found in this area. Showing results from further away.')).toBeInTheDocument()
+  })
+
+  it('has no area and no further-away button on road trips', async () => {
+    await seed('road_trip')
+    const fetchMock = vi.fn(() => Promise.resolve(Response.json([NEAR])))
+    vi.stubGlobal('fetch', fetchMock)
+    renderForm(vi.fn())
+    await search('Near')
+    await screen.findByRole('button', { name: /Hotel Near/ })
+    expect(accommodation(fetchMock).every((u) => !u.searchParams.has('bbox'))).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Search further away' })).not.toBeInTheDocument()
+  })
+})

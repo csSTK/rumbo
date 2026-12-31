@@ -403,7 +403,7 @@ describe("lodging picker loading and retry", () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     await userEvent.click(within(await stay()).getByRole("button", { name: "Add hotel" }));
     const dialog = await search();
-    expect(await within(dialog).findByRole("status")).toHaveTextContent("Loading…");
+    expect(await within(dialog).findByText("Loading…")).toBeInTheDocument();
   });
 
   it("shows an error and searches again on Retry", async () => {
@@ -469,5 +469,45 @@ describe("lodging picker night labels", () => {
     // The trip is stored undated, so the labels are the same before and after its query resolves.
     await new Promise((r) => setTimeout(r, 50));
     expect(within(first).getAllByRole("option").map((o) => o.textContent)).toEqual(["Night 1", "Night 2"]);
+  });
+});
+
+describe("lodging picker search further away", () => {
+  const FAR = { ...HOTEL, id: "p-far", name: "Hotel Cascais", longitude: -9.42 };
+  const urls = (f: ReturnType<typeof vi.fn>) => f.mock.calls.map((c) => new URL(String(c[0]), "http://x"));
+
+  function renderPicker(bbox: [number, number, number, number] | null, reply: (hasBox: boolean) => unknown[]) {
+    const fetchMock = vi.fn((url: string) => Promise.resolve(Response.json(reply(new URL(url, "http://x").searchParams.has("bbox")))));
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithI18n(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <LodgingPicker mode="add" days={[day("d1", 0, "A")] as never[]} lodgings={[]} anchorDayId="d1" near={[-9.14, 38.72]} bbox={bbox} onAdd={vi.fn()} onUpdate={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    return fetchMock;
+  }
+
+  it("offers Search further away and finds a hotel outside the area", async () => {
+    const fetchMock = renderPicker([-9.3, 38.6, -9.0, 38.8], (boxed) => (boxed ? [HOTEL] : [HOTEL, FAR]));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by name" }), "Hotel");
+    await userEvent.click(await screen.findByRole("button", { name: "Search further away" }));
+    expect(screen.getByRole("searchbox", { name: "Search by name" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: /Hotel Cascais/ })).toBeInTheDocument();
+    expect(urls(fetchMock).some((u) => !u.searchParams.has("bbox"))).toBe(true);
+  });
+
+  it("widens by itself when the area has no hit", async () => {
+    renderPicker([-9.3, 38.6, -9.0, 38.8], (boxed) => (boxed ? [] : [FAR]));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by name" }), "Cascais");
+    expect(await screen.findByRole("button", { name: /Hotel Cascais/ })).toBeInTheDocument();
+    expect(screen.getByText("Nothing found in this area. Showing results from further away.")).toBeInTheDocument();
+  });
+
+  it("has no further-away button without an area box", async () => {
+    const fetchMock = renderPicker(null, () => [HOTEL]);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by name" }), "Hotel");
+    await screen.findByRole("button", { name: /Hotel Alfama/ });
+    expect(screen.queryByRole("button", { name: "Search further away" })).not.toBeInTheDocument();
+    expect(urls(fetchMock).every((u) => !u.searchParams.has("bbox"))).toBe(true);
   });
 });

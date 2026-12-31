@@ -7,6 +7,7 @@ import { db } from '../../shared/offline/db'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { Sheet } from '../../shared/ui/Sheet'
 import { meQuery } from '../auth/api'
+import { searchArea } from '../trips/day/searchArea'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
 import { memberNameById } from '../trips/members/memberName'
@@ -51,7 +52,7 @@ export function WishlistPage({ tripId }: { tripId: string }) {
   // Search is biased like the add-stop search: the trip destination, else the first stay; city trips also to its area.
   const anchor = trip.data?.destination ?? stays?.[0]?.place ?? null
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null
-  const bbox = trip.data?.travel_style === 'city_trip' ? (anchor?.bbox ?? null) : null
+  const bbox = trip.data?.travel_style === 'city_trip' ? searchArea(anchor ?? undefined, trip.data.destination ?? null) : null
   // The 'already on the wishlist' notice belongs to the list it was shown for: any change clears it.
   const listKey = all.map((i) => i.id).join(',')
   useEffect(() => setNotice((n) => (n?.outcome === 'already' ? null : n)), [listKey])
