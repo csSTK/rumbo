@@ -357,8 +357,9 @@ async def test_preview_of_a_shrink_with_moves_simulates_the_moves(  # type: igno
     a, tid, d1, d2, s1, sid, place, other, router = await setup(make_actor, db_session)
     other.external_ref = "osm:preview-stay"
     await db_session.commit()
-    r = await a.post(f"/api/trips/{tid}/stays", {"place_id": str(other.id), "nights": 2})
-    assert r.status_code == 201, r.text
+    for _ in range(2):  # the first stay takes the two setup days, the second appends days 3-4
+        r = await a.post(f"/api/trips/{tid}/stays", {"place_id": str(other.id), "nights": 2})
+        assert r.status_code == 201, r.text
     days = (await a.get(f"/api/trips/{tid}/days")).json()
     r = await a.post(f"/api/trips/{tid}/days/{days[3]['id']}/stops", {"place_id": str(place.id)})
     stop = r.json()

@@ -9,7 +9,6 @@ describe('planStayFill', () => {
     layout: (string | null)[]
     stays?: string[]
     nights: number
-    dated?: boolean
     travel?: string[]
     fill: string[]
     position: number | null
@@ -21,12 +20,12 @@ describe('planStayFill', () => {
     { name: 'travel day inside a run ends it', layout: [null, null, null, null], nights: 4, travel: ['d3'], fill: ['d1', 'd2'], position: 0 },
     { name: 'every day travel: nothing to fill', layout: [null, null], nights: 2, travel: ['d1', 'd2'], fill: [], position: null },
     { name: 'all days in stays: append', layout: ['A', 'A'], stays: ['A'], nights: 2, fill: [], position: null },
-    { name: 'undated trip appends', layout: [null, null], nights: 2, dated: false, fill: [], position: null },
+    { name: 'undated trip fills like a dated one', layout: [null, null, null], nights: 2, fill: ['d1', 'd2'], position: 0 },
     { name: 'short run before a later stay takes the run, position between', layout: ['A', null, null, 'B'], stays: ['A', 'B'], nights: 4, fill: ['d2', 'd3'], position: 1 },
     { name: 'earliest run wins over a later one', layout: [null, 'A', null, null], stays: ['A'], nights: 2, fill: ['d1'], position: 0 },
   ]
-  it.each(cases)('$name', ({ layout, stays, nights, dated, travel, fill, position }) => {
-    const plan = planStayFill({ days: days(layout), stays: stays ?? [], nights, dated: dated ?? true, travel: new Set(travel ?? []) })
+  it.each(cases)('$name', ({ layout, stays, nights, travel, fill, position }) => {
+    const plan = planStayFill({ days: days(layout), stays: stays ?? [], nights, travel: new Set(travel ?? []) })
     expect(plan).toEqual({ fill, position })
   })
 })

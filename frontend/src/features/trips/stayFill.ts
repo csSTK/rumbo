@@ -2,7 +2,7 @@
  * Where a new stay's days go when the trip already has days without a stay. Pure; the same rule as the
  * backend `stays_service.create_stay` with `fill_stayless` (rumbo-94x.2.1): the stay takes the first
  * `nights` days of the earliest run of consecutive days that have no stay and are no travel days (a
- * transport booking covers them); only nights beyond that run add days. Only dated trips fill.
+ * transport booking covers them); only nights beyond that run add days. Dated or not.
  */
 
 export interface FillDay {
@@ -25,12 +25,11 @@ export function planStayFill(input: {
   days: FillDay[]
   stays: string[]
   nights: number
-  dated: boolean
   travel: ReadonlySet<string>
 }): FillPlan {
-  const { days, stays, nights, dated, travel } = input
+  const { days, stays, nights, travel } = input
   const none: FillPlan = { fill: [], position: null }
-  if (!dated || days.every((d) => d.stay_id !== null)) return none
+  if (days.every((d) => d.stay_id !== null)) return none
   let run: FillDay[] = []
   for (const day of days) {
     if (day.stay_id === null && !travel.has(day.id)) run.push(day)

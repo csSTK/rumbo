@@ -774,11 +774,11 @@ describe('stays', () => {
     expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null, null, id])
   })
 
-  it('an undated trip appends the days', async () => {
+  it('an undated trip fills its stay-less days in order too', async () => {
     await seedStays()
     await db.trips.update(T, { start_date: null, end_date: null })
     const id = await writeCreateStay(db, T, sPlace('p-faro', 'Faro'), 1)
-    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', null, id])
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'B', id])
   })
 
   it('changing the nights notifies the outbox listeners only after the transaction, never inside it', async () => {

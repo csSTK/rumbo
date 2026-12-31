@@ -855,11 +855,11 @@ describe("a planned trip without stays", () => {
     expect(await hint()).toBeInTheDocument();
   });
 
-  it("does not promise to fill the days of a trip without a start date", async () => {
+  it("says the same for a trip without a start date: the days are filled in order", async () => {
     await setup("owner", { view: null, noStays: true, undated: true, onQuickSetup: vi.fn() });
     const card = await hint();
-    expect(card).toHaveTextContent("Set a start date first");
-    expect(card).not.toHaveTextContent("filled in order");
+    expect(card).toHaveTextContent("filled in order");
+    expect(card).not.toHaveTextContent("start date");
   });
 
   it("keeps the readiness line while the days are still empty", async () => {

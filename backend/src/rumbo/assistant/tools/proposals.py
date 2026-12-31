@@ -345,7 +345,7 @@ async def plan_stays(db: Any, access: TripAccess, ops: Iterable[AddStay]) -> lis
         Day(id=d.id, position=d.position, stay_id=d.stay_id)
         for d in await itinerary_service.live_days(db, trip_id)
     ]
-    travel = await stays_service.fill_travel_days(db, access)
+    travel = await stays_service.create_fill_travel_days(db, access)
     plan: list[dict[str, int]] = []
     for op in ops:
         new = Stay(id=uuid.uuid4())

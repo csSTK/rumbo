@@ -6,7 +6,10 @@ from sqlalchemy import select
 
 from rumbo.auth.models import User
 from rumbo.integrations.geocoding import GeocodedPlace, get_geocoder
-from rumbo.trips.models import Day, Stay, TripMember
+from rumbo.trips import stays_service
+from rumbo.trips.access import TripAccess
+from rumbo.trips.itinerary_schemas import StayCreate
+from rumbo.trips.models import Day, Stay, Trip, TripMember
 from tests.helpers.ai import KEY
 from tests.helpers.assistant import send_message, setup_chat
 from tests.helpers.llm import reply, tool
@@ -21,13 +24,21 @@ def _events(response) -> list[tuple[str, dict]]:  # type: ignore[no-untyped-def]
     return out
 
 
-async def _stay(a, tid, place, nights=2):  # type: ignore[no-untyped-def]
-    """`place` needs an external_ref to be usable by a stay without a stop in the trip."""
+async def _stay(a, tid, place, nights=2, fill=False):  # type: ignore[no-untyped-def]
+    """A stay with all-new days after the existing ones (stay-less days are taken only with
+    `fill`, like the REST create). `place` needs an external_ref to be usable by a stay
+    without a stop."""
     place.external_ref = place.external_ref or f"osm:{uuid.uuid4()}"
-    await _db(a).commit()
-    r = await a.post(f"/api/trips/{tid}/stays", {"place_id": str(place.id), "nights": nights})
-    assert r.status_code == 201, r.text
-    return r.json()
+    db = _db(a)
+    await db.commit()
+    trip = await db.get(Trip, uuid.UUID(tid))
+    user = await db.scalar(select(User).where(User.email == "a@example.com"))
+    assert trip is not None and user is not None
+    access = TripAccess(trip=trip, user=user, role="owner")
+    body = StayCreate(place_id=place.id, nights=nights)
+    out = await stays_service.create_stay(db, access, None, body, fill_stayless=fill, commit=False)
+    await db.commit()
+    return out.model_dump(mode="json")
 
 
 def _db(a):  # type: ignore[no-untyped-def]
@@ -394,7 +405,7 @@ async def test_tool_result_matches_the_trip_when_a_stay_without_days_grows(  # t
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
     r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-01", "end_date": "2027-05-02"})
     assert r.status_code == 200, r.text
-    later = await _stay(a, tid, other, 2)  # takes the two stay-less days
+    later = await _stay(a, tid, other, 2, fill=True)  # takes the two stay-less days
     # a stay row without days (as sync can store it), ordered before the one above
     bare = Stay(trip_id=uuid.UUID(tid), place_id=place.id, nights=1, position=1)
     row = await db_session.get(Stay, uuid.UUID(later["id"]))
@@ -516,16 +527,19 @@ class CityGeocoder:
         return [_city("Beijing", "osm:relation/1"), _city("Pingyao", "osm:relation/2")]
 
 
-async def _skeleton_chat(make_actor, db_session, llm, last="2027-05-20"):  # type: ignore[no-untyped-def]
-    """A dated trip without stays, a chat session and one place search turn."""
+async def _skeleton_chat(make_actor, db_session, llm, last="2027-05-20", dated=True):  # type: ignore[no-untyped-def]
+    """A trip (dated unless `dated=False`) with `last[-2:]` days and no stays, a chat session
+    and one place search turn."""
     a = await make_actor("a@example.com")
     r = await a.client.put(
         "/api/ai-settings/providers/anthropic", json={"api_key": KEY}, headers=a._headers()
     )
     assert r.status_code == 200, r.text
     a.client._transport.app.dependency_overrides[get_geocoder] = lambda: CityGeocoder()
-    body = {"title": "China", "travel_style": "backpacking", "start_date": "2027-05-01"}
-    tid = (await a.post("/api/trips", {**body, "end_date": last})).json()["id"]
+    body = {"title": "China", "travel_style": "backpacking"}
+    if dated:
+        body |= {"start_date": "2027-05-01", "end_date": last}
+    tid = (await a.post("/api/trips", body)).json()["id"]
     for _ in range(int(last[-2:])):
         assert (await a.post(f"/api/trips/{tid}/days", {})).status_code == 201
     sid = (await a.post(f"/api/trips/{tid}/chat-sessions", {})).json()["id"]
@@ -588,6 +602,23 @@ async def test_add_stay_appends_days_when_stayless_days_run_out(  # type: ignore
     stay = (await a.get(f"/api/trips/{tid}/stays")).json()[0]
     assert await _day_stays(a, tid) == [stay["id"]] * 5
     assert (await a.get(f"/api/trips/{tid}")).json()["end_date"] == "2027-05-05"
+
+
+async def test_add_stay_on_an_undated_trip_takes_the_stayless_days_like_apply_will(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, sid, ids = await _skeleton_chat(
+        make_actor, db_session, llm, last="2027-05-03", dated=False
+    )
+    card, _ = await _propose_ops(a, llm, sid, [_add(ids["Beijing"], 5)])
+    assert card is not None
+    params = card["ops"][0]["params"]
+    assert (params["first"], params["last"], params["appended"]) == (1, 5, 2)
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    stay = (await a.get(f"/api/trips/{tid}/stays")).json()[0]
+    assert [d["stay_id"] for d in days] == [stay["id"]] * 5
 
 
 async def test_add_stay_rejects_place_not_from_this_chats_search(  # type: ignore[no-untyped-def]
@@ -907,7 +938,7 @@ async def test_nights_plus_takes_a_kept_day_and_the_card_says_so(  # type: ignor
     a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
     r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-01", "end_date": "2027-05-02"})
     assert r.status_code == 200, r.text
-    first = await _stay(a, tid, other, 1)  # day 1; day 2 stays without a stay
+    first = await _stay(a, tid, other, 1, fill=True)  # day 1; day 2 stays without a stay
     before = [d["id"] for d in (await a.get(f"/api/trips/{tid}/days")).json()]
     assert len(before) == 2
     card, result = await _propose_ops(a, llm, sid, [_nights_op(first, 2)])

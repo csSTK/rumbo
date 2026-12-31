@@ -102,6 +102,23 @@ async def test_stay_does_not_take_a_travel_day_covered_by_transport(  # type: ig
     assert _layout(days) == [None, None, s["id"], s["id"]]
 
 
+async def test_stay_on_an_undated_trip_fills_the_stayless_days_in_order(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a)
+    for _ in range(4):
+        await _day(a, t)
+    place = await _cached(db_session)
+    before = [d["id"] for d in await _days(a, t)]
+    first = await _stay(a, t, place, 2)
+    second = await _stay(a, t, place, 3)
+    days = await _days(a, t)
+    assert [d["id"] for d in days[:4]] == before
+    assert _layout(days) == [first["id"]] * 2 + [second["id"]] * 3
+    assert (await _trip_row(a, t))["end_date"] is None
+
+
 async def test_stay_without_opt_in_appends_days_on_a_dated_trip(  # type: ignore[no-untyped-def]
     make_actor, db_session
 ) -> None:

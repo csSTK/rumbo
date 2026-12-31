@@ -644,11 +644,15 @@ async def test_apply_after_a_stay_day_delete_keeps_nights_equal_to_live_days(  #
     assert place is not None
     place.external_ref = f"osm:{uuid.uuid4()}"
     await db_session.commit()
+    # a first stay takes the setup day (an undated trip fills stay-less days), the next appends
+    r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 1})
+    assert r.status_code == 201, r.text
+    first = r.json()
     r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 3})
     assert r.status_code == 201, r.text
     stay = r.json()
     days = await _days(a, t)
-    assert [d["stay_id"] for d in days] == [None] + [stay["id"]] * 3  # an undated trip appends
+    assert [d["stay_id"] for d in days] == [first["id"]] + [stay["id"]] * 3
     target = days[1]
     await _stop(a, t, target["id"], await _place(db_session, "Stay stop"), kind="sight")
     run = await _reflow(a, db_session, llm, t, target, [reply(reflow_json([rs("New cafe")]))])
@@ -658,7 +662,8 @@ async def test_apply_after_a_stay_day_delete_keeps_nights_equal_to_live_days(  #
     live = await _days(a, t)
     assert len(live) == 3
     got = (await a.get(f"/api/trips/{t}/stays")).json()
-    assert [(s["nights"], sum(1 for d in live if d["stay_id"] == s["id"])) for s in got] == [(2, 2)]
+    counted = [(s["nights"], sum(1 for d in live if d["stay_id"] == s["id"])) for s in got]
+    assert counted == [(1, 1), (2, 2)]
 
 
 async def test_apply_for_a_day_deleted_with_its_stay_is_409_not_500(  # type: ignore[no-untyped-def]
@@ -669,13 +674,16 @@ async def test_apply_for_a_day_deleted_with_its_stay_is_409_not_500(  # type: ig
     assert place is not None
     place.external_ref = f"osm:{uuid.uuid4()}"
     await db_session.commit()
-    r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 1})
-    assert r.status_code == 201, r.text
+    for _ in range(2):  # the first stay takes the setup day, the second appends its own day
+        r = await a.post(f"/api/trips/{t}/stays", {"place_id": str(place.id), "nights": 1})
+        assert r.status_code == 201, r.text
+    first = (await a.get(f"/api/trips/{t}/stays")).json()[0]
     target = (await _days(a, t))[1]
     await _stop(a, t, target["id"], await _place(db_session, "Stay stop"), kind="sight")
     run = await _reflow(a, db_session, llm, t, target, [reply(reflow_json([rs("New cafe")]))])
     assert (await a.delete(f"/api/trips/{t}/days/{target['id']}")).status_code == 204
-    assert (await a.get(f"/api/trips/{t}/stays")).json() == []  # emptied stay is gone
+    # the emptied stay is gone, the first one stays
+    assert [s["id"] for s in (await a.get(f"/api/trips/{t}/stays")).json()] == [first["id"]]
     r = await a.post(f"/api/trips/{t}/planner-runs/{run.id}/apply", {})
     assert r.status_code == 409, r.text
     assert [d["id"] for d in await _days(a, t)] == [day["id"]]

@@ -947,7 +947,7 @@ async function transportDayIds(db: RumboDb, tripId: string, days: SyncedRow[]): 
 
 /**
  * Creates a stay with `nights` nights; returns its id. The place is cached like a destination. By default
- * (`fillStayless`) a dated trip's earliest run of days without a stay is taken first (`planStayFill`, the
+ * (`fillStayless`) the trip's earliest run of days without a stay is taken first (`planStayFill`, the
  * backend rule) and only the nights beyond it add days; then `position` is ignored. Otherwise the stay goes
  * at `position` (default: last) with all-new days.
  */
@@ -966,13 +966,11 @@ export async function writeCreateStay(
     await cachePlace(db, place);
     const stays = await liveStays(db, tripId);
     const days = await orderedDays(db, tripId);
-    const trip = await db.trips.get(tripId);
     const plan = fillStayless
       ? planStayFill({
           days: days.map((d) => ({ id: d.id, stay_id: (d.stay_id as string | null | undefined) ?? null })),
           stays: stays.map((s) => s.id),
           nights,
-          dated: !!trip?.start_date,
           travel: await transportDayIds(db, tripId, days),
         })
       : { fill: [], position: null };

@@ -166,7 +166,6 @@
   "routeHint": {
     "title": "Voir ton programme par ville",
     "text": "Ajoute tes villes et tes nuits pour regrouper le programme par ville. Tes jours sont conservés et remplis dans l’ordre.",
-    "textUndated": "Ajoute tes villes et tes nuits pour regrouper le programme par ville. Tes jours sont conservés. Indique d’abord une date de début pour les remplir ; sans elle, chaque ville reçoit de nouveaux jours.",
     "action": "Ajouter villes et nuits"
   },
   "stay": {

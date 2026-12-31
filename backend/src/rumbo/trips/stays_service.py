@@ -114,6 +114,12 @@ async def fill_travel_days(db: AsyncSession, access: TripAccess) -> set[int] | N
     return set(await day_transport(db, trip))
 
 
+async def create_fill_travel_days(db: AsyncSession, access: TripAccess) -> set[int]:
+    """Like `fill_travel_days` for a new stay: an undated trip fills its stay-less days too
+    (no day has transport there, so none is skipped)."""
+    return await fill_travel_days(db, access) or set()
+
+
 def plan_fill(
     stays: list[Stay],
     live: list[Day],
@@ -159,7 +165,7 @@ async def create_stay(
 ) -> StayOut:
     """`days=False` stores the stay row only (sync: the client sends its days as own rows).
     `fill_stayless=True` (REST, assistant) lets the stay take the earliest run of stay-less
-    days of a dated trip before any day is appended; the default always appends."""
+    days before any day is appended (dated or not); the default always appends."""
     trip_id = access.trip.id
     await lock_trip(db, trip_id)
     before = await legs.snapshot(db, trip_id)
@@ -170,7 +176,7 @@ async def create_stay(
     values = body.model_dump(exclude_none=True, exclude={"position"})
     stay = Stay(trip_id=trip_id, position=0, **values)
     live = await live_days(db, trip_id) if days else []
-    travel = await fill_travel_days(db, access) if days and fill_stayless else None
+    travel = await create_fill_travel_days(db, access) if days and fill_stayless else None
     plan = plan_fill(stays, live, travel, stay, body.nights, body.position)
     order = plan.order
     await resequence_stays(db, order, new=stay)

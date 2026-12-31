@@ -163,7 +163,6 @@
   "routeHint": {
     "title": "See your plan by city",
     "text": "Add your cities and nights to group the plan by city. Your days are kept and filled in order.",
-    "textUndated": "Add your cities and nights to group the plan by city. Your days are kept. Set a start date first to fill them; without one, each city gets new days.",
     "action": "Add cities and nights"
   },
   "stay": {

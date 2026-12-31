@@ -249,7 +249,7 @@ export function ItineraryList({ stays, days, startDate, canEdit, edits, near, tr
   return (
     <div className="itinerary" ref={root}>
       {routeHint ? (
-        <RouteHint dated={startDate !== null} onSetUp={onQuickSetup} />
+        <RouteHint onSetUp={onQuickSetup} />
       ) : (
         <ReadinessLine
           readiness={readiness}

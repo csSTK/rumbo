@@ -90,7 +90,6 @@ describe("QuickSetupSheet", () => {
       days: before.map((d) => ({ id: d.id, stay_id: d.stay_id ?? null })),
       stays: [],
       nights: 2,
-      dated: true,
       travel: new Set(),
     });
     await userEvent.type(await screen.findByRole("searchbox", { name: "Search a place to stay" }), "faro");
