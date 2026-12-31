@@ -38,6 +38,26 @@ function BackToPrevious() {
   )
 }
 
+/** Try again: disabled and busy while the refetch runs, so a tap visibly does something and a second tap waits. */
+function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
+  const { t } = useTranslation('visited')
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      type="button"
+      className="visited__button"
+      disabled={busy}
+      aria-busy={busy}
+      onClick={() => {
+        setBusy(true)
+        void onRetry().finally(() => setBusy(false))
+      }}
+    >
+      {t('retry')}
+    </button>
+  )
+}
+
 /** Where I've been: stats, year chips, the world map and my trips per country. */
 export function VisitedPage() {
   const { t, i18n } = useTranslation('visited')
@@ -90,9 +110,7 @@ export function VisitedPage() {
             <p role="alert" className="visited__note">
               {t('loadError')}
             </p>
-            <button type="button" className="visited__button" onClick={() => void refetch()}>
-              {t('retry')}
-            </button>
+            <RetryButton onRetry={refetch} />
           </div>
         )}
       </section>
@@ -128,9 +146,7 @@ export function VisitedPage() {
           <p role="status" className="visited__note">
             {t('stale', { date: fetchedAt ? formatDateTime(fetchedAt) : '–' })}
           </p>
-          <button type="button" className="visited__button" onClick={() => void refetch()}>
-            {t('retry')}
-          </button>
+          <RetryButton onRetry={refetch} />
         </div>
       )}
 

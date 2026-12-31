@@ -120,6 +120,27 @@ describe('VisitedPage', () => {
     expect(apiFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('disables and marks the retry busy while the refetch runs, and enables it again when the retry fails', async () => {
+    await db.setMeta(visitedMetaKey, { payload: PAYLOAD, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    apiFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    let settle!: (ok: boolean) => void
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settle = (ok) => (ok ? resolve(PAYLOAD) : reject(new TypeError('Failed to fetch')))
+      }),
+    )
+    await renderPage()
+    await screen.findByText(/This may be outdated/)
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    await userEvent.click(retry)
+    expect(retry).toBeDisabled()
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+    settle(false)
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(retry).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByText(/This may be outdated/)).toBeInTheDocument()
+  })
+
   it('shows no note for fresh data', async () => {
     apiFetch.mockResolvedValue(PAYLOAD)
     await renderPage()
