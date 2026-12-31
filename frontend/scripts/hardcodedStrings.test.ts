@@ -152,6 +152,11 @@ describe('findHardcodedStrings: template literals, && literals and callbacks', (
     ].join('\n')
     expect(scan({ 'a.tsx': source })).toEqual([])
   })
+
+  it('does not flag a plain call argument after an arrow closed earlier in the same call', () => {
+    const source = "const a = <p>{fmt(list.filter((x) => x.ok).length ? 'Some items' : 'None')}</p>"
+    expect(scan({ 'a.tsx': source })).toEqual([])
+  })
 })
 
 describe('findHardcodedStrings: single files', () => {

@@ -140,7 +140,7 @@ function scanTernaries(source: string): { line: number; text: string }[] {
     const open = enclosingBrace(m.index, opens)
     if (open < 0) continue
     const call = openCall(code, open, m.index)
-    if (call >= 0 && !code.slice(call, m.index).includes('=>')) continue // plain call argument; a callback body still counts
+    if (call >= 0 && !arrowBodyOpen(code, call, m.index)) continue // plain call argument; a callback body still counts
     if (!closesJsxExpression(code, open) && !copyAttribute(code, open)) continue
     found.push({ line: lineOf(source, m.index), text: value })
   }
@@ -157,6 +157,18 @@ function enclosingBrace(pos: number, opens: Map<number, number>): number {
   let best = -1
   for (const [close, open] of opens) if (open < pos && close > pos && open > best) best = open
   return best
+}
+
+/** True when an arrow between the call "(" and `pos` is still open at `pos`, so the literal sits in its body. */
+function arrowBodyOpen(code: string, call: number, pos: number): boolean {
+  let depth = 0
+  for (let i = call + 1; i < pos; i++) {
+    const c = code[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+    else if (c === '=' && code[i + 1] === '>' && depth === 0) return true
+  }
+  return false
 }
 
 /** "(" right after an identifier, ")" or "]" opens a call; after "=>", an operator or "(" it only groups. */
