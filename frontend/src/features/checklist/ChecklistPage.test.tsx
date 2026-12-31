@@ -883,7 +883,7 @@ describe('checklist page', () => {
       renderPage()
       const button = await screen.findByRole('button', { name: 'Suggest items' })
       expect(button).toBeDisabled()
-      expect(await screen.findByText('Settings are down')).toBeInTheDocument()
+      expect(await screen.findByText('Something went wrong on the server. Try again.')).toBeInTheDocument()
     })
 
     it('disables the button with a reason while offline', async () => {

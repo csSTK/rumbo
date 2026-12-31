@@ -38,11 +38,15 @@ describe('apiErrorText', () => {
     void i18n.changeLanguage('en')
     for (const [code, message] of [
       ['storage_unavailable', 'File storage is unavailable, try again later'],
-      ['rate_limited', 'Too many sign-in attempts.'],
-      ['internal_error', 'Internal server error'],
       ['UNKNOWN_CURRENCY', 'Unsupported currency: XYZ'],
       ['INBOX_NOT_CONFIGURED', 'IMAP_ADDRESS is not set'],
     ]) expect(apiErrorText(err(code, message))).toBe(message)
+  })
+
+  it('en has its own sentences for rate_limited and internal_error, not the server message', () => {
+    void i18n.changeLanguage('en')
+    expect(apiErrorText(err('rate_limited', 'Too many sign-in attempts.', 429))).toBe('Too many requests. Try again in a moment.')
+    expect(apiErrorText(err('internal_error', 'Internal server error', 500))).toBe('Something went wrong on the server. Try again.')
   })
 
   it('en shows a catalog sentence for the client-side fallback codes, not the diagnostic message', () => {
