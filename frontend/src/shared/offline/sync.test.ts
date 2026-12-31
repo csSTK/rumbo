@@ -4499,3 +4499,84 @@ describe('delete and create again while the first create is unanswered', () => {
     await endsWithTheSecondCreate(table, expected)
   })
 })
+
+describe('live pull while the app is open (rumbo-vsk.44)', () => {
+  let visibility: ReturnType<typeof vi.spyOn>
+  const pulls = () => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'GET').length
+  const quiet = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+  }
+  const show = (state: 'visible' | 'hidden') => {
+    visibility.mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  beforeEach(() => {
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+  })
+
+  async function started() {
+    engine.start()
+    await vi.waitFor(() => expect(engine.lastCompletedAt()).not.toBeNull())
+    await quiet()
+    return pulls()
+  }
+
+  it('pulls when the app becomes visible again after the throttle, once', async () => {
+    const base = await started()
+    show('hidden')
+    await vi.advanceTimersByTimeAsync(11_000)
+    show('visible')
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(base))
+    await quiet()
+    const after = pulls()
+    expect(after - base).toBeGreaterThanOrEqual(1)
+    show('hidden')
+    show('visible')
+    await quiet()
+    expect(pulls()).toBe(after) // within the throttle
+  })
+
+  it('ignores a visibilitychange to hidden and a foreground within the throttle after start', async () => {
+    const base = await started()
+    show('hidden')
+    await quiet()
+    show('visible')
+    await quiet()
+    expect(pulls()).toBe(base)
+  })
+
+  it('pulls every 60 s while visible and online, never while hidden or offline', async () => {
+    const base = await started()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(base))
+    await quiet()
+    const one = pulls()
+    visibility.mockReturnValue('hidden')
+    await vi.advanceTimersByTimeAsync(180_000)
+    await quiet()
+    expect(pulls()).toBe(one)
+    visibility.mockReturnValue('visible')
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(180_000)
+    await quiet()
+    expect(pulls()).toBe(one)
+    online.mockReturnValue(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(one))
+    online.mockRestore()
+  })
+
+  it('removes the listener and the timer on stop()', async () => {
+    const base = await started()
+    await engine.stop()
+    show('hidden')
+    await vi.advanceTimersByTimeAsync(11_000)
+    show('visible')
+    await vi.advanceTimersByTimeAsync(300_000)
+    await quiet()
+    expect(pulls()).toBe(base)
+  })
+})

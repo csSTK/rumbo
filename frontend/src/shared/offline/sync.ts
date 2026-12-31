@@ -47,6 +47,9 @@ const REFETCH_KEY = 'refetch_trips'
 const MAX_PULL_PAGES = 10_000
 /** How long a run waits for another tab's run before it takes the lock over (that tab is probably frozen). */
 const LOCK_WAIT_MS = 30_000
+/** While the app is open and visible: a pull on returning to the foreground (unless one completed this recently) and on this interval. */
+const FOREGROUND_THROTTLE_MS = 10_000
+const LIVE_PULL_INTERVAL_MS = 60_000
 
 interface PullResponse {
   cursor: string
@@ -1130,6 +1133,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     void syncNow()
   }
 
+  const visible = () => document.visibilityState === 'visible'
+
+  const onVisible = () => {
+    if (!visible() || !navigator.onLine) return
+    if (completedAt !== null && Date.now() - completedAt < FOREGROUND_THROTTLE_MS) return
+    void syncNow()
+  }
+
   return {
     syncNow,
     lastCompletedAt: () => completedAt,
@@ -1142,8 +1153,15 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       bound = db.getMeta<string>(USER_KEY).then((id) => void (db.owner = id))
       window.addEventListener('online', onOnline)
       const unsubscribe = onOutboxWrite(() => void syncNow())
+      document.addEventListener('visibilitychange', onVisible)
+      // Other members' changes only arrive by pull: never while hidden or offline (the run itself waits for the one-tab Web Lock).
+      const poll = setInterval(() => {
+        if (visible() && navigator.onLine) void syncNow()
+      }, LIVE_PULL_INTERVAL_MS)
       detach = () => {
         window.removeEventListener('online', onOnline)
+        document.removeEventListener('visibilitychange', onVisible)
+        clearInterval(poll)
         unsubscribe()
       }
       void syncNow()
