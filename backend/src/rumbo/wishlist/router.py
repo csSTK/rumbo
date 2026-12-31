@@ -182,7 +182,7 @@ async def import_preview(
     access = await get_trip_access(db, user, trip_id, "editor")
     preview = await import_service.build_preview(db, access, rows, found)
     await db.commit()
-    await reroute_pending(db, route)
+    await reroute_pending(db, route, user.id)
     remaining = request.app.state.place_quota.remaining(str(user.id))
     return ImportPreview(rows=preview, place_quota_remaining=remaining)
 

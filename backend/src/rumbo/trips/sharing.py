@@ -313,5 +313,5 @@ async def copy_trip(
     trip, pairs = await create_trip_from_snapshot(
         db, user, snapshot, source.title, start_date, span=span
     )
-    await compute_clone_legs(db, trip, routing, pairs)
+    await compute_clone_legs(db, trip, routing, pairs, user.id)
     return await _out(db, trip, "owner")

@@ -519,7 +519,8 @@ async def confirm(
         await db.rollback()
         raise
     try:
-        await legs.compute(db, access.trip, routing, new_pairs)  # routing runs after the commit
+        # routing runs after the commit
+        await legs.compute(db, access.trip, routing, new_pairs, user_id=access.user.id)
     except Exception as exc:  # derived data; the itinerary change is already saved
         logger.warning("Leg routing after chat confirm failed: %s", type(exc).__name__)
     return message, applied

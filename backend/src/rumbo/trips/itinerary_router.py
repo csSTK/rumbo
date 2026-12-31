@@ -168,4 +168,4 @@ async def recompute_legs(
             "Too many leg recomputes, try again shortly",
             headers={"Retry-After": str(_RECOMPUTE_WINDOW_SECONDS)},
         )
-    return await legs.recompute_missing(db, access.trip, routing)
+    return await legs.recompute_missing(db, access.trip, routing, access.user.id)

@@ -192,5 +192,5 @@ async def create_trip(
         span=timedelta(days=max(len(snapshot.days) - 1, 0)),
         rates=rates,
     )
-    await compute_clone_legs(db, trip, routing, pairs)
+    await compute_clone_legs(db, trip, routing, pairs, user.id)
     return await _out(db, trip, "owner")

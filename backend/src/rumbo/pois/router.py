@@ -169,7 +169,7 @@ async def search_places(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Place search failed") from None
     places = await upsert_places(session, results)
     await session.commit()
-    await reroute_pending(session, route)
+    await reroute_pending(session, route, user.id)
     return [to_out(p) for p in places]
 
 

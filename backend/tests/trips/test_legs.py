@@ -994,3 +994,43 @@ async def test_invalidate_all_clears_the_cooldown_of_its_pairs(  # type: ignore[
     pairs = await legs_module.invalidate_all(db_session, uuid.UUID(t))
     assert pair.key in {p.key for p in pairs}
     assert not legs_module._cooling_down(pair, trip)
+
+
+async def test_user_over_the_routing_limit_keeps_writes_but_not_legs(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from rumbo.config import get_settings
+
+    monkeypatch.setenv("ROUTING_USER_DAILY_LIMIT", "2")
+    get_settings.cache_clear()
+    try:
+        a, t, d, place, stops, router = await _setup(
+            make_actor, db_session, n=4, vehicle_profile="car"
+        )
+        # Four stops make three legs; the user's limit of 2 routed legs leaves the last one out.
+        assert len(router.calls) == 2
+        assert [leg["status"] for leg in await _legs(a, t)] == [
+            "computed",
+            "computed",
+            "uncomputed",
+        ]
+        # The write still succeeds above the limit and nothing more is routed for this user.
+        await _stop(a, t, d["id"], place)
+        assert len(router.calls) == 2
+        r = await a.post(f"/api/trips/{t}/legs/recompute")
+        assert r.status_code == 200
+        assert len(router.calls) == 2
+        # Another user is not affected by it.
+        b = await make_actor("b@example.com")
+        router_b = FakeRouter()
+        _use(b, router_b)
+        tb = await _trip(b, vehicle_profile="car")
+        db_ = await _day(b, tb)
+        place_b = await _place(db_session, "Sintra")
+        for _ in range(2):
+            await _stop(b, tb, db_["id"], place_b)
+        assert [leg["status"] for leg in await _legs(b, tb)] == ["computed"]
+        assert len(router_b.calls) == 1
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()

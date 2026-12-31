@@ -1,4 +1,5 @@
 import math
+import uuid
 from collections.abc import Awaitable, Callable, Hashable, Sequence
 from typing import Protocol
 
@@ -63,13 +64,16 @@ async def _origin_moved(session: AsyncSession, place: Place) -> None:
         session.info.setdefault(_PENDING, []).extend(moved)
 
 
-async def reroute_pending(session: AsyncSession, router: Router) -> None:
+async def reroute_pending(
+    session: AsyncSession, router: Router, user_id: uuid.UUID | None = None
+) -> None:
     """Route the origin legs dropped by `upsert_places`; call after the commit. Callers that
-    skip it leave the legs uncomputed (filled by POST /legs/recompute)."""
+    skip it leave the legs uncomputed (filled by POST /legs/recompute). `user_id` is the
+    requesting user, whose `ROUTING_USER_DAILY_LIMIT` the routing counts against."""
     from rumbo.trips import legs
 
     for trip, pairs in session.info.pop(_PENDING, []):
-        await legs.compute(session, trip, router, pairs)
+        await legs.compute(session, trip, router, pairs, user_id=user_id)
 
 
 async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> list[Place]:
