@@ -624,6 +624,8 @@ async def _resulting_stays(
     """Dry run of the proposal's nights changes: per stay its new nights, day range and dates,
     the new number of every kept day and the new number of days."""
     order = [Day(id=d.id, stay_id=d.stay_id) for d in days.values()]  # copies, never saved
+    travel = await stays_service.fill_travel_days(ctx.db, ctx.access)  # None: undated, no take-over
+    travel_ids = {d.id for d in days.values() if travel is not None and d.position in travel}
     for op in ops:
         if not isinstance(op, SetStayNights):
             continue
@@ -637,8 +639,19 @@ async def _resulting_stays(
         else:  # where `stays_service.update_stay` puts the days of a stay without any
             position = next(i for i, s in enumerate(stays) if s.id == op.stay_id)
             at = stays_service._block_index(stays[position + 1 :], order)
+        taken = (
+            []
+            if travel is None
+            else stays_service.take_over(
+                order, at, op.nights - len(own), lambda d: d.id in travel_ids
+            )
+        )
+        for day in taken:  # kept days without a stay come first, as `update_stay` does
+            day.stay_id = op.stay_id
+        at += len(taken)
         order[at:at] = [
-            Day(id=uuid.uuid4(), stay_id=op.stay_id) for _ in range(op.nights - len(own))
+            Day(id=uuid.uuid4(), stay_id=op.stay_id)
+            for _ in range(op.nights - len(own) - len(taken))
         ]
     start = ctx.trip.start_date
     out: list[dict[str, Any]] = []

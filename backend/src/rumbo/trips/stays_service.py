@@ -8,8 +8,10 @@ parking trick as the itinerary service (partial unique indexes).
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -193,7 +195,24 @@ async def create_stay(
     return _out(stay)
 
 
-async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: int) -> None:
+def take_over(order: list[Any], at: int, count: int, blocked: Callable[[Any], bool]) -> list[Any]:
+    """The days of `order` from `at` on that more nights take over before any day is added:
+    the consecutive ones without a stay that `blocked` (a travel day) does not exclude, at
+    most `count`. One rule for `_set_nights` and the assistant's dry run."""
+    taken: list[Any] = []
+    for day in order[at:]:
+        if day.stay_id is not None or blocked(day) or len(taken) == count:
+            break
+        taken.append(day)
+    return taken
+
+
+async def _set_nights(
+    db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: int, travel: set[int] | None = None
+) -> None:
+    """`travel` (positions of days a transport booking covers; None on an undated trip) turns on
+    the take-over: more nights first take the days without a stay (no travel days) that directly
+    follow the stay's block, then add new days."""
     days = await live_days(db, trip_id)
     own = [d for d in days if d.stay_id == stay.id]
     diff = nights - len(own)
@@ -204,8 +223,16 @@ async def _set_nights(db: AsyncSession, trip_id: uuid.UUID, stay: Stay, nights: 
         else:
             following = [s for s in await live_stays(db, trip_id) if s.position > stay.position]
             index = _block_index(following, days)
-        block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(diff)]
-        await _splice_days(db, trip_id, rest, index, block)
+        taken: list[Day] = []
+        if travel is not None:
+            taken = take_over(days, index, diff, lambda d: d.position in travel)
+        for day in taken:
+            day.stay_id = stay.id
+        if len(taken) < diff:
+            block = [Day(trip_id=trip_id, stay_id=stay.id) for _ in range(diff - len(taken))]
+            await _splice_days(db, trip_id, rest, index + len(taken), block)
+        else:
+            await db.flush()
     elif diff < 0:
         now = datetime.now(UTC)
         gone = own[diff:]
@@ -268,7 +295,7 @@ async def update_stay(
     await db.flush()
     if days:
         if nights is not None:
-            await _set_nights(db, trip_id, stay, nights)
+            await _set_nights(db, trip_id, stay, nights, await fill_travel_days(db, access))
         if position is not None:
             await _move(db, trip_id, stay, position)
         await _sync_end_date(db, access)

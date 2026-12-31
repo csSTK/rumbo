@@ -855,13 +855,50 @@ describe('stays', () => {
     expect((await readStays(db, T))[0].days.map((d) => d.id)).toEqual(['d1'])
   })
 
-  it('nights + after keeping a day adds the new day before it, so the stay stays in one block', async () => {
+  it('nights + after keeping a day takes the kept day back instead of adding a new one, keeping title, stops and trip length', async () => {
     await seedStays()
+    await db.days.update('d2', { title: 'Sintra' })
     await writeSetStayNights(db, 'A', 1, true)
     await writeSetStayNights(db, 'A', 2)
     const days = await readDays(db, T)
-    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', null, 'B', null])
-    expect(days[2].id).toBe('d2')
+    expect(days.map((d) => [d.id, d.stay_id])).toEqual([['d1', 'A'], ['d2', 'A'], ['d3', 'B'], ['d4', null]])
+    expect(days[1].title).toBe('Sintra')
+    expect((await db.stops.get('s2'))?.day_id).toBe('d2')
+    expect((await db.outbox.get('days:d2'))?.data).toEqual({ stay_id: 'A' })
+    expect((await db.outbox.get('trips:' + T))).toBeUndefined()
+  })
+
+  it('nights + takes only as many kept days as it needs, then adds new ones before the rest', async () => {
+    await seedStays()
+    await db.days.update('d3', { stay_id: null })
+    await db.stays.update('B', { nights: 1 })
+    await db.days.update('d4', { stay_id: null })
+    await writeSetStayNights(db, 'A', 3)
+    expect((await readDays(db, T)).map((d) => [d.id, d.stay_id])).toEqual([['d1', 'A'], ['d2', 'A'], ['d3', 'A'], ['d4', null]])
+    await writeSetStayNights(db, 'A', 5)
+    const days = await readDays(db, T)
+    expect(days.map((d) => d.stay_id)).toEqual(['A', 'A', 'A', 'A', 'A'])
+    expect(days[3].id).toBe('d4')
+  })
+
+  it('nights + never takes a travel day or a day of another stay, and an undated trip adds days', async () => {
+    await seedStays()
+    await db.days.update('d3', { stay_id: null })
+    await db.places.bulkPut([
+      { id: 'ham', version: 1, name: 'Hamburg', longitude: 10, latitude: 53.5, timezone: 'Europe/Berlin', deleted_at: null },
+      { id: 'pek', version: 1, name: 'Beijing', longitude: 116, latitude: 39.9, timezone: 'Asia/Shanghai', deleted_at: null },
+    ])
+    await db.bookings.put({
+      id: 'f1', version: 1, trip_id: T, type: 'flight', starts_at: '2026-12-03T07:00:00Z', ends_at: '2026-12-03T20:00:00Z',
+      start_place_id: 'ham', end_place_id: 'pek', details: {}, deleted_at: null,
+    })
+    await writeSetStayNights(db, 'A', 3)
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'A', null, null])
+    await seedStays()
+    await db.days.update('d3', { stay_id: null })
+    await db.trips.update(T, { start_date: null, end_date: null })
+    await writeSetStayNights(db, 'A', 3)
+    expect((await readDays(db, T)).map((d) => d.stay_id)).toEqual(['A', 'A', 'A', null, null])
   })
 
   const lodgingOfDays = async () => (await readDays(db, T)).map((d) => d.lodging_id)
@@ -874,9 +911,9 @@ describe('stays', () => {
     await writeSetStayNights(db, 'A', 2, true)
     expect((await db.days.get(third))?.lodging_id).toBeNull()
     await writeSetStayNights(db, 'A', 3)
-    expect((await readDays(db, T))[3].id).toBe(third)
-    expect(await lodgingOfDays()).toEqual(['L', 'L', null, null, null, null])
-    expect((await db.outbox.get(`days:${third}`))?.data).toMatchObject({ stay_id: null, lodging_id: null })
+    expect((await readDays(db, T))[2].id).toBe(third)
+    expect(await lodgingOfDays()).toEqual(['L', 'L', null, null, null])
+    expect((await db.outbox.get(`days:${third}`))?.data).toMatchObject({ stay_id: 'A', lodging_id: null })
   })
 
   it('keeping a day also frees later days of a lodging it shares with the stay, which would else be cut off', async () => {

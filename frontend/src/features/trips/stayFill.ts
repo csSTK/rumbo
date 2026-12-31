@@ -46,3 +46,25 @@ export function planStayFill(input: {
   })
   return { fill: run.map((d) => d.id), position: last + 1 }
 }
+
+/**
+ * Days a stay takes over when its nights go up (dated trips): the days without a stay and no travel day
+ * that directly follow `index` (where its new days would go), at most `count`. Same rule as the backend
+ * `stays_service._set_nights`. `days` are the live days in order.
+ */
+export function planNightsFill(input: {
+  days: FillDay[]
+  index: number
+  count: number
+  dated: boolean
+  travel: ReadonlySet<string>
+}): string[] {
+  const { days, index, count, dated, travel } = input
+  if (!dated) return []
+  const taken: string[] = []
+  for (const day of days.slice(index)) {
+    if (day.stay_id !== null || travel.has(day.id) || taken.length === count) break
+    taken.push(day.id)
+  }
+  return taken
+}

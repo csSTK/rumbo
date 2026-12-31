@@ -3,7 +3,7 @@ import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, holdAfterDependents, outboxKey } from "../../shared/offline/outbox";
 import { transportForDay, type TransportPlace } from "../bookings/transport";
 import { readBookings } from "../bookings/local";
-import { planStayFill } from "./stayFill";
+import { planNightsFill, planStayFill } from "./stayFill";
 import type { Bbox, Day, Leg, LezZone, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
 /**
@@ -903,12 +903,28 @@ export async function insertDaysAfter(db: RumboDb, tripId: string, afterDayId: s
 }
 
 /** Adds `count` new days to a stay (after its last day, else before the next stay that has days) and shifts the later days. */
-async function insertStayDays(db: RumboDb, tripId: string, stay: SyncedRow, count: number): Promise<void> {
+async function insertStayDays(db: RumboDb, tripId: string, stay: SyncedRow, count: number, takeOver = false): Promise<void> {
   const days = await orderedDays(db, tripId);
   const own = days.filter((d) => d.stay_id === stay.id);
   const following = (await liveStays(db, tripId)).filter((s) => (s.position as number) > (stay.position as number));
   const index = own.length > 0 ? days.indexOf(own[own.length - 1]) + 1 : blockIndex(following, days);
-  await insertDaysAt(db, tripId, index, count, stay.id);
+  let rest = count;
+  let at = index;
+  if (takeOver && count > 0) {
+    // Dated trips: days without a stay that directly follow (kept days, no travel days) come first.
+    const trip = await db.trips.get(tripId);
+    const taken = planNightsFill({
+      days: days.map((d) => ({ id: d.id, stay_id: (d.stay_id as string | null | undefined) ?? null })),
+      index,
+      count,
+      dated: !!trip?.start_date,
+      travel: await transportDayIds(db, tripId, days),
+    });
+    for (const dayId of taken) await enqueueChange(db, "days", dayId, { stay_id: stay.id });
+    rest -= taken.length;
+    at += taken.length;
+  }
+  if (rest > 0) await insertDaysAt(db, tripId, at, rest, stay.id);
 }
 
 /** Ids of the trip's days that carry transport (flight, train, bus, ferry) in the local store: travel days are not filled by a new stay. */
@@ -993,7 +1009,7 @@ async function setStayNightsIn(db: RumboDb, stayId: string, nights: number, keep
     const diff = nights - own.length;
     await enqueueChange(db, "stays", stayId, { nights });
     if (diff > 0) {
-      await insertStayDays(db, tripId, stay, diff);
+      await insertStayDays(db, tripId, stay, diff, true);
     } else if (diff < 0 && keepDays) {
       for (const d of own.slice(diff)) await enqueueChange(db, "days", d.id, { stay_id: null });
       const staying = own.slice(0, diff);

@@ -899,3 +899,25 @@ async def test_add_stop_on_a_stayless_dated_trip_asks_for_stays_first(  # type: 
     ops = [{"op": "add_stop", "day_id": day["id"], "place_id": ids["Beijing"]}]
     card, result = await _propose_ops(a, llm, sid, ops)
     assert card is None and "Offer the stays first" in result
+
+
+async def test_nights_plus_takes_a_kept_day_and_the_card_says_so(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, d1, d2, s1, sid, place, other = await setup_chat(make_actor, db_session)
+    r = await a.patch(f"/api/trips/{tid}", {"start_date": "2027-05-01", "end_date": "2027-05-02"})
+    assert r.status_code == 200, r.text
+    first = await _stay(a, tid, other, 1)  # day 1; day 2 stays without a stay
+    before = [d["id"] for d in (await a.get(f"/api/trips/{tid}/days")).json()]
+    assert len(before) == 2
+    card, result = await _propose_ops(a, llm, sid, [_nights_op(first, 2)])
+    assert card is not None, result
+    data = _result(result)
+    assert data["trip_end_date"] == "2027-05-02"
+    assert [(s["first_day"], s["last_day"]) for s in data["stays"]] == [(1, 2)]
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    days = (await a.get(f"/api/trips/{tid}/days")).json()
+    assert [d["id"] for d in days] == before
+    assert [d["stay_id"] for d in days] == [first["id"]] * 2
+    assert (await a.get(f"/api/trips/{tid}")).json()["end_date"] == data["trip_end_date"]

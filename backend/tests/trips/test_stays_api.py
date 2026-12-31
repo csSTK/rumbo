@@ -318,3 +318,28 @@ async def test_deleting_a_day_of_an_undated_trip_leaves_dates_null(make_actor) -
     for _ in range(2):
         await _day(a, t)
     assert await _delete_day_end_date(a, t, 1) is None
+
+
+async def test_nights_up_takes_the_kept_day_before_adding_a_new_one(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    a = await make_actor("a@example.com")
+    t = await _trip(a, start_date="2027-05-01", end_date="2027-05-03")
+    place = await _cached(db_session)
+    s1 = await _stay(a, t, place, 2)
+    s2 = await _stay(a, t, place, 1)
+    before = [d["id"] for d in await _days(a, t)]
+    r = await a.patch(f"/api/trips/{t}/days/{before[1]}", {"stay_id": None})
+    assert r.status_code == 200, r.text
+    assert _layout(await _days(a, t)) == [s1["id"], None, s2["id"]]
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"nights": 2})
+    assert r.status_code == 200, r.text
+    days = await _days(a, t)
+    assert [d["id"] for d in days] == before
+    assert _layout(days) == [s1["id"], s1["id"], s2["id"]]
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-03"
+    r = await a.patch(f"/api/trips/{t}/stays/{s1['id']}", {"nights": 3})
+    assert r.status_code == 200, r.text
+    days = await _days(a, t)
+    assert _layout(days) == [s1["id"]] * 3 + [s2["id"]]
+    assert (await _trip_row(a, t))["end_date"] == "2027-05-04"

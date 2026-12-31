@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planStayFill, type FillDay } from './stayFill'
+import { planNightsFill, planStayFill, type FillDay } from './stayFill'
 
 const days = (layout: (string | null)[]): FillDay[] => layout.map((s, i) => ({ id: `d${i + 1}`, stay_id: s }))
 
@@ -28,5 +28,20 @@ describe('planStayFill', () => {
   it.each(cases)('$name', ({ layout, stays, nights, dated, travel, fill, position }) => {
     const plan = planStayFill({ days: days(layout), stays: stays ?? [], nights, dated: dated ?? true, travel: new Set(travel ?? []) })
     expect(plan).toEqual({ fill, position })
+  })
+})
+
+describe('planNightsFill', () => {
+  const d = (layout: (string | null)[]) => days(layout)
+  const none = new Set<string>()
+  it('takes the stay-less days that directly follow the index, at most count', () => {
+    expect(planNightsFill({ days: d(['A', null, null, 'B']), index: 1, count: 1, dated: true, travel: none })).toEqual(['d2'])
+    expect(planNightsFill({ days: d(['A', null, null, 'B']), index: 1, count: 5, dated: true, travel: none })).toEqual(['d2', 'd3'])
+  })
+  it('stops at a day of a stay or a travel day, takes nothing on an undated trip', () => {
+    expect(planNightsFill({ days: d(['A', 'B', null]), index: 1, count: 1, dated: true, travel: none })).toEqual([])
+    expect(planNightsFill({ days: d(['A', null, null]), index: 1, count: 2, dated: true, travel: new Set(['d2']) })).toEqual([])
+    expect(planNightsFill({ days: d(['A', null, null]), index: 1, count: 2, dated: true, travel: new Set(['d3']) })).toEqual(['d2'])
+    expect(planNightsFill({ days: d(['A', null]), index: 1, count: 1, dated: false, travel: none })).toEqual([])
   })
 })
