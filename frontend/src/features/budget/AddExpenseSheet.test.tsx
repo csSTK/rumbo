@@ -361,18 +361,18 @@ describe('add expense sheet with a former member', () => {
     created_at: '', updated_at: '',
   } as unknown as Expense
 
-  async function open() {
+  async function open(expense: Expense = withFormer) {
     await db.clearAll()
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
     await db.trips.put({ id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12', travel_style: 'road_trip' } as never)
-    await db.expenses.put(withFormer as never)
+    await db.expenses.put(expense as never)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(meQuery.queryKey, ME)
     client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
     client.setQueryData(formerMembersQuery(TRIP).queryKey, [{ user_id: 'u9', name: 'Zed' }])
     render(
       <QueryClientProvider client={client}>
-        <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" expense={withFormer} onClose={() => undefined} />
+        <AddExpenseSheet tripId={TRIP} tripCurrency="EUR" expense={expense} onClose={() => undefined} />
       </QueryClientProvider>,
     )
     await screen.findByRole('button', { name: 'Save expense' })
@@ -388,5 +388,11 @@ describe('add expense sheet with a former member', () => {
     await userEvent.type(screen.getByLabelText('Note'), 'lunch')
     await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
     await waitFor(async () => expect((await db.outbox.get('expenses:e1'))?.data).toEqual({ note: 'lunch' }))
+  })
+
+  it('says "Paid by you" when the current user paid a locked expense', async () => {
+    await open({ ...withFormer, paid_by_user_id: ME.id } as Expense)
+    expect(screen.getByText('Paid by you')).toBeInTheDocument()
+    expect(screen.queryByText('Paid by You')).not.toBeInTheDocument()
   })
 })

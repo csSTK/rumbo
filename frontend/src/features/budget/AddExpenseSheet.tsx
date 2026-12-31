@@ -314,7 +314,9 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
         {members && members.length > 0 && frozen && expense ? (
           <>
             <p className="budget-sheet__hint">
-              {t('paidByName', { name: memberNameById(members, expense.paid_by_user_id, me?.id, former) ?? t('balances.someone') })}
+              {expense.paid_by_user_id === me?.id
+                ? t('paidByYou')
+                : t('paidByName', { name: memberNameById(members, expense.paid_by_user_id, me?.id, former) ?? t('balances.someone') })}
             </p>
             <p className="budget-sheet__hint">{t('sheet.formerLocked')}</p>
           </>
