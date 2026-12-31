@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { renderWithI18n } from '../../test/renderWithI18n'
@@ -113,6 +115,19 @@ async function openMenu() {
   return screen.getByRole('menu')
 }
 
+/** The GPX file name the whole-trip item saves for a trip title. */
+async function downloadName(title: string): Promise<string> {
+  await seed(title)
+  const { clicks } = captureDownloads()
+  const { unmount } = await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
+  await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
+  await waitFor(() => expect(clicks).toHaveLength(1))
+  unmount()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  return clicks[0].download
+}
+
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
@@ -206,6 +221,32 @@ describe('ExportMenu', () => {
     await renderWithI18n(<ExportMenu tripId={TRIP_ID} selectedDayId={null} />)
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'GPX (whole trip)' }))
     await waitFor(() => expect(second.clicks.map((c) => c.download)).toEqual(['Trip.gpx']))
+  })
+
+  it('names files after Windows device names with a leading underscore', async () => {
+    const names: string[] = []
+    for (const title of ['CON', 'nul', 'COM1', 'lpt9 ', 'CON.old']) names.push(await downloadName(title))
+    expect(names).toEqual(['_CON.gpx', '_nul.gpx', '_COM1.gpx', '_lpt9.gpx', '_CON.old.gpx'])
+  })
+
+  it('leaves names that only start with a device name alone', async () => {
+    expect(await downloadName('CONNIE')).toBe('CONNIE.gpx')
+  })
+
+  it('drops trailing dots and spaces from the file name', async () => {
+    expect(await downloadName('Portugal...')).toBe('Portugal.gpx')
+    expect(await downloadName('Trip. ')).toBe('Trip.gpx')
+    expect(await downloadName('...')).toBe('Trip.gpx')
+  })
+
+  it('caps the file stem at 80 characters and does not end it on a dash', async () => {
+    expect(await downloadName('a'.repeat(100))).toBe(`${'a'.repeat(80)}.gpx`)
+    expect(await downloadName('é'.repeat(100))).toBe(`${'é'.repeat(80)}.gpx`)
+    expect(await downloadName(`${'a'.repeat(79)} bcd`)).toBe(`${'a'.repeat(79)}.gpx`)
+  })
+
+  it('keeps the device-name prefix inside the 80-character cap', async () => {
+    expect(await downloadName(`CON.${'b'.repeat(100)}`)).toBe(`_CON.${'b'.repeat(75)}.gpx`)
   })
 
   it('revokes the object URL after the download starts', async () => {
@@ -406,5 +447,13 @@ describe('ExportMenu calendar subscription', () => {
     expect(item).toHaveAttribute('aria-describedby', expect.stringContaining(hint.id))
     expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeEnabled()
     await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Add to calendar (.ics)' })).toBeEnabled())
+  })
+})
+
+describe('ExportMenu styles', () => {
+  it('applies the item hover tint only on pointer devices', () => {
+    const css = readFileSync(join(process.cwd(), 'src/features/export/export.css'), 'utf8')
+    expect(css).toMatch(/@media \(hover: hover\)\s*\{\s*\.export-menu__item:hover\s*\{/)
+    expect(css).not.toMatch(/(^|\n)\.export-menu__item:hover\s*\{/)
   })
 })

@@ -397,6 +397,30 @@ describe('TripPage phone header', () => {
   })
 })
 
+describe('TripPage export entry', () => {
+  // Export lives in the trip overflow menu on phone and desktop, for every role; no standalone trigger is in the header.
+  it.each([
+    { layout: 'phone', desktop: false, role: 'owner' },
+    { layout: 'phone', desktop: false, role: 'viewer' },
+    { layout: 'desktop', desktop: true, role: 'owner' },
+    { layout: 'desktop', desktop: true, role: 'viewer' },
+  ] as const)('puts the export items in the overflow menu on $layout for a $role', async ({ desktop, role }) => {
+    if (desktop) vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await setup([twoStopDay()], role)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Portugal' })
+    expect(document.querySelector('.export-menu')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument()
+    await openMenu()
+    const menu = await screen.findByRole('menu', { name: 'Trip actions' })
+    expect(menu.closest('.trip-overflow')).not.toBeNull()
+    expect(within(menu).getByText('Export', { selector: '.trip-overflow__caption' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: 'GPX (whole trip)' })).toBeEnabled()
+    expect(within(menu).getByRole('menuitem', { name: /Add to calendar/ })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: /Subscribe/ })).toBeInTheDocument()
+  })
+})
+
 async function openMenu() {
   await userEvent.click(await screen.findByRole('button', { name: 'More' }))
 }

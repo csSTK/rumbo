@@ -33,15 +33,24 @@ function download(name: string, mime: string, content: string) {
 // eslint-disable-next-line no-control-regex
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|\u0000-\u001f]+/g
 
-/** A file-name stem from the trip title: no path or control characters, dashes between words. */
+/** Windows device names: reserved in every folder and with any extension, so a file with that stem cannot be saved. */
+const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+const STEM_MAX = 80
+
+/**
+ * A file-name stem from the trip title: no path or control characters, dashes between words, no leading or
+ * trailing dots or dashes, at most 80 characters, and never a Windows device name (prefixed with an underscore).
+ */
 function fileStem(title: string): string {
-  const stem = title
+  const base = title
     .replace(UNSAFE_FILE_CHARS, ' ')
     .trim()
     .replace(/\s+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  const name = Array.from(stem).slice(0, 80).join('')
-  return name || i18n.t('export:gpx.tripFallback')
+    .replace(/^[-.]+|[-.]+$/g, '')
+  const stem = Array.from(base).slice(0, STEM_MAX).join('').replace(/[-.]+$/, '')
+  if (!stem) return i18n.t('export:gpx.tripFallback')
+  if (!WINDOWS_DEVICE_NAME.test(stem.split('.')[0])) return stem
+  return Array.from(`_${stem}`).slice(0, STEM_MAX).join('').replace(/[-.]+$/, '')
 }
 
 /** Street addresses of the lodgings' places from the local store (db.places), for their events' LOCATION. */
