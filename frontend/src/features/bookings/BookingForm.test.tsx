@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
+import { FETCH_RESULT_TIMEOUT, LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { type Member, membersQuery } from '../trips/members/api'
 import { BookingForm } from './BookingForm'
 
 const TRIP = '11111111-1111-4111-8111-111111111111'
+
+/** The stop options come from readDays, a multi-table Dexie read that stalls well past 5 s when workers share the CPU. */
+const DAYS_READ_TIMEOUT = LOCAL_WRITE_TIMEOUT * 3
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -72,7 +76,7 @@ describe('BookingForm traveller picker offline', () => {
         <BookingForm tripId={TRIP} hideStop onSubmit={vi.fn()} />
       </QueryClientProvider>,
     )
-    expect(await screen.findByLabelText('Bo')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Bo', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByLabelText('Ada')).toBeInTheDocument()
   })
 
@@ -89,7 +93,7 @@ describe('BookingForm traveller picker offline', () => {
         <BookingForm tripId={TRIP} hideStop onSubmit={vi.fn()} />
       </QueryClientProvider>,
     )
-    expect(await screen.findByLabelText('You')).toBeInTheDocument()
+    expect(await screen.findByLabelText('You', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByLabelText('Bo')).toBeInTheDocument()
     expect(screen.queryByLabelText('Ada')).toBeNull()
   })
@@ -114,7 +118,7 @@ describe('BookingForm traveller picker offline', () => {
     await db.setMeta(`members:${TRIP}`, STORED)
     const onSubmit = vi.fn()
     renderPicker(onSubmit)
-    await screen.findByLabelText('Bo')
+    await screen.findByLabelText('Bo', undefined, { timeout: LOCAL_WRITE_TIMEOUT })
     await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(onSubmit.mock.calls[0][0].traveller_ids).toEqual(['u1', 'u9'])
   })
@@ -124,7 +128,7 @@ describe('BookingForm traveller picker offline', () => {
     await db.setMeta(`members:${TRIP}`, STORED)
     const onSubmit = vi.fn()
     renderPicker(onSubmit)
-    await userEvent.click(await screen.findByLabelText('Ada'))
+    await userEvent.click(await screen.findByLabelText('Ada', undefined, { timeout: LOCAL_WRITE_TIMEOUT }))
     await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(onSubmit.mock.calls[0][0].traveller_ids).toEqual(['u9'])
   })
@@ -133,7 +137,7 @@ describe('BookingForm traveller picker offline', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(STORED))))
     const onSubmit = vi.fn()
     renderPicker(onSubmit)
-    await screen.findByLabelText('Bo')
+    await screen.findByLabelText('Bo', undefined, { timeout: LOCAL_WRITE_TIMEOUT })
     await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(onSubmit.mock.calls[0][0].traveller_ids).toEqual(['u1'])
   })
@@ -148,7 +152,7 @@ describe('BookingForm traveller picker offline', () => {
         <BookingForm tripId={TRIP} initial={INITIAL} hideStop onSubmit={onSubmit} />
       </QueryClientProvider>,
     )
-    await screen.findByLabelText('Bo')
+    await screen.findByLabelText('Bo', undefined, { timeout: LOCAL_WRITE_TIMEOUT })
     await userEvent.click(screen.getByRole('button', { name: 'Save booking' }))
     expect(onSubmit.mock.calls[0][0].traveller_ids).toEqual(['u1', 'u9'])
     spy.mockRestore()
@@ -186,9 +190,10 @@ describe('BookingForm time zone', () => {
     renderWithStop(onSubmit)
     const user = userEvent.setup()
 
-    await screen.findByRole('option', { name: /Day 1/ }, { timeout: 5000 })
+    await screen.findByRole('option', { name: /Day 1/ }, { timeout: DAYS_READ_TIMEOUT })
     await user.selectOptions(screen.getByLabelText('Linked stop'), 's1')
-    await user.type(screen.getByLabelText('Starts'), '2026-07-10T10:00')
+    // Only the stored value is asserted, so set it directly: typing a datetime char by char is slow under load.
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-07-10T10:00' } })
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
     const input = onSubmit.mock.calls[0][0]
@@ -196,7 +201,7 @@ describe('BookingForm time zone', () => {
     expect(input.timezone).toBe('Europe/Lisbon')
     expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument()
     expect(screen.getByText(/Europe\/Lisbon/)).toBeInTheDocument()
-  })
+  }, DAYS_READ_TIMEOUT * 3)
 
   it('offers a zone picker defaulting to the device zone without a linked place', async () => {
     const device = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -206,7 +211,8 @@ describe('BookingForm time zone', () => {
 
     expect(screen.getByLabelText('Time zone')).toHaveValue(device)
     await user.selectOptions(screen.getByLabelText('Time zone'), 'Asia/Tokyo')
-    await user.type(screen.getByLabelText('Starts'), '2026-07-10T10:00')
+    // Only the stored value is asserted, so set it directly: typing a datetime char by char is slow under load.
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-07-10T10:00' } })
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ starts_at: '2026-07-10T01:00:00.000Z', timezone: 'Asia/Tokyo' })
@@ -252,8 +258,9 @@ describe('BookingForm time zone', () => {
     renderForm(onSubmit, { type: 'flight', start_place_id: 'p-ber', end_place_id: 'p-nyc', details: { flight_number: 'LH400' } })
     const user = userEvent.setup()
 
-    await user.type(await screen.findByLabelText('Starts'), '2026-07-10T10:00')
-    await user.type(screen.getByLabelText('Ends'), '2026-07-10T12:00')
+    // Only the stored value is asserted, so set it directly: typing a datetime char by char is slow under load.
+    fireEvent.change(await screen.findByLabelText('Starts'), { target: { value: '2026-07-10T10:00' } })
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-07-10T12:00' } })
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
@@ -355,7 +362,7 @@ describe('BookingForm place for accommodation', () => {
     const user = userEvent.setup()
 
     await user.type(await enabledPlace(), 'Alfama')
-    await user.click(await screen.findByRole('button', { name: 'Hotel AlfamaHotel · Rua 1, Lisbon' }))
+    await user.click(await screen.findByRole('button', { name: 'Hotel AlfamaHotel · Rua 1, Lisbon' }, { timeout: FETCH_RESULT_TIMEOUT }))
     expect(screen.getByText('Hotel Alfama')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
@@ -449,9 +456,9 @@ describe('BookingForm From and To for transport', () => {
     const user = userEvent.setup()
 
     await user.type(screen.getByLabelText('From'), 'Lis')
-    await user.click(await screen.findByRole('button', { name: /Lisboa Santa Apolonia/ }))
+    await user.click(await screen.findByRole('button', { name: /Lisboa Santa Apolonia/ }, { timeout: FETCH_RESULT_TIMEOUT }))
     await user.type(screen.getByLabelText('To'), 'Por')
-    await user.click(await screen.findByRole('button', { name: /Porto Campanha/ }))
+    await user.click(await screen.findByRole('button', { name: /Porto Campanha/ }, { timeout: FETCH_RESULT_TIMEOUT }))
     await user.click(screen.getByRole('button', { name: 'Save booking' }))
 
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ start_place_id: 'p-lis', end_place_id: 'p-por', timezone: 'Europe/Lisbon' })
