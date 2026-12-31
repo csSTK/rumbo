@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../shared/offline/db";
 import { planStayFill } from "./stayFill";
 import { readDays, readStays, readTrip } from "./local";
+import { computeReadiness, nightDays } from "./plan/readiness";
 import { QuickSetupSheet } from "./QuickSetupSheet";
 import { seedTrip, T } from "./quickSetupTestSeed";
 import { journalRow, mediaResponse } from "./day/dayContentTestSeed";
@@ -51,7 +52,19 @@ describe("QuickSetupSheet", () => {
     expect(lisbon).toHaveTextContent(/Dec 1/);
     expect(lisbon).toHaveTextContent(/Dec 2/);
     expect(await row("Porto")).toHaveTextContent(/Dec 3/);
-    expect(screen.getByText("All 4 nights placed")).toBeInTheDocument();
+    expect(screen.getByText("All 3 nights placed")).toBeInTheDocument();
+  });
+
+  it("counts the same nights as the readiness line (the last day is a departure day)", async () => {
+    await seedTrip();
+    mount();
+    await screen.findByText("All 3 nights placed");
+    const days = await readDays(db, T);
+    const readiness = computeReadiness({ days, stays: await readStays(db, T), transport: new Map(), origin: null, startDate: "2026-12-01" });
+    expect(days).toHaveLength(4);
+    expect(readiness.nights).toBe(3);
+    expect(nightDays(days)).toHaveLength(readiness.nights);
+    expect(screen.getByText(`All ${readiness.nights} nights placed`)).toBeInTheDocument();
   });
 
   it("shows only the number of nights without a start date", async () => {
@@ -192,7 +205,7 @@ describe("QuickSetupSheet", () => {
     const search = screen.getByRole("searchbox", { name: "Search a place to stay" });
     await vi.waitFor(() => expect(search).toHaveFocus());
     expect(empty.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("0 of 4 nights placed · 4 without a place")).toBeInTheDocument();
+    expect(screen.getByText("0 of 3 nights placed · 3 without a place")).toBeInTheDocument();
   });
 
   it("moves focus to More nights when Fewer nights disables itself", async () => {
@@ -288,7 +301,7 @@ describe("QuickSetupSheet", () => {
     expect(days.map((d) => [d.id, d.stay_id])).toEqual([["d1", "A"], ["d2", null], ["d3", "B"], ["d4", "B"]]);
     expect(days[1].stops.map((s) => s.id)).toEqual(["s2"]);
     expect((await db.trips.get(T))?.end_date).toBe("2026-12-04");
-    expect(await screen.findByText("3 of 4 nights placed · 1 without a place")).toBeInTheDocument();
+    expect(await screen.findByText("2 of 3 nights placed · 1 without a place")).toBeInTheDocument();
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "More nights in Lisbon" })).toHaveFocus());
   });
 

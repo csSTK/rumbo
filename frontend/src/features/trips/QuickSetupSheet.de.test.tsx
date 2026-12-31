@@ -19,6 +19,6 @@ describe("QuickSetupSheet (de)", () => {
     expect(lisbon).toHaveTextContent(/Dez/);
     expect(screen.getByRole("button", { name: "Mehr Nächte in Lisbon" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fertig" })).toBeInTheDocument();
-    expect(screen.getByText("Alle 4 Nächte sind zugeordnet")).toBeInTheDocument();
+    expect(screen.getByText("Alle 3 Nächte sind zugeordnet")).toBeInTheDocument();
   });
 });
