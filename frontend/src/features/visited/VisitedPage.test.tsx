@@ -56,6 +56,23 @@ describe('VisitedPage', () => {
     expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
   })
 
+  it('goes back to the page that opened it when there is one', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    const router = await renderPage()
+    await screen.findByLabelText('Summary')
+    await router.navigate({ to: '/trips/$tripId', params: { tripId: 't1' } })
+    await router.navigate({ to: '/visited' })
+    await userEvent.click(await screen.findByRole('link', { name: 'Back' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/trips/t1'))
+  })
+
+  it('goes Home when the page is the first entry of the tab', async () => {
+    apiFetch.mockResolvedValue(PAYLOAD)
+    const router = await renderPage()
+    await userEvent.click(await screen.findByRole('link', { name: 'Back' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
   it('changes stats, countries and the codes passed to the map when a year chip is picked', async () => {
     apiFetch.mockResolvedValue(PAYLOAD)
     await renderPage()
@@ -89,6 +106,18 @@ describe('VisitedPage', () => {
     await renderPage()
     expect(await screen.findByText(/This may be outdated/)).toBeInTheDocument()
     expect(screen.getByLabelText('Summary')).toBeInTheDocument()
+  })
+
+  it('offers a retry on the stale note that refetches and clears the note', async () => {
+    await db.setMeta(visitedMetaKey, { payload: PAYLOAD, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    apiFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    apiFetch.mockResolvedValue(PAYLOAD)
+    await renderPage()
+    expect(await screen.findByText(/This may be outdated/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/may be outdated/)).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Summary')).toBeInTheDocument()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
   })
 
   it('shows no note for fresh data', async () => {

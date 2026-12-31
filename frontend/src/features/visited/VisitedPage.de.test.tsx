@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
+import { visitedMetaKey } from './api'
 import { renderVisitedPage as renderPage } from './renderVisitedPage'
 import { PAYLOAD } from './visitedFixture'
 
@@ -24,6 +25,14 @@ describe('VisitedPage (de)', () => {
     expect(await screen.findByLabelText('Überblick')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Wo ich war' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zurück' })).toHaveAttribute('href', '/')
+  })
+
+  it('translates the stale note and its retry button', async () => {
+    await db.setMeta(visitedMetaKey, { payload: PAYLOAD, fetchedAt: '2026-12-01T10:00:00.000Z' })
+    apiFetch.mockRejectedValue(new TypeError('Failed to fetch'))
+    await renderPage('de')
+    expect(await screen.findByText(/Das könnte veraltet sein/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Überblick' })).toBeInTheDocument()
     const stats = screen.getByLabelText('Überblick')
     expect(within(stats).getByText('Länder')).toBeInTheDocument()

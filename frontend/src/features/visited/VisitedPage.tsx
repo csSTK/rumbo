@@ -1,8 +1,8 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BackLink } from '../../app/RouteLinks'
 import { useFormatters } from '../../shared/i18n'
+import { BackChevron } from '../../shared/ui/BackControl'
 import type { VisitedPlace, VisitedStats } from './api'
 import { filterByYear, type YearFilter } from './filter'
 import { useVisited } from './useVisited'
@@ -13,6 +13,29 @@ import './visited.css'
 export function visitToOpen(place: VisitedPlace, year: YearFilter) {
   const visits = year === 'all' ? place.visits : place.visits.filter((v) => v.date.startsWith(`${year}-`))
   return [...(visits.length > 0 ? visits : place.visits)].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+}
+
+/**
+ * The leading back control: browser back to the page that opened this one (Settings or Home), or Home
+ * when this page is the first entry of the tab (a link opened from outside, or a fresh load).
+ */
+function BackToPrevious() {
+  const { t } = useTranslation('ui')
+  const router = useRouter()
+  return (
+    <Link
+      to="/"
+      className="back-control back-control--page"
+      onClick={(event) => {
+        if (!router.history.canGoBack()) return
+        event.preventDefault()
+        router.history.back()
+      }}
+    >
+      <BackChevron />
+      <span>{t('back')}</span>
+    </Link>
+  )
 }
 
 /** Where I've been: stats, year chips, the world map and my trips per country. */
@@ -42,7 +65,7 @@ export function VisitedPage() {
 
   const header = (
     <>
-      <BackLink to="/" />
+      <BackToPrevious />
       <h1 className="visited__title">{t('title')}</h1>
     </>
   )
@@ -101,9 +124,14 @@ export function VisitedPage() {
       {header}
 
       {stale && (
-        <p role="status" className="visited__note">
-          {t('stale', { date: fetchedAt ? formatDateTime(fetchedAt) : '–' })}
-        </p>
+        <div className="visited__stale">
+          <p role="status" className="visited__note">
+            {t('stale', { date: fetchedAt ? formatDateTime(fetchedAt) : '–' })}
+          </p>
+          <button type="button" className="visited__button" onClick={() => void refetch()}>
+            {t('retry')}
+          </button>
+        </div>
       )}
 
       {empty ? (

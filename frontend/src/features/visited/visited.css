@@ -35,6 +35,13 @@
   color: var(--color-ink-muted);
 }
 
+.visited__stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
 .visited__empty {
   display: flex;
   flex-direction: column;
