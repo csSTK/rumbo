@@ -161,9 +161,10 @@ check "no release run in time exits non-zero" "$([[ $rc -ne 0 ]] && echo 0 || ec
 check "no release run in time says so" "$(yes_if out_has 'no release.yml run')"
 check "no release run in time never calls run watch" "$([[ "$(calls 'run watch')" == 0 ]] && echo 0 || echo 1)"
 
-# 4. transient gh failures while polling keep polling
+# 4. transient gh failures while polling keep polling; the wait is far above any machine load
+# (a found run ends it at once), so this case does not depend on wall-clock speed
 new_case; green_ci; echo 2 > "$STUB_DIR/release_fail_polls"; echo 1 > "$STUB_DIR/release_empty_polls"
-rc=0; run --push || rc=$?
+rc=0; RELEASE_WAIT_SECONDS=300 run --push || rc=$?
 check "transient poll failures then success exits 0" "$rc"
 check "polled more than the failing attempts" "$([[ "$(cat "$STUB_DIR/poll_count")" -ge 4 ]] && echo 0 || echo 1)"
 
