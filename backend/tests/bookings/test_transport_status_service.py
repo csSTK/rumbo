@@ -527,6 +527,60 @@ async def test_booking_before_arrival_is_not_a_connection(env: Env) -> None:
     assert await env.notes("connection_at_risk") == []
 
 
+async def test_on_time_first_poll_with_short_transfer_sends_nothing(env: Env) -> None:
+    await env.setup()
+    await env.booking(
+        type="train",
+        starts_at=ARR + 8 * MIN,
+        ends_at=ARR + timedelta(hours=2),
+        details={"train_number": "RE 9"},
+    )
+    env.db_src.result = st()
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
+async def test_delay_that_eats_a_transfer_alerts_once_after_an_on_time_poll(env: Env) -> None:
+    await env.setup()
+    await env.booking(
+        type="train",
+        starts_at=ARR + 20 * MIN,
+        ends_at=ARR + timedelta(hours=2),
+        details={"train_number": "RE 9"},
+    )
+    t = DEP - timedelta(hours=1)
+    env.db_src.result = st()
+    await env.poll(t)
+    assert await env.notes("connection_at_risk") == []
+    env.db_src.result = delayed(15)
+    await env.poll(t + 10 * MIN)
+    assert len(await env.notes("connection_at_risk")) == 2
+    await env.poll(t + 20 * MIN)
+    assert len(await env.notes("connection_at_risk")) == 2
+
+
+async def test_following_accommodation_booking_is_never_a_connection(env: Env) -> None:
+    await env.setup()
+    await env.booking(
+        type="accommodation",
+        provider="Booking.com",
+        details={},
+        starts_at=ARR + 5 * MIN,
+        ends_at=ARR + timedelta(days=2),
+    )
+    env.db_src.result = delayed(30)
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
+async def test_on_time_first_poll_with_short_gap_to_planned_stop_sends_nothing(env: Env) -> None:
+    await env.setup()
+    await _plan_stop(env, time(13, 5))  # ARR is 13:00 Berlin
+    env.db_src.result = st()
+    await env.poll(DEP - timedelta(hours=1))
+    assert await env.notes("connection_at_risk") == []
+
+
 async def _plan_stop(env: Env, planned: time | None, position: int = 0) -> Stop:
     """A stop on the trip's first day (2026-11-14, Berlin time), at its own place."""
     async with env.maker() as s:
