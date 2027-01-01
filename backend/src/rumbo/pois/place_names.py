@@ -114,7 +114,9 @@ def place_name(place: _Named, lang: str | None = None) -> str:
         named: str | None = (getattr(place, "names", None) or {}).get(key)
         if named:
             return named
-    return place.name or category_label(getattr(place, "category", None), lang)
+    if place.name and not getattr(place, "unnamed", False):
+        return place.name
+    return category_label(getattr(place, "category", None), lang) or place.name
 
 
 def place_name_expr(place: Any, lang: str | None = None) -> ColumnElement[str]:

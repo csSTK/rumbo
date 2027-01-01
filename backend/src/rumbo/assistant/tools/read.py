@@ -162,7 +162,7 @@ def _country_item(code: str | None, lon: float, lat: float) -> dict[str, str]:
     return {"country": country} if country else {}
 
 
-def _stop_json(stop: StopOut, on: date | None) -> dict[str, Any]:
+def _stop_json(stop: StopOut, on: date | None, lang: str | None = None) -> dict[str, Any]:
     """One stop; `on` is the date of its day (None for an undated trip)."""
     out = {
         "id": stop.id,
@@ -170,7 +170,7 @@ def _stop_json(stop: StopOut, on: date | None) -> dict[str, Any]:
         "kind": stop.kind,
         "place": {
             "id": stop.place.id,
-            "name": place_name(stop.place),
+            "name": place_name(stop.place, lang),
             **_country_item(stop.place.country_code, stop.place.longitude, stop.place.latitude),
             "longitude": stop.place.longitude,
             "latitude": stop.place.latitude,
@@ -190,7 +190,7 @@ def _day_date(trip: Trip, position: int) -> date | None:
 
 
 async def stays_overview(
-    db: AsyncSession, trip_id: uuid.UUID, days: list[DayOut]
+    db: AsyncSession, trip_id: uuid.UUID, days: list[DayOut], lang: str | None = None
 ) -> list[dict[str, Any]]:
     """The trip's live stays in order: id, place name, nights and the numbers of its days."""
     stays = await stays_service.list_stays(db, trip_id)
@@ -199,7 +199,7 @@ async def stays_overview(
         .scalars()
         .all()
     )
-    names = {p.id: p.name for p in rows}
+    names = {p.id: place_name(p, lang) for p in rows}
     zones = {p.id: p.timezone for p in rows}
     tiers = {p.id: price_tier(known_country(p)) for p in rows}
     out: list[dict[str, Any]] = []
@@ -222,6 +222,7 @@ async def lodgings_overview(
     trip_id: uuid.UUID,
     days: list[DayOut],
     id_days: list[DayOut] | None = None,
+    lang: str | None = None,
 ) -> list[dict[str, Any]]:
     """The trip's live lodgings: id, place and the numbers of the days they cover. `id_days`
     limits the listed `day_ids` to those days (a get_trip page); None lists all."""
@@ -231,7 +232,7 @@ async def lodgings_overview(
         {
             "id": x.id,
             "place_id": x.place_id,
-            "place": place_name(x.place),
+            "place": place_name(x.place, lang),
             "day_numbers": [number[i] for i in x.day_ids if i in number],
             "day_ids": [i for i in x.day_ids if listed is None or i in listed],
             "notes": x.notes,
@@ -265,12 +266,10 @@ async def _origin(ctx: ToolContext) -> tuple[str | None, str | None]:
         return None, None
     row = (
         await ctx.db.execute(
-            select(Place.name, Place.timezone).where(
-                Place.id == ctx.trip.origin_place_id, Place.deleted_at.is_(None)
-            )
+            select(Place).where(Place.id == ctx.trip.origin_place_id, Place.deleted_at.is_(None))
         )
     ).first()
-    return (row[0], row[1]) if row else (None, None)
+    return (place_name(row[0], ctx.locale), row[0].timezone) if row else (None, None)
 
 
 # get_trip stays well inside the chat's tool-result cap: days are paged by size.
@@ -295,7 +294,7 @@ async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
             f"from_day {args.from_day} is past the last day: this trip has {len(days)} days "
             f"(the last is Day {len(days)})."
         )
-    stays = await stays_overview(ctx.db, trip.id, days)
+    stays = await stays_overview(ctx.db, trip.id, days, ctx.locale)
     rest = [d for d in days if d.position + 1 >= args.from_day]
 
     async def build(count: int) -> dict[str, Any]:
@@ -321,7 +320,9 @@ async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
             "origin_timezone": origin_zone,
             "stays": [x for x in stays if on_page(x)],
             "lodgings": [
-                x for x in await lodgings_overview(ctx.db, trip.id, days, page) if on_page(x)
+                x
+                for x in await lodgings_overview(ctx.db, trip.id, days, page, ctx.locale)
+                if on_page(x)
             ],
             "days_total": len(days),
             "days": [
@@ -334,7 +335,7 @@ async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
                     "title": d.title,
                     "lodging_id": d.lodging_id,
                     "stop_count": len(d.stops),
-                    "stops": [place_name(s.place) for s in d.stops],
+                    "stops": [place_name(s.place, ctx.locale) for s in d.stops],
                 }
                 for d in page
             ],
@@ -371,7 +372,9 @@ async def get_day(ctx: ToolContext, args: DayArgs) -> Output:
                     "notes": d.notes,
                     "overnight_stop_id": d.overnight_stop_id,
                     "lodging_id": d.lodging_id,
-                    "stops": [_stop_json(s, _day_date(ctx.trip, d.position)) for s in d.stops],
+                    "stops": [
+                        _stop_json(s, _day_date(ctx.trip, d.position), ctx.locale) for s in d.stops
+                    ],
                     "transport": await _day_transport(ctx, d.position),
                 }
             )

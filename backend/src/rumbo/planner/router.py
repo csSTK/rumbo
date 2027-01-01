@@ -134,12 +134,13 @@ async def fix_feasibility(
     db: Db,
     ai: Annotated[AiAccess, Depends(fix_ai)],
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(current_user)],
 ) -> PlannerRunOut:
     """A suggested fix for one current warning as a `feasibility` run in `proposed` (moves or
     removals of existing stops). Nothing changes until `POST /planner-runs/{id}/apply`. Editor
     plus the caller's own key; 404 if the warning is gone, 429 at the daily limit, 502 when the
     AI gave nothing valid (no run is stored then)."""
-    run = await fix.propose_fix(db, access, ai, body, settings)
+    run = await fix.propose_fix(db, access, ai, body, settings, user.locale)
     return PlannerRunOut.model_validate(run)
 
 
@@ -201,7 +202,7 @@ async def _draft_job(
     return DraftJob(
         run_id=uuid.uuid4(),  # replaced by the stored run's id
         access=ai,
-        trip=await trip_snapshot(db, trip),
+        trip=await trip_snapshot(db, trip, user.locale),
         prompt=prompt,
         settings=settings,
         geocoder=geocoder,

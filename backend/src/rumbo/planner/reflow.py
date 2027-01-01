@@ -113,7 +113,7 @@ async def snapshot_job(
     absent = (await absent_names_by_day(db, trip.id, [day.id])).get(day.id)
     if absent:
         day_data["absent_members"] = absent
-    snapshot = await trip_snapshot(db, trip)
+    snapshot = await trip_snapshot(db, trip, locale)
     if windows := (snapshot.windows or {}).get(day.position):
         day_data["transport"] = day_transport_prompt(windows)
     pinned = {

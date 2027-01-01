@@ -49,6 +49,7 @@ from rumbo.integrations.transport import (
 from rumbo.integrations.transport import TransportStatus as Fetched
 from rumbo.integrations.transport.base import split_train_number
 from rumbo.notifications.service import create_notification
+from rumbo.pois.place_names import place_name
 from rumbo.trips.models import Day, Place, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
@@ -468,7 +469,7 @@ async def _next_stop(
             continue
         at = datetime.combine(arrival_date, planned, tzinfo=_tz(place))
         if at > scheduled and (best is None or at < best[1]):
-            best = (place.name, at)
+            best = (place_name(place), at)
     return best
 
 

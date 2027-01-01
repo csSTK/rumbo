@@ -86,6 +86,11 @@ class PlaceBrief(BaseModel):
     longitude: float
     latitude: float
     country_code: str
+    # Server-side only (not in the API): lets readers name the place in their own language
+    # (`pois.place_names.place_name`); `name` is the English display name.
+    names: dict[str, str] = Field(default_factory=dict, exclude=True)
+    category: str | None = Field(default=None, exclude=True)
+    unnamed: bool = Field(default=False, exclude=True)
 
 
 class StopOut(BaseModel):

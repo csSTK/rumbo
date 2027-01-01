@@ -28,9 +28,11 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rumbo.auth.models import User
 from rumbo.bookings.models import Booking, BookingTraveller, TransportStatus
 from rumbo.notifications.models import ReminderLedger
 from rumbo.notifications.service import create_notification
+from rumbo.pois.place_names import place_name
 from rumbo.trips.models import Day, Lodging, Place, Trip, TripMember
 
 logger = logging.getLogger(__name__)
@@ -111,9 +113,17 @@ async def _notify_once(
     due_at: datetime,
     recipients: Sequence[uuid.UUID],
     payload: dict[str, str],
+    place: Place | None = None,
 ) -> int:
-    """Ledger row then notification per recipient; returns the number of notifications."""
+    """Ledger row then notification per recipient; returns the number of notifications.
+    With `place`, each recipient's payload names it in their own language (an unnamed place
+    by its category)."""
     created = 0
+    locales = dict(
+        (
+            await session.execute(select(User.id, User.locale).where(User.id.in_(list(recipients))))
+        ).all()
+    )
     for user_id in recipients:
         inserted = await session.scalar(
             pg_insert(ReminderLedger)
@@ -130,7 +140,10 @@ async def _notify_once(
         )
         if inserted is None:
             continue
-        create_notification(session, user_id, kind, trip_id, dict(payload))
+        own = dict(payload)
+        if place is not None:
+            own["place"] = place_name(place, locales.get(user_id))
+        create_notification(session, user_id, kind, trip_id, own)
         created += 1
     return created
 
@@ -141,7 +154,7 @@ async def _booking_reminders(
     async with maker() as session:
         row = (
             await session.execute(
-                select(Booking, Trip.title, Place.name, Place.timezone)
+                select(Booking, Trip.title, Place)
                 .join(Trip, Trip.id == Booking.trip_id)
                 .outerjoin(Place, Place.id == Booking.start_place_id)
                 .where(Booking.id == booking_id, Booking.deleted_at.is_(None))
@@ -150,7 +163,8 @@ async def _booking_reminders(
         ).one_or_none()
         if row is None:
             return 0
-        booking, trip_title, place_name, place_tz = row
+        booking, trip_title, place = row
+        place_tz = place.timezone if place else None
         starts_at = booking.starts_at
         if starts_at is None or starts_at <= now:
             return 0
@@ -181,7 +195,7 @@ async def _booking_reminders(
             "trip": trip_title,
             "mode": booking.type,
             "time": display_time(starts_at, booking.timezone, place_tz),
-            "place": place_name or "",
+            "place": "",
             "url": f"/trips/{booking.trip_id}/today",
             # Pointless once the booking has started: a late push is skipped, not sent.
             "expires_at": starts_at.isoformat(),
@@ -196,6 +210,7 @@ async def _booking_reminders(
                 due_at=due_at,
                 recipients=recipients,
                 payload=payload,
+                place=place,
             )
         await session.commit()
         return created
@@ -208,11 +223,10 @@ async def _lodging_reminders(
     trip_title: str,
     trip_start: date,
     last_position: int,
-    place_name: str,
-    place_tz: str,
+    place: Place,
     now: datetime,
 ) -> int:
-    zone = zone_or_utc(place_tz)
+    zone = zone_or_utc(place.timezone)
     day = check_out_date(trip_start, last_position)
     due_at, until = check_out_window(day, zone)
     if not is_due(due_at, until, now):
@@ -233,10 +247,11 @@ async def _lodging_reminders(
             recipients=await _members(session, trip_id),
             payload={
                 "trip": trip_title,
-                "place": place_name,
+                "place": "",
                 "url": f"/trips/{trip_id}/today",
                 "expires_at": until.isoformat(),
             },
+            place=place,
         )
         await session.commit()
         return created
@@ -271,8 +286,7 @@ async def create_due_reminders(maker: async_sessionmaker[AsyncSession], now: dat
                     Trip.title,
                     Trip.start_date,
                     func.max(Day.position),
-                    Place.name,
-                    Place.timezone,
+                    Place,
                 )
                 .join(Trip, Trip.id == Lodging.trip_id)
                 .join(Place, Place.id == Lodging.place_id)
@@ -293,12 +307,12 @@ async def create_due_reminders(maker: async_sessionmaker[AsyncSession], now: dat
             total += await _booking_reminders(maker, booking_id, now)
         except Exception:
             logger.exception("booking reminder failed for booking %s", booking_id)
-    for lodging_id, trip_id, title, start, last_pos, place_name, place_tz in lodging_rows:
+    for lodging_id, trip_id, title, start, last_pos, place in lodging_rows:
         if start is None:
             continue
         try:
             total += await _lodging_reminders(
-                maker, lodging_id, trip_id, title, start, last_pos, place_name, place_tz, now
+                maker, lodging_id, trip_id, title, start, last_pos, place, now
             )
         except Exception:
             logger.exception("check-out reminder failed for lodging %s", lodging_id)

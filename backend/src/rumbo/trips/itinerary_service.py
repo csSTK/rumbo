@@ -142,6 +142,9 @@ async def _stop_outs(db: AsyncSession, stops: list[Stop]) -> list[StopOut]:
             longitude=longitude,
             latitude=latitude,
             country_code=p.country_code,
+            names=dict(p.names or {}),
+            category=p.category,
+            unnamed=not p.name,
         )
         fields = {name: getattr(s, name) for name in StopOut.model_fields if name != "place"}
         outs.append(StopOut(place=brief, **fields))

@@ -33,6 +33,7 @@ from rumbo.planner import feasibility as f
 from rumbo.planner import schedule as sch
 from rumbo.planner import transport as tr
 from rumbo.planner.schemas import DayScheduleOut, DayWeatherOut, IssueOut, StopEtaOut
+from rumbo.pois.place_names import place_name
 from rumbo.trips import legs as trip_legs
 from rumbo.trips.legs import live_leg_clause
 from rumbo.trips.models import Day, Lodging, Place, RouteLeg, Stay, Stop, Trip
@@ -146,7 +147,7 @@ async def _weather_for_days(
         by_date = {fc.date: fc for fc in forecasts}
         for day, when, place in members:
             if (fc := by_date.get(when)) is not None:
-                out[day.id] = DayWeather(fc, place.name)
+                out[day.id] = DayWeather(fc, place_name(place))
     return out
 
 

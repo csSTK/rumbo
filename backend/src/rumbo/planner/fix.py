@@ -30,6 +30,7 @@ from rumbo.planner.models import PlannerRun
 from rumbo.planner.prompts import opening_hours_hint, untrusted
 from rumbo.planner.schemas import MAX_FIX_OPS, FeasibilityProposal, FixRequest
 from rumbo.planner.wording import ask
+from rumbo.pois.place_names import place_name
 from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.access import TripAccess
 from rumbo.trips.models import Day, Place, Stop, Trip
@@ -104,7 +105,9 @@ def _bad_gateway() -> HTTPException:
     return HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI could not suggest a fix. Try again.")
 
 
-async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow], list[_StopRow]]:
+async def _snapshot(
+    db: AsyncSession, trip_id: uuid.UUID, lang: str | None = None
+) -> tuple[list[_DayRow], list[_StopRow]]:
     days = list(
         await db.scalars(
             select(Day)
@@ -118,7 +121,7 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
     dates = {d.id: start + timedelta(days=d.position) for d in days} if start else {}
     rows = (
         await db.execute(
-            select(Stop, Place.name)
+            select(Stop, Place)
             .outerjoin(Place, Place.id == Stop.place_id)
             .where(Stop.day_id.in_(index), Stop.deleted_at.is_(None))
             .execution_options(populate_existing=True)
@@ -130,13 +133,13 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID) -> tuple[list[_DayRow]
             _StopRow(
                 s.id,
                 s.version,
-                name or "Stop",
+                place_name(place, lang) if place else "Stop",
                 s.kind,
                 s.duration_minutes,
                 index[s.day_id],
                 s.day_id in dates and s.hours_confirmed_for == dates[s.day_id],
             )
-            for s, name in rows
+            for s, place in rows
         ),
         key=lambda r: (r.day_index, position[r.id]),
     )
@@ -247,6 +250,7 @@ async def propose_fix(
     ai: AiAccess,
     body: FixRequest,
     settings: Settings,
+    locale: str = "en",
 ) -> PlannerRun:
     """The issue must be current (404 otherwise). AI problems are 502, the daily limit 429; no
     run is stored unless a valid proposal came back."""
@@ -261,7 +265,7 @@ async def propose_fix(
     )
     if issue is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That warning is not current anymore.")
-    days, stops = await _snapshot(db, access.trip.id)
+    days, stops = await _snapshot(db, access.trip.id, locale)
     holidays = await _day_holidays(db, access.trip, days)
     request = LlmRequest(
         system=SYSTEM_PROMPT,

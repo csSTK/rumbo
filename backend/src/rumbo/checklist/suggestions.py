@@ -29,6 +29,7 @@ from rumbo.integrations.llm.types import LlmError, LlmOutputError, LlmRequest, M
 from rumbo.integrations.weather import DailyForecast, WeatherSource
 from rumbo.planner.prompts import with_language
 from rumbo.planner.wording import ask
+from rumbo.pois.place_names import place_name
 from rumbo.trips.models import Day, Place, Stay, Stop, Trip, TripMember
 
 logger = logging.getLogger(__name__)
@@ -130,7 +131,9 @@ async def _existing_titles(
     return list(rows)
 
 
-async def _places(db: AsyncSession, trip: Trip) -> tuple[list[Place], list[tuple[str, int]]]:
+async def _places(
+    db: AsyncSession, trip: Trip, lang: str | None = None
+) -> tuple[list[Place], list[tuple[str, int]]]:
     """Places of the trip in priority order (destination, stays, stops) and the stays' nights."""
     ids: list[uuid.UUID] = [trip.destination_place_id] if trip.destination_place_id else []
     stays = (
@@ -160,7 +163,7 @@ async def _places(db: AsyncSession, trip: Trip) -> tuple[list[Place], list[tuple
     for pid in ids:
         if pid in found and found[pid] not in ordered:
             ordered.append(found[pid])
-    names = {p.id: p.name for p in ordered}
+    names = {p.id: place_name(p, lang) for p in ordered}
     return ordered, [(names.get(pid, ""), n) for pid, n in stays]
 
 
@@ -171,7 +174,11 @@ async def main_place(db: AsyncSession, trip: Trip) -> Place | None:
 
 
 async def _weather(
-    trip: Trip, place: Place | None, source: WeatherSource | None, today: date | None = None
+    trip: Trip,
+    place: Place | None,
+    source: WeatherSource | None,
+    today: date | None = None,
+    lang: str | None = None,
 ) -> dict[str, Any] | None:
     """A short summary for the trip dates inside the forecast window; None on any problem."""
     if source is None or place is None or trip.start_date is None:
@@ -195,7 +202,11 @@ async def _weather(
     rain = [d.precipitation_probability for d in days if d.precipitation_probability is not None]
     if not (temps_max or temps_min or rain):
         return None
-    out: dict[str, Any] = {"place": place.name, "from": start.isoformat(), "to": end.isoformat()}
+    out: dict[str, Any] = {
+        "place": place_name(place, lang),
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+    }
     if temps_min:
         out["lowest_temp_c"] = round(min(temps_min))
     if temps_max:
@@ -292,7 +303,7 @@ async def _build_request(
 ) -> tuple[list[str], LlmRequest]:
     """The existing titles and the model request (trip context, weather, holidays)."""
     existing = await _existing_titles(db, trip.id, user_id)
-    places, stays = await _places(db, trip)
+    places, stays = await _places(db, trip, locale)
     options = options or SuggestionsIn()
     context: dict[str, Any] = {"travel_style": trip.travel_style}
     context.update(await automatic_context(db, trip, places[0] if places else None))
@@ -311,7 +322,7 @@ async def _build_request(
         context["countries"] = countries
     if found := await prompt_holidays(db, trip):
         context["holidays"] = found
-    if forecast := await _weather(trip, places[0] if places else None, weather):
+    if forecast := await _weather(trip, places[0] if places else None, weather, lang=locale):
         context["weather"] = forecast
     request = LlmRequest(
         system=with_language(SYSTEM_PROMPT, locale),

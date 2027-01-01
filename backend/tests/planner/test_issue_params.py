@@ -211,3 +211,18 @@ def test_run_error_codes_are_the_ones_the_ui_knows() -> None:
 def test_a_new_run_error_code_literal_is_detected() -> None:
     found = _literal_codes('error_code = "zzz"\n')
     assert found == {"zzz"} and not found <= RUN_ERROR_CODES
+
+
+def test_stop_data_keeps_an_unnamed_place_name_empty_and_the_warning_flags_it() -> None:
+    """Feasibility params stay language-neutral: an unnamed stop is '' (no English category label),
+    so the leg hazards carry the *_unnamed flag and the client words it."""
+    from rumbo.planner.service import _stop_data
+    from rumbo.trips.models import Place, Stop
+
+    place = Place(name="", category="sight", location=(0.0, 0.0), country_code="PT")
+    stop = Stop(
+        id=uuid.uuid4(), day_id=uuid.uuid4(), place_id=uuid.uuid4(), position=0, kind="other"
+    )
+    data = _stop_data(stop, place)
+    assert data.name == ""
+    assert data.place_resolved

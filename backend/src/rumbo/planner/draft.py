@@ -154,7 +154,9 @@ class TripSnapshot:
         }
 
 
-async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
+async def load_origin(
+    db: AsyncSession, trip: Trip, lang: str | None = None
+) -> dict[str, Any] | None:
     """The trip's origin place as prompt data, or None when none is set."""
     if trip.origin_place_id is None:
         return None
@@ -162,7 +164,7 @@ async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
     if place is None:
         return None
     lon, lat = place.location
-    out: dict[str, Any] = {"name": place_name(place), "longitude": lon, "latitude": lat}
+    out: dict[str, Any] = {"name": place_name(place, lang), "longitude": lon, "latitude": lat}
     country = known_country(place)
     if country is not None:  # no 'ZZ' or empty code reaches the model
         out["country_code"] = country
@@ -219,7 +221,7 @@ def day_transport_prompt(windows: Any) -> list[dict[str, Any]]:
     ]
 
 
-async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
+async def trip_snapshot(db: AsyncSession, trip: Trip, lang: str | None = None) -> TripSnapshot:
     """The request-time snapshot of the trip for a draft or reflow job."""
     windows = await planner_service.day_transport(db, trip)
     return TripSnapshot(
@@ -232,9 +234,9 @@ async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
         ev_range_km=trip.ev_range_km,
         daily_budget_minor=trip.daily_budget_minor,
         daily_budget_currency=trip.daily_budget_currency,
-        destination=await load_destination(db, trip),
-        stays=await load_stays(db, trip),
-        origin=await load_origin(db, trip),
+        destination=await load_destination(db, trip, lang),
+        stays=await load_stays(db, trip, lang),
+        origin=await load_origin(db, trip, lang),
         transport=transport_prompt(windows, trip.start_date),
         windows={pos: tuple(ws) for pos, ws in windows.items()} or None,
         dimensions=vehicle_dimensions(trip.travel_style, trip.vehicle_profile, trip),
@@ -242,7 +244,9 @@ async def trip_snapshot(db: AsyncSession, trip: Trip) -> TripSnapshot:
     )
 
 
-async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
+async def load_destination(
+    db: AsyncSession, trip: Trip, lang: str | None = None
+) -> dict[str, Any] | None:
     """The trip's destination place as prompt data, or None when none is set. country_code is
     left out when the country is unknown (no 'ZZ' or empty code reaches the model)."""
     if trip.destination_place_id is None:
@@ -251,7 +255,7 @@ async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | Non
     if place is None:
         return None
     lon, lat = place.location
-    out: dict[str, Any] = {"name": place_name(place), "longitude": lon, "latitude": lat}
+    out: dict[str, Any] = {"name": place_name(place, lang), "longitude": lon, "latitude": lat}
     country = known_country(place)
     if country is not None:
         out["country_code"] = country
@@ -265,7 +269,9 @@ def known_country(place: Place) -> str | None:
     return resolve_country(place.country_code, (lon, lat))
 
 
-async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | None:
+async def load_stays(
+    db: AsyncSession, trip: Trip, lang: str | None = None
+) -> list[dict[str, Any]] | None:
     """The trip's live stays as prompt data (name of the place, nights), or None when none."""
     rows = (
         await db.execute(
@@ -277,7 +283,7 @@ async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | Non
     ).all()
     out: list[dict[str, Any]] = []
     for place, nights in rows:
-        stay: dict[str, Any] = {"name": place_name(place), "nights": nights}
+        stay: dict[str, Any] = {"name": place_name(place, lang), "nights": nights}
         tier = price_tier(known_country(place))
         if tier is not None:  # closed int 1..4; omitted when the country has no data
             stay["price_tier"] = tier

@@ -30,7 +30,12 @@ async def _cleanup(maker: Maker) -> AsyncIterator[None]:
     async with maker() as s:
         await s.execute(text("SET CONSTRAINTS ALL DEFERRED"))
         await s.execute(delete(Trip).where(Trip.title == TITLE))
-        await s.execute(delete(Place).where(Place.name.like("inb-rem-%")))
+        await s.execute(
+            delete(Place).where(
+                Place.name.like("inb-rem-%")
+                | ((Place.name == "") & Place.category.in_(["hotel", "cafe"]))
+            )
+        )
         await s.commit()
 
 
@@ -396,3 +401,39 @@ async def test_unmuted_reminder_pushes_once_across_two_delivery_runs(world: Worl
     assert len(sender.sent) == 1
     body = sender.sent[0][1]["body"]
     assert "bus" in body and "12:00" in body and TITLE in body
+
+
+async def _unnamed_place(w: World, tz: str) -> Place:
+    p = Place(name="", category="hotel", location=(0.0, 0.0), country_code="JP", timezone=tz)
+    await w.add(p)
+    return p
+
+
+async def test_reminders_name_an_unnamed_place_by_category_in_each_recipients_language(
+    world: World,
+) -> None:
+    await world.user("de", "editor", locale="de")
+    p = await _unnamed_place(world, "Europe/Lisbon")
+    await world.booking("train", start_place_id=p.id)
+    await _run(world, START - timedelta(minutes=30))
+    places = {n.payload["place"] for n in await world.notes("time_to_leave")}
+    assert places == {"Hotel"}  # not an empty text
+    p2 = Place(name="", category="cafe", location=(0.0, 0.0), country_code="PT", timezone="UTC")
+    await world.add(p2)
+    await world.booking("bus", start_place_id=p2.id)
+    await _run(world, START - timedelta(minutes=30))
+    notes = await world.notes("time_to_leave")
+    by_user = {n.user_id: n.payload["place"] for n in notes if n.payload["mode"] == "bus"}
+    assert sorted(by_user.values()) == ["Cafe", "Café"]
+    assert by_user[world.users["de"].id] == "Café"
+
+
+async def test_check_out_reminder_names_an_unnamed_lodging_place(world: World) -> None:
+    await world.user("fr", "editor", locale="fr")
+    p = await _unnamed_place(world, "Asia/Tokyo")
+    lodging = Lodging(trip_id=world.trip_id, place_id=p.id)
+    await world.add(lodging)
+    await world.add(Day(trip_id=world.trip_id, position=0, lodging_id=lodging.id))
+    await _run(world, datetime(2026, 6, 11, 0, 0, tzinfo=UTC))  # 09:00 JST on check-out day
+    notes = await world.notes("lodging_check_out")
+    assert {n.payload["place"] for n in notes} == {"Hotel", "Hôtel"}

@@ -126,7 +126,7 @@ async def send_message(
 
     try:
         access = await get_trip_access(db, user, session.trip_id)  # current membership and role
-        context = await chat.build_context(db, access, body.view)
+        context = await chat.build_context(db, access, body.view, user.locale)
         ai_state = await db.get(UserAiSettings, ai.user_id)
         web_search_enabled = bool(ai_state and ai_state.web_search_enabled)
         # Atomic limit check + reservation before the stream starts, so a reached limit is a

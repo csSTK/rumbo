@@ -46,6 +46,7 @@ from rumbo.common.errors import CodedHTTPException, StorageUnavailable
 from rumbo.common.storage import FileStorage, InvalidStorageKey, StorageError
 from rumbo.config import Settings
 from rumbo.documents import quota
+from rumbo.pois.place_names import place_name
 from rumbo.trips.access import get_trip_access
 from rumbo.trips.models import Place, Trip, TripMember
 
@@ -97,10 +98,11 @@ async def to_out(db: AsyncSession, row: InboundEmail) -> InboundEmailOut:
     }
     places: dict[uuid.UUID, DraftPlaceOut] = {}
     if ids:
-        found = await db.execute(
-            select(Place.id, Place.name, Place.timezone).where(Place.id.in_(ids))
-        )
-        places = {r.id: DraftPlaceOut(id=r.id, name=r.name, timezone=r.timezone) for r in found}
+        found = await db.execute(select(Place).where(Place.id.in_(ids)))
+        places = {
+            r.id: DraftPlaceOut(id=r.id, name=place_name(r), timezone=r.timezone)
+            for r in found.scalars()
+        }
     drafts = []
     for i, d in raw:
         start = places.get(pid) if (pid := _place_id(d.get("start_place_id"))) else None
