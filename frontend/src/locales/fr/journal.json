@@ -75,6 +75,7 @@
     "dayTitled": "Jour {{n}} : {{title}}",
     "stay": "Séjour à {{name}}",
     "stops": "Étapes",
-    "dayMapAlt": "Carte du jour {{n}}"
+    "dayMapAlt": "Carte du jour {{n}}",
+    "printNative": "Pour enregistrer le récit en PDF, ouvre ce voyage dans ton navigateur et imprime-le depuis là."
   }
 }

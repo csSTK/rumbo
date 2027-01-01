@@ -38,7 +38,9 @@
     "loading": "Wird geladen…",
     "openError": "Dieses Dokument konnte nicht geöffnet werden. Schalte „Offline verfügbar“ ein, um es auf diesem Gerät zu behalten.",
     "unsupported": "Dieser Dateityp kann hier nicht angezeigt werden. Lade die Datei herunter, um sie zu öffnen.",
-    "download": "Herunterladen"
+    "download": "Herunterladen",
+    "share": "Öffnen oder teilen",
+    "shareError": "Dieses Dokument konnte nicht geöffnet oder geteilt werden."
   },
   "sheet": {
     "title": "Dokument hinzufügen",

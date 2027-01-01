@@ -256,6 +256,15 @@ Manual checks: CI has no emulator or device, so run these by hand on an Android 
 4. Tap it with the app in the background and again after a kill: the app opens the trip, day or booking it points at.
 5. Turn that kind's switch off in Settings and trigger it again: no push arrives, and the in-app list still shows it.
 
+Manual checks for files (the app cannot download blob URLs or print; one native `shareFile` method of the shell opens the system share sheet, see `frontend/src/shared/native/shareFile.ts`; not compiled in CI, run on an Android emulator and an iOS device):
+
+1. Store a booking with a PDF ticket, switch on airplane mode and open the booking: 'Open ticket' shows the share/open sheet with the PDF, and a PDF viewer from the sheet displays it.
+2. Do the same with a .pkpass ticket: 'Download' offers Wallet (iOS) or a file target (Android) and the pass can be saved.
+3. In Documents, open a PDF and an image: no embedded PDF frame is shown, 'Open or share' opens the sheet for both.
+4. In a trip, Export > GPX (whole trip), GPX (this day) and Add to calendar (.ics): each opens the sheet, and saving to Files or opening in a maps or calendar app works.
+5. Open Story: there is a hint instead of 'Save as PDF'.
+6. Share twice in a row: the second share works and the app's cache holds only the latest shared file.
+
 ### Build your own
 
 You need Node.js 24 or newer for the native build (the Capacitor CLI 9 refuses older versions; the web app and its tests also run on Node 22.22.2+, which is what `engines.node` in `frontend/package.json` states, following jsdom's range `^22.22.2 || ^24.15 || >=26`), pnpm, JDK 21 and Android Studio for Android, and Xcode on a Mac for iOS. The projects are in `frontend/android/` and `frontend/ios/`, and `frontend/capacitor.config.ts` holds the Capacitor settings. The favicon, PWA icons, launcher icons and launch screens are all drawn from one vector logo mark (`MARK` in `scripts/nativeAssets.mjs`) with `node scripts/nativeAssets.mjs` (run it again after changing the mark; no extra dependency): Android adaptive icon with a monochrome layer, a Glass Coast light/dark launch background and bar colours, iOS app icon and a launch screen with a light/dark colour.

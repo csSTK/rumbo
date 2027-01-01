@@ -144,7 +144,8 @@
     "brightness": "Sube el brillo de la pantalla para escanear el código.",
     "open": "Abrir billete",
     "download": "Descargar",
-    "downloadName": "billete"
+    "downloadName": "billete",
+    "shareError": "No se pudo abrir el billete."
   },
   "status": {
     "label": "Estado en directo",

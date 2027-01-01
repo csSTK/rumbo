@@ -17,7 +17,8 @@
   },
   "hint": {
     "noCalendarEvents": "Aún no hay nada que añadir: indica una fecha de inicio o añade una reserva con hora.",
-    "calendarFeedOffline": "Suscribirse al calendario requiere conexión."
+    "calendarFeedOffline": "Suscribirse al calendario requiere conexión.",
+    "shareError": "No se pudo entregar el archivo. Inténtalo de nuevo."
   },
   "file": {
     "day": "día"

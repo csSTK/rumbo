@@ -142,7 +142,8 @@
     "brightness": "Dreh die Bildschirmhelligkeit hoch, um den Code zu scannen.",
     "open": "Ticket öffnen",
     "download": "Herunterladen",
-    "downloadName": "ticket"
+    "downloadName": "ticket",
+    "shareError": "Das Ticket konnte nicht geöffnet werden."
   },
   "status": {
     "label": "Live-Status",

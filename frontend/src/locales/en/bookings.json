@@ -142,7 +142,8 @@
     "brightness": "Turn your screen brightness up to scan the code.",
     "open": "Open ticket",
     "download": "Download",
-    "downloadName": "ticket"
+    "downloadName": "ticket",
+    "shareError": "Could not open the ticket."
   },
   "status": {
     "label": "Live status",

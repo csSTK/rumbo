@@ -235,3 +235,9 @@
   line-height: var(--text-caption-leading);
   text-align: center;
 }
+
+.story__print-hint {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption-size);
+}

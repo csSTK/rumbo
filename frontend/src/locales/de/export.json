@@ -17,7 +17,8 @@
   },
   "hint": {
     "noCalendarEvents": "Noch nichts zum Eintragen: Lege ein Startdatum fest oder füge eine Buchung mit Uhrzeit hinzu.",
-    "calendarFeedOffline": "Zum Abonnieren des Kalenders brauchst du eine Verbindung."
+    "calendarFeedOffline": "Zum Abonnieren des Kalenders brauchst du eine Verbindung.",
+    "shareError": "Die Datei konnte nicht übergeben werden. Versuche es erneut."
   },
   "file": {
     "day": "Tag"

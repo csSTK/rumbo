@@ -17,7 +17,8 @@
   },
   "hint": {
     "noCalendarEvents": "Nothing to add yet: set a start date or add a booking with a time.",
-    "calendarFeedOffline": "Subscribing to the calendar needs a connection."
+    "calendarFeedOffline": "Subscribing to the calendar needs a connection.",
+    "shareError": "Could not hand the file over. Try again."
   },
   "file": {
     "day": "day"

@@ -10,6 +10,7 @@ import { useDayPhotos, useDayTrack, useDayTracks, useJournalEntries } from './ho
 import { layoutDay, orientationOf, type BookPage } from './photobookLayout'
 import { snapshotRoute, type SnapshotInput } from './routeSnapshot'
 import { dayDate, dayLines, dayPoints } from './storyData'
+import { isNative } from '../../shared/native/platform'
 import './story.css'
 import printCss from './story-print.css?inline'
 import { NotificationBell } from '../notifications/NotificationBell'
@@ -259,10 +260,15 @@ export function StoryPage({ tripId }: { tripId: string }) {
           </Link>
           <div className="story__actions">
             {!desktop && <NotificationBell inline />}
-            <button type="button" className="story__print" disabled={preparing} aria-busy={preparing} onClick={() => window.print()}>
-              <Printer aria-hidden="true" size={18} />
-              {preparing ? t('story.preparing') : t('story.print')}
-            </button>
+            {isNative() ? (
+              // The app's WebView cannot print: the story is printed from a browser.
+              <p className="story__print-hint">{t('story.printNative')}</p>
+            ) : (
+              <button type="button" className="story__print" disabled={preparing} aria-busy={preparing} onClick={() => window.print()}>
+                <Printer aria-hidden="true" size={18} />
+                {preparing ? t('story.preparing') : t('story.print')}
+              </button>
+            )}
           </div>
         </div>
         <header className="story__page story__cover" data-layout="cover">

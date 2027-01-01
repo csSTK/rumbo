@@ -144,7 +144,8 @@
     "brightness": "Augmente la luminosité de l’écran pour scanner le code.",
     "open": "Ouvrir le billet",
     "download": "Télécharger",
-    "downloadName": "billet"
+    "downloadName": "billet",
+    "shareError": "Impossible d’ouvrir le billet."
   },
   "status": {
     "label": "Statut en direct",

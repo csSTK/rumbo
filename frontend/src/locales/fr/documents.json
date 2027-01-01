@@ -39,7 +39,9 @@
     "loading": "Chargement…",
     "openError": "Impossible d’ouvrir ce document. Active « Disponible hors ligne » pour le garder sur cet appareil.",
     "unsupported": "Ce type de fichier ne peut pas être affiché ici. Télécharge-le pour le consulter.",
-    "download": "Télécharger"
+    "download": "Télécharger",
+    "share": "Ouvrir ou partager",
+    "shareError": "Impossible d’ouvrir ou de partager ce document."
   },
   "sheet": {
     "title": "Ajouter un document",
