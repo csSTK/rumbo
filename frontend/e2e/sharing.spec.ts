@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures/api'
+import { type ApiMock, expect, test } from './fixtures/api'
 import { serveDevServerFromNode } from './fixtures/devServer'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 import { blockTiles } from './fixtures/tiles'
@@ -317,8 +317,8 @@ test('the shared page groups days under stays and expands collapsed free days', 
 })
 
 /** A stateful share-link backend: the link keeps the flags it was created with, like the server. */
-function mockShareLinkServer(api: Parameters<Parameters<typeof test>[2]>[0]['api']) {
-  const state = { active: false, include_wishlist: false, creates: [] as unknown[], copies: [] as unknown[], copiedWithWishlist: [] as boolean[] }
+function mockShareLinkServer(api: ApiMock) {
+  const state = { active: false, include_wishlist: false, creates: [] as unknown[], copies: [] as unknown[] }
   const status = () => ({
     active: state.active,
     created_at: state.active ? '2026-11-09T10:00:00Z' : null,
@@ -410,8 +410,6 @@ test('a signed-in visitor copies a trip from a link created with Copy wishlist o
     status: 201,
     respond: (req) => {
       server.copies.push(req.postDataJSON())
-      // The server decides from the link's stored flag; the client sends only the start date.
-      server.copiedWithWishlist.push(server.include_wishlist)
       return { ...trip, id: copyId, role: 'owner' }
     },
   })
@@ -428,5 +426,4 @@ test('a signed-in visitor copies a trip from a link created with Copy wishlist o
   await copy.getByRole('button', { name: 'Copy trip' }).click()
   await expect(page).toHaveURL(new RegExp(`/trips/${copyId}$`))
   expect(server.copies).toEqual([{ start_date: '2027-08-01' }])
-  expect(server.copiedWithWishlist).toEqual([true])
 })

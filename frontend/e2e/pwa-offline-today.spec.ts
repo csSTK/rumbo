@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
+import { expense } from './fixtures/mockData'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles } from './fixtures/tiles'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -11,20 +12,6 @@ const trip = {
   daily_budget_currency: 'EUR', cover_image_url: null, version: 1, created_at: NOW, updated_at: NOW, role: 'owner',
 }
 
-const TILEJSON = {
-  tilejson: '3.0.0',
-  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
-  minzoom: 0,
-  maxzoom: 14,
-}
-
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: TILEJSON })
-      : route.fulfill({ status: 200, body: '' }),
-  )
-}
 
 test('Today works offline after a reload: stops, next leg, booking and spend come from the device', async ({
   page,
@@ -44,11 +31,7 @@ test('Today works offline after a reload: stops, next leg, booking and spend com
   server.addStop('s2', 'd2', 0, 'p-s2', { planned_arrival: '09:30:00' })
   server.addStop('s3', 'd2', 1, 'p-s3', { planned_arrival: '12:30:00' })
   server.addBooking('b1', TRIP_ID, { type: 'accommodation', provider: 'Hotel Sol', starts_at: '2027-07-13T14:00:00Z', ends_at: '2027-07-15T10:00:00Z' })
-  server.expenses.push({
-    id: 'x1', version: 1, trip_id: TRIP_ID, day_id: null, booking_id: null, paid_by_user_id: 'u1', category: 'food',
-    amount_minor: 4200, currency: 'EUR', amount_trip_minor: 4200, fx_rate: '1', spent_on: '2027-07-13', note: 'Lunch',
-    split_method: 'none', shares: [], created_at: NOW, updated_at: NOW, deleted_at: null,
-  })
+  server.expenses.push(expense(TRIP_ID, 'x1', '2027-07-13', 4200, 'Lunch'))
   serveSync(api, server)
   api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
   api.mock('POST', `/api/trips/${TRIP_ID}/legs/recompute`, { body: [] })

@@ -1,4 +1,5 @@
 import { type ApiMock, expect, test } from './fixtures/api'
+import { expense as expenseRow } from './fixtures/mockData'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
 import { blockTiles, withoutWebGL } from './fixtures/tiles'
 
@@ -7,6 +8,9 @@ test.use({ timezoneId: 'Europe/Lisbon' })
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
+const expense = (id: string, spent_on: string, amount_minor: number, note: string) =>
+  expenseRow(TRIP_ID, id, spent_on, amount_minor, note)
+
 const trip = {
   id: TRIP_ID, title: 'Portugal', start_date: '2027-07-12', end_date: '2027-07-14', travel_style: 'road_trip',
   vehicle_profile: 'car', max_drive_minutes_per_day: null, ev_range_km: null, daily_budget_minor: null,
@@ -219,12 +223,6 @@ test('Today says routing is unavailable and Retry asks the server again', async 
   const before = recomputes
   await retry.click()
   await expect.poll(() => recomputes).toBeGreaterThan(before)
-})
-
-const expense = (id: string, spent_on: string, amount_minor: number, note: string) => ({
-  id, version: 1, trip_id: TRIP_ID, day_id: null, booking_id: null, paid_by_user_id: 'u1', category: 'food',
-  amount_minor, currency: 'EUR', amount_trip_minor: amount_minor, fx_rate: '1', spent_on, note,
-  split_method: 'none', shares: [], created_at: NOW, updated_at: NOW, deleted_at: null,
 })
 
 test('Today on a day without stops still shows its bookings and what was spent against the budget', async ({ page, api }) => {

@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test'
 import { type ApiMock, expect, test } from './fixtures/api'
+import { germanMe } from './fixtures/mockData'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles } from './fixtures/tiles'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -20,14 +21,6 @@ const trip = {
 
 const UNITY = { local_name: 'Tag der Deutschen Einheit', name: 'German Unity Day' }
 const SECOND = { local_name: 'Zweiter Testtag', name: 'Second Test Day' }
-
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
-      : route.fulfill({ status: 200, body: '' }),
-  )
-}
 
 function backend(api: ApiMock, holidays: unknown[]) {
   api.signedIn()
@@ -98,9 +91,7 @@ test('the stored copy answers when the holidays request fails', async ({ page, a
 test('German UI shows only the local name of a German holiday', async ({ page, api }) => {
   backend(api, day1([UNITY]))
   // The user's locale setting selects the German UI (see german.spec.ts).
-  api.mock('GET', '/api/auth/me', {
-    body: { id: 'u1', email: 'ada@example.com', display_name: '', home_currency: 'EUR', locale: 'de', theme: 'system' },
-  })
+  api.mock('GET', '/api/auth/me', { body: { ...germanMe, display_name: '' } })
   await blockTiles(page)
   await page.clock.setFixedTime('2026-12-01T08:00:00Z')
 

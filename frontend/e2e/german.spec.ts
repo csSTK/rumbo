@@ -1,9 +1,10 @@
 import { expect, test } from './fixtures/api'
+import { germanMe } from './fixtures/mockData'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles } from './fixtures/tiles'
 
 // Smoke test for the German UI: the user's locale setting (GET /api/auth/me) selects the language.
 // Labels are taken from src/locales/de/*.json.
-const ME = { id: 'u1', email: 'ada@example.com', display_name: 'Ada', home_currency: 'EUR', locale: 'de', theme: 'system' }
 const TRIP_ID = '22222222-2222-4222-8222-222222222222'
 const NOW = '2026-11-09T10:00:00Z'
 
@@ -24,16 +25,9 @@ const trip = {
   updated_at: NOW,
 }
 
-const TILEJSON = {
-  tilejson: '3.0.0',
-  tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'],
-  minzoom: 0,
-  maxzoom: 14,
-}
-
 test('German UI: create a trip, then the day sheet, budget and bookings', async ({ page, api }) => {
   api.signedIn()
-  api.mock('GET', '/api/auth/me', { body: ME })
+  api.mock('GET', '/api/auth/me', { body: germanMe })
   // Start with no trips so the trip is created through the UI.
   const server = new FakeSyncServer({ trip })
   server.trips = []
@@ -45,11 +39,7 @@ test('German UI: create a trip, then the day sheet, budget and bookings', async 
     route.fulfill({ json: [{ user_id: 'u1', email: 'ada@example.com', display_name: 'Ada', role: 'owner' }] }),
   )
   // Keep the map offline: tile hosts answer with an empty TileJSON / empty tiles.
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: TILEJSON })
-      : route.fulfill({ status: 200, body: '' }),
-  )
+  await blockTiles(page)
 
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Finde deinen Kurs.' })).toBeVisible()

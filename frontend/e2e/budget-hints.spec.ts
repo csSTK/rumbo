@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/api'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+import { blockTiles } from './fixtures/tiles'
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -65,14 +66,6 @@ const aiTips = {
     { text: 'Book the hostel dorm early, it fills in summer.', kind: 'accommodation', url: 'https://www.hostelworld.com/tip' },
     { text: 'Take the early train to avoid the queue.', kind: 'transport', url: 'javascript:alert(2)' },
   ],
-}
-
-async function blockTiles(page: Page) {
-  await page.route('https://tiles.openfreemap.org/**', (route) =>
-    route.request().url().endsWith('/planet')
-      ? route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } })
-      : route.fulfill({ status: 200, body: '' }),
-  )
 }
 
 /** One road trip with one day holding one stop; the day tools live under 'More for this day'. */
