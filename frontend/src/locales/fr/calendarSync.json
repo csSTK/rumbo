@@ -36,6 +36,7 @@
   "googleHeading": "Google Agenda",
   "googleText": "Tu te connectes sur la page de Google. Rumbo ne voit jamais ton mot de passe Google.",
   "connectGoogle": "Connecter Google",
+  "googleInBrowser": "Google se connecte depuis Rumbo dans un navigateur, à la même adresse de serveur que cette appli. Une fois connecté, ça marche aussi ici.",
   "googleError": "Impossible de démarrer la connexion à Google. Réessaie.",
   "caldavHeading": "Autre calendrier (CalDAV)",
   "caldavText": "Utilise un mot de passe d’application, pas le mot de passe de ton compte.",

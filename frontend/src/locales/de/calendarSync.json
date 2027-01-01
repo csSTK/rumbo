@@ -36,6 +36,7 @@
   "googleHeading": "Google Kalender",
   "googleText": "Du meldest dich auf der Seite von Google an. Rumbo sieht dein Google-Passwort nie.",
   "connectGoogle": "Google verbinden",
+  "googleInBrowser": "Google verbindest du in Rumbo im Browser, unter derselben Serveradresse wie diese App. Danach funktioniert es auch hier.",
   "googleError": "Die Google-Verbindung konnte nicht gestartet werden. Versuche es erneut.",
   "caldavHeading": "Anderer Kalender (CalDAV)",
   "caldavText": "Nutze ein App-Passwort, nicht dein Kontopasswort.",

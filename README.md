@@ -229,7 +229,7 @@ The same web app also runs as an Android and an iOS app, built with [Capacitor](
 
 Push notifications reach the apps too (FCM on Android, APNs on iOS) when the server and the build are set up for them; see Push notifications below.
 
-Not in the apps: store publishing, silent background pushes (sync is unchanged), rich notifications, and background GPS.
+Not in the apps: store publishing, silent background pushes (sync is unchanged), rich notifications, background GPS, and connecting Google Calendar (the apps have no return path for Google sign-in: connect Google from Rumbo in a browser at the same server address, and a connected account then works in the app; CalDAV can be connected in the app).
 
 ### Push notifications
 
@@ -339,6 +339,11 @@ Background sync:
 3. Android: find the app's job with `adb shell dumpsys jobscheduler` and run it with `adb shell cmd jobscheduler run -f <applicationId> <jobId>`.
 4. iOS: enable Background App Refresh for the app and run it from Xcode, then choose Debug > Simulate Background Fetch.
 5. The change reaches the server. Background sync stops when the app is swiped away or force-stopped, on both platforms, so open the app again before relying on it; iOS also throttles the wakes.
+
+Calendar sync (Settings > Calendar sync) on an Android emulator and an iOS device:
+
+1. With no account connected, the Google card explains that Google is connected from Rumbo in a browser and has no Connect Google button. The CalDAV form works.
+2. Connect Google in a browser on the same server address, then open the app: the status and the calendar list show, and Disconnect works.
 
 Out of scope: store publishing, silent background pushes, and background GPS tracking. Push has its own manual checks above.
 

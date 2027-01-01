@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BackLink } from '../../app/RouteLinks'
 import { anyErrorText } from '../../shared/api/errorText'
+import { isNative } from '../../shared/native/platform'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDialogFocus } from '../../shared/ui/useDialogFocus'
 import { calendarAccountQuery, connectCaldav, disconnectCalendar, startGoogle, type CalendarAccount } from './api'
@@ -97,6 +98,22 @@ function useGoogleStart() {
 }
 
 function GoogleCard({ online }: { online: boolean }) {
+  if (isNative()) return <GoogleInBrowserCard />
+  return <GoogleConnectCard online={online} />
+}
+
+/** The apps have no return path for Google's OAuth: it is connected from Rumbo in a browser. */
+function GoogleInBrowserCard() {
+  const { t } = useTranslation('calendarSync')
+  return (
+    <div className="settings__card">
+      <h2 className="settings__heading">{t('googleHeading')}</h2>
+      <p className="settings__text">{t('googleInBrowser')}</p>
+    </div>
+  )
+}
+
+function GoogleConnectCard({ online }: { online: boolean }) {
   const { t } = useTranslation('calendarSync')
   const start = useGoogleStart()
   return (
@@ -238,6 +255,7 @@ function ConnectedCard({
   const provider = account.provider ?? 'caldav'
   const status = account.status ?? 'active'
   const needsReconnect = status === 'reconnect_needed'
+  const native = isNative()
   const busy = disconnect.isPending || start.isPending || status === 'disconnecting'
 
   return (
@@ -257,7 +275,8 @@ function ConnectedCard({
           {disconnect.isError ? t('disconnectError') : anyErrorText(start.error)}
         </p>
       )}
-      {needsReconnect && provider === 'google' && (
+      {needsReconnect && provider === 'google' && native && <p className="settings__text">{t('googleInBrowser')}</p>}
+      {needsReconnect && provider === 'google' && !native && (
         <button type="button" className="settings__button" disabled={!online || busy} onClick={() => start.mutate()}>
           {t('reconnect')}
         </button>
