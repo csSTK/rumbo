@@ -20,6 +20,7 @@ from rumbo.calendar_feeds.ics import (
     CalTrip,
 )
 from rumbo.common.locales import resolve_locale
+from rumbo.pois.place_names import place_name_expr
 from rumbo.trips.models import Day, Lodging, Place, Stay, Stop, Trip
 
 
@@ -36,12 +37,18 @@ async def load_calendar_content(
 ) -> CalendarContent | None:
     """The trip's calendar content in the subscriber's language (`users.locale`, English
     otherwise), or None when the trip does not exist (or is deleted)."""
+    locale = "en"
+    if user_id is not None:
+        locale = resolve_locale(
+            (await db.execute(select(User.locale).where(User.id == user_id))).scalar_one_or_none()
+        )
+    name_of = place_name_expr(Place, locale)
     trip_row = (
         await db.execute(
             select(
                 Trip.title,
                 Trip.start_date,
-                Place.name,
+                name_of,
                 Place.updated_at,
             )
             .outerjoin(Place, (Place.id == Trip.origin_place_id) & Place.deleted_at.is_(None))
@@ -50,11 +57,6 @@ async def load_calendar_content(
     ).one_or_none()
     if trip_row is None:
         return None
-    locale = "en"
-    if user_id is not None:
-        locale = resolve_locale(
-            (await db.execute(select(User.locale).where(User.id == user_id))).scalar_one_or_none()
-        )
     trip = CalTrip(
         title=trip_row[0],
         start_date=trip_row[1],
@@ -64,7 +66,7 @@ async def load_calendar_content(
 
     stops: dict[uuid.UUID, list[tuple[str, datetime]]] = defaultdict(list)
     for day_id, name, updated in await db.execute(
-        select(Stop.day_id, Place.name, Stop.updated_at)
+        select(Stop.day_id, name_of, Stop.updated_at)
         .join(Place, Place.id == Stop.place_id)
         .join(Day, Day.id == Stop.day_id)
         .where(Day.trip_id == trip_id, Stop.deleted_at.is_(None), Place.deleted_at.is_(None))
@@ -91,7 +93,7 @@ async def load_calendar_content(
                 Day.title,
                 Day.lodging_id,
                 Day.updated_at,
-                Place.name,
+                name_of,
                 Place.updated_at,
             )
             .outerjoin(Stay, (Stay.id == Day.stay_id) & Stay.deleted_at.is_(None))
@@ -132,7 +134,7 @@ async def load_calendar_content(
             updated_at=max(a, b),
         )
         for lid, name, address, a, b in await db.execute(
-            select(Lodging.id, Place.name, Place.address, Lodging.updated_at, Place.updated_at)
+            select(Lodging.id, name_of, Place.address, Lodging.updated_at, Place.updated_at)
             .join(Place, Place.id == Lodging.place_id)
             .where(
                 Lodging.trip_id == trip_id,
@@ -154,7 +156,7 @@ async def load_calendar_content(
             Booking.provider,
             Booking.starts_at,
             Booking.ends_at,
-            start_place.name,
+            place_name_expr(start_place, locale),
             start_place.timezone,
             end_place.timezone,
             Booking.details["address"].as_string(),
@@ -163,7 +165,7 @@ async def load_calendar_content(
             Booking.timezone,
             start_place.updated_at,
             end_place.updated_at,
-            end_place.name,
+            place_name_expr(end_place, locale),
             Booking.details["flight_number"].as_string(),
             Booking.details["train_number"].as_string(),
             Booking.details["line"].as_string(),

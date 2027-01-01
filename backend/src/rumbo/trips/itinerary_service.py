@@ -24,6 +24,7 @@ from rumbo.journal import media as journal_media
 from rumbo.journal.models import JournalEntry, JournalPhoto, TripTrack
 from rumbo.notes import service as private_notes
 from rumbo.notes.models import PrivateNote
+from rumbo.pois.place_names import place_name
 from rumbo.trips import absences, legs, lodgings_service
 from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
@@ -137,7 +138,7 @@ async def _stop_outs(db: AsyncSession, stops: list[Stop]) -> list[StopOut]:
         longitude, latitude = p.location
         brief = PlaceBrief(
             id=p.id,
-            name=p.name,
+            name=place_name(p),
             longitude=longitude,
             latitude=latitude,
             country_code=p.country_code,

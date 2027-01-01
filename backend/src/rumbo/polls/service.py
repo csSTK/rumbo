@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.routing import Router
 from rumbo.notifications.service import create_notification
+from rumbo.pois.place_names import place_name
 from rumbo.polls.models import Poll, PollOption, PollVote
 from rumbo.polls.schemas import CloseRequest, PollCreate, PollOptionOut, PollOut, PollStatus
 from rumbo.trips import itinerary_service, legs
@@ -121,7 +122,7 @@ async def _outs(db: AsyncSession, access: TripAccess, polls: list[Poll]) -> list
             lon, lat = place.location
             brief = PlaceBrief(
                 id=place.id,
-                name=place.name,
+                name=place_name(place),
                 longitude=lon,
                 latitude=lat,
                 country_code=place.country_code,

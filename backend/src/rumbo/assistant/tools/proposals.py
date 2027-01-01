@@ -32,6 +32,7 @@ from rumbo.budget.schemas import Category, Minor, Note, ShareIn, SplitMethod
 from rumbo.checklist.models import ChecklistItem
 from rumbo.checklist.prompts import MAX_SUGGESTIONS
 from rumbo.checklist.suggestions import SuggestionItem, automatic_context, main_place, normalize
+from rumbo.pois.place_names import place_name
 from rumbo.trips import itinerary_service, lodgings_service, stays_service
 from rumbo.trips import places as places_service
 from rumbo.trips.access import TripAccess
@@ -290,7 +291,9 @@ async def _endpoint(db: Any, trip: Trip, ops: list[Any], index: int, ref: str) -
     if place is None:
         raise TransportProblem(f"{ref}: the place no longer exists.")
     if place.timezone is None:
-        raise TransportProblem(f"{place.name} has no known time zone, so no times can be set.")
+        raise TransportProblem(
+            f"{place_name(place)} has no known time zone, so no times can be set."
+        )
     return place
 
 
@@ -300,11 +303,11 @@ def _local_instant(value: str, place: Place) -> datetime:
     try:
         zone = ZoneInfo(place.timezone or "UTC")
     except ZoneInfoNotFoundError, ValueError, OSError:
-        raise TransportProblem(f"{place.name} has an unusable time zone.") from None
+        raise TransportProblem(f"{place_name(place)} has an unusable time zone.") from None
     naive = datetime.strptime(value, LOCAL_FORMAT)
     local = naive.replace(tzinfo=zone)
     if local.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != naive:
-        raise TransportProblem(f"{value} does not exist in {place.name} (clock change).")
+        raise TransportProblem(f"{value} does not exist in {place_name(place)} (clock change).")
     return local
 
 
@@ -369,7 +372,7 @@ def transport_display(op: AddTransport, plan: TransportPlan) -> dict[str, Any]:
     return describe(
         "add_transport",
         mode=op.mode,
-        **{"from": plan.from_place.name, "to": plan.to_place.name},
+        **{"from": place_name(plan.from_place), "to": place_name(plan.to_place)},
         from_place_id=str(plan.from_place.id),
         to_place_id=str(plan.to_place.id),
         departs=op.departs_at,
@@ -623,7 +626,7 @@ async def _resulting_stays(
             continue
         place = await ctx.db.get(Place, stay.place_id)
         row: dict[str, Any] = {
-            "name": place.name if place else None,
+            "name": place_name(place) if place else None,
             "nights": len(numbers),
             "first_day": numbers[0],
             "last_day": numbers[-1],
@@ -682,7 +685,7 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                     raise ToolError(f"The stay already has {op.nights} nights.")
                 stay_changed.add(op.stay_id)
                 place = await ctx.db.get(Place, current.place_id)
-                name = place.name if place else "the stay"
+                name = place_name(place) if place else "the stay"
                 item["label"] = f"Change {name} from {current.nights} to {op.nights} nights"
                 # By the live days: nights can lag behind them (sync stores rows one by one).
                 shrinks = op.nights < sum(d.stay_id == op.stay_id for d in days.values())
@@ -705,8 +708,8 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 ):
                     raise ToolError("Place unknown: use a place_id from search_places.")
                 planned = next(stay_plan)
-                item["label"] = f"Add a stay in {place.name} for {op.nights} nights"
-                shown = describe("add_stay", name=place.name, nights=op.nights, **planned)
+                item["label"] = f"Add a stay in {place_name(place)} for {op.nights} nights"
+                shown = describe("add_stay", name=place_name(place), nights=op.nights, **planned)
             case AddTransport():
                 try:
                     plan = await plan_transport(ctx.db, ctx.access, list(args.ops), index, appended)
@@ -717,7 +720,8 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                     item["note"] = ESTIMATED_NOTES.get(ctx.locale, ESTIMATED_NOTES["en"])
                 zone = plan.from_place.timezone
                 item["label"] = (
-                    f"{op.mode.capitalize()} {plan.from_place.name} to {plan.to_place.name}, "
+                    f"{op.mode.capitalize()} {place_name(plan.from_place)} to "
+                    f"{place_name(plan.to_place)}, "
                     f"{op.departs_at.replace('T', ' ')} - {op.arrives_at.replace('T', ' ')} "
                     f"(local times, {zone})" + (", estimated times" if op.estimated else "")
                 )
@@ -735,17 +739,17 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                     raise ToolError(
                         "Place unknown: use a place_id from search_places or search_nearby."
                     )
-                item["label"] = f"Add {place.name} to day {target.position + 1}"
-                shown = describe("add_stop", name=place.name, day=target.position + 1)
+                item["label"] = f"Add {place_name(place)} to day {target.position + 1}"
+                shown = describe("add_stop", name=place_name(place), day=target.position + 1)
             case MoveStop():
                 s = stop(op.stop_id)
                 target = day(op.day_id) if op.day_id is not None else day(s.day_id)
-                item["label"] = f"Move {s.place.name} to day {target.position + 1}"
-                shown = describe("move_stop", name=s.place.name, day=target.position + 1)
+                item["label"] = f"Move {place_name(s.place)} to day {target.position + 1}"
+                shown = describe("move_stop", name=place_name(s.place), day=target.position + 1)
             case RemoveStop():
                 s = stop(op.stop_id)
-                item["label"] = f"Remove {s.place.name}"
-                shown = describe("remove_stop", name=s.place.name)
+                item["label"] = f"Remove {place_name(s.place)}"
+                shown = describe("remove_stop", name=place_name(s.place))
             case RenameDay():
                 d = day(op.day_id)
                 if op.day_id in renamed:
@@ -796,12 +800,12 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
                 continue
             move = MoveStop(op="move_stop", stop_id=s.id, day_id=target.id)
             item = move.model_dump(mode="json", exclude_none=True)
-            item["label"] = f"Move {s.place.name} to day {target.position + 1}"
+            item["label"] = f"Move {place_name(s.place)} to day {target.position + 1}"
             ops.append(item)
             display.append(
                 describe(
                     "move_stop",
-                    name=s.place.name,
+                    name=place_name(s.place),
                     day=target.position + 1,
                     from_day=source.position + 1,
                     shrink_op=shrink,
@@ -831,7 +835,7 @@ async def propose_changes(ctx: ToolContext, args: ProposeChangesArgs) -> Output:
         if affected:
             data["affected_stops"] = [
                 {
-                    "name": stops[stop_id].place.name,
+                    "name": place_name(stops[stop_id].place),
                     "from_day": source_day,
                     "to_day": numbers[to] if to is not None else None,  # None: removed
                 }
@@ -967,8 +971,8 @@ async def set_lodging(ctx: ToolContext, args: SetLodgingArgs) -> Output:
     if problem is not None:
         raise ToolError(problem)
     item = op.model_dump(mode="json", exclude_none=True)
-    item["label"] = lodging_label(op, days, lodgings, place.name if place else None)
-    shown = lodging_display(op, days, lodgings, place.name if place else None)
+    item["label"] = lodging_label(op, days, lodgings, place_name(place) if place else None)
+    shown = lodging_display(op, days, lodgings, place_name(place) if place else None)
     return Output(
         {
             "status": "proposal_created",
@@ -990,7 +994,7 @@ def lodging_display(
 ) -> dict[str, Any]:
     if op.remove:
         place = lodgings[op.lodging_id].place  # type: ignore[index]
-        return describe("lodging_remove", name=place.name, place_id=str(place.id))
+        return describe("lodging_remove", name=place_name(place), place_id=str(place.id))
     numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
     code = "lodging_move" if op.lodging_id is not None else "lodging_add"
     if numbers[0] == numbers[-1]:
@@ -1002,7 +1006,7 @@ def lodging_label(
     op: SetLodging, days: dict[uuid.UUID, Any], lodgings: dict[uuid.UUID, Any], name: str | None
 ) -> str:
     if op.remove:
-        return f"Remove lodging {lodgings[op.lodging_id].place.name}"  # type: ignore[index]
+        return f"Remove lodging {place_name(lodgings[op.lodging_id].place)}"  # type: ignore[index]
     numbers = sorted(days[i].position + 1 for i in op.day_ids or [])
     span = f"day {numbers[0]}" if len(numbers) == 1 else f"days {numbers[0]}-{numbers[-1]}"
     verb = "Change lodging to" if op.lodging_id is not None else "Stay at"

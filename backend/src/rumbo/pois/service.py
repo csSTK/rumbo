@@ -15,6 +15,7 @@ from rumbo.integrations.geocoding import GeocodedPlace
 from rumbo.integrations.geocoding.base import valid_bbox
 from rumbo.integrations.pois import PoiCategory, PoiResult, PoiSource
 from rumbo.integrations.routing import Router
+from rumbo.pois.place_names import language_of
 from rumbo.pois.schemas import PlaceOut, PoiOut, PoiServicesOut
 from rumbo.trips.models import Place
 
@@ -22,7 +23,7 @@ _PENDING = "origin_reroutes"
 
 
 def _apply(place: Place, g: GeocodedPlace) -> None:
-    place.name = g.name
+    place.name = g.name or place.name
     place.location = (g.longitude, g.latitude)
     place.address = g.address
     place.country_code = g.country_code
@@ -32,11 +33,12 @@ def _apply(place: Place, g: GeocodedPlace) -> None:
     place.deleted_at = None
 
 
-def to_out(place: Place) -> PlaceOut:
+def to_out(place: Place, lang: str | None = None) -> PlaceOut:
+    """The place as the client sees it, named in `lang` when a name in that language is stored."""
     lon, lat = place.location
     return PlaceOut(
         id=place.id,
-        name=place.name,
+        name=(place.names or {}).get(language_of(lang) or "") or place.name,
         longitude=lon,
         latitude=lat,
         address=place.address,
@@ -72,11 +74,15 @@ async def reroute_pending(session: AsyncSession, router: Router) -> None:
         await legs.compute(session, trip, router, pairs)
 
 
-async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> list[Place]:
+async def upsert_places(
+    session: AsyncSession, results: list[GeocodedPlace], lang: str | None = None
+) -> list[Place]:
     """Store provider results once (keyed by `external_ref`) and return the shared rows.
 
     Existing live rows are reused, with their opening hours refreshed when the provider sends
-    them; a soft-deleted row is revived and refreshed.
+    them; a soft-deleted row is revived and refreshed. `lang` is the language of the result
+    names (a locale or two letters): the name is stored under it in `names`, so a reader in
+    another language later gets theirs instead of the first one stored.
     """
     places: list[Place] = []
     for g in results:
@@ -91,6 +97,7 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
                 place = await _get_by_ref(session, g.external_ref)
                 if place is None:
                     raise
+        _remember_name(place, g.name, lang)
         if place.deleted_at is not None:
             old_location = place.location
             _apply(place, g)
@@ -112,6 +119,19 @@ async def upsert_places(session: AsyncSession, results: list[GeocodedPlace]) -> 
     return places
 
 
+def _remember_name(place: Place, name: str, lang: str | None) -> None:
+    key = language_of(lang)
+    if not name or not key:
+        return
+    if not place.name:
+        place.name = name
+    if (place.names or {}).get(key) != name:
+        place.names = {
+            **(place.names or {}),
+            key: name,
+        }  # a new dict: JSONB is not mutation-tracked
+
+
 def _fields(g: GeocodedPlace) -> dict[str, object]:
     return {
         "name": g.name,
@@ -130,23 +150,6 @@ def _fields(g: GeocodedPlace) -> dict[str, object]:
 POI_LIMIT = 50  # per category; a result this long may be truncated and is never cached
 POI_CACHE_TTL = 24 * 3600
 POI_CACHE_SIZE = 512
-
-_FALLBACK_NAMES = {
-    PoiCategory.CAMPSITE: "Campsite",
-    PoiCategory.OVERNIGHT_PARKING: "Overnight parking",
-    PoiCategory.DUMP_STATION: "Dump station",
-    PoiCategory.FUEL: "Fuel station",
-    PoiCategory.CHARGING: "Charging station",
-    PoiCategory.HOSTEL: "Hostel",
-    PoiCategory.HOTEL: "Hotel",
-    PoiCategory.GUEST_HOUSE: "Guest house",
-    PoiCategory.SIGHT: "Sight",
-    PoiCategory.MUSEUM: "Museum",
-    PoiCategory.FOOD: "Restaurant",
-    PoiCategory.CAFE: "Cafe",
-    PoiCategory.BAR: "Bar",
-    PoiCategory.PARK: "Park",
-}
 
 # Explore queries inside a place's bounding box only when it is city-sized; a larger box (a
 # region or country) would be too heavy for Overpass and too wide to be useful, so those fall
@@ -275,7 +278,7 @@ def _to_geocoded(r: PoiResult) -> GeocodedPlace | None:
     if not timezone:
         return None
     return GeocodedPlace(
-        name=clean_text(r.name or "") or _FALLBACK_NAMES[r.category],
+        name=clean_text(r.name or ""),
         longitude=r.longitude,
         latitude=r.latitude,
         address=None,

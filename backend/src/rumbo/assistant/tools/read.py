@@ -41,6 +41,7 @@ from rumbo.pois.accommodation import (
 from rumbo.pois.accommodation import (
     search_accommodation as search_lodging,
 )
+from rumbo.pois.place_names import category_label, place_name
 from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
 from rumbo.trips.itinerary_schemas import DayOut, StopOut
 from rumbo.trips.models import Place, Trip
@@ -169,7 +170,7 @@ def _stop_json(stop: StopOut, on: date | None) -> dict[str, Any]:
         "kind": stop.kind,
         "place": {
             "id": stop.place.id,
-            "name": stop.place.name,
+            "name": place_name(stop.place),
             **_country_item(stop.place.country_code, stop.place.longitude, stop.place.latitude),
             "longitude": stop.place.longitude,
             "latitude": stop.place.latitude,
@@ -230,7 +231,7 @@ async def lodgings_overview(
         {
             "id": x.id,
             "place_id": x.place_id,
-            "place": x.place.name,
+            "place": place_name(x.place),
             "day_numbers": [number[i] for i in x.day_ids if i in number],
             "day_ids": [i for i in x.day_ids if listed is None or i in listed],
             "notes": x.notes,
@@ -333,7 +334,7 @@ async def get_trip(ctx: ToolContext, args: TripArgs) -> Output:
                     "title": d.title,
                     "lodging_id": d.lodging_id,
                     "stop_count": len(d.stops),
-                    "stops": [s.place.name for s in d.stops],
+                    "stops": [place_name(s.place) for s in d.stops],
                 }
                 for d in page
             ],
@@ -489,13 +490,13 @@ async def search_places(ctx: ToolContext, args: SearchArgs) -> Output:
         found = [g for g in await search(area) if inside(g.longitude, g.latitude)]
     if not found:
         found = await search(None)
-    places = await pois.upsert_places(ctx.db, found[:MAX_RESULTS])
+    places = await pois.upsert_places(ctx.db, found[:MAX_RESULTS], ctx.locale)
     ctx.known_place_ids.update(p.id for p in places)
     items: list[dict[str, Any]] = []
-    for o in map(pois.to_out, places):
+    for o in (pois.to_out(p, ctx.locale) for p in places):
         item: dict[str, Any] = {
             "place_id": o.id,
-            "name": o.name,
+            "name": o.name or category_label(o.category, ctx.locale),
             "address": o.address,
             **_country_item(o.country_code, o.longitude, o.latitude),
             "category": o.category,
@@ -552,7 +553,7 @@ async def search_nearby(ctx: ToolContext, args: NearbyArgs) -> Output:
             "places": [
                 {
                     "place_id": p.id,
-                    "name": p.name,
+                    "name": p.name or category_label(p.category, ctx.locale),
                     "category": p.category,
                     "distance_m": round(d),
                     "opening_hours": p.opening_hours,
@@ -619,7 +620,7 @@ async def search_accommodation(ctx: ToolContext, args: AccommodationArgs) -> Out
             "places": [
                 {
                     "place_id": o.id,
-                    "name": o.name,
+                    "name": o.name or category_label(o.category, ctx.locale),
                     "kind": o.kind,
                     "address": o.address,
                     **_country_item(o.country_code, o.longitude, o.latitude),

@@ -17,6 +17,7 @@ from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.read import Args
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
+from rumbo.pois.place_names import place_name
 from rumbo.trips import itinerary_service
 from rumbo.trips.models import Place, TripMember
 
@@ -104,8 +105,8 @@ async def get_bookings(ctx: ToolContext, args: BookingsArgs) -> Output:
                 "starts": starts.strftime("%Y-%m-%dT%H:%M") if starts else None,
                 "ends": ends.strftime("%Y-%m-%dT%H:%M") if ends else None,
                 "timezone": b.timezone or (start_place.timezone if start_place else None),
-                "place": start_place.name if start_place else None,
-                "end_place": end_place.name if end_place else None,
+                "place": place_name(start_place, ctx.locale) if start_place else None,
+                "end_place": place_name(end_place, ctx.locale) if end_place else None,
                 "travellers": travellers or "everyone",
             }
         )

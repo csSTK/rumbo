@@ -53,6 +53,7 @@ from rumbo.budget.schemas import ExpenseCreate
 from rumbo.checklist import service as checklist_service
 from rumbo.checklist.schemas import ChecklistItemCreate
 from rumbo.integrations.routing import Router
+from rumbo.pois.place_names import place_name
 from rumbo.trips import itinerary_service, legs, lodgings_service, stays_service
 from rumbo.trips import places as places_service
 from rumbo.trips.access import TripAccess, get_trip_access
@@ -230,7 +231,7 @@ async def _validate(
                     if "place_id" in shown_params:
                         if shown_params["place_id"] != str(live_place.id):
                             raise StaleProposal
-                    elif "name" in shown_params and live_place.name != shown_params["name"]:
+                    elif "name" in shown_params and place_name(live_place) != shown_params["name"]:
                         raise StaleProposal
             case AddStay() | AddTransport():
                 pass  # checked above (`_validate_stays`, `_validate_transport`)

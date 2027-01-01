@@ -412,3 +412,28 @@ async def test_stay_search_ranks_the_city_above_same_named_places(
     stored = await db_session.scalar(select(Place).where(Place.address == address))
     assert stored is not None
     assert stored.category == "city"
+
+
+async def test_german_user_sees_the_german_name_of_a_place_an_english_user_stored(
+    auth_client: AsyncClient, mailer: FakeMailer, geocoder: FakeGeocoder, db_session: AsyncSession
+) -> None:
+    await sign_in(auth_client, mailer)
+    await db_session.execute(update(User).values(locale="en"))
+    await db_session.commit()
+    geocoder.results = [_result("maptiler:place.muc", "Munich")]
+    [english] = (await auth_client.get("/api/places/search", params={"q": "munich"})).json()
+    assert english["name"] == "Munich"
+
+    await db_session.execute(update(User).values(locale="de"))
+    await db_session.commit()
+    geocoder.results = [_result("maptiler:place.muc", "München")]
+    [german] = (await auth_client.get("/api/places/search", params={"q": "munich"})).json()
+    assert german["id"] == english["id"]
+    assert german["name"] == "München"
+
+    # The English reader still sees the English name, a third language the stored default.
+    await db_session.execute(update(User).values(locale="en"))
+    await db_session.commit()
+    geocoder.results = [_result("maptiler:place.muc", "Munich")]
+    [again] = (await auth_client.get("/api/places/search", params={"q": "munich"})).json()
+    assert again["name"] == "Munich"

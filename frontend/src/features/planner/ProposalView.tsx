@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../shared/api/apiFetch'
@@ -42,7 +43,7 @@ function useRemovedStops(run: PlannerRun): string[] {
         .filter((s) => !s.deleted_at && !kept.has(s.id))
         .sort((a, b) => (a.position as number) - (b.position as number))
       const places = await db.places.bulkGet(stops.map((s) => s.place_id as string))
-      return stops.map((_, i) => (places[i]?.name as string | undefined) ?? '')
+      return stops.map((_, i) => (places[i] ? placeNameOfRow(places[i]) : ''))
     }, [dayId, keptKey]) ?? []
   )
 }

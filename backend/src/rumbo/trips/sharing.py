@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth.models import User
 from rumbo.common.auth import hash_token
 from rumbo.integrations.routing import Router
+from rumbo.pois.place_names import place_name
 from rumbo.trips import legs
 from rumbo.trips.access import TripAccess
 from rumbo.trips.clone import compute_clone_legs, create_trip_from_snapshot
@@ -215,7 +216,7 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
             travel_style=trip.travel_style,
             destination=(
                 SharedDestination(
-                    name=destination.name,
+                    name=place_name(destination),
                     longitude=destination.location[0],
                     latitude=destination.location[1],
                     bbox=destination.bbox,
@@ -225,7 +226,9 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
             ),
             origin=(
                 SharedPlace(
-                    name=origin.name, longitude=origin.location[0], latitude=origin.location[1]
+                    name=place_name(origin),
+                    longitude=origin.location[0],
+                    latitude=origin.location[1],
                 )
                 if origin is not None
                 else None
@@ -236,7 +239,7 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
                 position=stay.position,
                 nights=stay.nights,
                 place=SharedPlace(
-                    name=place.name, longitude=place.location[0], latitude=place.location[1]
+                    name=place_name(place), longitude=place.location[0], latitude=place.location[1]
                 ),
             )
             for stay, place in stays
@@ -253,7 +256,7 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
                 title=day.title,
                 lodging=(
                     SharedPlace(
-                        name=lodging_place.name,
+                        name=place_name(lodging_place),
                         longitude=lodging_place.location[0],
                         latitude=lodging_place.location[1],
                     )
@@ -270,7 +273,7 @@ async def shared_view(db: AsyncSession, trip: Trip, include_origin: bool = False
                         planned_departure=stop.planned_departure,
                         duration_minutes=stop.duration_minutes,
                         place=SharedPlace(
-                            name=place.name,
+                            name=place_name(place),
                             longitude=place.location[0],
                             latitude=place.location[1],
                         ),

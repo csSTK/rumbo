@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from rumbo.bookings.models import Booking
+from rumbo.pois.place_names import place_name
 from rumbo.trips import places as place_rules
 from rumbo.trips.access import TripAccess
 from rumbo.trips.itinerary_schemas import LodgingCreate, LodgingOut, LodgingUpdate, PlaceBrief
@@ -145,7 +146,7 @@ async def _outs(db: AsyncSession, lodgings: list[Lodging]) -> list[LodgingOut]:
                 place_id=lodging.place_id,
                 place=PlaceBrief(
                     id=p.id,
-                    name=p.name,
+                    name=place_name(p),
                     longitude=longitude,
                     latitude=latitude,
                     country_code=p.country_code,

@@ -37,6 +37,7 @@ from rumbo.integrations.llm.types import (
     Usage,
 )
 from rumbo.planner.prompts import LANGUAGE_NAMES
+from rumbo.pois.place_names import place_name
 from rumbo.trips.models import Place, Stay, Trip, TripMember
 
 logger = logging.getLogger(__name__)
@@ -341,7 +342,7 @@ async def build_travel_context(db: AsyncSession, trip_id: uuid.UUID) -> TravelCo
         pos = by_stay.get(s.id, [])
         ctx.stays.append(
             StayInfo(
-                place=p.name,
+                place=place_name(p),
                 nights=s.nights,
                 first_date=_day_date(trip, min(pos)) if pos else None,
                 last_date=_day_date(trip, max(pos)) if pos else None,
@@ -403,7 +404,7 @@ def _place_line(label: str, place: TravelPlace | None) -> str | None:
         if place.lat is not None and place.lon is not None
         else ""
     )
-    return f"{label}: {untrusted(place.name)}{where}"
+    return f"{label}: {untrusted(place_name(place))}{where}"
 
 
 def _language_suffix(language: str) -> str:

@@ -586,6 +586,7 @@ def _place_row(place: Place) -> PlaceRow:
         updated_at=place.updated_at,
         deleted_at=place.deleted_at,
         name=place.name,
+        names=dict(place.names or {}),
         longitude=longitude,
         latitude=latitude,
         address=place.address,

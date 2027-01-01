@@ -1,11 +1,13 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
+import { withPlaceName } from '../../shared/places/placeName'
 
 /** Mirrors backend `pois/schemas.py` (`PlaceOut`). */
 export interface IndoorPlace {
   id: string
   name: string
+  unnamed?: boolean
   longitude: number
   latitude: number
   address: string | null
@@ -54,9 +56,12 @@ const isStored = (value: unknown): value is StoredIndoor =>
   (value as StoredIndoor).ideas !== null &&
   Array.isArray((value as StoredIndoor).ideas.ideas)
 
+/** Unnamed places show their category; the stored copy keeps the server answer. */
+const named = (ideas: IndoorIdeas): IndoorIdeas => ({ ...ideas, ideas: ideas.ideas.map((i) => ({ ...i, place: withPlaceName(i.place) })) })
+
 async function readCopy(key: string): Promise<IndoorIdeasResult | null> {
   const stored = await db.getMeta<unknown>(key).catch(() => undefined)
-  return isStored(stored) ? { ideas: stored.ideas, asOf: stored.fetchedAt } : null
+  return isStored(stored) ? { ideas: named(stored.ideas), asOf: stored.fetchedAt } : null
 }
 
 /**
@@ -75,7 +80,7 @@ export const indoorIdeasQuery = (tripId: string, dayId: string, rainy = false) =
       try {
         const ideas = await apiFetch<IndoorIdeas>(`/trips/${tripId}/days/${dayId}/indoor-ideas`)
         await db.setMeta(key, { ideas, fetchedAt: new Date().toISOString() } satisfies StoredIndoor).catch(() => undefined)
-        return { ideas, asOf: null }
+        return { ideas: named(ideas), asOf: null }
       } catch (error) {
         if (error instanceof ApiError) {
           if (error.status === 401 || error.status === 403 || error.status === 404) {

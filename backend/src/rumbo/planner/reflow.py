@@ -24,6 +24,7 @@ from rumbo.planner import service
 from rumbo.planner.draft import DraftJob, Resolved, day_transport_prompt, trip_snapshot
 from rumbo.planner.draft_schemas import LlmDraft, LlmDraftDay, LlmDraftStop
 from rumbo.planner.prompts import REFLOW_SYSTEM_PROMPT, reflow_turn
+from rumbo.pois.place_names import place_name
 from rumbo.trips.absences import absent_names_by_day
 from rumbo.trips.models import Day, Place, Stop, Trip
 
@@ -93,7 +94,7 @@ async def snapshot_job(
         "stops": [
             {
                 "index": i,
-                "name": place.name,
+                "name": place_name(place),
                 "address": place.address,
                 "kind": stop.kind,
                 "planned_arrival": stop.planned_arrival,

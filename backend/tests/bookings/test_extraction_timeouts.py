@@ -193,13 +193,13 @@ async def test_timeout_during_a_database_statement_reschedules_the_row_and_the_r
     calls = 0
     real = extraction.upsert_places
 
-    async def slow_once(db: AsyncSession, places: Any) -> Any:
+    async def slow_once(db: AsyncSession, places: Any, lang: Any = None) -> Any:
         nonlocal calls
         calls += 1
         if calls == 1:
             timers.expire(after=0.3)  # while the statement below is running
             await db.execute(text("select pg_sleep(20)"))
-        return await real(db, places)
+        return await real(db, places, lang)
 
     monkeypatch.setattr(extraction, "upsert_places", slow_once)
     first = await put(maker, storage, user, "first")

@@ -38,7 +38,7 @@ async def test_search_dedupe_sees_cleaned_names() -> None:
     assert len(kept) == 1
 
 
-def test_poi_with_only_invisible_name_gets_the_fallback_name() -> None:
+def test_poi_with_only_invisible_name_is_unnamed() -> None:
     r = PoiResult(
         osm_id="node/5",
         name="\u202e\u200b",
@@ -47,7 +47,7 @@ def test_poi_with_only_invisible_name_gets_the_fallback_name() -> None:
         latitude=38.7,
     )
     g = _to_geocoded(r)
-    assert g is not None and g.name == "Campsite"
+    assert g is not None and g.name == ""
 
 
 def test_lodging_with_only_invisible_name_is_dropped_and_others_are_cleaned() -> None:

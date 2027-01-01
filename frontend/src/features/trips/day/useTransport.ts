@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../../shared/places/placeName";
 import { useMemo } from "react";
 import { db } from "../../../shared/offline/db";
 import { useLive } from "../../../shared/offline/useLive";
@@ -9,7 +10,7 @@ import type { Day, Trip } from "../api";
 export function useTransportPlaces(): ReadonlyMap<string, TransportPlace> | undefined {
   return useLive(async () => {
     const rows = await db.places.toArray();
-    return new Map(rows.map((p) => [p.id, { name: String(p.name ?? ""), timezone: (p.timezone as string | null | undefined) ?? null }] as const));
+    return new Map(rows.map((p) => [p.id, { name: placeNameOfRow(p), timezone: (p.timezone as string | null | undefined) ?? null }] as const));
   }, []);
 }
 

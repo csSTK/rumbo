@@ -2,6 +2,7 @@
  * One transport leg of the import review: a read-only summary with a checkbox, edited in place.
  * `useLegs` holds the edits of all legs, so they survive a leg moving between journeys.
  */
+import { placeNameOfRow } from "../../../shared/places/placeName";
 import { TriangleAlert } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { TFunction } from 'i18next'
@@ -135,7 +136,7 @@ export function useLegs(drafts: Draft[], { tripId }: { tripId: string }): Legs {
   const local = useLive(async () => {
     const rows = await db.places.bulkGet(placeIds)
     return new Map(
-      rows.flatMap((r) => (r ? [[r.id, { id: r.id, name: String(r.name ?? ''), timezone: (r.timezone as string | null | undefined) ?? null }]] : [])),
+      rows.flatMap((r) => (r ? [[r.id, { id: r.id, name: placeNameOfRow(r), timezone: (r.timezone as string | null | undefined) ?? null }]] : [])),
     )
   }, [placeIds.join(',')])
   // judged on the drafts as imported, so editing a price never turns per-leg prices into a total

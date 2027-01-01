@@ -248,7 +248,12 @@ class Place(SyncMixin, Base):
         ),
     )
 
+    # Default name: the first one stored; empty for an unnamed POI (readers show the category).
     name: Mapped[str] = mapped_column(String(300))
+    # Language (two letters) to the name the geocoder gave in it; `name` is the fallback.
+    names: Mapped[dict[str, str]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     location: Mapped[tuple[float, float]] = mapped_column(GeographyPoint())
     address: Mapped[str | None] = mapped_column(Text, default=None)
     country_code: Mapped[str] = mapped_column(String(2))

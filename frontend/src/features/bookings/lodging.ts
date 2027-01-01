@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { calendarDate, tripDate } from '../../shared/dates/calendar'
 import type { RumboDb } from '../../shared/offline/db'
 import type { Day, Lodging, PlaceResult } from '../trips/api'
@@ -44,7 +45,7 @@ export async function bookingPlace(db: RumboDb, booking: Booking): Promise<Place
   if (!p || p.deleted_at) return null
   return {
     id: p.id,
-    name: p.name as string,
+    name: placeNameOfRow(p),
     longitude: p.longitude as number,
     latitude: p.latitude as number,
     address: (p.address as string | null | undefined) ?? null,

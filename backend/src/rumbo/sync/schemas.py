@@ -131,6 +131,8 @@ class PlaceRow(SyncRow):
     """No provider reference: that stays on the server."""
 
     name: str
+    # Language (two letters) to the name in it; `name` is the default (empty for an unnamed POI).
+    names: dict[str, str] = {}
     longitude: float
     latitude: float
     address: str | None

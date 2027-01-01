@@ -3,6 +3,7 @@ import { hideNotesOfTargets } from "../notes/local";
 import { enqueueChange, holdAfterDependents, outboxKey } from "../../shared/offline/outbox";
 import { transportForDay, type TransportPlace } from "../bookings/transport";
 import { readBookings } from "../bookings/local";
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { planStayFill } from "./stayFill";
 import type { Bbox, Day, Leg, LezZone, Lodging, OriginLeg, PlaceBrief, PlaceResult, Stay, Stop, StopKind, StopPatch, Trip, TripCreate, TripPatch } from "./api";
 
@@ -55,7 +56,7 @@ export function toPlaceBrief(p: SyncedRow): PlaceBrief {
   return {
     ...(bbox ? { bbox } : {}),
     id: p.id,
-    name: p.name as string,
+    name: placeNameOfRow(p),
     longitude: p.longitude as number,
     latitude: p.latitude as number,
     country_code: p.country_code as string,
@@ -436,7 +437,8 @@ async function cachePlace(db: RumboDb, place: PlaceResult): Promise<void> {
   await db.places.put({
     id: place.id,
     version: 1,
-    name: place.name,
+    // An unnamed place carries its category label as a display name (`unnamed`); the row stays unnamed.
+    name: place.unnamed ? "" : place.name,
     longitude: place.longitude,
     latitude: place.latitude,
     address: place.address,
@@ -919,7 +921,7 @@ async function transportDayIds(db: RumboDb, tripId: string, days: SyncedRow[]): 
   const bookings = await readBookings(db, tripId);
   if (bookings.length === 0) return new Set();
   const places = new Map<string, TransportPlace>(
-    (await db.places.toArray()).map((p) => [p.id, { name: String(p.name ?? ""), timezone: (p.timezone as string | null | undefined) ?? null }] as const),
+    (await db.places.toArray()).map((p) => [p.id, { name: placeNameOfRow(p), timezone: (p.timezone as string | null | undefined) ?? null }] as const),
   );
   return new Set(days.filter((d) => transportForDay(bookings, places, { start_date: start }, { position: d.position as number }).length > 0).map((d) => d.id));
 }

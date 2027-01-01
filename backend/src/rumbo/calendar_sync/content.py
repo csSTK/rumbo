@@ -21,6 +21,7 @@ from rumbo.calendar_sync.mapping import (
     SyncStop,
 )
 from rumbo.common.locales import resolve_locale
+from rumbo.pois.place_names import place_name_expr
 from rumbo.trips.models import Day, Lodging, Place, Stop, Trip
 
 
@@ -83,7 +84,7 @@ async def load_sync_content(
                 Stop.id,
                 Stop.day_id,
                 Stop.position,
-                Place.name,
+                place_name_expr(Place, locale),
                 Place.address,
                 Place.timezone,
                 Stop.planned_arrival,
@@ -122,7 +123,7 @@ async def load_sync_content(
         for r in await db.execute(
             select(
                 Lodging.id,
-                Place.name,
+                place_name_expr(Place, locale),
                 Place.address,
                 Place.timezone,
                 Booking.starts_at,
@@ -165,7 +166,7 @@ async def load_sync_content(
                 Booking.provider,
                 Booking.starts_at,
                 Booking.ends_at,
-                start_place.name,
+                place_name_expr(start_place, locale),
                 start_place.timezone,
                 end_place.timezone,
                 Booking.timezone,
@@ -174,7 +175,7 @@ async def load_sync_content(
                 Booking.details["train_number"].as_string(),
                 Booking.details["line"].as_string(),
                 Booking.details["route_number"].as_string(),
-                end_place.name,
+                place_name_expr(end_place, locale),
             )
             .outerjoin(
                 start_place,

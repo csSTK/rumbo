@@ -49,6 +49,7 @@ from rumbo.integrations.routing import (
 from rumbo.planner.schemas import IssueOut
 from rumbo.planner.service import check_trip
 from rumbo.pois.charging import polyline_length_m
+from rumbo.pois.place_names import place_name_expr
 from rumbo.trips import legs
 from rumbo.trips.access import get_trip_access
 from rumbo.trips.models import Day, Place, RouteLeg, Stop, Trip
@@ -115,7 +116,7 @@ async def _snapshot(db: AsyncSession, trip_id: uuid.UUID, trip: Trip) -> _State:
         )
     }
     rows = await db.execute(
-        select(Stop.id, Stop.day_id, Stop.position, Place.name, Place.location)
+        select(Stop.id, Stop.day_id, Stop.position, place_name_expr(Place), Place.location)
         .join(Place, Place.id == Stop.place_id)
         .where(Stop.day_id.in_(list(days)), Stop.deleted_at.is_(None))
         .order_by(Stop.position)

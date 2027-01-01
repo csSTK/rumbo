@@ -73,6 +73,7 @@ from rumbo.planner.schemas import (
     PlaceCheckReason,
 )
 from rumbo.pois.accommodation import AccommodationUnavailableError
+from rumbo.pois.place_names import place_name
 from rumbo.pois.schemas import AccommodationOut
 from rumbo.pois.service import upsert_places
 from rumbo.pois.tolls import countries_needing_tolls
@@ -161,7 +162,7 @@ async def load_origin(db: AsyncSession, trip: Trip) -> dict[str, Any] | None:
     if place is None:
         return None
     lon, lat = place.location
-    out: dict[str, Any] = {"name": place.name, "longitude": lon, "latitude": lat}
+    out: dict[str, Any] = {"name": place_name(place), "longitude": lon, "latitude": lat}
     country = known_country(place)
     if country is not None:  # no 'ZZ' or empty code reaches the model
         out["country_code"] = country
@@ -250,7 +251,7 @@ async def load_destination(db: AsyncSession, trip: Trip) -> dict[str, Any] | Non
     if place is None:
         return None
     lon, lat = place.location
-    out: dict[str, Any] = {"name": place.name, "longitude": lon, "latitude": lat}
+    out: dict[str, Any] = {"name": place_name(place), "longitude": lon, "latitude": lat}
     country = known_country(place)
     if country is not None:
         out["country_code"] = country
@@ -276,7 +277,7 @@ async def load_stays(db: AsyncSession, trip: Trip) -> list[dict[str, Any]] | Non
     ).all()
     out: list[dict[str, Any]] = []
     for place, nights in rows:
-        stay: dict[str, Any] = {"name": place.name, "nights": nights}
+        stay: dict[str, Any] = {"name": place_name(place), "nights": nights}
         tier = price_tier(known_country(place))
         if tier is not None:  # closed int 1..4; omitted when the country has no data
             stay["price_tier"] = tier
@@ -656,7 +657,7 @@ async def _geocode(
         return None
     if not results:
         return None
-    (place,) = await upsert_places(db, results[:1])
+    (place,) = await upsert_places(db, results[:1], job.locale)
     check = check_place(
         hint,
         results[0],
@@ -667,7 +668,7 @@ async def _geocode(
     )
     alternatives: tuple[PlaceAlternative, ...] = ()
     if check.needs_check and check.alternatives:
-        rows = await upsert_places(db, check.alternatives)
+        rows = await upsert_places(db, check.alternatives, job.locale)
         alternatives = tuple(_alternative(r) for r in rows)
     lon, lat = place.location
     return Resolved(

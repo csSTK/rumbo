@@ -13,6 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
+from rumbo.pois.place_names import place_name
 from rumbo.trips.access import ROLE_RANK, TripAccess
 from rumbo.trips.itinerary_schemas import PlaceBrief
 from rumbo.trips.locks import lock_trip
@@ -158,7 +159,7 @@ async def item_outs(db: AsyncSession, items: list[WishlistItem]) -> list[Wishlis
         longitude, latitude = p.location
         brief = PlaceBrief(
             id=p.id,
-            name=p.name,
+            name=place_name(p),
             longitude=longitude,
             latitude=latitude,
             country_code=p.country_code,

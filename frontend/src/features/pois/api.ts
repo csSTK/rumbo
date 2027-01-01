@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../../shared/api/apiFetch";
 import { i18n } from "../../shared/i18n";
+import { withPlaceName } from "../../shared/places/placeName";
 import type { Bbox, PlaceResult, StopKind, VehicleProfile } from "../trips/api";
 
 export type CityPoiCategory = "sight" | "museum" | "food" | "cafe" | "bar" | "park";
@@ -95,7 +96,7 @@ export function poiNearbyQuery(
   if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
     queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? ""), bbox?.join(",") ?? ""],
-    queryFn: () => apiFetch<Poi[]>(`/places/nearby?${params}`),
+    queryFn: async () => (await apiFetch<Poi[]>(`/places/nearby?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
 }
@@ -105,7 +106,7 @@ export function poiAlongQuery(tripId: string, legId: string, categories: PoiCate
   categoryParams(params, categories);
   return queryOptions({
     queryKey: ["pois", "along", tripId, legId, categories],
-    queryFn: () => apiFetch<Poi[]>(`/trips/${tripId}/pois?${params}`),
+    queryFn: async () => (await apiFetch<Poi[]>(`/trips/${tripId}/pois?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
 }
@@ -129,7 +130,10 @@ export interface ChargingSuggestions {
 export function chargingSuggestionsQuery(tripId: string, legId: string) {
   return queryOptions({
     queryKey: ["pois", "charging", tripId, legId],
-    queryFn: () => apiFetch<ChargingSuggestions>(`/trips/${tripId}/legs/${legId}/charging-suggestions`),
+    queryFn: async () => {
+      const s = await apiFetch<ChargingSuggestions>(`/trips/${tripId}/legs/${legId}/charging-suggestions`);
+      return { ...s, targets: s.targets.map((t) => ({ ...t, chargers: t.chargers.map(withPlaceName) })) };
+    },
     staleTime: 60_000,
     retry: false,
   });

@@ -97,3 +97,14 @@ async def test_pull_place_without_bbox_has_null(make_actor, db_session) -> None:
     await push(a, trip_change(_id(), destination_place_id=str(place.id)))
     [row] = [p for p in (await pull(a))["places"] if p["id"] == str(place.id)]
     assert row["bbox"] is None
+
+
+async def test_pull_carries_the_names_per_language(make_actor, db_session) -> None:  # type: ignore[no-untyped-def]
+    a = await make_actor("a@example.com")
+    place = await _cached(db_session, "Munich")
+    place.names = {"en": "Munich", "de": "München"}
+    await db_session.commit()
+    await push(a, trip_change(_id(), destination_place_id=str(place.id)))
+    [row] = [p for p in (await pull(a))["places"] if p["id"] == str(place.id)]
+    assert row["name"] == "Munich"
+    assert row["names"] == {"en": "Munich", "de": "München"}

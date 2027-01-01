@@ -1,6 +1,7 @@
 import { fromMinor } from "../../shared/money";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../shared/api/apiFetch";
+import { withPlaceName } from "../../shared/places/placeName";
 import { db } from "../../shared/offline/db";
 import { currentFormatters, i18n } from "../../shared/i18n";
 import type { OvernightSuggestions } from "./day/splitDriveTypes";
@@ -203,6 +204,8 @@ export const STOP_KIND_LABEL = labels<StopKind>("stopKind", STOP_KINDS);
 export interface PlaceResult {
   id: string;
   name: string;
+  /** Set when `name` is only the category label of an unnamed place; a cache keeps the name empty. */
+  unnamed?: boolean;
   longitude: number;
   latitude: number;
   address: string | null;
@@ -235,7 +238,7 @@ export function placeSearchQuery(
   if (scope) params.set("scope", scope);
   return queryOptions({
     queryKey: ["places", "search", i18n.language, q, near, bbox?.join(",") ?? "", scope ?? ""],
-    queryFn: () => apiFetch<PlaceResult[]>(`/places/search?${params}`),
+    queryFn: async () => (await apiFetch<PlaceResult[]>(`/places/search?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
 }
@@ -249,7 +252,7 @@ export function accommodationSearchQuery(q: string, near: [number, number], bbox
   if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
     queryKey: ["places", "accommodation", q, near, bbox?.join(",") ?? ""],
-    queryFn: () => apiFetch<AccommodationResult[]>(`/places/accommodation?${params}`),
+    queryFn: async () => (await apiFetch<AccommodationResult[]>(`/places/accommodation?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
 }

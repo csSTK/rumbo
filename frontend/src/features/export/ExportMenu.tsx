@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -73,7 +74,7 @@ async function placesOf(trip: Trip, days: Day[], stays: Stay[], lodgings: Lodgin
     if (!r || r.deleted_at) continue
     places.set(r.id, {
       id: r.id,
-      name: r.name as string,
+      name: placeNameOfRow(r),
       longitude: r.longitude as number,
       latitude: r.latitude as number,
       country_code: r.country_code as string,

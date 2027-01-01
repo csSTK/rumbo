@@ -9,6 +9,7 @@ from rumbo.assistant.tools.base import Output, Tool, ToolContext, ToolError
 from rumbo.assistant.tools.read import DayArgs
 from rumbo.integrations.weather import WeatherError
 from rumbo.planner import service as planner
+from rumbo.pois.place_names import place_name
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ async def get_weather(ctx: ToolContext, args: DayArgs) -> Output:
         return _none("No forecast available for this day.")
     data: dict[str, Any] = {
         "date": when,
-        "location": place.name,
+        "location": place_name(place, ctx.locale),
         "weather_code_wmo": fc.weather_code,
         "temp_max_c": fc.temp_max,
         "temp_min_c": fc.temp_min,

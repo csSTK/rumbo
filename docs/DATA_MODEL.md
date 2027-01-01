@@ -238,7 +238,8 @@ Where the group sleeps (hotel, hostel, campsite) on one or more days of the trip
 | Field | Type | Notes |
 | --- | --- | --- |
 | id | uuid | |
-| name | text | |
+| name | text | default name: the first one stored; empty for an unnamed POI (no English fallback, readers show the category label) |
+| names | jsonb | NOT NULL, default `{}` (migration 0087): two-letter language -> the name the geocoder gave in it; `upsert_places(lang=)` adds the searching user's language, reads return `names[lang]` else `name`; in sync rows, not client-writable |
 | location | geography(Point) | GIST index |
 | address | text, nullable | |
 | country_code | char(2) | for tolls/vignettes and currency hints |

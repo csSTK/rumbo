@@ -1,3 +1,4 @@
+import { placeNameOfRow } from '../places/placeName'
 import { liveQuery } from 'dexie'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -205,7 +206,7 @@ async function nameOf(db: RumboDb, entry: OutboxEntry, t: T): Promise<{ row: Syn
   const row = await tables[entry.table]?.get(entry.id)
   const placeName = async (id: unknown) => {
     const place = typeof id === 'string' ? await db.places.get(id) : undefined
-    return typeof place?.name === 'string' && place.name !== '' ? place.name : undefined
+    return place ? placeNameOfRow(place) || undefined : undefined
   }
   if (PLACE_TABLES.includes(entry.table)) {
     return { row, name: entityName(entry, row, t, await placeName(column(entry, row, 'place_id'))) }

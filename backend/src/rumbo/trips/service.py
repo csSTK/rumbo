@@ -20,6 +20,7 @@ from rumbo.common.errors import CodedHTTPException
 from rumbo.integrations.fx import RateSource
 from rumbo.integrations.routing import Router
 from rumbo.notes.service import delete_member_notes
+from rumbo.pois.place_names import place_name
 from rumbo.polls.service import clear_open_votes
 from rumbo.trips import absences, legs
 from rumbo.trips.access import TripAccess
@@ -48,7 +49,7 @@ def _origin_out(place: Place | None) -> OriginOut | None:
         return None
     return OriginOut(
         id=place.id,
-        name=place.name,
+        name=place_name(place),
         lat=place.location[1],
         lon=place.location[0],
         timezone=place.timezone,

@@ -167,10 +167,10 @@ async def search_places(
         ) from None
     except GeocodingError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Place search failed") from None
-    places = await upsert_places(session, results)
+    places = await upsert_places(session, results, user.locale)
     await session.commit()
     await reroute_pending(session, route)
-    return [to_out(p) for p in places]
+    return [to_out(p, user.locale) for p in places]
 
 
 @router.get("/accommodation", dependencies=[Depends(_search_rate_limit)])

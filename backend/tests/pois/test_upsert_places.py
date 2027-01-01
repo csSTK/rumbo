@@ -5,7 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rumbo.integrations.geocoding import GeocodedPlace
-from rumbo.pois.service import upsert_places
+from rumbo.integrations.pois import PoiCategory, PoiResult
+from rumbo.pois.place_names import place_name
+from rumbo.pois.service import _to_geocoded, to_out, upsert_places
 from rumbo.trips.models import Place
 
 BBOX = (-9.3, 38.6, -8.9, 38.9)
@@ -122,3 +124,50 @@ async def test_known_country_is_never_overwritten_by_the_lookup(db_session: Asyn
     await upsert_places(db_session, [g])
     await upsert_places(db_session, [g])
     assert (await _stored(db_session, "osm:node/77")).country_code == "MC"
+
+
+async def test_each_language_name_is_kept_beside_the_first_one(db_session: AsyncSession) -> None:
+    [first] = await upsert_places(db_session, [replace(_place(), name="Munich")], lang="en")
+    await upsert_places(db_session, [replace(_place(), name="München")], lang="de")
+    stored = await _stored(db_session, "osm:node/77")
+    assert stored.id == first.id
+    assert stored.names == {"en": "Munich", "de": "München"}
+    assert stored.name == "Munich"
+    assert place_name(stored, "de") == "München"
+    assert place_name(stored, "fr") == "Munich"
+    assert place_name(stored, None) == "Munich"
+    assert to_out(stored, "de").name == "München"
+    assert to_out(stored).name == "Munich"
+
+
+async def test_without_a_language_no_name_map_entry_is_written(db_session: AsyncSession) -> None:
+    await upsert_places(db_session, [_place()])
+    assert (await _stored(db_session, "osm:node/77")).names == {}
+
+
+def test_unnamed_poi_is_stored_without_an_english_fallback_name() -> None:
+    g = _to_geocoded(
+        PoiResult(
+            osm_id="node/5",
+            name=None,
+            category=PoiCategory.DUMP_STATION,
+            longitude=-9.1,
+            latitude=38.7,
+        )
+    )
+    assert g is not None
+    assert g.name == ""
+
+
+def test_unnamed_place_is_labelled_by_category_in_the_readers_language() -> None:
+    place = Place(name="", names={}, category="dump_station")
+    assert place_name(place, "de") == "Entsorgungsstation"
+    assert place_name(place, "en") == "Dump station"
+    assert place_name(place, "ja") == "Dump station"
+
+
+def test_every_poi_category_has_a_label_in_every_ui_language() -> None:
+    from rumbo.pois.place_names import CATEGORY_LABELS
+
+    for category in PoiCategory:
+        assert set(CATEGORY_LABELS[category.value]) == {"en", "de", "es", "fr"}

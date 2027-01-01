@@ -543,7 +543,7 @@ async def _resolve_places(
             if airport:
                 results = [r for r in results if r.category == _AIRPORT_CATEGORY]
             if results:
-                (place,) = await upsert_places(db, results[:1])
+                (place,) = await upsert_places(db, results[:1], lang)
                 place_id = place.id
         except GeocodingError:
             pass

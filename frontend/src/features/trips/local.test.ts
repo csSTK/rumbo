@@ -1,5 +1,6 @@
 import Dexie from 'dexie'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../../shared/i18n'
 import { writeCreateEntry } from '../journal/local'
 import { enqueueChange, onOutboxWrite } from '../../shared/offline/outbox'
 import { readNote } from '../notes/local'
@@ -433,6 +434,18 @@ describe('writing', () => {
       data: { day_id: 'd1', place_id: 'p-porto', position: 2 },
     })
     expect(await db.outbox.get('places:p-porto')).toBeUndefined()
+  })
+
+  it('caches an unnamed place with its raw empty name and shows its category label, but keeps a real name', async () => {
+    await writeAddStop(db, 'd1', { id: 'p-dump', name: 'Dump station', unnamed: true, longitude: -8.6, latitude: 41.1, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'dump_station' })
+    await writeAddStop(db, 'd1', { id: 'p-hotel', name: 'Hotel', longitude: -8.5, latitude: 41.2, address: null, country_code: 'PT', timezone: 'Europe/Lisbon', category: 'hotel' })
+    expect((await db.places.get('p-dump'))?.name).toBe('')
+    expect((await db.places.get('p-hotel'))?.name).toBe('Hotel')
+    expect((await readDays(db, T))[0].stops.slice(-2).map((s) => s.place.name)).toEqual(['Dump station', 'Hotel'])
+    await db.places.update('p-hotel', { name: 'Hotel', names: { de: 'Hotel Sonne' } })
+    await i18n.changeLanguage('de')
+    expect((await readDays(db, T))[0].stops.slice(-1)[0].place.name).toBe('Hotel Sonne')
+    await i18n.changeLanguage('en')
   })
 
   it('adds a stop with the given kind', async () => {

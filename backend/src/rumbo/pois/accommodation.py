@@ -169,8 +169,8 @@ async def search_accommodation(
         entries = _merge(lodging.entries, addresses.entries)
         if not (lodging.failed or addresses.failed):
             cache.set(key, entries)
-    places = await upsert_places(session, [g for g, _ in entries])
+    places = await upsert_places(session, [g for g, _ in entries], lang)
     return [
-        AccommodationOut(**to_out(p).model_dump(), kind=kind)
+        AccommodationOut(**to_out(p, lang).model_dump(), kind=kind)
         for (_, kind), p in zip(entries, places, strict=True)
     ]

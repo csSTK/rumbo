@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { db } from '../../shared/offline/db'
@@ -85,7 +86,7 @@ export function BookingForm({
     async () => (initial?.start_place_id ? ((await db.places.get(initial.start_place_id)) ?? null) : null),
     [initial?.start_place_id],
   )
-  const asDraftPlace = (p: NonNullable<typeof localPlace>): DraftPlace => ({ id: p.id, name: String(p.name ?? ''), timezone: (p.timezone as string | null | undefined) ?? null })
+  const asDraftPlace = (p: NonNullable<typeof localPlace>): DraftPlace => ({ id: p.id, name: placeNameOfRow(p), timezone: (p.timezone as string | null | undefined) ?? null })
   const storedPlace: DraftPlace | null = localPlace ? asDraftPlace(localPlace) : (draftPlaces?.start ?? null)
   const placeName = pickedPlace !== undefined ? (pickedPlace?.name ?? null) : (storedPlace?.name ?? null)
   const hasTransportPlaces = isTransport({ type })

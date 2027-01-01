@@ -1,3 +1,4 @@
+import { placeNameOfRow } from "../../shared/places/placeName";
 import { useMemo } from 'react'
 import { db } from '../../shared/offline/db'
 import { useLive } from '../../shared/offline/useLive'
@@ -27,7 +28,7 @@ export function useTransportLines(
     return new Map(
       rows.flatMap((p): [string, TransportPlaceCoord][] =>
         p && !p.deleted_at
-          ? [[p.id, { name: p.name as string, longitude: p.longitude as number, latitude: p.latitude as number, timezone: (p.timezone as string | null | undefined) ?? null }]]
+          ? [[p.id, { name: placeNameOfRow(p), longitude: p.longitude as number, latitude: p.latitude as number, timezone: (p.timezone as string | null | undefined) ?? null }]]
           : [],
       ),
     )
