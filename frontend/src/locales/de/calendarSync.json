@@ -62,7 +62,7 @@
     "settingsLink": "Kalender in den Einstellungen verbinden",
     "calendar": "Kalender",
     "switch": "Diese Reise synchronisieren",
-    "changeHint": "Um einen anderen Kalender zu nutzen, schalte die Synchronisierung zuerst aus.",
+    "changeHint": "Um einen anderen Kalender zu nutzen: Schalte die Synchronisierung aus, warte, bis die alten Termine entfernt sind, und schalte sie dann mit dem neuen Kalender wieder ein.",
     "calendarsError": "Deine Kalender konnten nicht geladen werden.",
     "removing": "Die Rumbo-Termine werden aus deinem Kalender entfernt. Das dauert einen Moment.",
     "lastSynced": "Zuletzt synchronisiert: {{time}}",

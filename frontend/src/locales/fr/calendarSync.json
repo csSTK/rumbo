@@ -62,7 +62,7 @@
     "settingsLink": "Connecter un agenda dans les Réglages",
     "calendar": "Agenda",
     "switch": "Synchroniser ce voyage",
-    "changeHint": "Pour utiliser un autre agenda, désactive d’abord la synchronisation.",
+    "changeHint": "Pour utiliser un autre agenda : désactive la synchronisation, attends que les anciens événements soient supprimés, puis réactive-la avec le nouvel agenda.",
     "calendarsError": "Impossible de charger tes agendas.",
     "removing": "Suppression des événements Rumbo de ton agenda. Cela prend un instant.",
     "lastSynced": "Dernière synchronisation : {{time}}",

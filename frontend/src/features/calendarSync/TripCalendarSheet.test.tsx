@@ -88,6 +88,24 @@ describe('TripCalendarSheet', () => {
     expect(await screen.findByRole('switch', { name: 'Sync this trip' })).toBeChecked()
   })
 
+  it('explains how to use another calendar while sync is on', async () => {
+    serve(GOOGLE, ON)
+    await renderSheet()
+    expect(
+      await screen.findByText(
+        'To use another calendar: turn sync off, wait until the old events are removed, then turn it on with the new calendar.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Calendar')).toHaveAccessibleDescription(/wait until the old events are removed/)
+  })
+
+  it('shows no change explanation while sync is off', async () => {
+    serve(GOOGLE, OFF)
+    await renderSheet()
+    await screen.findByRole('option', { name: 'Trips' })
+    expect(screen.queryByText(/wait until the old events are removed/)).not.toBeInTheDocument()
+  })
+
   it('polls a removing link and enables the switch once it is gone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

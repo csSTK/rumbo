@@ -62,7 +62,7 @@
     "settingsLink": "Conectar un calendario en Ajustes",
     "calendar": "Calendario",
     "switch": "Sincronizar este viaje",
-    "changeHint": "Para usar otro calendario, desactiva primero la sincronización.",
+    "changeHint": "Para usar otro calendario: desactiva la sincronización, espera a que se quiten los eventos antiguos y vuelve a activarla con el nuevo calendario.",
     "calendarsError": "No se pudieron cargar tus calendarios.",
     "removing": "Quitando los eventos de Rumbo de tu calendario. Tardará un momento.",
     "lastSynced": "Última sincronización: {{time}}",

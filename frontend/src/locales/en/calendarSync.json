@@ -62,7 +62,7 @@
     "settingsLink": "Connect a calendar in Settings",
     "calendar": "Calendar",
     "switch": "Sync this trip",
-    "changeHint": "To use another calendar, turn sync off first.",
+    "changeHint": "To use another calendar: turn sync off, wait until the old events are removed, then turn it on with the new calendar.",
     "calendarsError": "Could not load your calendars.",
     "removing": "Removing Rumbo's events from your calendar. This takes a moment.",
     "lastSynced": "Last synced {{time}}",
