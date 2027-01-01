@@ -434,6 +434,7 @@ describe('ticket', () => {
     const user = userEvent.setup()
     renderAt(`/trips/${TRIP}/bookings/b1`)
     await user.click(await screen.findByRole('button', { name: 'Remove ticket' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove ticket' }))
     await screen.findByText('No ticket attached.')
     await user.click(screen.getByRole('button', { name: 'Edit' }))
     await user.clear(screen.getByLabelText('Provider'))

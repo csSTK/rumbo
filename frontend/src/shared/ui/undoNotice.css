@@ -47,7 +47,7 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.undo-notice__button:active {
+.undo-notice__button:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
