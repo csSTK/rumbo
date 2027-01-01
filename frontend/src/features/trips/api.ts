@@ -251,7 +251,7 @@ export function accommodationSearchQuery(q: string, near: [number, number], bbox
   const params = new URLSearchParams({ q, near: `${near[0]},${near[1]}` });
   if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
-    queryKey: ["places", "accommodation", q, near, bbox?.join(",") ?? ""],
+    queryKey: ["places", "accommodation", i18n.language, q, near, bbox?.join(",") ?? ""],
     queryFn: async () => (await apiFetch<AccommodationResult[]>(`/places/accommodation?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });

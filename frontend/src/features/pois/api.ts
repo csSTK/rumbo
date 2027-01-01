@@ -95,7 +95,7 @@ export function poiNearbyQuery(
   if (radiusKm !== undefined) params.set("radius_km", String(radiusKm));
   if (bbox) params.set("bbox", bbox.join(","));
   return queryOptions({
-    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? ""), bbox?.join(",") ?? ""],
+    queryKey: ["pois", "nearby", `${near[0]},${near[1]}`, categories, String(radiusKm ?? ""), bbox?.join(",") ?? "", i18n.language],
     queryFn: async () => (await apiFetch<Poi[]>(`/places/nearby?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
@@ -105,7 +105,7 @@ export function poiAlongQuery(tripId: string, legId: string, categories: PoiCate
   const params = new URLSearchParams({ leg_id: legId });
   categoryParams(params, categories);
   return queryOptions({
-    queryKey: ["pois", "along", tripId, legId, categories],
+    queryKey: ["pois", "along", tripId, legId, categories, i18n.language],
     queryFn: async () => (await apiFetch<Poi[]>(`/trips/${tripId}/pois?${params}`)).map(withPlaceName),
     staleTime: 60_000,
   });
@@ -129,7 +129,7 @@ export interface ChargingSuggestions {
 
 export function chargingSuggestionsQuery(tripId: string, legId: string) {
   return queryOptions({
-    queryKey: ["pois", "charging", tripId, legId],
+    queryKey: ["pois", "charging", tripId, legId, i18n.language],
     queryFn: async () => {
       const s = await apiFetch<ChargingSuggestions>(`/trips/${tripId}/legs/${legId}/charging-suggestions`);
       return { ...s, targets: s.targets.map((t) => ({ ...t, chargers: t.chargers.map(withPlaceName) })) };

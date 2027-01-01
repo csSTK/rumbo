@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../shared/api/apiFetch'
+import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { withPlaceName } from '../../shared/places/placeName'
 
@@ -73,7 +74,7 @@ async function readCopy(key: string): Promise<IndoorIdeasResult | null> {
  */
 export const indoorIdeasQuery = (tripId: string, dayId: string, rainy = false) =>
   queryOptions({
-    queryKey: ['trips', tripId, 'days', dayId, 'indoor-ideas'],
+    queryKey: ['trips', tripId, 'days', dayId, 'indoor-ideas', i18n.language],
     queryFn: async (): Promise<IndoorIdeasResult | null> => {
       const key = indoorMetaKey(tripId, dayId)
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return readCopy(key)
