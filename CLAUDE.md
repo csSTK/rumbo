@@ -65,7 +65,7 @@ Decided 2026-11-08. Mobile-first **installable PWA**, no native app.
 | Email | SMTP for sending (Mailpit in dev); IMAP polling for booking import -> LLM extraction |
 | Background jobs | Separate worker process (APScheduler), same image |
 | Auth | Server-side session cookie, magic-link login |
-| API client | Generated TypeScript client from FastAPI's OpenAPI schema |
+| API client | Hand-written typed calls through `apiFetch` (`frontend/src/shared/api`); no generated client |
 | Tests | pytest + Testcontainers (PostGIS), Vitest + Testing Library, Playwright |
 | Lint / types | ruff + mypy (backend), oxlint + `tsc` (frontend) |
 | Dev | Docker Compose: `docker-compose.dev.yml` for local dev; `docker-compose.prod.yml` runs the GHCR images (`rumbo-backend`, `rumbo-web`) built on push to `prd`; self-hosters configure via `.env` |
