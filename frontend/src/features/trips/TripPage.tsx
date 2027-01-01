@@ -1,3 +1,4 @@
+import { withoutRoadWarnings } from "./day/roadWarnings";
 import { useTripCheckInvalidation } from "./useTripCheckInvalidation";
 import { setPlaceMarkers } from "../assistant/mapChannel";
 import { useAutoRecomputeLegs } from "./useAutoRecomputeLegs";
@@ -212,6 +213,8 @@ export function TripPage({
   const [wishId, setWishId] = useState<string | null>(null);
   // Warnings are computed by the server; offline the query answers with the last stored result.
   const issuesResult = useQuery(feasibilityQuery(tripId));
+  // City trips never show road warnings, whatever the server sends.
+  const shownIssues = useMemo(() => withoutRoadWarnings(issuesResult.data ?? [], data?.travel_style), [issuesResult.data, data?.travel_style]);
   const syncedLegs = useLegs(tripId);
   const originLegs = useOriginLegs(tripId);
   const legs = useMemo(
@@ -505,7 +508,7 @@ export function TripPage({
           role={data.role}
           legs={legs}
           travelStyle={data.travel_style}
-          issues={issuesResult.data ?? []}
+          issues={shownIssues}
           issuesFetchedAt={issuesResult.data?.fromCache ? undefined : issuesResult.data?.requestedAt}
           dailyBudget={
             data && data.daily_budget_minor !== null && data.daily_budget_currency

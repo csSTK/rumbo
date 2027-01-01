@@ -76,7 +76,7 @@ test('a city-trip day shows neither badges nor road warnings', async ({ page, ap
   const server = backend(api, 'city_trip')
   server.legs[0].unpaved_m = 2400
   server.legs[0].has_ferry = true
-  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [] })
+  api.mock('GET', `/api/trips/${TRIP_ID}/feasibility`, { body: [unpaved, ferry] })
 
   await page.goto(`/trips/${TRIP_ID}`)
   await page.getByRole('button', { name: 'Day 1', exact: true }).click()
