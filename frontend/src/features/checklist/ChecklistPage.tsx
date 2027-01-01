@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Check, GripVertical, Lock, LockOpen, Minus, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { Check, Lock, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { anyErrorText } from '../../shared/api/errorText'
 import { db } from '../../shared/offline/db'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
 import { useLive } from '../../shared/offline/useLive'
+import { RowMenu, type RowMenuItem } from '../../shared/ui/RowMenu'
 import { Sheet } from '../../shared/ui/Sheet'
 import { UndoNotice } from '../../shared/ui/UndoNotice'
 import '../trips/create-trip-sheet.css'
@@ -57,7 +58,6 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   const chipsRef = useRef<HTMLDivElement>(null)
   const pickerName = useId()
   const hintId = useId()
-  const reorderHintId = useId()
   const [mine, setMine] = useState(false)
   // The Private switch of the quick add; null = its default (on in Mine, off in Everyone).
   const [privateChoice, setPrivateChoice] = useState<boolean | null>(null)
@@ -73,9 +73,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
   // The last removed item, kept for the Undo notice.
   const [removed, setRemoved] = useState<RemovedItem | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null)
-  // The item whose Rename button gets focus back after the inline form closes.
+  // The item whose row menu gets focus back after the inline form closes.
   const [refocus, setRefocus] = useState<string | null>(null)
-  const [dragging, setDragging] = useState<{ id: string; over: string } | null>(null)
+  // The item whose assignee is being picked inline (opened from its row menu).
+  const [assigning, setAssigning] = useState<string | null>(null)
 
   const canEdit = canEditTrip(trip.data)
   // Who an item can be assigned to: the members, plus me while the list has not loaded (offline start).
@@ -140,7 +141,7 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
 
   useEffect(() => {
     if (!refocus || renaming) return
-    document.querySelector<HTMLElement>(`[data-rename-for="${CSS.escape(refocus)}"]`)?.focus()
+    document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(refocus)}"] .row-menu__trigger`)?.focus()
     setRefocus(null)
   }, [refocus, renaming])
 
@@ -185,37 +186,41 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
     announce(t('reorderMoved', { title: item.title, position: group.indexOf(neighbour) + 1, total, category }))
   }
 
-  function onKey(event: KeyboardEvent, item: ChecklistItem) {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-    event.preventDefault()
-    moveBy(item, event.key === 'ArrowUp' ? -1 : 1)
+  function closeAssign(id: string) {
+    setAssigning(null)
+    setRefocus(id)
   }
 
-  function onDragStart(event: PointerEvent<HTMLButtonElement>, item: ChecklistItem) {
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDragging({ id: item.id, over: item.id })
-  }
-
-  function onDragMove(event: PointerEvent<HTMLButtonElement>) {
-    if (!dragging) return
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-item-id]')
-    const over = row?.dataset.itemId
-    if (over && over !== dragging.over && sameGroup(dragging.id, over)) setDragging({ id: dragging.id, over })
-  }
-
-  // A drop only reorders within the item's own category: another group would silently snap back.
-  function sameGroup(a: string, b: string) {
-    const first = all.find((i) => i.id === a)
-    const second = all.find((i) => i.id === b)
-    return first !== undefined && second !== undefined && sameSpaceGroup(first, second)
-  }
-
-  function onDragEnd() {
-    if (!dragging) return
-    const { id, over } = dragging
-    setDragging(null)
-    const target = all.findIndex((i) => i.id === over)
-    if (id !== over && target >= 0 && sameGroup(id, over)) void writeMoveItem(db, id, target)
+  // Everything an item offers beyond the check box: the row itself stays one compact line.
+  function menuItems(item: ChecklistItem): RowMenuItem[] {
+    const mineOrFree = item.private_user_id !== null || item.assignee_user_id === null || item.assignee_user_id === me?.id
+    return [
+      { key: 'rename', label: t('menuRename'), onSelect: () => setRenaming({ id: item.id, draft: item.title }) },
+      ...(canEdit && item.private_user_id === null ? [{ key: 'assign', label: t('menuAssign'), onSelect: () => setAssigning(item.id) }] : []),
+      ...(item.quantity !== QUANTITY_MAX
+        ? [{ key: 'inc', label: t('menuQuantityIncrease'), onSelect: () => void writeQuantityStep(db, item.id, 1) }]
+        : []),
+      ...(item.quantity !== null
+        ? [{ key: 'dec', label: t('menuQuantityDecrease'), onSelect: () => void writeQuantityStep(db, item.id, -1) }]
+        : []),
+      // Making an item private reassigns it to me, so it is not offered on items assigned to someone else.
+      ...(canEdit && mineOrFree
+        ? [
+            {
+              key: 'private',
+              label: item.private_user_id !== null ? t('menuShare') : t('menuPrivate'),
+              onSelect: () => void writeSetPrivate(db, item.id, item.private_user_id === null, me?.id ?? null),
+            },
+          ]
+        : []),
+      ...(canReorder
+        ? [
+            { key: 'up', label: t('menuMoveUp'), onSelect: () => moveBy(item, -1) },
+            { key: 'down', label: t('menuMoveDown'), onSelect: () => moveBy(item, 1) },
+          ]
+        : []),
+      { key: 'delete', label: t('menuDelete'), onSelect: () => void removeItem(item.id) },
+    ]
   }
 
   async function removeItem(id: string) {
@@ -233,9 +238,6 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       </TripBackBar>
       )}
       <h1 className="checklist__title">{t('title')}</h1>
-      <span id={reorderHintId} className="visually-hidden">
-        {t('reorderHint')}
-      </span>
       <p aria-live="polite" className="visually-hidden">
         {announcement && <span key={announcement.round}>{announcement.text}</span>}
       </p>
@@ -247,16 +249,20 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
       {canAdd && (
         <form className="checklist__add" onSubmit={add}>
           <label className="checklist__field checklist__field--grow">
-            <span className="checklist__label">{t('newItem')}</span>
+            <span className="visually-hidden">{t('newItem')}</span>
             <input
               className="checklist__input"
+              placeholder={t('newItem')}
               value={title}
               maxLength={TITLE_MAX}
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
+          <button type="submit" className="checklist__button" disabled={!title.trim()}>
+            {t('add')}
+          </button>
           <fieldset className="checklist__field checklist__field--full checklist__picker">
-            <legend className="checklist__label">{t('category')}</legend>
+            <legend className="visually-hidden">{t('category')}</legend>
             <div ref={chipsRef} className="checklist__chips" role="radiogroup" aria-label={t('category')}>
               {[
                 { value: '', label: t('categoryNone') },
@@ -317,10 +323,21 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
             </label>
           ) : null}
           {addPrivate && <p id={hintId} className="checklist__meta checklist__private-hint">{t('privateHint')}</p>}
-          <button type="submit" className="checklist__button" disabled={!title.trim()}>
-            {t('add')}
-          </button>
         </form>
+      )}
+      <div className="checklist__tools">
+      {me && (
+        <button
+          type="button"
+          className="checklist__chip checklist__chip--toggle"
+          aria-pressed={mine}
+          onClick={() => {
+            setMine(!mine)
+            setPrivateChoice(null)
+          }}
+        >
+          {t('mine')}
+        </button>
       )}
       {canEdit && sources !== undefined && sources.length > 0 && (
         <button type="button" className="checklist__chip checklist__chip--toggle" onClick={() => setCopying(true)}>
@@ -337,6 +354,11 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           >
             {t('suggest')}
           </button>
+        </>
+      )}
+      </div>
+      {canEdit && (
+        <>
           {!online ? (
             <p className="checklist__meta">{t('suggestOffline')}</p>
           ) : ai.isError ? (
@@ -381,19 +403,6 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
           </button>
         </Sheet>
       )}
-      {me && (
-        <button
-          type="button"
-          className="checklist__chip checklist__chip--toggle"
-          aria-pressed={mine}
-          onClick={() => {
-            setMine(!mine)
-            setPrivateChoice(null)
-          }}
-        >
-          {t('mine')}
-        </button>
-      )}
       {items === undefined && !trip.missing && <div aria-busy="true" />}
       {items?.length === 0 && !mine && <p className="checklist__empty">{t('empty')}</p>}
       {items !== undefined && shown.length === 0 && mine && <p className="checklist__empty">{t('emptyMine')}</p>}
@@ -410,14 +419,10 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
               {g.items.map((item) => {
                 const assignee = nameOf(item.assignee_user_id)
                 const checker = nameOf(item.checked_by_user_id)
+                const editable = mayEdit(item)
+                const menu = editable ? menuItems(item) : []
                 return (
-                  <li
-                    key={item.id}
-                    className="checklist__card"
-                    data-item-id={item.id}
-                    data-dragging={dragging?.id === item.id ? 'true' : undefined}
-                    data-over={dragging && dragging.over === item.id && dragging.id !== item.id ? 'true' : undefined}
-                  >
+                  <li key={item.id} className="checklist__card" data-item-id={item.id}>
                     {renaming?.id === item.id ? (
                       <form className="checklist__rename" onSubmit={saveRename}>
                         <input
@@ -449,125 +454,57 @@ export function ChecklistPage({ tripId }: { tripId: string }) {
                         </button>
                       </form>
                     ) : (
-                      <label className="checklist__check" data-checked={item.checked_at !== null ? 'true' : undefined}>
-                        <input
-                          type="checkbox"
-                          className="checklist__box"
-                          checked={item.checked_at !== null}
-                          disabled={!mayEdit(item)}
-                          onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
-                        />
-                        {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
-                        <span className="checklist__name">{item.title}</span>
-                      </label>
-                    )}
-                    {item.private_user_id !== null && (
-                      <Lock
-                        className="checklist__lock"
-                        size={14}
-                        strokeWidth={2}
-                        role="img"
-                        aria-label={t('privateItem', { title: item.title })}
-                      />
-                    )}
-                    {item.checked_at !== null && checker && (
-                      <span className="checklist__meta">{t('checkedBy', { name: checker })}</span>
-                    )}
-                    {item.private_user_id !== null ? null : canEdit ? (
-                      <select
-                        className="checklist__select"
-                        aria-label={t('assignTo', { title: item.title })}
-                        value={item.assignee_user_id ?? ''}
-                        onChange={(e) => void writeAssignItem(db, item.id, e.target.value || null)}
-                      >
-                        <option value="">{t('unassigned')}</option>
-                        {assignable.map(([id, name]) => (
-                          <option key={id} value={id}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      assignee && <span className="checklist__chip">{assignee}</span>
-                    )}
-                    {mayEdit(item) && (
-                      <div className="checklist__actions">
-                        <div className="checklist__stepper" role="group" aria-label={t('quantityGroup', { title: item.title })}>
-                          <button
-                            type="button"
-                            className="checklist__icon checklist__step"
-                            aria-label={t('quantityDecrease', { title: item.title })}
-                            disabled={item.quantity === null}
-                            onClick={() => void writeQuantityStep(db, item.id, -1)}
-                          >
-                            <Minus size={16} strokeWidth={2} />
-                          </button>
-                          <span className="checklist__step-value" aria-hidden="true">
-                            {item.quantity ?? t('quantityUnset')}
-                          </span>
-                          <button
-                            type="button"
-                            className="checklist__icon checklist__step"
-                            aria-label={t('quantityIncrease', { title: item.title })}
-                            disabled={item.quantity === QUANTITY_MAX}
-                            onClick={() => void writeQuantityStep(db, item.id, 1)}
-                          >
-                            <Plus size={16} strokeWidth={2} />
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          className="checklist__icon"
-                          data-rename-for={item.id}
-                          aria-label={t('renameLabel', { title: item.title })}
-                          onClick={() => setRenaming({ id: item.id, draft: item.title })}
-                        >
-                          <Pencil size={20} strokeWidth={2} />
-                        </button>
-                        {/* Making an item private reassigns it to me, so it is not offered on items assigned to someone else. */}
-                        {canEdit && (item.private_user_id !== null || item.assignee_user_id === null || item.assignee_user_id === me?.id) && (
-                          <button
-                            type="button"
-                            className="checklist__icon"
-                            aria-label={
-                              item.private_user_id !== null
-                                ? t('shareItem', { title: item.title })
-                                : t('makePrivate', { title: item.title })
-                            }
-                            onClick={() => void writeSetPrivate(db, item.id, item.private_user_id === null, me?.id ?? null)}
-                          >
-                            {item.private_user_id !== null ? (
-                              <LockOpen size={20} strokeWidth={2} />
-                            ) : (
-                              <Lock size={20} strokeWidth={2} />
-                            )}
-                          </button>
+                      <>
+                        <label className="checklist__check" data-checked={item.checked_at !== null ? 'true' : undefined}>
+                          <input
+                            type="checkbox"
+                            className="checklist__box"
+                            checked={item.checked_at !== null}
+                            disabled={!editable}
+                            onChange={(e) => void writeCheckItem(db, item.id, e.target.checked, me?.id ?? null)}
+                          />
+                          {item.quantity !== null && <span className="checklist__quantity">{t('quantityValue', { value: item.quantity })}</span>}
+                          <span className="checklist__name">{item.title}</span>
+                        </label>
+                        {item.private_user_id !== null && (
+                          <Lock
+                            className="checklist__lock"
+                            size={14}
+                            strokeWidth={2}
+                            role="img"
+                            aria-label={t('privateItem', { title: item.title })}
+                          />
                         )}
-                        {canReorder && (
-                          <button
-                            type="button"
-                            className="checklist__icon checklist__handle"
-                            aria-label={t('reorder', { title: item.title })}
-                            title={t('reorderHint')}
-                            aria-describedby={reorderHintId}
-                            onKeyDown={(e) => onKey(e, item)}
-                            onPointerDown={(e) => onDragStart(e, item)}
-                            onPointerMove={onDragMove}
-                            onPointerUp={onDragEnd}
-                            onPointerCancel={() => setDragging(null)}
-                          >
-                            <GripVertical size={20} strokeWidth={2} />
-                          </button>
+                        {item.checked_at !== null && checker && (
+                          <span className="checklist__meta">{t('checkedBy', { name: checker })}</span>
                         )}
-                        <button
-                          type="button"
-                          className="checklist__icon"
-                          aria-label={t('deleteLabel', { title: item.title })}
-                          onClick={() => void removeItem(item.id)}
-                        >
-                          <Trash2 size={20} strokeWidth={2} />
-                        </button>
-                      </div>
+                        {item.private_user_id !== null ? null : assigning === item.id && canEdit ? (
+                          <select
+                            className="checklist__select"
+                            aria-label={t('assignTo', { title: item.title })}
+                            value={item.assignee_user_id ?? ''}
+                            autoFocus
+                            onChange={(e) => {
+                              void writeAssignItem(db, item.id, e.target.value || null)
+                              closeAssign(item.id)
+                            }}
+                            onBlur={() => setAssigning(null)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') closeAssign(item.id)
+                            }}
+                          >
+                            <option value="">{t('unassigned')}</option>
+                            {assignable.map(([id, name]) => (
+                              <option key={id} value={id}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          assignee && <span className="checklist__chip">{assignee}</span>
+                        )}
+                        {menu.length > 0 && <RowMenu label={t('menuLabel', { title: item.title })} items={menu} />}
+                      </>
                     )}
                   </li>
                 )

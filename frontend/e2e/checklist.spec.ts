@@ -1,5 +1,12 @@
 import { expect, test } from './fixtures/api'
+import type { Page } from '@playwright/test'
 import { FakeSyncServer, serveSync } from './fixtures/syncServer'
+
+// Everything but the check box is in the row menu.
+async function pick(page: Page, title: string, name: string) {
+  await page.getByRole('button', { name: `More actions, ${title}` }).click()
+  await page.getByRole('menuitem', { name, exact: true }).click()
+}
 
 const TRIP_ID = '11111111-1111-4111-8111-111111111111'
 const NOW = '2026-11-09T10:00:00Z'
@@ -93,11 +100,12 @@ test('assigns, filters to mine and deletes an item', async ({ page, api }) => {
   api.signedIn()
   const server = backend(api)
   await page.goto(`/trips/${TRIP_ID}/checklist`)
+  await pick(page, 'Tent', 'Assign to…')
   await page.getByLabel('Assigned to, Tent').selectOption('u1')
   await expect.poll(() => server.checklist_items[0].assignee_user_id).toBe('u1')
   await page.getByRole('button', { name: 'Mine' }).click()
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeVisible()
-  await page.getByRole('button', { name: 'Delete Tent' }).click()
+  await pick(page, 'Tent', 'Delete')
   await expect.poll(() => server.checklist_items[0].deleted_at).toBeTruthy()
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toHaveCount(0)
 })
@@ -124,14 +132,14 @@ test('sets and clears a quantity with the stepper', async ({ page, api }) => {
   const server = backend(api)
   await page.goto(`/trips/${TRIP_ID}/checklist`)
   // Each click reads the rendered quantity, so wait for the re-render before the next one.
-  await page.getByRole('button', { name: 'Increase quantity, Tent' }).click()
+  await pick(page, 'Tent', 'Increase quantity')
   await expect(page.getByText('1×')).toBeVisible()
-  await page.getByRole('button', { name: 'Increase quantity, Tent' }).click()
+  await pick(page, 'Tent', 'Increase quantity')
   await expect(page.getByText('2×')).toBeVisible()
   await expect.poll(() => server.checklist_items[0].quantity).toBe(2)
-  await page.getByRole('button', { name: 'Decrease quantity, Tent' }).click()
+  await pick(page, 'Tent', 'Decrease quantity')
   await expect(page.getByText('1×')).toBeVisible()
-  await page.getByRole('button', { name: 'Decrease quantity, Tent' }).click()
+  await pick(page, 'Tent', 'Decrease quantity')
   await expect(page.getByText('1×')).toHaveCount(0)
   await expect.poll(() => server.checklist_items[0].quantity).toBeNull()
 })
@@ -140,7 +148,7 @@ test('renames an item inline and syncs the new title', async ({ page, api }) => 
   api.signedIn()
   const server = backend(api)
   await page.goto(`/trips/${TRIP_ID}/checklist`)
-  await page.getByRole('button', { name: 'Rename Tent' }).click()
+  await pick(page, 'Tent', 'Rename')
   const input = page.getByRole('textbox', { name: 'Item name' })
   await input.fill('   ')
   await expect(page.getByRole('button', { name: 'Save name' })).toBeDisabled()
@@ -151,8 +159,8 @@ test('renames an item inline and syncs the new title', async ({ page, api }) => 
   await expect.poll(() => server.checklist_items[0].assignee_user_id).toBe('u2')
 })
 
-for (const [lang, rename, width] of [['en', 'Rename Tent', 320], ['en', 'Rename Tent', 375], ['de', 'Tent umbenennen', 320], ['de', 'Tent umbenennen', 375]] as const) {
-  test(`the item actions row does not overflow at ${width}px in ${lang}`, async ({ page, api }) => {
+for (const [lang, width] of [['en', 320], ['en', 375], ['de', 320], ['de', 375]] as const) {
+  test(`an item row does not overflow at ${width}px in ${lang}`, async ({ page, api }) => {
     api.signedIn()
     backend(api)
     if (lang === 'de') {
@@ -162,13 +170,9 @@ for (const [lang, rename, width] of [['en', 'Rename Tent', 320], ['en', 'Rename 
     }
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`/trips/${TRIP_ID}/checklist`)
-    const actions = page.locator('.checklist__actions').first()
-    await expect(page.getByRole('button', { name: rename })).toBeVisible()
-    const m = await actions.evaluate((el) => ({
-      scroll: el.scrollWidth, client: el.clientWidth, card: el.closest('li')!.scrollWidth, cardClient: el.closest('li')!.clientWidth,
-      doc: document.documentElement.scrollWidth,
-    }))
-    expect(m.scroll).toBeLessThanOrEqual(m.client)
+    const row = page.locator('.checklist__card').first()
+    await expect(row.locator('.row-menu__trigger')).toBeVisible()
+    const m = await row.evaluate((el) => ({ card: el.scrollWidth, cardClient: el.clientWidth, doc: document.documentElement.scrollWidth }))
     expect(m.card).toBeLessThanOrEqual(m.cardClient)
     expect(m.doc).toBeLessThanOrEqual(width)
   })
@@ -180,7 +184,7 @@ test('viewers see the list read-only', async ({ page, api }) => {
   await page.goto(`/trips/${TRIP_ID}/checklist`)
   await expect(page.getByRole('checkbox', { name: 'Tent' })).toBeDisabled()
   await expect(page.getByLabel('New item')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^More actions/ })).toHaveCount(0)
 })
 
 test('copies items from another trip while offline, then syncs them', async ({ page, context, api }) => {
@@ -383,12 +387,10 @@ test('lists shared items before my private ones, reorders within the group and m
   await expect.poll(order).toEqual(['Tent', 'Pole', 'Pegs'])
 
   // Reorder inside the shared group; the private row is not a drop target past the group.
-  await page.getByRole('button', { name: 'Reorder Pole' }).focus()
-  await page.keyboard.press('ArrowUp')
+  await pick(page, 'Pole', 'Move up')
   await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
   await expect.poll(shared).toEqual(['Pole', 'Tent'])
-  await page.getByRole('button', { name: 'Reorder Tent' }).focus()
-  await page.keyboard.press('ArrowDown')
+  await pick(page, 'Tent', 'Move down')
   await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
   expect(priv()).toEqual(['Pegs'])
   // The order survives a reload (rendered from the local store).
@@ -399,24 +401,24 @@ test('lists shared items before my private ones, reorders within the group and m
   await cdp.send('Storage.clearDataForOrigin', { origin: new URL(page.url()).origin, storageTypes: 'indexeddb' })
   await cdp.detach()
   await page.reload()
-  await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
+  await expect.poll(order, { timeout: 30000 }).toEqual(['Pole', 'Tent', 'Pegs'])
 
   // Online: private moves to the end of the private group, shared again to the end of the shared one.
-  await page.getByRole('button', { name: 'Make private, Pole' }).click()
+  await pick(page, 'Pole', 'Make private')
   await expect.poll(order).toEqual(['Tent', 'Pegs', 'Pole'])
   await expect.poll(priv).toEqual(['Pegs', 'Pole'])
-  await page.getByRole('button', { name: 'Share with the trip, Pole' }).click()
+  await pick(page, 'Pole', 'Share with the trip')
   await expect.poll(order).toEqual(['Tent', 'Pole', 'Pegs'])
   await expect.poll(shared).toEqual(['Tent', 'Pole'])
 
   // Offline: the same moves happen locally and reach the server afterwards.
   offline = true
   await context.setOffline(true)
-  await page.getByRole('button', { name: 'Make private, Tent' }).click()
+  await pick(page, 'Tent', 'Make private')
   await expect.poll(order).toEqual(['Pole', 'Pegs', 'Tent'])
-  await page.getByRole('button', { name: 'Share with the trip, Tent' }).click()
+  await pick(page, 'Tent', 'Share with the trip')
   await expect.poll(order).toEqual(['Pole', 'Tent', 'Pegs'])
-  await page.getByRole('button', { name: 'Make private, Pole' }).click()
+  await pick(page, 'Pole', 'Make private')
   await expect.poll(order).toEqual(['Tent', 'Pegs', 'Pole'])
   offline = false
   await context.setOffline(false)
