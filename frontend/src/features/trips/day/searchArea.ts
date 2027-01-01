@@ -1,4 +1,5 @@
 import type { Bbox, PlaceBrief } from "../api";
+import { cityBox } from "../cityFit";
 
 /** A box whose longer side is under this is a neighbourhood, not a city. */
 const MIN_CITY_KM = 10;
@@ -50,8 +51,10 @@ function areaAround(place: PlaceBrief): Bbox {
 export function searchArea(stay: PlaceBrief | undefined, destination: PlaceBrief | null): Bbox | null {
   const place = stay ?? destination;
   if (!place) return null;
+  // An admin-area box (Hamburg with the North Sea, Beijing) is not the city: `cityBox` says so, and the area around the point replaces it.
+  if (place.bbox && cityBox(place.bbox, place.longitude, place.latitude) !== place.bbox) return areaAround(place);
   if (place.bbox && isCitySized(place.bbox)) return place.bbox;
   const outer = destination?.bbox;
-  if (outer && isCitySized(outer) && inBbox(outer, [place.longitude, place.latitude])) return outer;
+  if (outer && isCitySized(outer) && cityBox(outer, destination!.longitude, destination!.latitude) === outer && inBbox(outer, [place.longitude, place.latitude])) return outer;
   return place.bbox || outer ? areaAround(place) : null;
 }

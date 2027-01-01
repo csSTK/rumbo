@@ -52,4 +52,23 @@ describe("searchArea", () => {
     expect(inBbox(area, [-179.95, -16.8])).toBe(true);
     expect(inBbox(area, [0, -16.8])).toBe(false);
   });
+
+  // Recorded MapTiler box of Hamburg (admin area incl. the North Sea, about 146 x 70 km).
+  const HAMBURG: Bbox = [8.10449905693531, 53.39511185654728, 10.325280278921127, 54.02765001948981];
+
+  it("replaces an admin-area box by an area of about 20 km around the place", () => {
+    const area = searchArea(place(10.0013, 53.5502, HAMBURG), null)!;
+    for (const side of spanKm(area)) expect(side).toBeCloseTo(20, 0);
+    expect(inBbox(area, [10.0013, 53.5502])).toBe(true);
+  });
+
+  it("does not take an admin-area destination box for a tiny stay", () => {
+    const area = searchArea(place(10.0, 53.55, [9.998, 53.548, 10.003, 53.553]), place(10.0013, 53.5502, HAMBURG))!;
+    for (const side of spanKm(area)) expect(side).toBeCloseTo(20, 0);
+  });
+
+  it("keeps a normal city box", () => {
+    const box: Bbox = [9.73, 53.4, 10.33, 53.74];
+    expect(searchArea(place(10.0, 53.55, box), null)).toEqual(box);
+  });
 });
