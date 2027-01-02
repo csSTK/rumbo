@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { stubApi } from '../assistant/testUtil'
-import { useSyncablePendingChanges } from '../trips/hooks'
+import { useDays, useSyncablePendingChanges } from '../trips/hooks'
 import { writeAddStop } from '../trips/local'
 import { BudgetIdeas } from './BudgetIdeas'
 
@@ -68,9 +68,18 @@ describe('BudgetIdeas', () => {
       { id: 'd0', version: 1, deleted_at: null, trip_id: 't1', position: 0 } as never,
       { id: 'd1', version: 1, deleted_at: null, trip_id: 't1', position: 1 } as never,
     ])
-    setup({})
+    // The day number comes from the component's own days live query. Hold the hints back until a
+    // probe on the same query (subscribed after the component, so read after it) has its data:
+    // the button then only appears once the component can announce the day.
+    let release!: () => void
+    const daysRead = new Promise<void>((resolve) => (release = resolve))
+    const { onAdd } = setup({ [`GET ${HINTS}`]: async () => (await daysRead, Response.json(hints)) })
+    const probe = renderHook(() => useDays('t1'))
+    await waitFor(() => expect(probe.result.current).toHaveLength(2), { timeout: LOCAL_WRITE_TIMEOUT })
+    await act(async () => release())
     await userEvent.click(await screen.findByRole('button', { name: 'Add Sintra Hostel as stop' }))
     expect(await screen.findByRole('status', undefined, { timeout: LOCAL_WRITE_TIMEOUT })).toHaveTextContent('Added Sintra Hostel to Day 2.')
+    expect(onAdd).toHaveBeenCalledTimes(1)
   })
 
   it('does not offer adding to viewers', async () => {

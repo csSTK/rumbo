@@ -3,6 +3,18 @@ const deleteTripTiles = vi.hoisted(() => vi.fn(async (_id: string) => undefined)
 vi.mock('../../features/map/offlineTiles', () => ({ deleteTripTiles }))
 const purgeTripPhotoThumbs = vi.hoisted(() => vi.fn(async (_id: string) => undefined))
 vi.mock('./photoThumbs', () => ({ purgeTripPhotoThumbs }))
+// The push chunk size: 500 in production, lowered by the one test that needs a push over the chunk size, so it does not
+// have to queue 500 entries (that took 3-5 s and timed out under load, leaving its entries behind for later tests).
+const chunkLimit = vi.hoisted(() => ({ value: undefined as number | undefined }))
+vi.mock('./outbox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./outbox')>()
+  return {
+    ...actual,
+    get MAX_CHANGES() {
+      return chunkLimit.value ?? actual.MAX_CHANGES
+    },
+  }
+})
 
 import { RumboDb, SYNC_TABLES, type OutboxEntry } from './db'
 import { enqueueChange, forgottenKey, isHeldDeletion, undoRefusedGroupKey, undoRefusedKey } from './outbox'
@@ -81,7 +93,8 @@ beforeEach(() => {
   setSyncBlocked(false)
 })
 afterEach(async () => {
-  engine.stop()
+  chunkLimit.value = undefined
+  await engine.stop()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   await db.delete()
@@ -3717,13 +3730,14 @@ describe('the entries of one undo', () => {
   const tablesOf = (changes: Change[]) => changes.filter((c) => c.table !== 'lodgings').map((c) => c.table).sort()
 
   it('go out in one push even when that is over the chunk size', async () => {
+    chunkLimit.value = 20
     await shrink()
-    await fill(499)
+    await fill(18) // 3 undo entries + 18 = 21 > 20
     const posts: Change[][] = []
     route({ post: ({ changes }) => (posts.push(changes as never), accept(changes as never)) })
     await engine.syncNow()
     expect(posts.map(tablesOf).filter((t) => t.length > 0)).toEqual([['days', 'stays', 'trips']])
-    expect(posts.every((p) => p.length <= 500)).toBe(true)
+    expect(posts.every((p) => p.length <= 20)).toBe(true)
   })
 
   it('stay together when a refused push is retried one by one, and are held and discarded together', async () => {

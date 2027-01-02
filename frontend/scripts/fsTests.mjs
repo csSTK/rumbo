@@ -21,12 +21,24 @@ function walk(dir, out = []) {
   return out
 }
 
+// One read pass per root and process: fsTests and fsBackendPaths scan the same tree, and reading ~900 files is the
+// whole cost (I/O bound, seconds on a loaded machine). Sources do not change during one process (CLI run or one test file).
+const sourceCache = new Map()
+function sources(root) {
+  let map = sourceCache.get(root)
+  if (!map) {
+    map = new Map(walk(root).map((file) => [file, readFileSync(file, 'utf8')]))
+    sourceCache.set(root, map)
+  }
+  return map
+}
+
 const isTest = (file) => /\.test\.[cm]?[jt]sx?$/.test(file)
 const stem = (file) => file.replace(EXT, '')
 
 export function fsTests(root) {
-  const files = walk(root)
-  const source = new Map(files.map((file) => [file, readFileSync(file, 'utf8')]))
+  const source = sources(root)
+  const files = [...source.keys()]
   const helperStems = new Set(
     files.filter((file) => !isTest(file) && FS_IMPORT.test(source.get(file))).map(stem),
   )
@@ -54,8 +66,7 @@ const BACKEND_REF = /['"`]\.\.\/(backend\/[^'"`]+|[\w.-]+\.(?:md|ya?ml|json|toml
 
 export function fsBackendPaths(root) {
   const paths = new Set()
-  for (const file of walk(root)) {
-    const text = readFileSync(file, 'utf8')
+  for (const text of sources(root).values()) {
     if (!FS_IMPORT.test(text)) continue
     for (const match of text.matchAll(BACKEND_REF)) paths.add(match[1])
   }

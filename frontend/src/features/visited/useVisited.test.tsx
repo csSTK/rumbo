@@ -1,7 +1,7 @@
 import { QueryClient, onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { type ReactNode, createElement } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/apiFetch'
 import { db } from '../../shared/offline/db'
 import { type VisitedPayload, visitedMetaKey } from './api'
@@ -31,6 +31,13 @@ function render() {
 beforeEach(async () => {
   apiFetch.mockReset()
   await db.meta.clear()
+})
+
+// Runs even when a test fails or times out, so the global online state and
+// spies never leak into the tests that follow.
+afterEach(() => {
+  onlineManager.setOnline(true)
+  vi.restoreAllMocks()
 })
 
 describe('useVisited', () => {
@@ -86,8 +93,6 @@ describe('useVisited', () => {
     const { result } = render()
     await waitFor(() => expect(result.current.payload).toEqual(PAYLOAD))
     expect(result.current.stale).toBe(true)
-    onlineManager.setOnline(true)
-    vi.restoreAllMocks()
   })
 
   it('exports the query key', () => {
