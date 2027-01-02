@@ -176,15 +176,19 @@ export async function writeSetPrivate(db: RumboDb, id: string, makePrivate: bool
   if (!makePrivate && owner !== userId) return
   if (makePrivate && owner !== null) return
   await enqueueChange(db, 'checklist_items', id, { private: makePrivate })
-  // The server appends it to the other position space.
-  const last = (await readChecklist(db, row.trip_id as string))
-    .filter((i) => i.id !== id && (spaceOf(i) !== null) === makePrivate)
-    .at(-1)
-  const position = last ? last.position + 1 : 0
-  await db.checklist_items.update(
-    id,
-    makePrivate ? { private_user_id: userId, assignee_user_id: userId, position } : { private_user_id: null, position },
-  )
+  // Like the server: the old group closes up and the item takes the last place of the new one.
+  const others = (await readChecklist(db, row.trip_id as string)).filter((i) => i.id !== id)
+  const inGroup = (isPrivate: boolean) => others.filter((i) => (spaceOf(i) !== null) === isPrivate)
+  const position = inGroup(makePrivate).length
+  await db.transaction('rw', db.checklist_items, async () => {
+    for (const [i, item] of inGroup(!makePrivate).entries()) {
+      if (item.position !== i) await db.checklist_items.update(item.id, { position: i })
+    }
+    await db.checklist_items.update(
+      id,
+      makePrivate ? { private_user_id: userId, assignee_user_id: userId, position } : { private_user_id: null, position },
+    )
+  })
 }
 
 export async function writeCheckItem(db: RumboDb, id: string, checked: boolean, userId: string | null): Promise<void> {
