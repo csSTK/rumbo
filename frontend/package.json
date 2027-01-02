@@ -31,7 +31,7 @@
     "@transistorsoft/capacitor-background-fetch": "8.2.1",
     "dexie": "^4.4.7",
     "i18next": "^27.2.17",
-    "lucide-react": "1.96.0",
+    "lucide-react": "1.97.0",
     "maplibre-gl": "^6.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
