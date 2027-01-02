@@ -41,6 +41,8 @@ const MAX_PUSH_ROUNDS = 8
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 60_000
 const CURSOR_KEY = 'cursor'
+/** Rows whose stored version a push answer raised without their data (`table:id` -> that version): a pull at the same version still applies the server's row. */
+const MOVED_KEY = 'movedByPush'
 /** Trips whose rows must be fetched whole on the next pull (after a discarded change left them possibly stale). */
 const REFETCH_KEY = 'refetch_trips'
 const MAX_PULL_PAGES = 10_000
@@ -750,6 +752,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       }
       for (const group of refusedUndos) followUps = (await revertUndo(group, errors)) || followUps
       // Rows the server moved by this push's own renumbering: what is queued or stored for them on the old version moves along.
+      const moved = (await db.getMeta<Record<string, number>>(MOVED_KEY)) ?? {}
+      let movedChanged = false
       for (const bump of bumped) {
         const queued = await db.outbox.get(outboxKey(bump.table, bump.id))
         if (queued && !queued.conflict && queued.base_version === bump.before) {
@@ -757,8 +761,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         }
         const table = db.table<SyncedRow, string>(bump.table)
         const stored = await table.get(bump.id)
-        if (stored && stored.version === bump.before) await table.put({ ...stored, version: bump.after })
+        if (stored && stored.version === bump.before) {
+          await table.put({ ...stored, version: bump.after })
+          // Only the version moved here, not the row's other columns (a renumbered position): the next pull must still apply its row.
+          moved[`${bump.table}:${bump.id}`] = bump.after
+          movedChanged = true
+        }
       }
+      if (movedChanged) await db.setMeta(MOVED_KEY, moved)
     })
     addSyncErrors(errors)
     return followUps
@@ -916,13 +926,18 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       const pending = new Set(entries.map((e) => e.key))
       // A kept refused edit is only its text: the server's row replaces the one it left on the device.
       const waiting = new Set(entries.filter((e) => !(e.refused && e.base_version !== null)).map((e) => e.key))
+      const moved = (await db.getMeta<Record<string, number>>(MOVED_KEY)) ?? {}
+      const movedBefore = Object.keys(moved).length
       for (const response of responses) {
         for (const table of SYNC_TABLES) {
           const rows = db.table<SyncedRow, string>(table)
           for (const row of response[table] ?? []) {
-            if (waiting.has(`${table}:${row.id}`)) continue // a local edit is waiting; push decides
+            const key = `${table}:${row.id}`
+            const bumpedOnly = moved[key]
+            delete moved[key]
+            if (waiting.has(key)) continue // a local edit is waiting; push decides
             const existing = await rows.get(row.id)
-            if (existing && existing.version >= row.version && !(await hiddenWithItsTarget(table, existing, row))) continue
+            if (existing && existing.version >= row.version && !(bumpedOnly !== undefined && existing.version === bumpedOnly && row.version === bumpedOnly) && !(await hiddenWithItsTarget(table, existing, row))) continue
             await rows.put(row)
           }
         }
@@ -958,6 +973,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
         const gone = new Set<string>([...goneIds].flatMap(([table, ids]) => ids.map((id) => `${table}:${id}`)))
         await db.outbox.bulkDelete([...gone].filter((k) => pending.has(k)))
       }
+      if (Object.keys(moved).length !== movedBefore) await db.setMeta(MOVED_KEY, moved)
       await db.setMeta(CURSOR_KEY, cursor)
     })
     // Outside the transaction (Cache Storage is not part of it): free the tiles of trips that left.

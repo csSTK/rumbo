@@ -606,6 +606,54 @@ describe('pull', () => {
       expect((await db.outbox.get('days:a2'))?.base_version).toBe(1)
     })
 
+    it('applies the server\'s own change of a moved row with no queued edit from the pull (a sibling renumbered by a push)', async () => {
+      await seedTwoStays()
+      await writeSetDayTitle(db, 'b1', 'Other')
+      const moved = { id: 'a2', trip_id: T1, version: 2, position: 0, title: null, stay_id: 'A', notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null }
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }], days: [moved] })),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { ...moved, id: c.id, position: 2, title: 'Other' } })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow()
+      expect((await db.days.get('a2'))?.position).toBe(0)
+    })
+
+    it('an edit of the moved row after the push answer, while the pull failed, is based on the new version and the next pull still brings its position', async () => {
+      await seedTwoStays()
+      await writeSetDayTitle(db, 'b1', 'Other')
+      const moved = { id: 'a2', trip_id: T1, version: 2, position: 0, title: null, stay_id: 'A', notes: null, overnight_stop_id: null, created_at: NOW, updated_at: NOW, deleted_at: null }
+      route({
+        get: () => new Response('down', { status: 500 }),
+        post: (body) =>
+          Response.json({
+            results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { ...moved, id: c.id, position: 2, title: 'Other' } })),
+            bumped: [{ table: 'days', id: 'a2', before: 1, after: 2 }],
+          }),
+      })
+      await engine.syncNow().catch(() => undefined)
+      await writeSetDayTitle(db, 'a2', 'Walk')
+      expect((await db.outbox.get('days:a2'))?.base_version).toBe(2)
+      const sent: { base_version: number | null }[] = []
+      route({
+        get: () => Response.json(pullBody({ memberships: [{ trip_id: T1, role: 'owner' }], days: [moved] })),
+        post: (body) => {
+          sent.push(...(body.changes as unknown as { base_version: number | null }[]))
+          return Response.json({
+            results: body.changes.map((c) => ({ table: c.table, id: c.id, status: 'applied', row: { ...moved, id: c.id, version: 3, title: 'Walk' } })),
+            bumped: [],
+          })
+        },
+      })
+      await engine.syncNow()
+      expect(sent.map((c) => c.base_version)).toEqual([2])
+      expect(await db.outbox.count()).toBe(0)
+      expect((await db.days.get('a2'))?.position).toBe(0)
+    })
+
     it('does not change a stored row that is at another version', async () => {
       await seedTwoStays()
       await db.days.update('a2', { version: 4 })

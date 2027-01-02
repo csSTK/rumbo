@@ -384,11 +384,27 @@ describe('separate position spaces', () => {
     expect((await db.checklist_items.get('s1'))?.position).toBe(1)
   })
 
-  it('puts a toggled item at the end of the new space', async () => {
+  it('puts a toggled item at the end of the new space and closes up the old one', async () => {
     await db.checklist_items.bulkPut([row('s0', 0), row('s1', 1), row('s2', 2), mineRow('p0', 0)] as never)
     await writeSetPrivate(db, 's1', true, ME)
     expect((await db.checklist_items.get('s1'))?.position).toBe(1)
+    expect((await db.checklist_items.get('s2'))?.position).toBe(1)
     await writeSetPrivate(db, 'p0', false, ME)
-    expect((await db.checklist_items.get('p0'))?.position).toBe(3)
+    expect((await db.checklist_items.get('p0'))?.position).toBe(2)
+    expect((await db.checklist_items.get('s1'))?.position).toBe(0)
+  })
+
+  it('gives an item shared again the last shared position, offline and after the server renumbered its siblings', async () => {
+    await db.checklist_items.bulkPut([row('a', 0), row('b', 1), mineRow('p', 0)] as never)
+    await writeSetPrivate(db, 'a', true, ME)
+    expect(await ids()).toEqual(['b', 'p', 'a'])
+    expect(await db.checklist_items.bulkGet(['a', 'b', 'p']).then((r) => r.map((x) => x?.position))).toEqual([1, 0, 0])
+    await writeSetPrivate(db, 'a', false, ME)
+    expect(await ids()).toEqual(['b', 'a', 'p'])
+    expect(await db.checklist_items.bulkGet(['a', 'b', 'p']).then((r) => r.map((x) => x?.position))).toEqual([1, 0, 0])
+    // Sync answer: the server's renumber is the same, so applying it changes nothing.
+    await db.checklist_items.update('b', { position: 0, version: 2 })
+    await db.checklist_items.update('a', { position: 1, version: 3 })
+    expect(await ids()).toEqual(['b', 'a', 'p'])
   })
 })
