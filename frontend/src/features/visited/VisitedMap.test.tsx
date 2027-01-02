@@ -6,46 +6,7 @@ import VisitedMap, { CLUSTER_LAYER, COUNTRY_LAYER, COUNTRY_SOURCE, PLACE_LAYER, 
 const { loadCountryShapes } = vi.hoisted(() => ({ loadCountryShapes: vi.fn() }))
 vi.mock('./countryShapes', () => ({ loadCountryShapes }))
 
-/** The shared mock plus what the visited map uses: setFilter, layer-scoped click handlers, cluster zoom. */
-vi.mock('maplibre-gl', async () => {
-  const shared = (await import('../../test/maplibre-mock')).maplibreMock
-  class VisitedMock extends shared.Map {
-    filters: Record<string, unknown> = {}
-    sourceSpecs: Record<string, any> = {}
-    layerHandlers: Record<string, ((e: unknown) => void)[]> = {}
-    easeTo = vi.fn()
-    setFilter = vi.fn((id: string, filter: unknown) => {
-      this.filters[id] = filter
-    })
-    getCanvas = () => ({ style: {} as Record<string, string> })
-    clusterZoom = vi.fn(async () => 7)
-    constructor(options: { container: HTMLElement; style: unknown }) {
-      super(options)
-      const baseOn = this.on.getMockImplementation()!
-      this.on = vi.fn((event: string, a: unknown, b?: unknown) => {
-        if (typeof a === 'string') (this.layerHandlers[`${event}:${a}`] ??= []).push(b as (e: unknown) => void)
-        else baseOn(event, a as () => void)
-        return this
-      }) as never
-      this.addLayer = vi.fn((layer: { id: string; paint: Record<string, unknown> }, beforeId?: string) => {
-        const at = beforeId ? this.layers.findIndex((l) => l.id === beforeId) : -1
-        if (at >= 0) this.layers.splice(at, 0, layer)
-        else this.layers.push(layer)
-      })
-      const baseAdd = this.addSource.getMockImplementation()!
-      this.addSource = vi.fn((id: string, spec: { data: unknown }) => {
-        this.sourceSpecs[id] = spec
-        baseAdd(id, spec)
-      })
-      this.getSource = vi.fn((id: string) =>
-        this.sources[id]
-          ? { setData: (data: unknown) => (this.sources[id].data = data), getClusterExpansionZoom: this.clusterZoom }
-          : undefined,
-      )
-    }
-  }
-  return { ...shared, Map: VisitedMock }
-})
+vi.mock('maplibre-gl', async () => (await import('../../test/maplibre-mock')).maplibreMock)
 
 const shapes = {
   type: 'FeatureCollection',
@@ -65,8 +26,8 @@ async function styleLoad() {
   await act(async () => mapOf().emit('style.load'))
 }
 
-function mapOf() {
-  return MockMap.instances[0] as MockMap & Record<string, any>
+function mapOf(): MockMap {
+  return MockMap.instances[0]!
 }
 
 beforeEach(() => {

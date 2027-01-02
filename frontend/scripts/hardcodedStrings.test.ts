@@ -107,6 +107,37 @@ describe('findHardcodedStrings: ternaries in attribute expressions', () => {
 })
 
 describe('findHardcodedStrings: template literals, && literals and callbacks', () => {
+  it('flags literals after || and ?? inside a sink value', () => {
+    const source = [
+      "const a = { message: fallback ?? (response.statusText || 'Request failed') }",
+      "throw new Error(err.message || 'Something broke')",
+      "throw await apiErrorFromResponse(response, '/x', msg ?? 'Could not load')",
+    ].join('\n')
+    expect(scan({ 'api.ts': source })).toEqual(['Request failed', 'Something broke', 'Could not load'])
+  })
+
+  it('ignores keys, translated fallbacks and values outside sinks after || and ??', () => {
+    const source = [
+      "const a = { message: x ?? t('a.b'), label: y || 'some.key' }",
+      "const b = name || 'Unknown traveller'",
+      "const c = { message: x, other: y || 'Not a sink' }",
+    ].join('\n')
+    expect(scan({ 'api.ts': source })).toEqual([])
+  })
+
+  it('does not run a sink key without a value into later lines, and follows a multi-line new Error(', () => {
+    const negative = [
+      'function f() {',
+      '  let error: string | null = null',
+      '  const text: string = ""',
+      "  const x = y || 'Copy text here'",
+      '}',
+    ].join('\n')
+    expect(scan({ 'a.ts': negative })).toEqual([])
+    const positive = ['throw new Error(', "  a ?? 'Multi line failure'", ')'].join('\n')
+    expect(scan({ 'b.ts': positive })).toEqual(['Multi line failure'])
+  })
+
   it('flags the static part of a template literal handed to a sink', () => {
     const source = [
       'throw new RangeError(`A stay needs 1 to ${max} nights.`)',
@@ -150,6 +181,11 @@ describe('findHardcodedStrings: template literals, && literals and callbacks', (
       "const b = <ul>{list.map((x) => fmt(x.ok ? 'Good thing' : 'Bad'))}</ul>",
       "const c = <ul>{list.map((x) => <li className={x.ok ? 'row row-ok' : 'row'}>{t('k')}</li>)}</ul>",
     ].join('\n')
+    expect(scan({ 'a.tsx': source })).toEqual([])
+  })
+
+  it('does not flag a plain call argument after an arrow closed earlier in the same call', () => {
+    const source = "const a = <p>{fmt(list.filter((x) => x.ok).length ? 'Some items' : 'None')}</p>"
     expect(scan({ 'a.tsx': source })).toEqual([])
   })
 })

@@ -24,6 +24,7 @@ import { basename, join } from 'node:path'
  * Also flagged: the static parts of a template literal handed to those sinks (new Error(`Failed ${x}`), reported with `{}` for
  * each hole), `cond && 'Text'` in JSX children, and ternary literals in a callback body inside a JSX child
  * ({list.map((x) => x.ok ? 'Good thing' : 'Bad')}); a plain call argument (fmt(a ? 'x y' : 'z')) stays skipped.
+ * A literal after `||` or `??` inside a sink value (`message: a ?? (b || 'Request failed')`) is flagged too.
  * Known limits: template literals outside those sinks (and in JSX children), literals in a block-bodied callback,
  * lowercase single words and words under 3 letters ("OK") are not detected; text that starts with a code-looking token (return, const, ",", ")", "=") or contains
  * `=>`, `;`, `&&`, `||`, a call like `fn(` or an assignment is treated as code; a lowercase "key:" directly before a
@@ -140,7 +141,7 @@ function scanTernaries(source: string): { line: number; text: string }[] {
     const open = enclosingBrace(m.index, opens)
     if (open < 0) continue
     const call = openCall(code, open, m.index)
-    if (call >= 0 && !code.slice(call, m.index).includes('=>')) continue // plain call argument; a callback body still counts
+    if (call >= 0 && !arrowBodyOpen(code, call, m.index)) continue // plain call argument; a callback body still counts
     if (!closesJsxExpression(code, open) && !copyAttribute(code, open)) continue
     found.push({ line: lineOf(source, m.index), text: value })
   }
@@ -157,6 +158,18 @@ function enclosingBrace(pos: number, opens: Map<number, number>): number {
   let best = -1
   for (const [close, open] of opens) if (open < pos && close > pos && open > best) best = open
   return best
+}
+
+/** True when an arrow between the call "(" and `pos` is still open at `pos`, so the literal sits in its body. */
+function arrowBodyOpen(code: string, call: number, pos: number): boolean {
+  let depth = 0
+  for (let i = call + 1; i < pos; i++) {
+    const c = code[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+    else if (c === '=' && code[i + 1] === '>' && depth === 0) return true
+  }
+  return false
 }
 
 /** "(" right after an identifier, ")" or "]" opens a call; after "=>", an operator or "(" it only groups. */
@@ -200,6 +213,41 @@ function scanSinks(source: string): { line: number; text: string }[] {
     for (const m of text.matchAll(re)) {
       const value = m[1] ?? m[2] ?? (m[3] ?? '').replace(/\$\{[^}]*\}/g, '{}')
       if (COPY.test(value)) found.push({ line: lineOf(source, m.index), text: value })
+    }
+  }
+  found.push(...scanFallbacks(text))
+  return found
+}
+
+/** Where the value expression of a sink starts: after "key:", "new Error(" or the path argument of apiErrorFromResponse. */
+const SINK_VALUE_STARTS = [
+  new RegExp(String.raw`\b(?:${SINK_KEYS}):\s*`, 'g'),
+  /\bnew \w*Error\(\s*/g,
+  /\bapiErrorFromResponse\(\s*[^,()]+,\s*[^,()]+,\s*/g,
+]
+const FALLBACK = new RegExp(String.raw`(?:\|\||\?\?)\s*${STR}`, 'g')
+
+/** Literals after "||" or "??" inside a sink value (message: x ?? (y || 'Request failed')). */
+function scanFallbacks(text: string): { line: number; text: string }[] {
+  const code = blank(text)
+  const found: { line: number; text: string }[] = []
+  for (const re of SINK_VALUE_STARTS) {
+    for (const m of code.matchAll(re)) {
+      const start = m.index + m[0].length
+      let depth = 0
+      let end = start
+      for (; end < code.length; end++) {
+        const c = code[end]
+        if (c === '(' || c === '[' || c === '{') depth++
+        else if (c === ')' || c === ']' || c === '}') {
+          if (depth === 0) break
+          depth--
+        } else if ((c === ',' || c === ';' || c === '\n') && depth === 0) break
+      }
+      for (const f of text.slice(start, end).matchAll(FALLBACK)) {
+        const value = f[1] ?? f[2] ?? ''
+        if (COPY.test(value)) found.push({ line: lineOf(text, start + f.index), text: value })
+      }
     }
   }
   return found
