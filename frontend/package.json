@@ -25,7 +25,7 @@
     "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
     "@capacitor/push-notifications": "^9.0.3",
-    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^6.0.0",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
     "@transistorsoft/capacitor-background-fetch": "8.2.1",

@@ -198,8 +198,8 @@ importers:
         specifier: ^9.0.3
         version: 9.0.3(@capacitor/core@9.2.1)
       '@fontsource/plus-jakarta-sans':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.2
       '@tanstack/react-query':
         specifier: ^5.109.0
         version: 5.109.0(@types/react@19.3.4)(react@19.3.1)
@@ -853,8 +853,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fontsource/plus-jakarta-sans@5.3.1':
-    resolution: {integrity: sha512-69CJHuzGRXTqjLASkPMomwWcv/DBC34jMnQulLyag+2hjfFtcCg8MwRcCgquIVRPx99AZq3rqvKBDOu8a/WCaQ==}
+  '@fontsource/plus-jakarta-sans@6.0.2':
+    resolution: {integrity: sha512-jO57LNShMbPUIOdm1ztLCAm2Go98Pit6J6AvyBHEmdWvsiU1Um0t+HBdk7r3UbUPt7qcstbhlfGZKh52fvyHfw==}
 
   '@ionic/cli-framework-output@2.2.8':
     resolution: {integrity: sha512-TshtaFQsovB4NWRBydbNFawql6yul7d5bMiW1WYYf17hd99V6xdDdk3vtF51bw6sLkxON3bDQpWsnUc9/hVo3g==}
@@ -3983,7 +3983,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fontsource/plus-jakarta-sans@5.3.1': {}
+  '@fontsource/plus-jakarta-sans@6.0.2': {}
 
   '@ionic/cli-framework-output@2.2.8':
     dependencies:
