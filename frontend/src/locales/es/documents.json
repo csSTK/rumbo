@@ -39,7 +39,9 @@
     "loading": "Cargando…",
     "openError": "No se pudo abrir este documento. Activa «Disponible sin conexión» para guardarlo en este dispositivo.",
     "unsupported": "Este tipo de archivo no se puede mostrar aquí. Descárgalo para verlo.",
-    "download": "Descargar"
+    "download": "Descargar",
+    "share": "Abrir o compartir",
+    "shareError": "No se pudo abrir ni compartir este documento."
   },
   "sheet": {
     "title": "Añadir documento",

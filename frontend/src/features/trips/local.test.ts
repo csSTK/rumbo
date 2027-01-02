@@ -21,6 +21,7 @@ import {
   writeCreateTripWithStays,
   writeDeleteDay,
   writeDeleteStop,
+  writeRestoreStop,
   writeDeleteTrip,
   writeMoveDay,
   writePatchStop,
@@ -465,6 +466,45 @@ describe('writing', () => {
     expect(d1.overnight_stop_id).toBeNull()
     expect(await db.stops.get('s1')).toMatchObject({ deleted_at: expect.any(String) })
     expect(await db.outbox.get('stops:s1')).toMatchObject({ deleted: true })
+  })
+
+  it('restores a deleted stop with its times, notes and position as a new queued stop', async () => {
+    await writePatchStop(db, 's1', { notes: 'Pastel de nata', planned_arrival: '2026-11-10T09:00:00Z', kind: 'food' })
+    const removed = await writeDeleteStop(db, 's1')
+    expect(removed).toMatchObject({ dayId: 'd1', placeId: 'p-s1', position: 0, notes: 'Pastel de nata' });
+    expect((await readDays(db, T))[0].stops.map((s) => s.id)).toEqual(['s2'])
+    expect(await writeRestoreStop(db, removed!)).toBe(true)
+    const stops = (await readDays(db, T))[0].stops
+    expect(stops.map((s) => s.place.name)).toEqual(['Lisbon', 'Sintra'])
+    expect(stops[0]).toMatchObject({ notes: 'Pastel de nata', planned_arrival: '2026-11-10T09:00:00Z', kind: 'food', position: 0 })
+    expect(stops[0].id).not.toBe('s1')
+    expect(await db.outbox.get(`stops:${stops[0].id}`)).toMatchObject({
+      base_version: null,
+      data: { day_id: 'd1', place_id: 'p-s1', notes: 'Pastel de nata', position: 0 },
+    })
+  })
+
+  it('links a restored stop as the overnight stop again, unless the day got another one', async () => {
+    await db.days.update('d1', { overnight_stop_id: 's1' })
+    const removed = await writeDeleteStop(db, 's1')
+    expect(removed?.wasOvernight).toBe(true)
+    expect((await db.days.get('d1'))?.overnight_stop_id).toBeNull()
+    await writeRestoreStop(db, removed!)
+    const restored = (await readDays(db, T))[0].stops[0]
+    expect((await db.days.get('d1'))?.overnight_stop_id).toBe(restored.id)
+    expect(await db.outbox.get('days:d1')).toMatchObject({ data: { overnight_stop_id: restored.id } })
+
+    await db.days.update('d1', { overnight_stop_id: 's2' })
+    await db.outbox.delete('days:d1')
+    await writeRestoreStop(db, { ...removed!, wasOvernight: true })
+    expect((await db.days.get('d1'))?.overnight_stop_id).toBe('s2')
+    expect(await db.outbox.get('days:d1')).toBeUndefined()
+  })
+
+  it('does not restore a stop whose day was deleted meanwhile', async () => {
+    const removed = await writeDeleteStop(db, 's1')
+    await writeDeleteDay(db, 'd1')
+    expect(await writeRestoreStop(db, removed!)).toBe(false)
   })
 })
 

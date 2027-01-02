@@ -133,7 +133,9 @@
     "everyone": "Todos",
     "travellerCount_one": "{{count}} viajero",
     "travellerCount_many": "{{count}} viajeros",
-    "travellerCount_other": "{{count}} viajeros"
+    "travellerCount_other": "{{count}} viajeros",
+    "removeTicketTitle": "¿Quitar el archivo del billete?",
+    "removeTicketMessage": "El archivo subido se borra para todos en este viaje. Puedes volver a subirlo más tarde."
   },
   "ticketView": {
     "unavailable": "Este billete no está guardado en este dispositivo. Conéctate a internet para abrirlo o deja el viaje disponible sin conexión.",
@@ -142,7 +144,8 @@
     "brightness": "Sube el brillo de la pantalla para escanear el código.",
     "open": "Abrir billete",
     "download": "Descargar",
-    "downloadName": "billete"
+    "downloadName": "billete",
+    "shareError": "No se pudo abrir el billete."
   },
   "status": {
     "label": "Estado en directo",

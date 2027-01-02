@@ -16,6 +16,13 @@ export type RumboShellPlugin = {
   setPush(options: { token: string }): Promise<void>
   /** Removes the push switch and the token. */
   clearPush(): Promise<void>
+  /**
+   * Opens the system share/open sheet for one file the app hands over (base64 bytes, a name and a type). The shell
+   * writes it to its private cache and shares only that copy; it cannot read, list or browse any other file.
+   */
+  shareFile(options: { filename: string; mimeType: string; data: string }): Promise<void>
+  /** Deletes the files handed over for sharing (no argument). The shell also clears old ones at start. */
+  clearSharedFiles(): Promise<void>
   info(): Promise<{ debuggable?: boolean; domains?: unknown; unreachable?: unknown; host?: unknown }>
 }
 

@@ -298,7 +298,9 @@ public class RumboShellPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pushState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPush", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearPush", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearPush", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shareFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearSharedFiles", returnType: CAPPluginReturnPromise)
     ]
 
     private func postRestart() {
@@ -350,6 +352,72 @@ public class RumboShellPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func clearPush(_ call: CAPPluginCall) {
         ShellStore.clearPush()
         call.resolve()
+    }
+
+    /// Shared copies older than this are deleted when the shell loads and on every share.
+    static let sharedMaxAge: TimeInterval = 60 * 60
+
+    /// Deletes the shared copies (all of them, or only the ones older than an hour).
+    static func deleteSharedFiles(onlyOld: Bool) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("shared", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files {
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if !onlyOld || Date().timeIntervalSince(modified) > sharedMaxAge { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    /// App start: decrypted tickets and documents must not stay in the temporary folder for long.
+    override public func load() {
+        RumboShellPlugin.deleteSharedFiles(onlyOld: true)
+    }
+
+    /// Deletes every file handed over for sharing (for sign-out). Takes no argument.
+    @objc func clearSharedFiles(_ call: CAPPluginCall) {
+        RumboShellPlugin.deleteSharedFiles(onlyOld: false)
+        call.resolve()
+    }
+
+    /// A plain file name: no path, no control characters, at most 100 characters; never empty.
+    static func safeFileName(_ name: String?) -> String {
+        let bad = CharacterSet(charactersIn: "\\/:*?\"<>|").union(.controlCharacters)
+        var base = (name ?? "").components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        if base.hasPrefix(".") { base = "_" + base.dropFirst() }
+        if base.count > 100 { base = String(base.suffix(100)) }
+        return base.isEmpty ? "file" : base
+    }
+
+    /// Opens the system share/open sheet for one file the app hands over. The bytes go to a private temporary folder
+    /// (emptied first) and only that copy is shared. It reads, lists and browses no other file.
+    @objc func shareFile(_ call: CAPPluginCall) {
+        let maxBytes = 25 * 1024 * 1024
+        guard let encoded = call.getString("data"), !encoded.isEmpty, encoded.count <= maxBytes * 4 / 3 + 8,
+              let bytes = Data(base64Encoded: encoded) else {
+            call.reject("Invalid file")
+            return
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("shared", isDirectory: true)
+        do {
+            RumboShellPlugin.deleteSharedFiles(onlyOld: false)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(RumboShellPlugin.safeFileName(call.getString("filename")))
+            try bytes.write(to: url, options: .atomic)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let host = self.bridge?.viewController else {
+                    call.reject("Could not share the file")
+                    return
+                }
+                let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                // iPad shows the sheet as a popover, which needs an anchor.
+                sheet.popoverPresentationController?.sourceView = host.view
+                sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY - 1, width: 1, height: 1)
+                sheet.popoverPresentationController?.permittedArrowDirections = []
+                sheet.completionWithItemsHandler = { _, _, _, _ in call.resolve() }
+                host.present(sheet, animated: true)
+            }
+        } catch {
+            call.reject("Could not share the file")
+        }
     }
 
     /// Reloads the WebView on the stored start URL.

@@ -98,7 +98,9 @@
       "off": "Si está desactivada, el chat sigue mostrando enlaces de búsqueda rellenados a los sitios de reserva, sin coste adicional.",
       "unsupported": "Tu proveedor activo no admite la búsqueda web. Elige otro proveedor para activarla.",
       "noProvider": "Elige primero un proveedor de IA y luego podrás activar la búsqueda web."
-    }
+    },
+    "removeKeyTitle": "¿Quitar esta clave?",
+    "removeKeyMessage": "La clave guardada se borra y no se vuelve a mostrar. Puedes introducirla de nuevo más tarde desde el proveedor."
   },
   "homeCountry": "País de origen",
   "homeCountryNone": "Sin definir",

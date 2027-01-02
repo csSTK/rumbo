@@ -36,6 +36,7 @@
   "googleHeading": "Google Calendar",
   "googleText": "You sign in on Google's page. Rumbo never sees your Google password.",
   "connectGoogle": "Connect Google",
+  "googleInBrowser": "Google is connected from Rumbo in a browser, at the same server address as this app. Once connected, it also works here.",
   "googleError": "Could not start the Google connection. Try again.",
   "caldavHeading": "Other calendar (CalDAV)",
   "caldavText": "Use an app password, not your account password.",

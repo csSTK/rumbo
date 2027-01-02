@@ -11,6 +11,11 @@ import { StoryPage } from './StoryPage'
 import { snapshotRoute } from './routeSnapshot'
 import { layoutDay } from './photobookLayout'
 
+const native = vi.hoisted(() => ({ value: false }))
+vi.mock('../../shared/native/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../shared/native/platform')>()),
+  isNative: () => native.value,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
@@ -89,7 +94,10 @@ async function renderStory(days: SeedDay[], backend: Backend = {}, legs: Record<
   )
 }
 
-beforeEach(() => vi.mocked(snapshotRoute).mockReset().mockImplementation(() => Promise.resolve('data:image/png;base64,AAAA')))
+beforeEach(() => {
+  native.value = false
+  vi.mocked(snapshotRoute).mockReset().mockImplementation(() => Promise.resolve('data:image/png;base64,AAAA'))
+})
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -206,6 +214,16 @@ describe('StoryPage', () => {
     await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
     expect(await screen.findByText('Lisbon')).toBeInTheDocument()
     expect(screen.queryByText(/OpenStreetMap/)).not.toBeInTheDocument()
+  })
+
+  it('replaces the print button by a hint in the native apps, which cannot print', async () => {
+    native.value = true
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+    await renderStory([day('d1', 0, [stop('s1', 0, 'Lisbon', -9.1, 38.7)])])
+    expect(await screen.findByText('Lisbon')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save as PDF' })).not.toBeInTheDocument()
+    expect(screen.getByText('To save the story as a PDF, open this trip in your browser and print it from there.')).toBeInTheDocument()
+    expect(print).not.toHaveBeenCalled()
   })
 
   it('prints through the Save as PDF button', async () => {

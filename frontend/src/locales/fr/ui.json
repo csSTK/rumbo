@@ -15,5 +15,6 @@
   "settings": "Réglages",
   "back": "Retour",
   "loading": "Chargement…",
-  "retry": "Réessayer"
+  "retry": "Réessayer",
+  "undo": "Annuler"
 }

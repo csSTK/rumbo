@@ -17,7 +17,8 @@
   },
   "hint": {
     "noCalendarEvents": "Rien à ajouter pour l’instant : définis une date de début ou ajoute une réservation avec une heure.",
-    "calendarFeedOffline": "L’abonnement à l’agenda nécessite une connexion."
+    "calendarFeedOffline": "L’abonnement à l’agenda nécessite une connexion.",
+    "shareError": "Impossible de transmettre le fichier. Réessaie."
   },
   "file": {
     "day": "jour"

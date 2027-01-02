@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '../../app/router'
@@ -8,6 +8,7 @@ import { i18n } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { LOCAL_WRITE_TIMEOUT } from '../../test/waits'
 import { readTrip } from '../trips/local'
+import { readChecklist } from './local'
 
 // Per-test budget for the suggest tests that wait on a Dexie write: the default 5 s test cap would
 // otherwise end the test before its own LOCAL_WRITE_TIMEOUT wait (5 s) can finish under load.
@@ -66,6 +67,16 @@ function liveRegion() {
   const region = document.querySelector<HTMLElement>('.visually-hidden[aria-live="polite"]')
   if (!region) throw new Error('no reorder live region')
   return region
+}
+
+// Everything but the check box lives in the row menu.
+async function openMenu(title: string) {
+  await userEvent.click(await screen.findByRole('button', { name: `More actions, ${title}` }))
+  return screen.findByRole('menu', { name: `More actions, ${title}` })
+}
+async function pick(title: string, name: string) {
+  await openMenu(title)
+  await userEvent.click(await screen.findByRole('menuitem', { name }))
 }
 
 describe('checklist page', () => {
@@ -238,6 +249,7 @@ describe('checklist page', () => {
   it('assigns an item to a member', async () => {
     await setup('owner', [item('Tent', 0)])
     renderPage()
+    await pick('Tent', 'Assign to…')
     await userEvent.selectOptions(await screen.findByLabelText('Assigned to, Tent'), 'u2')
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.assignee_user_id).toBe('u2'))
   })
@@ -252,10 +264,38 @@ describe('checklist page', () => {
     expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('offers Undo after deleting an item and restores it with its details at its place', async () => {
+    await setup('owner', [item('Tent', 0), item('Stove', 1, { category: 'camping', quantity: 2, checked_at: '2026-11-01T10:00:00Z', checked_by_user_id: 'u1' }), item('Rope', 2)])
+    renderPage()
+    await pick('Stove', 'Delete')
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Stove' })).not.toBeInTheDocument())
+    expect(await screen.findByText('Removed Stove')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('checkbox', { name: /Stove/ })).toBeChecked()
+    expect(screen.queryByText('Removed Stove')).not.toBeInTheDocument()
+    const back = (await db.checklist_items.toArray()).filter((r) => r.title === 'Stove' && !r.deleted_at)
+    expect(back).toHaveLength(1)
+    expect(back[0]).toMatchObject({ category: 'camping', quantity: 2 })
+    const order = (await readChecklist(db, TRIP)).map((i) => i.title)
+    expect(order).toEqual(['Tent', 'Stove', 'Rope'])
+  })
+
+  it('restores a deleted item offline through the outbox', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await setup('owner', [item('Tent', 0)])
+    renderPage()
+    await pick('Tent', 'Delete')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeInTheDocument()
+    const created = (await db.outbox.toArray()).filter((e) => e.table === 'checklist_items' && !e.deleted)
+    expect(created).toHaveLength(1)
+    expect(created[0].data).toMatchObject({ title: 'Tent' })
+  })
+
   it('deletes an item', async () => {
     await setup('owner', [item('Tent', 0)])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete Tent' }))
+    await pick('Tent', 'Delete')
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Tent' })).not.toBeInTheDocument())
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.deleted).toBe(true))
   })
@@ -264,29 +304,29 @@ describe('checklist page', () => {
     it('lets an editor rename a shared item, keeping it checked', async () => {
       await setup('editor', [item('Tnt', 0, { checked_at: '2026-11-10T08:00:00Z' })])
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tnt' }))
+      await pick('Tnt', 'Rename')
       const input = screen.getByRole('textbox', { name: 'Item name' })
       await userEvent.clear(input)
       await userEvent.type(input, ' Tent {Enter}')
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Tnt'))?.data).toEqual({ title: 'Tent' }))
       expect(screen.queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
       expect(await screen.findByRole('checkbox', { name: 'Tent' }, { timeout: LOCAL_WRITE_TIMEOUT })).toBeChecked()
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'More actions, Tent' })).toHaveFocus())
     })
 
     it('queues nothing when the title is unchanged and returns focus on save, cancel and Escape', async () => {
       await setup('owner', [item('Tent', 0)])
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      await pick('Tent', 'Rename')
       await userEvent.type(screen.getByRole('textbox', { name: 'Item name' }), '{Enter}')
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'More actions, Tent' })).toHaveFocus())
       expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
-      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await pick('Tent', 'Rename')
       await userEvent.click(screen.getByRole('button', { name: 'Cancel renaming' }))
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
-      await userEvent.click(screen.getByRole('button', { name: 'Rename Tent' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'More actions, Tent' })).toHaveFocus())
+      await pick('Tent', 'Rename')
       await userEvent.keyboard('{Escape}')
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Tent' })).toHaveFocus())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'More actions, Tent' })).toHaveFocus())
     })
 
     it('lets a viewer rename their own private item but not a shared one', async () => {
@@ -295,20 +335,20 @@ describe('checklist page', () => {
         item('Tent', 1),
       ])
       renderPage()
-      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
-      await userEvent.click(await screen.findByRole('button', { name: 'Rename Bok' }))
+      expect(screen.queryByRole('button', { name: 'More actions, Tent' })).not.toBeInTheDocument()
+      await pick('Bok', 'Rename')
       const input = screen.getByRole('textbox', { name: 'Item name' })
       await userEvent.clear(input)
       await userEvent.type(input, 'Book')
       await userEvent.click(screen.getByRole('button', { name: 'Save name' }))
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Bok'))?.data).toEqual({ title: 'Book' }))
-      expect(screen.queryByRole('button', { name: 'Rename Tent' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'More actions, Tent' })).not.toBeInTheDocument()
     })
 
     it('refuses a blank name and cancels with Escape', async () => {
       await setup('owner', [item('Tent', 0)])
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Rename Tent' }))
+      await pick('Tent', 'Rename')
       const input = screen.getByRole('textbox', { name: 'Item name' })
       await userEvent.clear(input)
       await userEvent.type(input, '   ')
@@ -322,11 +362,10 @@ describe('checklist page', () => {
     })
   })
 
-  it('reorders with the arrow keys on the handle', async () => {
+  it('moves an item up from its row menu', async () => {
     await setup('owner', [item('A', 0), item('B', 1)])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder B' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('B', 'Move up')
     await waitFor(() => {
       const names = screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent)
       expect(names?.map((n) => n?.[0])).toEqual(['B', 'A'])
@@ -334,19 +373,32 @@ describe('checklist page', () => {
     await waitFor(async () => expect((await db.outbox.get('checklist_items:B'))?.data).toEqual({ position: 0 }))
   })
 
-  it('describes the handle with the hidden arrow-key hint', async () => {
+  it('keeps the move items in the menu, not as a row of their own', async () => {
     await setup('owner', [item('A', 0), item('B', 1)])
     renderPage()
-    const handle = await screen.findByRole('button', { name: 'Reorder B' })
-    const hint = document.getElementById(handle.getAttribute('aria-describedby') ?? '')
-    expect(hint).toHaveTextContent('Drag, or use the arrow keys')
-    expect(hint).toHaveClass('visually-hidden')
+    const menu = await openMenu('B')
+    expect(within(menu).getByRole('menuitem', { name: 'Move up' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: 'Move down' })).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-item-id="B"] > button')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument()
+  })
+
+  it('shows one compact row at rest: check box, quantity, name, assignee and the menu button', async () => {
+    await setup('owner', [item('Tent', 0, { quantity: 2, assignee_user_id: 'u2' })])
+    renderPage()
+    const row = (await screen.findByRole('checkbox', { name: /Tent/ })).closest('li') as HTMLElement
+    await within(row).findByRole('button', { name: 'More actions, Tent' })
+    expect(row).toHaveTextContent('2×')
+    expect(row).toHaveTextContent('Tent')
+    expect(row).toHaveTextContent('Bo')
+    expect(within(row).getAllByRole('button')).toHaveLength(1)
+    expect(within(row).queryByRole('combobox')).not.toBeInTheDocument()
   })
 
   it('mounts an empty polite live region before any move', async () => {
     await setup('owner', [item('A', 0), item('B', 1)])
     renderPage()
-    await screen.findByRole('button', { name: 'Reorder B' })
+    await screen.findByRole('button', { name: 'More actions, B' })
     const live = liveRegion()
     expect(live).toHaveAttribute('aria-live', 'polite')
     expect(live).toBeEmptyDOMElement()
@@ -355,66 +407,57 @@ describe('checklist page', () => {
   it('announces the item name, its position in its category and the category', async () => {
     await setup('owner', [item('A', 0), item('B', 1)])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder B' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('B', 'Move up')
     expect(liveRegion()).toHaveTextContent(/^B, position 1 of 2 in Other$/)
   })
 
   it('counts the position within its own category, not the whole list', async () => {
     await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' }), item('Stove', 2, { category: 'Gear' })])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder Stove' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('Stove', 'Move up')
     expect(liveRegion()).toHaveTextContent(/^Stove, position 1 of 2 in Gear$/)
   })
 
   it('announces a move that stops at the top edge of its category', async () => {
     await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' }), item('C', 2, { category: 'Gear' })])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder A' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('A', 'Move up')
     expect(liveRegion()).toHaveTextContent(/^A, position 1 of 3 in Gear\. Already at the top of its category\.$/)
   })
 
   it('announces a move that stops at the bottom edge of its category', async () => {
     await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' }), item('C', 2, { category: 'Gear' })])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder C' })).focus()
-    await userEvent.keyboard('{ArrowDown}')
+    await pick('C', 'Move down')
     expect(liveRegion()).toHaveTextContent(/^C, position 3 of 3 in Gear\. Already at the bottom of its category\.$/)
   })
 
   it('changes the announced DOM on every edge press, so a repeated edge is read again', async () => {
     await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' })])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder A' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('A', 'Move up')
     const first = liveRegion().querySelector('span')
     expect(first).toHaveTextContent(/^A, position 1 of 2 in Gear\. Already at the top of its category\.$/)
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('A', 'Move up')
     const second = liveRegion().querySelector('span')
     expect(second).not.toBe(first)
     expect(second).toHaveTextContent(/^A, position 1 of 2 in Gear\. Already at the top of its category\.$/)
   })
 
-  it('announces the German position, category and hint', async () => {
+  it('announces the German position and category', async () => {
     await setup('owner', [item('A', 0, { category: 'Ausrüstung' }), item('B', 1, { category: 'Ausrüstung' })])
     await i18n.changeLanguage('de')
     renderPage()
-    const handle = await screen.findByRole('button', { name: 'B verschieben' })
-    const hint = document.getElementById(handle.getAttribute('aria-describedby') ?? '')
-    expect(hint).toHaveTextContent('Ziehen oder Pfeiltasten benutzen')
-    handle.focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await userEvent.click(await screen.findByRole('button', { name: 'Weitere Aktionen, B' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Nach oben' }))
     expect(liveRegion()).toHaveTextContent(/^B, Position 1 von 2 in Ausrüstung$/)
     await i18n.changeLanguage('en')
   })
 
-  it('does not write when an arrow key would leave the category', async () => {
+  it('does not write when a move would leave the category', async () => {
     await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder Passport' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('Passport', 'Move up')
     await new Promise((r) => setTimeout(r, 50))
     expect(await db.outbox.get('checklist_items:Passport')).toBeUndefined()
     expect(screen.getAllByRole('checkbox').map((c) => c.closest('li')?.textContent?.[0])).toEqual(['P', 'T'])
@@ -427,8 +470,7 @@ describe('checklist page', () => {
       item('Stove', 2, { category: 'Gear' }),
     ])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder Stove' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('Stove', 'Move up')
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Stove'))?.data).toEqual({ position: 0 }))
   })
 
@@ -439,43 +481,13 @@ describe('checklist page', () => {
       item('P1', 0, { category: 'Gear', private_user_id: ME.id, assignee_user_id: ME.id }),
     ])
     renderPage()
-    ;(await screen.findByRole('button', { name: 'Reorder P1' })).focus()
-    await userEvent.keyboard('{ArrowUp}')
-    ;(await screen.findByRole('button', { name: 'Reorder S2' })).focus()
-    await userEvent.keyboard('{ArrowDown}')
+    await pick('P1', 'Move up')
+    await pick('S2', 'Move down')
     await new Promise((r) => setTimeout(r, 50))
     expect(await db.outbox.get('checklist_items:P1')).toBeUndefined()
     expect(await db.outbox.get('checklist_items:S2')).toBeUndefined()
-    await userEvent.keyboard('{ArrowUp}')
+    await pick('S2', 'Move up')
     await waitFor(async () => expect((await db.outbox.get('checklist_items:S2'))?.data).toEqual({ position: 0 }))
-  })
-
-  it('ignores a drop on a row of another category', async () => {
-    await setup('owner', [item('Tent', 0, { category: 'Gear' }), item('Passport', 1, { category: 'Documents' })])
-    renderPage()
-    const handle = await screen.findByRole('button', { name: 'Reorder Tent' })
-    const target = screen.getByRole('checkbox', { name: 'Passport' }).closest('li') as HTMLElement
-    handle.setPointerCapture = vi.fn()
-    document.elementFromPoint = vi.fn(() => target)
-    fireEvent.pointerDown(handle, { pointerId: 1 })
-    fireEvent.pointerMove(handle, { pointerId: 1 })
-    expect(target).not.toHaveAttribute('data-over')
-    fireEvent.pointerUp(handle, { pointerId: 1 })
-    await new Promise((r) => setTimeout(r, 50))
-    expect(await db.outbox.get('checklist_items:Tent')).toBeUndefined()
-  })
-
-  it('reorders by pointer drag within the same category', async () => {
-    await setup('owner', [item('A', 0, { category: 'Gear' }), item('B', 1, { category: 'Gear' })])
-    renderPage()
-    const handle = await screen.findByRole('button', { name: 'Reorder A' })
-    const target = screen.getByRole('checkbox', { name: 'B' }).closest('li') as HTMLElement
-    handle.setPointerCapture = vi.fn()
-    document.elementFromPoint = vi.fn(() => target)
-    fireEvent.pointerDown(handle, { pointerId: 1 })
-    fireEvent.pointerMove(handle, { pointerId: 1 })
-    fireEvent.pointerUp(handle, { pointerId: 1 })
-    await waitFor(async () => expect((await db.outbox.get('checklist_items:A'))?.data).toEqual({ position: 1 }))
   })
 
   it('is read-only for viewers', async () => {
@@ -484,8 +496,7 @@ describe('checklist page', () => {
     expect(await screen.findByRole('checkbox', { name: 'Tent' })).toBeDisabled()
     expect(await screen.findByText('Bo')).toBeInTheDocument()
     expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^More actions/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Assigned to, Tent')).not.toBeInTheDocument()
   })
 
@@ -565,13 +576,14 @@ describe('checklist page', () => {
       renderPage()
       expect(await screen.findByRole('checkbox', { name: 'Book' })).toBeEnabled()
       expect(screen.getByRole('checkbox', { name: 'Tent' })).toBeDisabled()
-      expect(screen.getByRole('button', { name: 'Increase quantity, Book' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Increase quantity, Tent' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Delete Tent' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Make .* private|Share/ })).not.toBeInTheDocument()
+      const menu = await openMenu('Book')
+      expect(within(menu).getByRole('menuitem', { name: 'Increase quantity' })).toBeInTheDocument()
+      expect(within(menu).queryByRole('menuitem', { name: /private|Share/ })).not.toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('button', { name: 'More actions, Tent' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('checkbox', { name: 'Book' }))
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.data.checked_at).toBeTruthy())
-      await userEvent.click(screen.getByRole('button', { name: 'Delete Book' }))
+      await pick('Book', 'Delete')
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.deleted).toBe(true))
     })
 
@@ -579,17 +591,19 @@ describe('checklist page', () => {
       await setup('editor', [item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }), item('Tent', 1)])
       renderPage()
       await screen.findByRole('checkbox', { name: 'Book' })
-      expect(await screen.findByLabelText('Assigned to, Tent')).toBeInTheDocument()
-      expect(screen.queryByLabelText('Assigned to, Book')).not.toBeInTheDocument()
+      await screen.findByRole('button', { name: 'More actions, Tent' })
+      expect(within(await openMenu('Tent')).getByRole('menuitem', { name: 'Assign to…' })).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      expect(within(await openMenu('Book')).queryByRole('menuitem', { name: 'Assign to…' })).not.toBeInTheDocument()
     })
 
     it('shares a private item and makes a shared one private', async () => {
       await setup('owner', [item('Book', 0, { assignee_user_id: 'u1', private_user_id: 'u1' }), item('Tent', 1)])
       renderPage()
-      await userEvent.click(await screen.findByRole('button', { name: 'Share with the trip, Book' }))
+      await pick('Book', 'Share with the trip')
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Book'))?.data).toEqual({ private: false }))
       await waitFor(() => expect(screen.queryByLabelText('Private item: Book')).not.toBeInTheDocument())
-      await userEvent.click(screen.getByRole('button', { name: 'Make private, Tent' }))
+      await pick('Tent', 'Make private')
       await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toEqual({ private: true }))
     })
 
@@ -600,9 +614,15 @@ describe('checklist page', () => {
         item('Map', 2),
       ])
       renderPage()
-      expect(await screen.findByRole('button', { name: 'Make private, Stove' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Make private, Map' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Make private, Tent' })).not.toBeInTheDocument()
+      const offered = async (title: string) => {
+        const menu = await openMenu(title)
+        const has = within(menu).queryByRole('menuitem', { name: 'Make private' }) !== null
+        await userEvent.keyboard('{Escape}')
+        return has
+      }
+      expect(await offered('Stove')).toBe(true)
+      expect(await offered('Map')).toBe(true)
+      expect(await offered('Tent')).toBe(false)
     })
 
     it('explains how to add items for yourself in an empty Mine view', async () => {
@@ -616,7 +636,7 @@ describe('checklist page', () => {
       await setup('owner', [item('A', 0, { assignee_user_id: 'u1' })])
       renderPage()
       await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
-      expect(screen.queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument()
+      expect(within(await openMenu('A')).queryByRole('menuitem', { name: /^Move/ })).not.toBeInTheDocument()
     })
   })
 
@@ -635,7 +655,7 @@ describe('checklist page', () => {
     await i18n.changeLanguage('de')
     renderPage()
     expect(await screen.findByRole('button', { name: 'Nur meine' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Zelt löschen' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Weitere Aktionen, Zelt' })).toBeInTheDocument()
   })
 
   it('shows the quantity before the title', async () => {
@@ -648,16 +668,16 @@ describe('checklist page', () => {
   it('sets, changes and clears the quantity with the stepper, queued offline', async () => {
     await setup('editor', [item('Tent', 0)])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Increase quantity, Tent' }))
+    await pick('Tent', 'Increase quantity')
     expect(await screen.findByText('1×')).toBeInTheDocument()
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(1))
-    await userEvent.click(screen.getByRole('button', { name: 'Increase quantity, Tent' }))
+    await pick('Tent', 'Increase quantity')
     expect(await screen.findByText('2×')).toBeInTheDocument()
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(2))
-    await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
+    await pick('Tent', 'Decrease quantity')
     expect(await screen.findByText('1×')).toBeInTheDocument()
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data.quantity).toBe(1))
-    await userEvent.click(screen.getByRole('button', { name: 'Decrease quantity, Tent' }))
+    await pick('Tent', 'Decrease quantity')
     await waitFor(() => expect(screen.queryByText('1×')).not.toBeInTheDocument())
     await waitFor(async () => expect((await db.outbox.get('checklist_items:Tent'))?.data).toHaveProperty('quantity', null))
   })
@@ -666,7 +686,7 @@ describe('checklist page', () => {
     await setup('viewer', [item('Tent', 0, { quantity: 3 })])
     renderPage()
     expect(await screen.findByText('3×')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /quantity/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^More actions/ })).not.toBeInTheDocument()
   })
 
   it('marks the row checked so the quantity and the title are both muted', async () => {
@@ -679,12 +699,12 @@ describe('checklist page', () => {
     expect(row?.querySelector('.checklist__name')).toHaveTextContent('Tent')
   })
 
-  it('shows the current value between minus and plus, a dash when unset', async () => {
+  it('offers Decrease quantity only once a quantity is set', async () => {
     await setup('editor', [item('Tent', 0), item('Stove', 1, { quantity: 4 })])
     renderPage()
-    const tent = (await screen.findByRole('group', { name: 'Quantity, Tent' })) as HTMLElement
-    expect(tent).toHaveTextContent('–')
-    expect(within(screen.getByRole('group', { name: 'Quantity, Stove' })).getByText('4')).toBeInTheDocument()
+    expect(within(await openMenu('Tent')).queryByRole('menuitem', { name: 'Decrease quantity' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(within(await openMenu('Stove')).getByRole('menuitem', { name: 'Decrease quantity' })).toBeInTheDocument()
   })
 
   describe('copy from another trip', () => {

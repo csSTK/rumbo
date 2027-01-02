@@ -816,9 +816,26 @@ describe('day sheet', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
     await waitFor(() => expect(screen.queryByRole('img', { name: 'Lisbon' })).not.toBeInTheDocument())
-    expect(stopRows()).toHaveLength(1)
+    await waitFor(() => expect(stopRows()).toHaveLength(1))
     expect(await queued('stops:s1')).toMatchObject({ deleted: true })
     expect((await db.stops.get('s1'))?.deleted_at).toBeTruthy() // a tombstone, kept for the sync
+  })
+
+  it('offers Undo after removing a stop and puts it back with its notes and position, also offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const first = { ...stop('s1', 'Lisbon', -9.1, 38.7, 0), notes: 'Book the tram', planned_arrival: '2026-11-10T09:00:00Z' } as unknown as ReturnType<typeof stop>
+    await setup([day('d1', 0, [first, stop('s2', 'Sintra', -9.4, 38.8, 1)], 's2')])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Day 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Lisbon' }))
+    await waitFor(() => expect(stopRows()).toHaveLength(1))
+    expect(await screen.findByText('Removed Lisbon')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(stopRows()).toHaveLength(2), { timeout: LOCAL_WRITE_TIMEOUT })
+    expect(stopRows()[0]).toHaveTextContent('Lisbon')
+    expect(screen.queryByText('Removed Lisbon')).not.toBeInTheDocument()
+    const created = (await db.outbox.toArray()).find((e) => e.table === 'stops' && !e.deleted && e.base_version === null)
+    expect(created?.data).toMatchObject({ place_id: 'p-s1', notes: 'Book the tram', planned_arrival: '2026-11-10T09:00:00Z', position: 0 })
   })
 
   it('reorders a stop with the keyboard and updates the list at once', async () => {

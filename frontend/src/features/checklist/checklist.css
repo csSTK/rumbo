@@ -11,6 +11,8 @@
 /* Phone: start at the same top offset as Today; the back link is in the page flow. */
 .checklist[data-layout='phone'] {
   padding-top: calc(var(--space-8) + env(safe-area-inset-top));
+  /* Compact top: the first items stay visible under the add controls. */
+  gap: var(--space-3);
 }
 
 /* Phone tab bar below the page: leave its space free. */
@@ -41,8 +43,27 @@
 .checklist__add {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-5);
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+/* Mine, Copy items and Suggest items share one scrolling row. */
+.checklist__tools {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: var(--space-2);
+  margin: calc(var(--space-2) * -1);
+}
+
+.checklist__tools::-webkit-scrollbar {
+  display: none;
+}
+
+.checklist__tools > .checklist__chip--toggle {
+  flex: none;
+  white-space: nowrap;
 }
 
 .checklist__field {
@@ -54,8 +75,8 @@
 }
 
 .checklist__field--grow {
-  flex: 2;
-  min-width: 60%;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .checklist__field--full {
@@ -70,6 +91,7 @@
 
 .checklist__chips {
   display: flex;
+  margin: calc(var(--space-2) * -1);
   gap: var(--space-3);
   /* One scrolling row instead of many wrapped ones; the page itself never scrolls sideways. */
   overflow-x: auto;
@@ -215,7 +237,7 @@
 .checklist__group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
 
 .checklist__group-title {
@@ -230,21 +252,20 @@
 .checklist__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .checklist__card {
-  /* Title row, then the actions row (stepper left, handle and delete right), then meta and assignee. */
+  /* One compact row at rest: check box, quantity, name, assignee, row menu. */
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-5);
-  padding: var(--space-5) var(--space-7);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-7);
   border: thin solid var(--color-glass-border);
-  border-radius: var(--radius-sheet);
+  border-radius: var(--radius-control);
   background: var(--color-surface-glass);
   -webkit-backdrop-filter: var(--blur-glass);
   backdrop-filter: var(--blur-glass);
@@ -255,18 +276,9 @@
     box-shadow var(--duration-base) var(--ease-out);
 }
 
-.checklist__card[data-dragging='true'] {
-  transform: scale(var(--press-scale));
-  box-shadow: var(--shadow-float);
-}
-
-.checklist__card[data-over='true'] {
-  box-shadow: 0 calc(var(--space-2) * -1) 0 var(--color-accent);
-}
-
 .checklist__check {
-  flex: 1 1 100%;
-  order: 0;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-5);
@@ -289,29 +301,8 @@
   color: var(--color-ink-muted);
 }
 
-.checklist__stepper {
-  display: flex;
-  align-items: center;
-  margin-right: auto;
-}
-
-.checklist__step-value {
-  min-width: var(--space-8);
-  text-align: center;
-  font-size: var(--text-body-size);
-  font-weight: var(--text-title-weight);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink);
-}
-
-.checklist__step:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
-}
-
 .checklist__rename {
   flex: 1 1 100%;
-  order: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -376,23 +367,17 @@
   color: var(--color-ink-muted);
 }
 
-.checklist__meta {
-  flex: 1 1 auto;
-  order: 2;
+.checklist__card > .checklist__meta {
+  flex: none;
 }
 
 .checklist__card > .checklist__select,
 .checklist__card > .checklist__chip {
-  order: 2;
-  margin-left: auto;
-}
-
-.checklist__actions {
-  order: 1;
-  flex: 1 1 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .checklist__icon {
@@ -407,11 +392,6 @@
   color: var(--color-ink-muted);
   cursor: pointer;
   transition: transform var(--duration-press) var(--ease-out);
-}
-
-.checklist__handle {
-  cursor: grab;
-  touch-action: none;
 }
 
 .checklist__notice {
@@ -464,8 +444,7 @@
   .checklist__chip--toggle:active:not(:disabled),
   .checklist__option-input:active + .checklist__option-chip,
   .checklist__icon:active:not(:disabled),
-  .checklist__source:active:not(:disabled),
-  .checklist__card[data-dragging='true'] {
+  .checklist__source:active:not(:disabled) {
     transform: none;
   }
 }
@@ -498,7 +477,6 @@
 
 .checklist__private-hint {
   flex: 1 1 100%;
-  order: initial;
 }
 
 .checklist__lock {

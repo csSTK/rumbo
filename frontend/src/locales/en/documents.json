@@ -38,7 +38,9 @@
     "loading": "Loading…",
     "openError": "Could not open this document. Switch on \"Available offline\" to keep it on this device.",
     "unsupported": "This file type cannot be shown here. Download it to view it.",
-    "download": "Download"
+    "download": "Download",
+    "share": "Open or share",
+    "shareError": "Could not open or share this document."
   },
   "sheet": {
     "title": "Add document",

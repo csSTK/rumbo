@@ -32,6 +32,8 @@ import { dayStartPoint, isPinned } from "./optimiseOrder";
 import { SplitDriveSheet, SplitUndoNotice } from "./SplitDriveSheet";
 import { markSplitSynced, readSplitHold, type SplitHoldState } from "./splitDrive";
 import { useDayEdits } from "./useDayEdits";
+import { UndoNotice } from "../../../shared/ui/UndoNotice";
+import type { RemovedStop } from "../local";
 import "./day.css";
 import { stopKindFromPlace } from "./stopKindFromPlace";
 import { dayName } from "./dayName";
@@ -180,6 +182,12 @@ export function DaySheet({
   const online = useOnlineStatus();
   const tray = useVoteTray();
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  // The last removed stop, kept for the Undo notice (it outlives the row and the detail view).
+  const [removedStop, setRemovedStop] = useState<RemovedStop | null>(null);
+  async function removeStop(stopId: string) {
+    const removed = await edits.remove(stopId);
+    if (removed) setRemovedStop(removed);
+  }
   // The stop whose row gets focus again after Back.
   const [returnToStop, setReturnToStop] = useState<string | null>(null);
   useEffect(() => {
@@ -418,7 +426,7 @@ export function DaySheet({
           }}
           onSave={(body) => void edits.patch(openStop.id, body)}
           onRemove={() => {
-            void edits.remove(openStop.id);
+            void removeStop(openStop.id);
             setOpenStopId(null);
           }}
         />
@@ -490,7 +498,7 @@ export function DaySheet({
               </>
             }
             onMove={(s, to) => void edits.patch(s.id, { position: to })}
-            onRemove={(s) => void edits.remove(s.id)}
+            onRemove={(s) => void removeStop(s.id)}
             onOpen={(s) => setOpenStopId(s.id)}
             onPickLodging={setPicker}
             onIdeas={() => {
@@ -679,6 +687,17 @@ export function DaySheet({
           />
         );
       })()}
+      {removedStop && canEdit && (
+        <UndoNotice
+          message={t("stop.removed", { name: removedStop.name })}
+          onDismiss={() => setRemovedStop(null)}
+          onUndo={() => {
+            const removed = removedStop;
+            setRemovedStop(null);
+            void edits.restore(removed);
+          }}
+        />
+      )}
     </GlassSheet>
   );
 }

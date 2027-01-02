@@ -229,7 +229,7 @@ The same web app also runs as an Android and an iOS app, built with [Capacitor](
 
 Push notifications reach the apps too (FCM on Android, APNs on iOS) when the server and the build are set up for them; see Push notifications below.
 
-Not in the apps: store publishing, silent background pushes (sync is unchanged), rich notifications, and background GPS.
+Not in the apps: store publishing, silent background pushes (sync is unchanged), rich notifications, background GPS, and connecting Google Calendar (the apps have no return path for Google sign-in: connect Google from Rumbo in a browser at the same server address, and a connected account then works in the app; CalDAV can be connected in the app).
 
 ### Push notifications
 
@@ -255,6 +255,15 @@ Manual checks: CI has no emulator or device, so run these by hand on an Android 
 3. Each one arrives as a system notification with the text in your language.
 4. Tap it with the app in the background and again after a kill: the app opens the trip, day or booking it points at.
 5. Turn that kind's switch off in Settings and trigger it again: no push arrives, and the in-app list still shows it.
+
+Manual checks for files (the app cannot download blob URLs or print; one native `shareFile` method of the shell opens the system share sheet, see `frontend/src/shared/native/shareFile.ts`; not compiled in CI, run on an Android emulator and an iOS device):
+
+1. Store a booking with a PDF ticket, switch on airplane mode and open the booking: 'Open ticket' shows the share/open sheet with the PDF, and a PDF viewer from the sheet displays it.
+2. Do the same with a .pkpass ticket: 'Download' offers Wallet (iOS) or a file target (Android) and the pass can be saved.
+3. In Documents, open a PDF and an image: no embedded PDF frame is shown, 'Open or share' opens the sheet for both.
+4. In a trip, Export > GPX (whole trip), GPX (this day) and Add to calendar (.ics): each opens the sheet, and saving to Files or opening in a maps or calendar app works.
+5. Open Story: there is a hint instead of 'Save as PDF'.
+6. Share twice in a row: the second share works and the app's cache holds only the latest shared file.
 
 ### Build your own
 
@@ -330,6 +339,11 @@ Background sync:
 3. Android: find the app's job with `adb shell dumpsys jobscheduler` and run it with `adb shell cmd jobscheduler run -f <applicationId> <jobId>`.
 4. iOS: enable Background App Refresh for the app and run it from Xcode, then choose Debug > Simulate Background Fetch.
 5. The change reaches the server. Background sync stops when the app is swiped away or force-stopped, on both platforms, so open the app again before relying on it; iOS also throttles the wakes.
+
+Calendar sync (Settings > Calendar sync) on an Android emulator and an iOS device:
+
+1. With no account connected, the Google card explains that Google is connected from Rumbo in a browser and has no Connect Google button. The CalDAV form works.
+2. Connect Google in a browser on the same server address, then open the app: the status and the calendar list show, and Disconnect works.
 
 Out of scope: store publishing, silent background pushes, and background GPS tracking. Push has its own manual checks above.
 

@@ -92,6 +92,8 @@
       "off": "When this is off, the chat still shows prefilled search links to the booking sites, at no extra cost.",
       "unsupported": "Your active provider does not support web search. Choose another provider to turn this on.",
       "noProvider": "Choose an AI provider first, then you can turn web search on."
-    }
+    },
+    "removeKeyTitle": "Remove this key?",
+    "removeKeyMessage": "The saved key is deleted and never shown again. You can enter it again at the provider later."
   }
 }

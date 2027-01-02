@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../shared/i18n'
+import { isNative } from '../../shared/native/platform'
+import { shareFile } from '../../shared/native/shareFile'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { db } from '../../shared/offline/db'
 import type { Booking } from '../bookings/api'
@@ -18,8 +20,15 @@ const REVOKE_DELAY_MS = 1000
 
 type ExportKind = 'gpxTrip' | 'gpxDay' | 'ics'
 
-/** Saves text as a file through a Blob and an object URL; the URL is revoked after the download starts. */
-function download(name: string, mime: string, content: string) {
+/**
+ * Saves text as a file through a Blob and an object URL; the URL is revoked after the download starts. The native
+ * apps cannot download a blob URL: there the file goes to the system share/save sheet, and a failure rejects.
+ */
+async function download(name: string, mime: string, content: string): Promise<void> {
+  if (isNative()) {
+    await shareFile({ name, mimeType: mime, blob: new Blob([content], { type: mime }) })
+    return
+  }
   const url = URL.createObjectURL(new Blob([content], { type: mime }))
   const link = document.createElement('a')
   link.href = url
@@ -83,8 +92,11 @@ async function placesOf(trip: Trip, days: Day[], stays: Stay[], lodgings: Lodgin
   return places
 }
 
-/** Downloads one day as GPX, built from the local store (offline, any role); nothing for an unknown day. */
-export async function downloadDayGpx(tripId: string, dayId: string | null): Promise<void> {
+/**
+ * Downloads one day as GPX, built from the local store (offline, any role); nothing for an unknown day. A failed
+ * hand-over to the system share sheet (native apps) goes to `onError`; without it the failure is dropped.
+ */
+export async function downloadDayGpx(tripId: string, dayId: string | null, onError?: () => void): Promise<void> {
   const { trip } = await readTrip(db, tripId)
   if (!trip) return
   const days = (await readDays(db, tripId)).sort((a, b) => a.position - b.position)
@@ -94,7 +106,7 @@ export async function downloadDayGpx(tripId: string, dayId: string | null): Prom
   const lodgings = await readLodgings(db, tripId)
   const originLegs = trip.origin ? await readOriginLegs(db, tripId) : []
   const gpx = buildGpx(trip, days, legs, { dayId: days[index].id, lodgings, originLegs })
-  download(`${fileStem(trip.title)}-${i18n.t('export:file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx)
+  await download(`${fileStem(trip.title)}-${i18n.t('export:file.day')}-${index + 1}.gpx`, 'application/gpx+xml', gpx).catch(() => onError?.())
 }
 
 /**
@@ -124,6 +136,9 @@ export function ExportMenu({
   const feedHintId = useId()
   const online = useOnlineStatus()
   const [feedOpen, setFeedOpen] = useState(false)
+  // Native apps: the menu stays open while a file is handed to the share sheet (busy), and shows a failure.
+  const [sharing, setSharing] = useState(false)
+  const [shareFailed, setShareFailed] = useState(false)
   // What the local store can export right now; null until it has been read (items stay enabled meanwhile).
   const [available, setAvailable] = useState<{ calendar: boolean; day: boolean } | null>(null)
 
@@ -199,7 +214,23 @@ export function ExportMenu({
   }
 
   async function run(kind: ExportKind) {
-    close()
+    if (sharing) return
+    const native = isNative()
+    if (native) {
+      setShareFailed(false)
+      setSharing(true)
+    } else close()
+    try {
+      await build(kind)
+      if (native) close()
+    } catch {
+      setShareFailed(true)
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  async function build(kind: ExportKind) {
     const { trip } = await readTrip(db, tripId)
     if (!trip) return
     const days = (await readDays(db, tripId)).sort((a, b) => a.position - b.position)
@@ -218,23 +249,25 @@ export function ExportMenu({
         lodgings,
         addresses: await lodgingAddresses(lodgings),
       })
-      download(`${base}.ics`, 'text/calendar', ics)
+      await download(`${base}.ics`, 'text/calendar', ics)
       return
     }
     if (kind === 'gpxTrip') {
-      download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs, { lodgings, originLegs }))
+      await download(`${base}.gpx`, 'application/gpx+xml', buildGpx(trip, days, legs, { lodgings, originLegs }))
       return
     }
-    await downloadDayGpx(tripId, selectedDayId)
+    await downloadDayGpx(tripId, selectedDayId, () => {
+      throw new Error()
+    })
   }
 
   const items = (
     <>
-      <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxTrip')}>
+      <button type="button" role="menuitem" className="export-menu__item" disabled={sharing} aria-busy={sharing} onClick={() => void run('gpxTrip')}>
         {t('items.gpxTrip')}
       </button>
       {selectedDayId && available?.day !== false && (
-        <button type="button" role="menuitem" className="export-menu__item" onClick={() => void run('gpxDay')}>
+        <button type="button" role="menuitem" className="export-menu__item" disabled={sharing} aria-busy={sharing} onClick={() => void run('gpxDay')}>
           {t('items.gpxDay')}
         </button>
       )}
@@ -242,7 +275,8 @@ export function ExportMenu({
         type="button"
         role="menuitem"
         className="export-menu__item"
-        disabled={available?.calendar === false}
+        disabled={available?.calendar === false || sharing}
+        aria-busy={sharing}
         aria-describedby={available?.calendar === false ? hintId : undefined}
         onClick={() => void run('ics')}
       >
@@ -261,11 +295,16 @@ export function ExportMenu({
     </>
   )
   const hintNode =
-    available?.calendar === false || !online ? (
+    available?.calendar === false || !online || shareFailed ? (
       <>
         {available?.calendar === false && (
           <p id={hintId} className="export-menu__hint">
             {t('hint.noCalendarEvents')}
+          </p>
+        )}
+        {shareFailed && (
+          <p role="alert" className="export-menu__hint">
+            {t('hint.shareError')}
           </p>
         )}
         {!online && (

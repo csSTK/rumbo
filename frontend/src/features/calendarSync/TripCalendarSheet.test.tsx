@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../shared/api/apiFetch'
 import { renderWithI18n } from '../../test/renderWithI18n'
 import type { CalendarAccount, CalendarInfo, CalendarLink } from './api'
 import { TripCalendarSheet } from './TripCalendarSheet'
@@ -197,6 +198,20 @@ describe('TripCalendarSheet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('up to 24 hours')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Turn sync off' })).toBeInTheDocument()
+  })
+
+  it('tells the member when another member already syncs this trip into the calendar', async () => {
+    serve(GOOGLE, OFF)
+    const base = apiFetch.getMockImplementation()!
+    apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') throw new ApiError(409, { code: 'calendar_already_linked', message: 'taken' })
+      return base(path, init)
+    })
+    await renderSheet()
+    await screen.findByRole('option', { name: 'Trips' })
+    await userEvent.click(screen.getByRole('switch', { name: 'Sync this trip' }))
+    expect(await screen.findByText(/already receives this trip from another member/)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Sync this trip' })).not.toBeChecked()
   })
 
   it('shows no error block when the link is fine', async () => {

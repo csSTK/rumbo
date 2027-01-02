@@ -105,12 +105,12 @@ async def test_check_sets_checker_and_uncheck_clears(make_actor, db_session) -> 
     a, b, t, uid = await _two_user_trip(make_actor, db_session)
     row = await _create(a, t)
     checked = (
-        await push(b, item_change(row["id"], t, row["version"], checked_at="2027-01-01T00:00:00Z"))
+        await push(b, item_change(row["id"], t, row["version"], checked_at="2001-01-01T00:00:00Z"))
     ).json()["results"][0]["row"]
     assert checked["checked_at"] is not None
     assert checked["checked_by_user_id"] == uid["b"]
     # The client's timestamp and checker are not trusted.
-    assert not checked["checked_at"].startswith("2027")
+    assert not checked["checked_at"].startswith("2001")
     forged = (
         await push(
             a,

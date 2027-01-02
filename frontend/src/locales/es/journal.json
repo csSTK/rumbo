@@ -75,6 +75,7 @@
     "dayTitled": "Día {{n}}: {{title}}",
     "stay": "Estancia en {{name}}",
     "stops": "Paradas",
-    "dayMapAlt": "Mapa del día {{n}}"
+    "dayMapAlt": "Mapa del día {{n}}",
+    "printNative": "Para guardar la historia como PDF, abre este viaje en tu navegador e imprímela desde allí."
   }
 }

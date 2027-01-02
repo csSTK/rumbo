@@ -131,7 +131,9 @@
     "inBudget": "Im Budget",
     "everyone": "Alle",
     "travellerCount_one": "{{count}} Person",
-    "travellerCount_other": "{{count}} Personen"
+    "travellerCount_other": "{{count}} Personen",
+    "removeTicketTitle": "Ticketdatei entfernen?",
+    "removeTicketMessage": "Die hochgeladene Datei wird für alle auf dieser Reise gelöscht. Du kannst sie später erneut hochladen."
   },
   "ticketView": {
     "unavailable": "Dieses Ticket ist nicht auf diesem Gerät gespeichert. Verbinde dich mit dem Internet, um es zu öffnen, oder mach die Reise offline verfügbar.",
@@ -140,7 +142,8 @@
     "brightness": "Dreh die Bildschirmhelligkeit hoch, um den Code zu scannen.",
     "open": "Ticket öffnen",
     "download": "Herunterladen",
-    "downloadName": "ticket"
+    "downloadName": "ticket",
+    "shareError": "Das Ticket konnte nicht geöffnet werden."
   },
   "status": {
     "label": "Live-Status",

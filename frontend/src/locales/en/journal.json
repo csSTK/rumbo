@@ -74,6 +74,7 @@
     "dayTitled": "Day {{n}}: {{title}}",
     "stay": "Stay in {{name}}",
     "stops": "Stops",
-    "dayMapAlt": "Map of day {{n}}"
+    "dayMapAlt": "Map of day {{n}}",
+    "printNative": "To save the story as a PDF, open this trip in your browser and print it from there."
   }
 }

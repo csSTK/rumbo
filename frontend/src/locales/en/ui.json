@@ -15,5 +15,6 @@
   "settings": "Settings",
   "back": "Back",
   "loading": "Loading…",
-  "retry": "Retry"
+  "retry": "Retry",
+  "undo": "Undo"
 }

@@ -63,6 +63,7 @@
     "unknown_calendar": "Rumbo can't write to this calendar. Choose another one.",
     "calendar_link_removing": "Rumbo is still removing its events from your calendar. Try again in a moment.",
     "calendar_change_requires_disable": "Turn the sync off before choosing another calendar.",
+    "calendar_already_linked": "This calendar already receives this trip from another member. Choose a different calendar.",
     "calendar_item_not_found": "That item no longer exists.",
     "calendar_link_not_found": "That calendar link no longer exists.",
     "invalid_state": "This connect link is not valid or has expired. Start again from Settings.",
