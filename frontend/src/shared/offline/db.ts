@@ -57,6 +57,8 @@ export interface OutboxEntry {
   before?: SyncedRow | null
   /** Set when the server answered `conflict`; `row` is the server's row (null if it sent none). Held back from pushes. */
   conflict?: { row: SyncedRow | null }
+  /** Set by 'Keep mine' on a conflict whose server row is deleted: the push asks the server to bring the row back (`restore`) before applying `data`. The server refuses with `restore_impossible` when it cannot. */
+  restore?: boolean
   /** Outbox keys that must be gone (acknowledged) before this entry is pushed: the server applies one push in table order, so a change that needs another table's change first waits for the next round. Set by writers that know the dependency (split-drive Undo). */
   after?: string[]
   /** Set on a stay the user moved (`writeMoveStay`): sent as `move_days`, so the server moves its days too. */

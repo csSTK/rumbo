@@ -51,24 +51,45 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
   }, [focus]);
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<StopKind>(stop.kind as StopKind);
-  const [arrival, setArrival] = useState(timeLabel(stop.planned_arrival) ?? "");
-  const [departure, setDeparture] = useState(timeLabel(stop.planned_departure) ?? "");
-  const [notes, setNotes] = useState(stop.notes ?? "");
+  const [arrival, setArrival] = useState("");
+  const [departure, setDeparture] = useState("");
+  const [notes, setNotes] = useState("");
+  // The stored values the form was filled from: only fields the user changed are sent.
+  const base = useRef<{ kind: StopKind; arrival: string; departure: string; notes: string } | null>(null);
+
+  function startEdit() {
+    const b = {
+      kind: stop.kind as StopKind,
+      arrival: timeLabel(stop.planned_arrival) ?? "",
+      departure: timeLabel(stop.planned_departure) ?? "",
+      notes: stop.notes ?? "",
+    };
+    base.current = b;
+    setKind(b.kind);
+    setArrival(b.arrival);
+    setDeparture(b.departure);
+    setNotes(b.notes);
+    setEditing(true);
+  }
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    onSave({
-      kind,
-      planned_arrival: arrival || null,
-      planned_departure: departure || null,
-      notes: notes.trim() || null,
-    });
+    const b = base.current;
+    const patch: StopPatch = {};
+    if (!b || kind !== b.kind) patch.kind = kind;
+    if (!b || arrival !== b.arrival) patch.planned_arrival = arrival || null;
+    if (!b || departure !== b.departure) patch.planned_departure = departure || null;
+    if (!b || notes !== b.notes) patch.notes = notes.trim() || null;
+    if (Object.keys(patch).length > 0) onSave(patch);
     setEditing(false);
   }
 
-  const times = [timeLabel(stop.planned_arrival), timeLabel(stop.planned_departure)]
-    .filter(Boolean)
-    .join(" – ");
+  // A departure earlier than the arrival means the next day (22:00 – 01:00).
+  const endsNextDay = (a: string | null, d: string | null) => Boolean(a && d && d.slice(0, 5) < a.slice(0, 5));
+  const nextDayHint = endsNextDay(arrival, departure);
+  const times =
+    [timeLabel(stop.planned_arrival), timeLabel(stop.planned_departure)].filter(Boolean).join(" – ") +
+    (endsNextDay(stop.planned_arrival, stop.planned_departure) ? ` ${t("detail.nextDay")}` : "");
 
   return (
     <section ref={root} className="stop-detail" aria-label={t("detail.label")}>
@@ -99,8 +120,16 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
           </label>
           <label className="stop-detail__field">
             <span>{t("detail.departure")}</span>
-            <input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} />
+            <input
+              type="time"
+              value={departure}
+              aria-describedby={nextDayHint ? "stop-detail-next-day" : undefined}
+              onChange={(e) => setDeparture(e.target.value)}
+            />
           </label>
+          <p id="stop-detail-next-day" className="stop-detail__hint" role="status">
+            {nextDayHint ? t("detail.endsNextDay") : null}
+          </p>
           <label className="stop-detail__field">
             <span>{t("detail.notes")}</span>
             <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -145,7 +174,7 @@ export function StopDetail({ tripId, date, stop, canEdit, onBack, onSave, onRemo
           </dl>
           {canEdit && (
             <div className="stop-detail__actions">
-              <button type="button" className="day-sheet__primary" onClick={() => setEditing(true)}>
+              <button type="button" className="day-sheet__primary" onClick={startEdit}>
                 {t("detail.edit")}
               </button>
               <button type="button" className="day-sheet__danger" onClick={onRemove}>

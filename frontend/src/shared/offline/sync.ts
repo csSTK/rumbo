@@ -33,6 +33,7 @@ import {
 } from './outbox'
 import { StaleStoreError, storeGuard, USER_KEY } from './userKey'
 import { addSyncErrors, clearSyncErrors, setSyncBlocked, type SyncError } from './syncState'
+import { RESTORABLE_TABLES } from './syncLabels'
 
 /** Mirrors PLACES_PER_REQUEST in backend/src/rumbo/sync/tables.py: the server rejects place creates beyond this per push. */
 const MAX_PLACE_CREATES = 50
@@ -46,6 +47,9 @@ const REFETCH_KEY = 'refetch_trips'
 const MAX_PULL_PAGES = 10_000
 /** How long a run waits for another tab's run before it takes the lock over (that tab is probably frozen). */
 const LOCK_WAIT_MS = 30_000
+/** While the app is open and visible: a pull on returning to the foreground (unless one completed this recently) and on this interval. */
+const FOREGROUND_THROTTLE_MS = 10_000
+const LIVE_PULL_INTERVAL_MS = 60_000
 
 interface PullResponse {
   cursor: string
@@ -183,6 +187,10 @@ const keepsNoteOfDeletedRow = (entry: OutboxEntry, current: OutboxEntry, row: Sy
   (entry.table === 'journal_entries' || entry.table === 'private_notes') &&
   !!row?.deleted_at && !entry.deleted && !entry.undo && entry.base_version !== null && hasWritten(current)
 
+/** An edit with text the user wrote, of a row the server deleted and cannot restore (not in `RESTORABLE_TABLES`; notes have their own rule above). */
+const keepsTextOfUnrestorableRow = (entry: OutboxEntry, current: OutboxEntry, row: SyncedRow | null | undefined) =>
+  !!row?.deleted_at && !RESTORABLE_TABLES.includes(entry.table) && !entry.deleted && !entry.undo && entry.base_version !== null && hasWritten(current)
+
 /** A private note create the server answered with the author's own live note of the same target (one per author and target). */
 const clashesWithOwnNote = (entry: OutboxEntry, row: SyncedRow | null | undefined) =>
   entry.table === 'private_notes' && entry.base_version === null && !entry.deleted && !entry.undo && !!row && row.id !== entry.id && !row.deleted_at
@@ -199,6 +207,7 @@ async function postChanges(
     id: e.id,
     base_version: e.base_version,
     deleted: e.deleted,
+    ...(e.restore && !e.deleted && e.base_version !== null ? { restore: true } : {}),
     data: deferredRelease.has(e.key)
       ? { lodging_id: null }
       : withMoveDays(e, withoutDeferredOvernight(e, deferredOvernight, withoutDeferredBooking(e, deferredBookings))),
@@ -670,6 +679,13 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             if (current.before) await rows.put(current.before)
             await queueRefetch(db, await tripOfEntry(db, entry))
           } else followUps = true
+        } else if (result.status === 'conflict' && keepsTextOfUnrestorableRow(entry, current, result.row)) {
+          // A deleted row the server cannot bring back (days, stays, ...): there is no Keep mine, so the typed text is kept to read, copy or discard at once.
+          if (unchanged) {
+            await db.outbox.put({ ...current, undo: undefined, quarantined: true, heldByRefusal: false, refused: { code: 'restore_impossible' } })
+            if (current.before) await rows.put(current.before)
+            await queueRefetch(db, await tripOfEntry(db, entry))
+          } else followUps = true
         } else if (result.status === 'conflict' && clashesWithOwnNote(entry, result.row)) {
           // The text moves onto the existing note as a conflict (keep mine = an edit of it, keep theirs = it stays); nothing stays under the new id.
           if (unchanged) {
@@ -701,7 +717,7 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             // Our own earlier change moved the server version (see rebaseOnConflict): push again on it.
             await db.outbox.put({ ...current, rebaseOnConflict: false, base_version: result.row.version })
             followUps = true
-          } else await db.outbox.put({ ...current, undo: undefined, conflict: { row: result.row ?? null } })
+          } else await db.outbox.put({ ...current, undo: undefined, restore: undefined, conflict: { row: result.row ?? null } })
         } else {
           if (unchanged) await db.outbox.delete(entry.key)
           // Gone from the outbox: the entries ordered behind it must not run without it. An entry edited during the push stays queued and keeps them waiting.
@@ -1117,6 +1133,14 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
     void syncNow()
   }
 
+  const visible = () => document.visibilityState === 'visible'
+
+  const onVisible = () => {
+    if (!visible() || !navigator.onLine) return
+    if (completedAt !== null && Date.now() - completedAt < FOREGROUND_THROTTLE_MS) return
+    void syncNow()
+  }
+
   return {
     syncNow,
     lastCompletedAt: () => completedAt,
@@ -1129,8 +1153,15 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
       bound = db.getMeta<string>(USER_KEY).then((id) => void (db.owner = id))
       window.addEventListener('online', onOnline)
       const unsubscribe = onOutboxWrite(() => void syncNow())
+      document.addEventListener('visibilitychange', onVisible)
+      // Other members' changes only arrive by pull: never while hidden or offline (the run itself waits for the one-tab Web Lock).
+      const poll = setInterval(() => {
+        if (visible() && navigator.onLine) void syncNow()
+      }, LIVE_PULL_INTERVAL_MS)
       detach = () => {
         window.removeEventListener('online', onOnline)
+        document.removeEventListener('visibilitychange', onVisible)
+        clearInterval(poll)
         unsubscribe()
       }
       void syncNow()
@@ -1232,6 +1263,8 @@ export function createSyncEngine(db: RumboDb): SyncEngine {
             ...rest,
             base_version: server ? server.version : entry.base_version,
             rev: entry.rev + 1,
+            // A row someone deleted is brought back for everyone; the server judges whether it can be.
+            ...(server?.deleted_at && RESTORABLE_TABLES.includes(entry.table) ? { restore: true } : {}),
           })
         }
       })

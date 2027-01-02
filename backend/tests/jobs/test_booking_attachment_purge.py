@@ -16,7 +16,8 @@ from rumbo.jobs.booking_attachment_purge import (
     purge_booking_attachments,
 )
 from rumbo.jobs.registry import JOBS
-from rumbo.trips.models import Trip
+from rumbo.journal.models import JournalPhoto
+from rumbo.trips.models import Day, Trip
 
 NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
 DAY = timedelta(days=1)
@@ -130,3 +131,66 @@ async def test_storage_failure_keeps_key_cleared_and_blob_for_orphan_sweep(
         assert row is not None
         assert row.attachment_key is None
     assert key in [k for k, _ in await storage.list_blobs()]
+
+
+async def add_trip_files(
+    maker: async_sessionmaker[AsyncSession],
+    storage: FileStorage,
+    *,
+    deleted_ago: timedelta | None,
+) -> tuple[uuid.UUID, uuid.UUID, list[str]]:
+    keys = [await storage.put(b"x") for _ in range(3)]
+    async with maker() as s:
+        trip = Trip(
+            title="t",
+            travel_style="road_trip",
+            deleted_at=None if deleted_ago is None else NOW - deleted_ago,
+        )
+        s.add(trip)
+        await s.flush()
+        CREATED_TRIPS.append(trip.id)
+        day = Day(trip_id=trip.id, position=0)
+        booking = Booking(  # the booking itself is live; only its trip is deleted
+            trip_id=trip.id, type="other", attachment_key=keys[0], attachment_version=1
+        )
+        s.add_all([day, booking])
+        await s.flush()
+        photo = JournalPhoto(
+            day_id=day.id,
+            storage_key=keys[1],
+            thumb_key=keys[2],
+            width=1,
+            height=1,
+            content_type="image/jpeg",
+            size=2,
+        )
+        s.add(photo)
+        await s.commit()
+        return booking.id, photo.id, keys
+
+
+async def test_files_of_an_old_deleted_trip_are_erased(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    bid, pid, keys = await add_trip_files(maker, storage, deleted_ago=(RETENTION_DAYS + 1) * DAY)
+    assert await run(maker) == 2  # one attachment, one photo
+    assert not set(keys) & {k for k, _ in await storage.list_blobs()}
+    async with maker() as s:
+        booking = await s.get(Booking, bid)
+        assert booking is not None
+        assert booking.attachment_key is None
+        assert booking.attachment_version == 2
+        assert await s.get(JournalPhoto, pid) is None
+    assert await run(maker) == 0
+
+
+async def test_files_of_a_live_or_recently_deleted_trip_are_kept(
+    maker: async_sessionmaker[AsyncSession], storage: FileStorage
+) -> None:
+    _, pid1, k1 = await add_trip_files(maker, storage, deleted_ago=(RETENTION_DAYS - 1) * DAY)
+    _, pid2, k2 = await add_trip_files(maker, storage, deleted_ago=None)
+    assert await run(maker) == 0
+    assert set(k1 + k2) <= {k for k, _ in await storage.list_blobs()}
+    async with maker() as s:
+        assert await s.get(JournalPhoto, pid1) is not None
+        assert await s.get(JournalPhoto, pid2) is not None

@@ -14,7 +14,7 @@ import '../../features/trips/create-trip-sheet.css'
 import { syncEngine } from './instance'
 import { isHeldDeletion, UNDO_REFUSALS, writtenValues } from './outbox'
 import type { SyncEngine } from './sync'
-import { refusalReason, tableLabel, TEMPORARY_REFUSALS } from './syncLabels'
+import { refusalReason, RESTORABLE_TABLES, tableLabel, TEMPORARY_REFUSALS } from './syncLabels'
 import { dismissSyncError, useSyncErrors, type SyncError } from './syncState'
 import './sync-warning.css'
 
@@ -118,7 +118,7 @@ function focusPage() {
 }
 
 /** Why a kept create was refused; "it no longer exists" would contradict "it is kept". */
-const KEPT_REASONS = ['not_found', 'note_exists']
+const KEPT_REASONS = ['not_found', 'note_exists', 'restore_impossible']
 const keptReason = (code: string, t: T) => (KEPT_REASONS.includes(code) ? t(`keptRefusals.${code}`) : refusalReason(code, t))
 
 /** Vertical margins of the panel (its box height excludes them). */
@@ -518,7 +518,7 @@ export function SyncConflictWarning({
                 <strong>{name ? t('entity', { label, name }) : label}</strong>
                 {entry.deleted && <span className="sync-warning__line">{t('youDeleted')}</span>}
                 {!entry.deleted && entry.conflict?.row?.deleted_at && (
-                  <span className="sync-warning__line">{t('theyDeleted')}</span>
+                  <span className="sync-warning__line">{t(RESTORABLE_TABLES.includes(entry.table) ? 'theyDeletedRestore' : 'theyDeleted')}</span>
                 )}
                 {!entry.deleted && !entry.conflict?.row && <span className="sync-warning__line">{t('notAvailable')}</span>}
                 {changes.map((c) => (
@@ -538,14 +538,17 @@ export function SyncConflictWarning({
                 >
                   {t('keepTheirs')}
                 </button>
-                <button
-                  type="button"
-                  aria-describedby={textId(`c:${entry.key}`)}
-                  className="sync-warning__button sync-warning__button--primary"
-                  onClick={() => void engine.resolveConflict(entry.key, 'mine')}
-                >
-                  {t('keepMine')}
-                </button>
+                {/* A deleted row of a table the server cannot restore can only be accepted as deleted. */}
+                {(!entry.conflict?.row?.deleted_at || RESTORABLE_TABLES.includes(entry.table)) && (
+                  <button
+                    type="button"
+                    aria-describedby={textId(`c:${entry.key}`)}
+                    className="sync-warning__button sync-warning__button--primary"
+                    onClick={() => void engine.resolveConflict(entry.key, 'mine')}
+                  >
+                    {t('keepMine')}
+                  </button>
+                )}
               </div>
             </li>
           )

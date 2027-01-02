@@ -172,3 +172,67 @@ describe('StopDetail open confirmation', () => {
     expect(action()).not.toBeInTheDocument()
   })
 })
+
+describe('StopDetail editing', () => {
+  const base = () => ({ ...stop(null), kind: 'sight', planned_arrival: '10:00:00', planned_departure: '11:00:00', notes: 'mine' }) as Stop
+
+  async function mount(value: Stop) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onSave = vi.fn()
+    const ui = (s: Stop) => (
+      <QueryClientProvider client={client}>
+        <StopDetail tripId="t1" date="2026-12-14" stop={s} canEdit onBack={vi.fn()} onSave={onSave} onRemove={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const r = await renderWithI18n(ui(value))
+    return { onSave, rerender: (s: Stop) => r.rerender(ui(s)) }
+  }
+
+  it('fills the form from the stop as it is when Edit is pressed', async () => {
+    const { rerender } = await mount(base())
+    rerender({ ...base(), notes: 'theirs', planned_arrival: '12:30:00' } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Notes')).toHaveValue('theirs')
+    expect(screen.getByLabelText('Arrival')).toHaveValue('12:30')
+  })
+
+  it('sends only the changed field when only the kind changes', async () => {
+    const { onSave, rerender } = await mount(base())
+    rerender({ ...base(), notes: 'theirs' } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'food')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ kind: 'food' })
+  })
+
+  it('saves 22:00-01:00 and shows it as ending the next day', async () => {
+    const { onSave, rerender } = await mount({ ...base(), planned_arrival: null, planned_departure: null } as Stop)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.type(screen.getByLabelText('Arrival'), '22:00')
+    await userEvent.type(screen.getByLabelText('Departure'), '01:00')
+    expect(screen.getByText('Ends the next day')).toBeInTheDocument()
+    expect(screen.getByLabelText('Departure')).toHaveAccessibleDescription('Ends the next day')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ planned_arrival: '22:00', planned_departure: '01:00' })
+    rerender({ ...base(), planned_arrival: '22:00:00', planned_departure: '01:00:00' } as Stop)
+    expect(screen.getByText('22:00 – 01:00 (next day)')).toBeInTheDocument()
+  })
+
+  it('shows no next-day hint when the departure is later than the arrival', async () => {
+    await mount(base())
+    expect(screen.getByText('10:00 – 11:00')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByText('Ends the next day')).not.toBeInTheDocument()
+  })
+
+  it('starts the next Edit from the stored values after Cancel', async () => {
+    await mount(base())
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.clear(screen.getByLabelText('Notes'))
+    await userEvent.type(screen.getByLabelText('Notes'), 'draft I discard')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Notes')).toHaveValue('mine')
+  })
+})

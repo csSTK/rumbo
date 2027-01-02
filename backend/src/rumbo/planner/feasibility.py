@@ -190,6 +190,10 @@ def _drive_minutes_by_day(
     return totals
 
 
+def _clock_minutes(t: time) -> int:
+    return t.hour * 60 + t.minute
+
+
 def _stop_minutes(stop: StopData) -> float:
     if stop.duration_minutes:
         return stop.duration_minutes
@@ -197,7 +201,7 @@ def _stop_minutes(stop: StopData) -> float:
     if stop.planned_arrival and stop.planned_departure:
         a = stop.planned_arrival.hour * 60 + stop.planned_arrival.minute
         d = stop.planned_departure.hour * 60 + stop.planned_departure.minute
-        return max(d - a, 0)
+        return (d - a) % (24 * 60)  # a departure before the arrival ends the next day
     return 0
 
 
@@ -301,14 +305,23 @@ def check_stop_outside_presence(
         for w in day.transport:
             for s in by_day.get(day.id, []):
                 leaving = s.planned_departure or s.planned_arrival
+                # a departure earlier than the arrival means the next day (+24 h)
+                leaving_m = _clock_minutes(leaving) if leaving is not None else None
+                if (
+                    leaving_m is not None
+                    and s.planned_arrival is not None
+                    and s.planned_departure is not None
+                    and s.planned_departure < s.planned_arrival
+                ):
+                    leaving_m += 24 * 60
                 checks = []
                 arrives = s.planned_arrival or s.planned_departure
                 dep_t = w.departure.time().replace(second=0, microsecond=0)
                 arr_t = w.arrival.time().replace(second=0, microsecond=0)
                 if w.departure.date() == date_ == w.arrival.date():
                     # same-day transport: the stop must not overlap the trip itself
-                    if arrives is not None and leaving is not None:
-                        if arrives < arr_t and leaving > dep_t:
+                    if arrives is not None and leaving_m is not None:
+                        if arrives < arr_t and leaving_m > _clock_minutes(dep_t):
                             checks.append(("during", arrives, w.departure, "during"))
                 else:
                     if w.arrival.date() == date_ and s.planned_arrival is not None:
@@ -317,7 +330,7 @@ def check_stop_outside_presence(
                                 ("arrival", s.planned_arrival, w.arrival, "before arrival")
                             )
                     if w.departure.date() == date_ and leaving is not None:
-                        if leaving > dep_t:
+                        if leaving_m is not None and leaving_m > _clock_minutes(dep_t):
                             checks.append(("departure", leaving, w.departure, "after departure"))
                 for boundary, at, moment, text in checks:
                     number = f" {w.number}" if w.number else ""
@@ -413,6 +426,8 @@ def _visit_end(s: StopData, arrival: datetime) -> datetime | None:
         if s.planned_departure is not None
         else None
     )
+    if planned is not None and planned < arrival:
+        planned += timedelta(days=1)  # a departure before the arrival ends the next day
     if planned is not None and planned <= arrival:
         planned = None
     if s.duration_minutes and s.duration_minutes > 0:
@@ -812,6 +827,11 @@ def check_driving_after_dark(
             ):
                 continue
             dep_date = trip.start_date + timedelta(days=start_day.position)
+            if (
+                start.planned_arrival is not None
+                and start.planned_departure < start.planned_arrival
+            ):
+                dep_date += timedelta(days=1)  # a departure before the arrival is the next day
             departure = datetime.combine(dep_date, start.planned_departure, tzinfo=start_tz)
             arrival = (departure + timedelta(seconds=leg.duration_s)).astimezone(end_tz)
         sun = sun_times(end.lat, end.lon, arrival.date(), str(end_tz))

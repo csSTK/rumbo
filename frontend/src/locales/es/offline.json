@@ -24,6 +24,8 @@
   "refusals": {
     "forbidden": "no tienes permiso para este cambio",
     "not_found": "ya no existe",
+    "restore_impossible": "otra persona lo eliminó y no se puede recuperar",
+    "former_member_entry": "afecta a alguien que dejó el viaje y el cambio alteraría su saldo",
     "invalid": "el servidor no aceptó los valores",
     "conflict": "choca con los datos actuales",
     "error": "el servidor no pudo procesarlo",
@@ -70,6 +72,7 @@
   "empty": "vacío",
   "youDeleted": "Lo eliminaste, pero mientras tanto se modificó.",
   "theyDeleted": "Otra persona lo eliminó mientras tanto.",
+  "theyDeletedRestore": "Otra persona lo eliminó mientras tanto. Con «Conservar el mío» vuelve para todos.",
   "change": "{{field}}: el tuyo «{{mine}}», el más reciente «{{theirs}}»",
   "fields": {
     "title": "Título",
@@ -192,6 +195,7 @@
   },
   "keptRefusals": {
     "not_found": "se ha eliminado el día o el elemento al que pertenece",
+    "restore_impossible": "otra persona lo eliminó y no se puede recuperar",
     "note_exists": "ya tienes una nota aquí desde otro dispositivo"
   },
   "collapse": "Ocultar",

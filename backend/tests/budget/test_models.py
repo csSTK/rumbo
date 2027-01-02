@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rumbo.auth.models import User
 from rumbo.bookings.models import Booking
 from rumbo.budget.models import Expense, ExpenseShare, Settlement
-from rumbo.trips.models import Day, Trip, TripMember
+from rumbo.trips.models import Day, Trip, TripMember, TripParticipant
 
 
 async def _user(db: AsyncSession, email: str) -> User:
@@ -201,22 +201,25 @@ async def test_deleting_expense_deletes_its_shares(db_session: AsyncSession) -> 
     assert (await db_session.scalars(select(ExpenseShare))).all() == []
 
 
-async def test_member_with_expenses_cannot_be_removed(db_session: AsyncSession) -> None:
+async def test_member_with_expenses_can_be_removed_and_stays_a_participant(
+    db_session: AsyncSession,
+) -> None:
     a, b, trip = await _setup(db_session)
     exp = _expense(trip, a)
     db_session.add(exp)
     await db_session.flush()
     db_session.add(ExpenseShare(expense_id=exp.id, trip_id=trip.id, user_id=b.id, share_minor=1))
     await db_session.flush()
-    # Payer and share holder are both protected (members are soft-removed or settled first).
+    # The budget rows reference the participant rows, which outlive the membership.
     for user in (a, b):
-        with pytest.raises(IntegrityError):
-            async with db_session.begin_nested():
-                await db_session.execute(
-                    delete(TripMember).where(
-                        TripMember.trip_id == trip.id, TripMember.user_id == user.id
-                    )
-                )
+        await db_session.execute(
+            delete(TripMember).where(TripMember.trip_id == trip.id, TripMember.user_id == user.id)
+        )
+    await db_session.flush()
+    kept = await db_session.scalars(
+        select(TripParticipant.user_id).where(TripParticipant.trip_id == trip.id)
+    )
+    assert set(kept) == {a.id, b.id}
 
 
 async def test_deleting_a_trip_removes_its_budget_rows(db_session: AsyncSession) -> None:

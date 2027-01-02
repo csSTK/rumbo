@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { meQuery } from '../auth/api'
 import { formatPrice } from '../bookings/api'
 import { useBookings } from '../bookings/hooks'
-import { membersQuery } from '../trips/members/api'
+import { formerMembersQuery, membersQuery } from '../trips/members/api'
 import { memberNameById } from '../trips/members/memberName'
 import { ConfirmDialog } from '../trips/ConfirmDialog'
 import { TabBar } from '../trips/TabBar'
@@ -46,6 +46,7 @@ export function BudgetPage({ tripId }: { tripId: string }) {
   )
   const today = expenseDefaultDate(todayPick)
   const members = useQuery(membersQuery(tripId)).data
+  const former = useQuery(formerMembersQuery(tripId)).data
   const meId = useQuery(meQuery).data?.id
   const [adding, setAdding] = useState(false)
   const [fuelAdd, setFuelAdd] = useState<{ prefill: ExpensePrefill; date: string | null } | null>(null)
@@ -128,9 +129,16 @@ export function BudgetPage({ tripId }: { tripId: string }) {
               {g.expenses.map((e) => {
                 const label = e.note ?? categoryLabel(e.category)
                 const foreign = e.currency !== currency
-                const payer = memberNameById(members, e.paid_by_user_id, meId)
+                const payer = memberNameById(members, e.paid_by_user_id, meId, former)
                 const nights = spreadNights(e, bookings ?? [])
-                const paidBy = payer === null ? null : e.paid_by_user_id === meId ? t('paidByYou') : t('paidByName', { name: payer })
+                const paidBy =
+                  e.paid_by_user_id === meId
+                    ? t('paidByYou')
+                    : payer !== null
+                      ? t('paidByName', { name: payer })
+                      : meId
+                        ? t('paidBySomeone')
+                        : null
                 return (
                   <li key={e.id} className="budget__card">
                     <span className="budget__chip">{categoryLabel(e.category)}</span>

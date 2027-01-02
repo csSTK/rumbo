@@ -300,6 +300,11 @@
   font-weight: var(--text-body-weight);
 }
 
+.budget-sheet__input:disabled {
+  cursor: not-allowed;
+  opacity: var(--opacity-disabled);
+}
+
 .budget-sheet__row {
   display: flex;
   gap: var(--space-5);

@@ -24,6 +24,8 @@
   "refusals": {
     "forbidden": "Du darfst diese Änderung nicht vornehmen",
     "not_found": "Der Eintrag existiert nicht mehr",
+    "restore_impossible": "Jemand anderes hat es gelöscht, und es lässt sich nicht wiederherstellen",
+    "former_member_entry": "Es betrifft jemanden, der die Reise verlassen hat, und die Änderung würde dessen Saldo verschieben",
     "invalid": "Der Server hat die Werte nicht akzeptiert",
     "conflict": "Das passt nicht zu den aktuellen Daten",
     "error": "Der Server konnte sie nicht verarbeiten",
@@ -69,6 +71,7 @@
   "empty": "leer",
   "youDeleted": "Du hast es gelöscht, es wurde aber zwischenzeitlich geändert.",
   "theyDeleted": "Zwischenzeitlich von jemand anderem gelöscht.",
+  "theyDeletedRestore": "Zwischenzeitlich von jemand anderem gelöscht. Mit „Meine behalten“ kommt es für alle zurück.",
   "change": "{{field}}: deine Version „{{mine}}“, neuere „{{theirs}}“",
   "fields": {
     "title": "Titel",
@@ -191,6 +194,7 @@
   },
   "keptRefusals": {
     "not_found": "Der zugehörige Tag oder das zugehörige Element wurde gelöscht",
+    "restore_impossible": "Jemand anderes hat es gelöscht, und es lässt sich nicht wiederherstellen",
     "note_exists": "Du hast hier schon eine Notiz von einem anderen Gerät"
   },
   "collapse": "Einklappen",

@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { formatPrice, parsePrice, priceInputValue } from '../bookings/api'
-import { membersQuery, type Member } from '../trips/members/api'
-import { displayName, memberName } from '../trips/members/memberName'
+import { formerMembersQuery, membersQuery, type Member } from '../trips/members/api'
+import { displayName, memberName, memberNameById } from '../trips/members/memberName'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { useParticipants } from '../trips/day/DayParticipants'
@@ -71,6 +71,13 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
   const me = useQuery(meQuery).data
   // Members come from the server; offline the sheet offers an unsplit expense paid by you.
   const members = useQuery(membersQuery(tripId)).data
+  const former = useQuery(formerMembersQuery(tripId)).data
+  // An expense that names someone who left keeps its amount, payer and split (the server refuses changes to them).
+  const frozen =
+    !!expense &&
+    !!members &&
+    members.length > 0 &&
+    [expense.paid_by_user_id, ...expense.shares.map((s) => s.user_id)].some((id) => !members.some((m) => m.user_id === id))
 
   const inRange = (d: string) => !trip?.start_date || !trip.end_date || (d >= trip.start_date && d <= trip.end_date)
   const [amount, setAmount] = useState(() =>
@@ -181,7 +188,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
     if (expense && noMembers && expense.split_method === 'exact' && moneyChanged) {
       return setProblem(t('sheet.errors.exactNeedsConnection'))
     }
-    const shares = keepUncomputed || (expense && noMembers) ? [] : buildShares(total, members ?? [], code)
+    const shares = keepUncomputed || (expense && (noMembers || frozen)) ? [] : buildShares(total, members ?? [], code)
     if (typeof shares === 'string') return setProblem(shares)
     // The payer is sent whenever a new expense is created and whenever the payer part of an edit is sent.
     // Until the current user has loaded (offline start) there may be no payer: nothing is queued then.
@@ -200,7 +207,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
       if (spentOn !== expense.spent_on) changes.spent_on = spentOn
       if (note2 !== (expense.note ?? null)) changes.note = note2
       // Without the member list (offline) the payer and split stay as they are.
-      if (members && members.length > 0) {
+      if (members && members.length > 0 && !frozen) {
         if (payer !== expense.paid_by_user_id) changes.paid_by_user_id = payer
         if (!keepUncomputed && (moneyChanged || splitChanged(expense, method, shares))) {
           changes.split_method = method
@@ -226,7 +233,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
 
   // Exact split: what is still to assign (positive), over-assigned (negative) or zero; null while the amounts do not parse.
   const exactLeft = (() => {
-    if (method !== 'exact' || !members || members.length === 0) return null
+    if (method !== 'exact' || !members || members.length === 0 || frozen) return null
     const code = currency.trim().toUpperCase()
     if (!/^[A-Z]{3}$/.test(code)) return null
     const total = parsePrice(amount, code)
@@ -270,6 +277,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
               className="budget-sheet__input"
               inputMode="decimal"
               value={amount}
+              disabled={frozen}
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
@@ -278,6 +286,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
             <input
               className="budget-sheet__input"
               value={currency}
+              disabled={frozen}
               maxLength={3}
               autoCapitalize="characters"
               onChange={(e) => setCurrency(e.target.value)}
@@ -302,7 +311,16 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
           <span className="budget-sheet__label">{t('sheet.note')}</span>
           <input className="budget-sheet__input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         </label>
-        {members && members.length > 0 ? (
+        {members && members.length > 0 && frozen && expense ? (
+          <>
+            <p className="budget-sheet__hint">
+              {expense.paid_by_user_id === me?.id
+                ? t('paidByYou')
+                : t('paidByName', { name: memberNameById(members, expense.paid_by_user_id, me?.id, former) ?? t('balances.someone') })}
+            </p>
+            <p className="budget-sheet__hint">{t('sheet.formerLocked')}</p>
+          </>
+        ) : members && members.length > 0 ? (
           <>
             <label className="budget-sheet__field">
               <span className="budget-sheet__label">{t('sheet.paidBy')}</span>

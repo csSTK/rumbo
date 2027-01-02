@@ -1367,6 +1367,86 @@ describe('conflicts', () => {
     expect(posts).toHaveLength(1)
   })
 
+  describe('keep mine on a row someone else deleted', () => {
+    const W1 = '00000000-0000-4000-8000-0000000000a1'
+    const wish = (over: Record<string, unknown> = {}) => ({ id: W1, trip_id: T1, version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, note: 'old', ...over })
+    async function deletedByOther(answer: (n: number) => Response) {
+      await db.wishlist_items.put(wish() as never)
+      await enqueueChange(db, 'wishlist_items', W1, { note: 'mine' })
+      const posts: { changes: Record<string, unknown>[] }[] = []
+      route({
+        post: (body) => {
+          posts.push(body)
+          return answer(posts.length)
+        },
+      })
+      await engine.syncNow()
+      return posts
+    }
+    const deleted = () => wish({ version: 3, deleted_at: NOW })
+
+    it('sends an explicit restore on the deleted version and ends with the live row', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: deleted() }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'applied', row: wish({ version: 4, note: 'mine' }) }] }),
+      )
+      const [entry] = await db.outbox.toArray()
+      expect(posts[0].changes[0]).not.toHaveProperty('restore')
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).toMatchObject({ base_version: 3, restore: true, data: { note: 'mine' } })
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.wishlist_items.get(W1)).toMatchObject({ version: 4, note: 'mine', deleted_at: null })
+    })
+
+    it('does not ask for a restore when the server row is live', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: wish({ version: 2, note: 'theirs' }) }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'applied', row: wish({ version: 3, note: 'mine' }) }] }),
+      )
+      const [entry] = await db.outbox.toArray()
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).not.toHaveProperty('restore')
+    })
+
+    it('keeps the written text to read when the server cannot restore the row', async () => {
+      const posts = await deletedByOther((n) =>
+        n === 1
+          ? Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'conflict', row: deleted() }] }, { status: 409 })
+          : Response.json({ results: [{ table: 'wishlist_items', id: W1, status: 'rejected', code: 'restore_impossible', message: 'x' }] }, { status: 409 }),
+      )
+      const [entry] = await db.outbox.toArray()
+      await engine.resolveConflict(entry.key, 'mine')
+      expect(posts[1].changes[0]).toMatchObject({ base_version: 3, restore: true })
+      const [kept] = await db.outbox.toArray()
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'restore_impossible' }, data: { note: 'mine' } })
+      expect(kept.conflict).toBeUndefined()
+    })
+  })
+
+  describe('a deleted row of a table the server cannot restore', () => {
+    const DAY = '00000000-0000-4000-8000-0000000000d2'
+    const day = (over: Record<string, unknown> = {}) => ({ id: DAY, trip_id: T1, version: 1, created_at: NOW, updated_at: NOW, deleted_at: null, title: 'Old', ...over })
+
+    it('keeps the typed text to read at once, without a Keep mine round trip', async () => {
+      await db.days.put(day() as never)
+      await enqueueChange(db, 'days', DAY, { title: 'Mine' })
+      const posts: unknown[] = []
+      route({
+        post: (body) => {
+          posts.push(body)
+          return Response.json({ results: [{ table: 'days', id: DAY, status: 'conflict', row: day({ version: 3, deleted_at: NOW }) }] }, { status: 409 })
+        },
+      })
+      await engine.syncNow()
+      const [kept] = await db.outbox.toArray()
+      expect(kept).toMatchObject({ quarantined: true, refused: { code: 'restore_impossible' }, data: { title: 'Mine' } })
+      expect(kept.conflict).toBeUndefined()
+      expect(posts).toHaveLength(1)
+    })
+  })
+
   describe('a private note created for a target that already has the author\'s own note', () => {
     const existing = { id: 'n-old', version: 4, deleted_at: null, trip_id: T1, day_id: D1, stop_id: null, author_user_id: 'u1', text: 'From the phone' }
     async function clash() {
@@ -4417,5 +4497,86 @@ describe('delete and create again while the first create is unanswered', () => {
     release!()
     await run
     await endsWithTheSecondCreate(table, expected)
+  })
+})
+
+describe('live pull while the app is open (rumbo-vsk.44)', () => {
+  let visibility: ReturnType<typeof vi.spyOn>
+  const pulls = () => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'GET').length
+  const quiet = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+  }
+  const show = (state: 'visible' | 'hidden') => {
+    visibility.mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  beforeEach(() => {
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    route({ get: () => Response.json(pullBody({ trips: [tripRow()] })) })
+  })
+
+  async function started() {
+    engine.start()
+    await vi.waitFor(() => expect(engine.lastCompletedAt()).not.toBeNull())
+    await quiet()
+    return pulls()
+  }
+
+  it('pulls when the app becomes visible again after the throttle, once', async () => {
+    const base = await started()
+    show('hidden')
+    await vi.advanceTimersByTimeAsync(11_000)
+    show('visible')
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(base))
+    await quiet()
+    const after = pulls()
+    expect(after - base).toBeGreaterThanOrEqual(1)
+    show('hidden')
+    show('visible')
+    await quiet()
+    expect(pulls()).toBe(after) // within the throttle
+  })
+
+  it('ignores a visibilitychange to hidden and a foreground within the throttle after start', async () => {
+    const base = await started()
+    show('hidden')
+    await quiet()
+    show('visible')
+    await quiet()
+    expect(pulls()).toBe(base)
+  })
+
+  it('pulls every 60 s while visible and online, never while hidden or offline', async () => {
+    const base = await started()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(base))
+    await quiet()
+    const one = pulls()
+    visibility.mockReturnValue('hidden')
+    await vi.advanceTimersByTimeAsync(180_000)
+    await quiet()
+    expect(pulls()).toBe(one)
+    visibility.mockReturnValue('visible')
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(180_000)
+    await quiet()
+    expect(pulls()).toBe(one)
+    online.mockReturnValue(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.waitFor(() => expect(pulls()).toBeGreaterThan(one))
+    online.mockRestore()
+  })
+
+  it('removes the listener and the timer on stop()', async () => {
+    const base = await started()
+    await engine.stop()
+    show('hidden')
+    await vi.advanceTimersByTimeAsync(11_000)
+    show('visible')
+    await vi.advanceTimersByTimeAsync(300_000)
+    await quiet()
+    expect(pulls()).toBe(base)
   })
 })

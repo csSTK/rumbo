@@ -166,3 +166,20 @@ async def item_outs(db: AsyncSession, items: list[WishlistItem]) -> list[Wishlis
         fields = {n: getattr(i, n) for n in WishlistItemOut.model_fields if n != "place"}
         outs.append(WishlistItemOut(place=brief, **fields))
     return outs
+
+
+async def restore_item(db: AsyncSession, access: TripAccess, item_id: uuid.UUID) -> None:
+    """Brings a soft-deleted item back at the end of the list (flush only, the caller commits).
+    A live item is left as it is."""
+    trip_id = access.trip.id
+    _require_editor(access)
+    await lock_trip(db, trip_id)
+    item = await db.get(WishlistItem, item_id, populate_existing=True)
+    if item is None or item.trip_id != trip_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Wishlist item not found")
+    if item.deleted_at is None:
+        return
+    live = await live_items(db, trip_id)
+    item.position = max((i.position for i in live), default=-1) + 1
+    item.deleted_at = None
+    await db.flush()

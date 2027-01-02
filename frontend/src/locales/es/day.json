@@ -73,6 +73,8 @@
     "kind": "Tipo",
     "arrival": "Llegada",
     "departure": "Salida",
+    "nextDay": "(día siguiente)",
+    "endsNextDay": "Termina al día siguiente",
     "notes": "Notas",
     "time": "Hora",
     "duration": "Duración",

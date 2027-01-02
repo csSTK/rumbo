@@ -42,6 +42,7 @@
     "date": "Date",
     "note": "Note",
     "paidBy": "Paid by",
+    "formerLocked": "This expense involves someone who left the trip. Its amount, payer and split can no longer change; category, date and note can.",
     "split": "Split",
     "weightOf": "Weight of {{name}}",
     "amountFor": "Amount for {{name}}",
@@ -102,6 +103,7 @@
   "nightOf": "Night {{n}} of {{count}}",
   "paidByYou": "Paid by you",
   "paidByName": "Paid by {{name}}",
+  "paidBySomeone": "Paid by someone",
   "dayNumber": "Day {{n}}",
   "fuel": {
     "title": "Fuel estimate",

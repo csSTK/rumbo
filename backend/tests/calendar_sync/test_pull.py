@@ -415,3 +415,33 @@ async def test_a_provider_error_while_listing_stores_an_error(world: World) -> N
     link = await world.link()
     assert link is not None and link.error_code == "provider_error"
     assert link.next_allowed_at is not None and link.next_allowed_at > world.now
+
+
+async def _timed_setup(w: World) -> tuple[Stop, str]:
+    d1 = await w.day(1)
+    await w.day(2)
+    stop = await w.stop(d1, time(20, 0))
+    await w.edit(Stop, stop.id, planned_departure=time(21, 0))
+    await w.push()
+    await pull(w)
+    return stop, (await row(w, stop.id)).remote_id
+
+
+async def test_an_event_moved_past_midnight_keeps_both_times_and_the_next_day_departure(
+    world: World,
+) -> None:
+    stop, remote = await _timed_setup(world)
+    world.cal.move_event(CAL, remote, at(22, 0), at(1, 0, D1 + timedelta(days=1)))
+    assert await pull(world) == 1
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(22, 0) and s.planned_departure == time(1, 0)
+    assert s.duration_minutes == 180
+
+
+async def test_an_event_of_a_day_or_longer_clears_the_departure(world: World) -> None:
+    stop, remote = await _timed_setup(world)
+    world.cal.move_event(CAL, remote, at(10, 0), at(10, 0, D1 + timedelta(days=1)))
+    assert await pull(world) == 1
+    s = await stop_now(world, stop)
+    assert s.planned_arrival == time(10, 0) and s.planned_departure is None
+    assert s.duration_minutes == 1440

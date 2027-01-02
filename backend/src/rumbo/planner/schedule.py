@@ -72,7 +72,8 @@ def _duration(stop: ScheduleStop) -> tuple[int, bool]:
         return stop.duration_minutes, False
     span = None
     if stop.planned_arrival and stop.planned_departure:
-        span = max(_minutes(stop.planned_departure) - _minutes(stop.planned_arrival), 0)
+        # a departure before the arrival ends the next day
+        span = (_minutes(stop.planned_departure) - _minutes(stop.planned_arrival)) % _DAY
     if stop.duration_minutes == 0:
         return span or 0, False
     if span is not None:

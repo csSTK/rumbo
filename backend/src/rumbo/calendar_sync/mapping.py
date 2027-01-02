@@ -20,8 +20,8 @@ Time rules:
   there gives UTC, no further fallback).
   Start = day date + planned_arrival in the stop's zone; a wall time inside a DST gap resolves
   with the pre-gap offset (zoneinfo fold=0), an ambiguous one picks the first
-  occurrence. End = start + duration_minutes (absolute time), else planned_departure on the same
-  date when later than the start, else one hour.
+  occurrence. End = start + duration_minutes (absolute time), else planned_departure (the next
+  day when earlier than the start) when later than the start, else one hour.
 - A booking departs in its start place's zone (else the booking's own zone, else the day zone
   by the UTC date of the departure, else UTC) and arrives in its end place's zone (else the
   start zone); `end_tz` is set only when it differs. No end, or an end not after the start,
@@ -174,6 +174,8 @@ def _stop_event(stop: SyncStop, day_date: date, day_zone: ZoneInfo) -> DesiredEv
         end = (start.astimezone(_UTC) + timedelta(minutes=stop.duration_minutes)).astimezone(zone)
     elif stop.planned_departure is not None:
         leave = _local(day_date, stop.planned_departure, zone)
+        if leave < start:
+            leave += timedelta(days=1)  # a departure before the arrival ends the next day
         if leave > start:
             end = leave
     return _make(

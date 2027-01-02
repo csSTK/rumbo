@@ -5,8 +5,8 @@ import { useFormatters } from '../../shared/i18n'
 import { db } from '../../shared/offline/db'
 import { formatPrice } from '../bookings/api'
 import { meQuery } from '../auth/api'
-import { membersQuery } from '../trips/members/api'
-import { memberName } from '../trips/members/memberName'
+import { formerMembersQuery, membersQuery } from '../trips/members/api'
+import { formerMemberName, memberName } from '../trips/members/memberName'
 import type { Expense } from './api'
 import { computeBalances, flowsFromExpenses, suggestTransfers } from './balances'
 import { useSettlements } from './hooks'
@@ -33,11 +33,13 @@ export function BalancesSection({
   const { t } = useTranslation('budget')
   const { formatDateRange, language } = useFormatters()
   const members = useQuery(membersQuery(tripId)).data
+  const former = useQuery(formerMembersQuery(tripId)).data
   const settlements = useSettlements(tripId, currency)
 
   const meId = useQuery(meQuery).data?.id
   const names = useMemo(() => new Map((members ?? []).map((m) => [m.user_id, memberName(m, meId)])), [members, meId])
-  const name = (id: string) => names.get(id) ?? (id === meId ? memberName({ user_id: id, email: '' }, meId) : t('balances.someone'))
+  const name = (id: string) =>
+    names.get(id) ?? (id === meId ? memberName({ user_id: id, email: '' }, meId) : (formerMemberName(former, id) ?? t('balances.someone')))
   /** "Bob pays you" / "You pay Bob" / "Ada pays Bob": the verb and the object follow the current user. */
   const sentence = (kind: 'pays' | 'paid', from: string, to: string) =>
     from === meId

@@ -370,12 +370,12 @@ describe("members screen as owner", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
     );
   });
-  it("points to the budget screen when removing a member with budget entries", async () => {
+  it("points to the budget screen when removing a member with an open balance", async () => {
     await stubApi("owner", {
       [`DELETE /api/trips/${TRIP_ID}/members/u2`]: err(
         409,
         "member_has_budget_entries",
-        "Settle or reassign this member's expenses first.",
+        "This member has an open balance. Settle up first.",
       ),
     });
     const user = userEvent.setup();
@@ -384,7 +384,7 @@ describe("members screen as owner", () => {
     await confirmDialog(user, "Remove");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/budget/i);
-    expect(alert).toHaveTextContent(/this person still has expenses/i);
+    expect(alert).toHaveTextContent(/this person still has an open balance/i);
     expect(within(alert).getByRole("link", { name: "budget screen" })).toBeInTheDocument();
   });
 });
@@ -418,12 +418,12 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
     });
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
-  it("points to the budget screen when leaving with budget entries", async () => {
+  it("points to the budget screen when leaving with an open balance", async () => {
     await stubApi(role, {
       [`DELETE /api/trips/${TRIP_ID}/members/u1`]: err(
         409,
         "member_has_budget_entries",
-        "Settle or reassign this member's expenses first.",
+        "This member has an open balance. Settle up first.",
       ),
     });
     const user = userEvent.setup();
@@ -431,7 +431,7 @@ describe.each(["viewer", "editor"] as const)("members screen as %s", (role) => {
     await user.click(await screen.findByRole("button", { name: "Leave trip" }));
     await confirmDialog(user, "Leave trip");
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/you still have expenses/i);
+    expect(alert).toHaveTextContent(/you still have an open balance/i);
     expect(within(alert).getByRole("link", { name: "budget screen" })).toBeInTheDocument();
   });
 });

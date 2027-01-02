@@ -58,7 +58,8 @@ describe('ProposalCard people on expenses', () => {
   it('uses the in-sentence form for me as payer and the standalone form in share lines', async () => {
     await view(expense({ payer_id: ME, shares: [{ user_id: BO, weight: 2 }, { user_id: ME, weight: 1 }] }), 'de')
     expect(await screen.findByText(/bezahlt von dir;/)).toBeInTheDocument()
-    expect(screen.getByText('Bo: Gewicht 2')).toBeInTheDocument()
+    // My id and the stored members load separately: wait for the names, not only for me.
+    expect(await screen.findByText('Bo: Gewicht 2')).toBeInTheDocument()
     expect(screen.getByText('Du: Gewicht 1')).toBeInTheDocument()
   })
 

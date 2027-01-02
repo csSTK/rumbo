@@ -207,6 +207,13 @@ class MemberOut(BaseModel):
     role: Role
 
 
+class FormerMemberOut(BaseModel):
+    """Someone who left or was removed but still appears in the budget. Name only."""
+
+    user_id: uuid.UUID
+    name: str
+
+
 class InviteOut(BaseModel):
     """A trip invite as the owner sees it. Deliberately has no user fields, so the response is
     the same whether or not the address has an account."""

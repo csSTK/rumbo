@@ -24,6 +24,8 @@
   "refusals": {
     "forbidden": "tu n’as pas le droit d’effectuer cette modification",
     "not_found": "il n’existe plus",
+    "restore_impossible": "quelqu’un d’autre l’a supprimé et il ne peut pas être récupéré",
+    "former_member_entry": "cela concerne quelqu’un qui a quitté le voyage et la modification changerait son solde",
     "invalid": "le serveur n’a pas accepté les valeurs",
     "conflict": "cela entre en conflit avec les données actuelles",
     "error": "le serveur n’a pas pu la traiter",
@@ -70,6 +72,7 @@
   "empty": "vide",
   "youDeleted": "Tu l’as supprimé, mais il a été modifié entre-temps.",
   "theyDeleted": "Supprimé par quelqu’un d’autre entre-temps.",
+  "theyDeletedRestore": "Supprimé par quelqu’un d’autre entre-temps. « Garder la mienne » le rétablit pour tout le monde.",
   "change": "{{field}} : la tienne « {{mine}} », la plus récente « {{theirs}} »",
   "fields": {
     "title": "Titre",
@@ -192,6 +195,7 @@
   },
   "keptRefusals": {
     "not_found": "le jour ou l’élément auquel elle appartient a été supprimé",
+    "restore_impossible": "quelqu’un d’autre l’a supprimé et il ne peut pas être récupéré",
     "note_exists": "tu as déjà une note ici depuis un autre appareil"
   },
   "collapse": "Masquer",

@@ -222,6 +222,22 @@ class TripMember(Base):
     )
 
 
+class TripParticipant(Base):
+    """Everyone who ever was a member of a trip. Filled by a trigger on `trip_members` inserts
+    and never shrinks on its own: the budget rows (payer, shares, settlements) reference this
+    table, so a member who left or was removed keeps their name and past expenses in the budget
+    while the `trip_members` row (and every access) is gone."""
+
+    __tablename__ = "trip_participants"
+
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
 class Place(SyncMixin, Base):
     """Shared cache of places across users; user-created places have no `external_ref`."""
 

@@ -106,6 +106,12 @@ def test_zero_duration_uses_planned_span_when_both_times_set() -> None:
     assert out[1].arrival == time(18, 10)
 
 
+def test_departure_before_arrival_spans_midnight() -> None:
+    a = _stop("food", duration_minutes=0, planned_arrival=time(22), planned_departure=time(1))
+    out = compute_schedule(START, [a], [])
+    assert out[0].duration_minutes == 180 and out[0].next_day
+
+
 def test_zero_duration_without_both_times_is_zero_minutes() -> None:
     a = _stop("sight", duration_minutes=0, planned_arrival=time(16, 30))
     out = compute_schedule(START, [a], [])
