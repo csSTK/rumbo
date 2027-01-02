@@ -8,6 +8,7 @@ import { useLive } from '../../shared/offline/useLive'
 import { StaleStoreError, storeGuard } from '../../shared/offline/userKey'
 import { useOnlineStatus } from '../../shared/offline/useOnlineStatus'
 import { useDesktopLayout } from '../../shared/styles/layout'
+import { canConvert } from '../../shared/rateCurrencies'
 import { bookingExpenseInput, readBookingExpense, writeCreateExpenseFromBooking } from '../budget/local'
 import { dayIdForDate } from '../budget/summary'
 import { useParticipants } from '../trips/day/DayParticipants'
@@ -138,6 +139,11 @@ export function BookingDetailPage({ tripId, bookingId }: { tripId: string; booki
   async function addExpense() {
     const input = booking && expenseCtx && bookingExpenseInput(booking, expenseCtx)
     if (!input) return
+    const tripCurrency = trip.data?.currency
+    if (tripCurrency && !canConvert(input.currency, tripCurrency)) {
+      setError(t('detail.expenseNoRate', { currency: input.currency, trip: tripCurrency }))
+      return
+    }
     await run(async () => {
       await writeCreateExpenseFromBooking(db, tripId, input)
     })

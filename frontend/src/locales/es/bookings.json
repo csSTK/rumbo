@@ -133,7 +133,8 @@
     "everyone": "Todos",
     "travellerCount_one": "{{count}} viajero",
     "travellerCount_many": "{{count}} viajeros",
-    "travellerCount_other": "{{count}} viajeros"
+    "travellerCount_other": "{{count}} viajeros",
+    "expenseNoRate": "El precio está en {{currency}}, que no se puede convertir a la moneda del viaje, {{trip}} (sin tipo de cambio). No se añadió al presupuesto."
   },
   "ticketView": {
     "unavailable": "Este billete no está guardado en este dispositivo. Conéctate a internet para abrirlo o deja el viaje disponible sin conexión.",

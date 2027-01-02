@@ -48,6 +48,7 @@ from rumbo.common.db import get_sessionmaker
 from rumbo.common.errors import CodedHTTPException
 from rumbo.common.geo import haversine_m
 from rumbo.config import get_settings
+from rumbo.integrations.daily_cap import shared_cap
 from rumbo.integrations.pois.base import EmissionZoneSource
 from rumbo.integrations.pois.overpass import get_poi_source
 from rumbo.integrations.routing import (
@@ -467,6 +468,7 @@ async def compute(
     router: Router,
     pairs: list[Pair],
     zones: ZoneCheck | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> ComputeOutcome:
     """Phase 3. Never raises for routing problems; the outcome tells callers that care.
 
@@ -474,6 +476,10 @@ async def compute(
     runs outside the store transaction and never fails the routing). `zones` defaults to
     `default_zone_check()`; when none is available the snapshot stays NULL and
     `refresh_unchecked_zones` fills it later.
+
+    `user_id` is the user whose write caused the routing: each ORS call counts against that
+    user's `ROUTING_USER_DAILY_LIMIT` (sliding 24 h, per process); above it the remaining pairs
+    stay uncomputed and the write is unaffected. Callers without a user (system jobs) pass none.
     """
     profile = _profile(trip)
     dimensions = routing_dimensions(trip)
@@ -491,7 +497,15 @@ async def compute(
     provider_failed = False
     results: list[tuple[Pair, RoutedLeg]] = []
     snapshots: dict[PairKey, list[dict[str, Any]] | None] = {}
+    user_cap = (
+        shared_cap(f"ors-route-user:{user_id}", get_settings().routing_user_daily_limit)
+        if user_id is not None
+        else None
+    )
     for pair in pairs:
+        if user_cap is not None and not user_cap.take():
+            logger.warning("Leg routing stopped: per-user daily limit reached")
+            break  # this user's remaining legs stay uncomputed; other users are unaffected
         try:
             routed = await router.route(
                 pair.origin, pair.destination, profile, dimensions=dimensions
@@ -659,7 +673,9 @@ async def list_legs(db: AsyncSession, trip: Trip) -> list[LegOut]:
     return outs
 
 
-async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> list[LegOut]:
+async def recompute_missing(
+    db: AsyncSession, trip: Trip, router: Router, user_id: uuid.UUID | None = None
+) -> list[LegOut]:
     """Retry consecutive pairs that have no leg yet (e.g. after a routing outage).
 
     At most `MAX_RECOMPUTE_PER_CALL` pairs are routed per call and pairs in the unroutable
@@ -673,7 +689,7 @@ async def recompute_missing(db: AsyncSession, trip: Trip, router: Router) -> lis
     todo = [
         p for p in pairs if not p.transfer and p.key not in existing and not _cooling_down(p, trip)
     ]
-    outcome = await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL])
+    outcome = await compute(db, trip, router, todo[:MAX_RECOMPUTE_PER_CALL], user_id=user_id)
     if outcome.provider_failed and outcome.routed == 0:
         # Nothing was routed: tell the client the provider is down.
         raise CodedHTTPException(

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchAttachment } from './api'
+import { fetchAttachment, parsePrice, priceInputValue } from './api'
+import { i18n } from '../../shared/i18n'
 import { onUnauthorized } from '../../shared/api/unauthorized'
 
 afterEach(() => {
@@ -32,6 +33,36 @@ describe('fetchAttachment (ticket file)', () => {
       expect(handler).toHaveBeenCalledWith('/bookings')
     } finally {
       unregister()
+    }
+  })
+})
+
+describe('parsePrice by UI language', () => {
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('reads 1,500 as thousands in English and 1.250 as thousands in German', async () => {
+    expect(parsePrice('1,500', 'EUR')).toBe(150000)
+    await i18n.changeLanguage('de')
+    expect(parsePrice('1.250', 'EUR')).toBe(125000)
+    expect(parsePrice('12,50', 'EUR')).toBe(1250)
+    expect(parsePrice('12.50', 'EUR')).toBe(1250)
+  })
+
+  it('accepts both separators and refuses extra decimals', () => {
+    expect(parsePrice('1,500.00', 'EUR')).toBe(150000)
+    expect(parsePrice('1.234', 'EUR')).toBeNull()
+    expect(parsePrice('5.5', 'JPY')).toBeNull()
+    expect(parsePrice('1,500', 'JPY')).toBe(1500)
+  })
+
+  it('round-trips a prefilled edit value in every language', async () => {
+    for (const lang of ['en', 'de', 'es', 'fr'] as const) {
+      await i18n.changeLanguage(lang)
+      for (const [minor, cur] of [[1234, 'KWD'], [150000, 'EUR'], [5000, 'JPY'], [123456, 'EUR']] as const) {
+        expect(parsePrice(priceInputValue(minor, cur), cur)).toBe(minor)
+      }
     }
   })
 })

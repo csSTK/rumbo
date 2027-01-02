@@ -60,6 +60,8 @@ function renderSheet(options: { user?: CurrentUser; edit?: Trip } = {}) {
   return client;
 }
 
+const outbox = async () => (await db.outbox.get(`trips:${trip.id}`))?.data;
+
 function currencyInput() {
   return screen.getByLabelText("Currency") as HTMLInputElement;
 }
@@ -402,6 +404,51 @@ describe("CreateTripSheet camper dimensions", () => {
     } finally {
       await i18n.changeLanguage("en");
     }
+  });
+});
+
+describe("CreateTripSheet daily budget amount", () => {
+  it("saves 1,500 typed in English as 1500, not 1.50", async () => {
+    renderSheet({ edit: noBudgetTrip });
+    await userEvent.type(screen.getByLabelText("Daily budget per person"), "1,500");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () => expect(await outbox()).toMatchObject({ daily_budget_minor: 150000 }));
+  });
+
+  it("saves 1.250 typed in German as 1250 and prefills a stored budget with a decimal comma", async () => {
+    await i18n.changeLanguage("de");
+    try {
+      renderSheet({ edit: noBudgetTrip });
+      await userEvent.type(screen.getByLabelText("Tagesbudget pro Person"), "1.250");
+      await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+      await waitFor(async () => expect(await outbox()).toMatchObject({ daily_budget_minor: 125000 }));
+      cleanup();
+      renderSheet({ edit: { ...trip, daily_budget_minor: 6050 } as unknown as Trip });
+      expect(screen.getByLabelText("Tagesbudget pro Person")).toHaveValue("60,5");
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+
+  it("refuses more decimals than the currency has", async () => {
+    renderSheet({ edit: noBudgetTrip });
+    await userEvent.type(screen.getByLabelText("Daily budget per person"), "12.345");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const field = screen.getByLabelText("Daily budget per person");
+    expect(await screen.findByText("This currency allows at most 2 decimal places.")).toBeInTheDocument();
+    expect(field).toHaveValue("12.345");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAttribute("aria-describedby", "trip-budget-error");
+    expect(field).toHaveFocus();
+    await userEvent.type(field, "x");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the generic message for text that is not a number", async () => {
+    renderSheet({ edit: noBudgetTrip });
+    await userEvent.type(screen.getByLabelText("Daily budget per person"), "abc");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter a valid daily budget.")).toBeInTheDocument();
   });
 });
 

@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { meQuery } from '../auth/api'
 import { formatPrice, parsePrice, priceInputValue } from '../bookings/api'
 import { membersQuery, type Member } from '../trips/members/api'
 import { displayName, memberName } from '../trips/members/memberName'
+import { amountProblem, appLanguage } from '../../shared/i18n/amount'
+import { currencyExponent } from '../../shared/money'
+import { canConvert, RATE_CURRENCIES } from '../../shared/rateCurrencies'
 import { db } from '../../shared/offline/db'
 import { useDays, useTrip } from '../trips/hooks'
 import { useParticipants } from '../trips/day/DayParticipants'
@@ -27,6 +30,9 @@ import { dayIdForDate, today } from './summary'
 import './budget.css'
 
 const SPLITS: SplitMethod[] = ['none', 'equal', 'shares', 'exact']
+
+/** The largest amount in minor units the server accepts (`Minor` in backend/src/rumbo/budget/schemas.py). */
+const MAX_MINOR = 2_000_000_000
 
 /** Whether the split differs from the stored one (method, people, weights or amounts). */
 function splitChanged(expense: Expense, method: SplitMethod, shares: ShareInput[]): boolean {
@@ -105,6 +111,10 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
       : {},
   )
   const [problem, setProblem] = useState<string | null>(null)
+  // The input the current problem is about: it is marked invalid, focused and described by the message.
+  const [problemField, setProblemField] = useState<'amount' | 'currency' | null>(null)
+  const currencyRef = useRef<HTMLInputElement>(null)
+  const problemId = useId()
   const [failed, setFailed] = useState(false)
 
   useDialogFocus(dialogRef, { onClose, initialFocus: amountRef })
@@ -162,13 +172,43 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
     return shares
   }
 
+  /** Shows a refusal; with a field, that input is marked, focused and cleared of the mark when edited. */
+  function refuse(message: string, field: 'amount' | 'currency' | null = null) {
+    setProblem(message)
+    setProblemField(field)
+    if (field === 'amount') amountRef.current?.focus()
+    if (field === 'currency') currencyRef.current?.focus()
+  }
+
+  function edited(field: 'amount' | 'currency') {
+    if (problemField === field) {
+      setProblem(null)
+      setProblemField(null)
+    }
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     const code = currency.trim().toUpperCase()
-    if (!/^[A-Z]{3}$/.test(code)) return setProblem(t('sheet.errors.currency'))
+    if (!/^[A-Z]{3}$/.test(code)) return refuse(t('sheet.errors.currency'), 'currency')
+    // Without a rate the server would refuse the expense after the form closed: say so here, with the input kept.
+    if (!canConvert(code, tripCurrency)) {
+      const missing = [...new Set([code, tripCurrency.toUpperCase()].filter((c) => !RATE_CURRENCIES.includes(c)))]
+      return refuse(t('sheet.errors.noRate', { currencies: missing.join(', '), trip: tripCurrency.toUpperCase() }), 'currency')
+    }
     const total = parsePrice(amount, code)
-    if (total === null || total <= 0) return setProblem(t('sheet.errors.amount'))
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return setProblem(t('sheet.errors.date'))
+    if (total === null) {
+      const exponent = currencyExponent(code)
+      return refuse(
+        amountProblem(amount, appLanguage(), exponent) === 'decimals'
+          ? t(exponent === 0 ? 'sheet.errors.amountWhole' : 'sheet.errors.amountDecimals', { currency: code, digits: exponent })
+          : t('sheet.errors.amount'),
+          'amount',
+      )
+    }
+    if (total <= 0) return refuse(t('sheet.errors.amount'), 'amount')
+    if (total > MAX_MINOR) return refuse(t('sheet.errors.amountTooLarge'), 'amount')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return refuse(t('sheet.errors.date'))
     const moneyChanged = !expense || total !== expense.amount_minor || code !== expense.currency
     // An exact split whose shares the server has not computed yet cannot be prefilled; as long as the
     // money and the method stay as they are, the saved split stays untouched.
@@ -179,16 +219,17 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
     // again when the money of an exact split changes, so that edit is blocked instead of queued.
     const noMembers = !members || members.length === 0
     if (expense && noMembers && expense.split_method === 'exact' && moneyChanged) {
-      return setProblem(t('sheet.errors.exactNeedsConnection'))
+      return refuse(t('sheet.errors.exactNeedsConnection'))
     }
     const shares = keepUncomputed || (expense && noMembers) ? [] : buildShares(total, members ?? [], code)
-    if (typeof shares === 'string') return setProblem(shares)
+    if (typeof shares === 'string') return refuse(shares)
     // The payer is sent whenever a new expense is created and whenever the payer part of an edit is sent.
     // Until the current user has loaded (offline start) there may be no payer: nothing is queued then.
     const payer = paidBy || me?.id || null
     const sendsPayer = !expense || !!(members && members.length > 0)
-    if (sendsPayer && !payer) return setProblem(t('sheet.errors.payer'))
+    if (sendsPayer && !payer) return refuse(t('sheet.errors.payer'))
     setProblem(null)
+    setProblemField(null)
     if (expense) {
       const dayId = dayIdForDate(spentOn, days ?? [], trip?.start_date ?? null)
       const note2 = note.trim() || null
@@ -270,17 +311,28 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
               className="budget-sheet__input"
               inputMode="decimal"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              aria-invalid={problemField === 'amount' || undefined}
+              aria-describedby={problemField === 'amount' ? problemId : undefined}
+              onChange={(e) => {
+                setAmount(e.target.value)
+                edited('amount')
+              }}
             />
           </label>
           <label className="budget-sheet__field">
             <span className="budget-sheet__label">{t('sheet.currency')}</span>
             <input
               className="budget-sheet__input"
+              ref={currencyRef}
               value={currency}
+              aria-invalid={problemField === 'currency' || undefined}
+              aria-describedby={problemField === 'currency' ? problemId : undefined}
               maxLength={3}
               autoCapitalize="characters"
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                setCurrency(e.target.value)
+                edited('currency')
+              }}
             />
           </label>
         </div>
@@ -405,7 +457,7 @@ export function AddExpenseSheet({ tripId, tripCurrency, date, expense, prefill, 
           <p className="budget-sheet__hint">{t('sheet.needsConnection')}</p>
         )}
         {message && (
-          <p role="alert" className="budget-sheet__notice">
+          <p id={problemId} role="alert" className="budget-sheet__notice">
             {message}
           </p>
         )}

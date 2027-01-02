@@ -225,7 +225,7 @@ async def apply_run(
         await db.rollback()  # undoes every day and stop written so far
         raise
     try:
-        await legs.compute(db, access.trip, routing, new_pairs)
+        await legs.compute(db, access.trip, routing, new_pairs, user_id=access.user.id)
     except Exception as exc:  # derived data; the itinerary change is already saved
         logger.warning("Leg routing after planner apply failed: %s", type(exc).__name__)
     await db.refresh(run)
@@ -342,7 +342,7 @@ async def _apply_reflow(
         await db.rollback()
         raise
     try:
-        await legs.compute(db, access.trip, routing, new_pairs)
+        await legs.compute(db, access.trip, routing, new_pairs, user_id=access.user.id)
     except Exception as exc:  # derived data; the itinerary change is already saved
         logger.warning("Leg routing after planner apply failed: %s", type(exc).__name__)
     await db.refresh(run)
@@ -414,7 +414,7 @@ async def _apply_feasibility(
         await db.rollback()
         raise
     try:
-        await legs.compute(db, access.trip, routing, new_pairs)
+        await legs.compute(db, access.trip, routing, new_pairs, user_id=access.user.id)
     except Exception as exc:  # derived data; the itinerary change is already saved
         logger.warning("Leg routing after planner apply failed: %s", type(exc).__name__)
     await db.refresh(run)

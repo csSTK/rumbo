@@ -866,7 +866,7 @@ describe("DaySheet sunrise and sunset line", () => {
 
   it("shows the sun line in the destination's zone, not the runner's", async () => {
     await setup([day("d1", 0, [])], LISBON, "city_trip", null, { startDate: "2027-06-01" });
-    expect(await screen.findByText("Sunrise 06:14 AM · Sunset 08:55 PM")).toBeInTheDocument();
+    expect(await screen.findByText("Sunrise 06:14 · Sunset 20:55")).toBeInTheDocument();
   });
 
   it("says the sun does not set at Tromso in June", async () => {

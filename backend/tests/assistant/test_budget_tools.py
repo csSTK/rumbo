@@ -1,7 +1,7 @@
 import json
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from rumbo.assistant.models import ChatMessage
 from rumbo.auth.models import User
@@ -478,3 +478,22 @@ async def test_trip_without_start_date_counts_expense_whole_on_its_day_id(  # ty
     await db_session.flush()
     by_day = await _daily(ctx)
     assert {k: v["spent_minor"] for k, v in by_day.items()} == {d1["id"]: 30000, d2["id"]: 2000}
+
+
+async def test_trips_own_currency_without_an_ecb_rate_can_be_proposed_and_confirmed(  # type: ignore[no-untyped-def]
+    make_actor, db_session, llm
+) -> None:
+    a, tid, *_, sid, _p, _o = await setup_chat(make_actor, db_session)
+    await db_session.execute(
+        text("UPDATE trips SET currency = 'VND' WHERE id = :t"), {"t": uuid.UUID(tid)}
+    )
+    await db_session.commit()
+    # Another currency the ECB does not publish still cannot be converted.
+    assert await _propose(a, llm, sid, currency="ARS", amount_minor=50000) is None
+    assert "Unsupported currency: ARS" in _tool_result(llm)
+    card = await _propose(a, llm, sid, currency="VND", amount_minor=120000)
+    assert card is not None
+    r = await a.post(f"/api/chat-messages/{card['message_id']}/confirm")
+    assert r.status_code == 200, r.text
+    (e,) = await _expenses(db_session, tid)
+    assert (e.currency, e.amount_minor, e.amount_trip_minor) == ("VND", 120000, 120000)

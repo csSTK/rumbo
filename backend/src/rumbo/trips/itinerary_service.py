@@ -62,7 +62,7 @@ async def finish(
     await db.commit()
     if routing is None:
         raise ValueError("routing is required unless commit=False")
-    await legs.compute(db, access.trip, routing, pairs)
+    await legs.compute(db, access.trip, routing, pairs, user_id=access.user.id)
 
 
 # Reads and the parking UPDATE run without autoflush so edits already made to a row are

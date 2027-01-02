@@ -176,6 +176,21 @@ describe('add as expense', () => {
     expect(await queued()).toHaveLength(1)
   }, LAZY_CHUNK_TIMEOUT * 2)
 
+  it('refuses a price in a currency without an exchange rate and queues nothing', async () => {
+    await renderDetail(booking('b-vnd', { price_minor: 120000, currency: 'VND' }), {
+      role: 'owner',
+      extra: async () => {
+        await db.setMeta(`members:${TRIP}`, MEMBERS)
+        await db.trips.update(TRIP, { currency: 'EUR' })
+      },
+    })
+    await userEvent.click(await addButton())
+    expect(await screen.findByText(/can.t be converted to the trip currency EUR/)).toBeInTheDocument()
+    expect(await queued()).toHaveLength(0)
+    expect((await db.outbox.toArray()).filter((e) => e.table === 'expenses')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Add as expense' })).toBeInTheDocument()
+  }, LAZY_CHUNK_TIMEOUT * 2)
+
   it('creates a single expense on a double tap', async () => {
     await renderDetail(booking('b-dbl'), { role: 'owner' })
     const button = await addButton()

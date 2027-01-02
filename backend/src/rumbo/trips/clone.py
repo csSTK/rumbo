@@ -229,10 +229,14 @@ async def create_trip_from_snapshot(
 
 
 async def compute_clone_legs(
-    db: AsyncSession, trip: Trip, routing: Router, pairs: list[legs.Pair]
+    db: AsyncSession,
+    trip: Trip,
+    routing: Router,
+    pairs: list[legs.Pair],
+    user_id: uuid.UUID | None = None,
 ) -> None:
     try:
-        await legs.compute(db, trip, routing, pairs)
+        await legs.compute(db, trip, routing, pairs, user_id=user_id)
     except Exception as exc:  # derived data; the clone is already saved
         logger.warning("Leg routing after trip clone failed: %s", type(exc).__name__)
 
@@ -253,5 +257,5 @@ async def duplicate_trip(
     trip, pairs = await create_trip_from_snapshot(
         db, access.user, snapshot, title or source.title, start_date, rates=rates
     )
-    await compute_clone_legs(db, trip, routing, pairs)
+    await compute_clone_legs(db, trip, routing, pairs, access.user.id)
     return await _out(db, trip, "owner")

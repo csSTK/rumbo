@@ -110,6 +110,8 @@
     "weightInvalid": "Das Gewicht muss zwischen 0,5 und 40 t liegen.",
     "titleRequired": "Gib deiner Reise einen Titel.",
     "budgetInvalid": "Gib ein gültiges Tagesbudget ein.",
+    "budgetDecimals_one": "Diese Währung erlaubt höchstens {{count}} Nachkommastelle.",
+    "budgetDecimals_other": "Diese Währung erlaubt höchstens {{count}} Nachkommastellen.",
     "currencyInvalid": "Nutze einen Währungscode mit 3 Buchstaben.",
     "pickPlace": "Wähle einen Ort aus den Ergebnissen oder entferne das Reiseziel.",
     "save": "Speichern"

@@ -133,7 +133,8 @@
     "everyone": "Tout le monde",
     "travellerCount_one": "{{count}} voyageur",
     "travellerCount_many": "{{count}} voyageurs",
-    "travellerCount_other": "{{count}} voyageurs"
+    "travellerCount_other": "{{count}} voyageurs",
+    "expenseNoRate": "Le prix est en {{currency}}, qui ne peut pas être converti dans la devise du voyage, {{trip}} (pas de taux de change). Il n’a pas été ajouté au budget."
   },
   "ticketView": {
     "unavailable": "Ce billet n’est pas enregistré sur cet appareil. Connecte-toi à internet pour l’ouvrir, ou rends le voyage disponible hors ligne.",

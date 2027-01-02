@@ -7,7 +7,7 @@ export function weekdayDate(date: Date): string {
 
 /** "09:30" in the app language and the given IANA time zone (the device's when missing or invalid). */
 export function timeOfDay(iso: string, timeZone?: string | null): string {
-  const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+  const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
   const language = currentFormatters().language
   const date = new Date(iso)
   if (timeZone) {

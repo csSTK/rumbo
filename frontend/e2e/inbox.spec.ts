@@ -116,9 +116,9 @@ test('on a wide screen the journeys are left of the summary and a leg is one lin
   expect((await box(card)).width).toBeGreaterThan(900)
 
   const leg = card.getByRole('listitem').filter({ hasText: 'TK 1662' })
-  const departure = await box(leg.getByText('02:55 PM'))
+  const departure = await box(leg.getByText('14:55'))
   const duration = await box(leg.getByText('3 h 15 min'))
-  const arrival = await box(leg.getByText('07:10 PM'))
+  const arrival = await box(leg.getByText('19:10'))
   // one line: departure and arrival start level, the duration sits between them within the same row
   expect(Math.abs(departure.y - arrival.y)).toBeLessThan(2)
   expect(duration.x).toBeGreaterThan(departure.right)
@@ -145,7 +145,7 @@ test('on a wide screen the journeys are left of the summary and a leg is one lin
   // editing opens inside the left column
   await card.getByRole('button', { name: 'Edit TK 88' }).click()
   // the longer "Close" leaves the open leg's columns where the others are
-  expect((await box(card.getByText('01:55 PM'))).x).toBeCloseTo((await box(card.getByText('07:10 PM'))).x, 0)
+  expect((await box(card.getByText('13:55'))).x).toBeCloseTo((await box(card.getByText('19:10'))).x, 0)
   expect((await box(card.getByRole('group').filter({ has: page.getByLabel('Seat') }))).right).toBeLessThan((await box(trip)).x)
 
   await page.setViewportSize({ width: 1024, height: 800 })

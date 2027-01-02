@@ -60,7 +60,11 @@
       "currency": "La moneda debe ser un código de 3 letras, como EUR.",
       "amount": "Introduce un importe, como 12.50.",
       "date": "Elige la fecha del gasto.",
-      "payer": "Aún se está cargando quién pagó. Inténtalo de nuevo en un momento."
+      "payer": "Aún se está cargando quién pagó. Inténtalo de nuevo en un momento.",
+      "noRate": "No hay tipo de cambio para {{currencies}}, así que no se puede convertir. Introduce el importe en la moneda del viaje, {{trip}}.",
+      "amountDecimals": "{{currency}} admite como máximo {{digits}} decimales.",
+      "amountWhole": "{{currency}} no tiene decimales. Introduce un número entero.",
+      "amountTooLarge": "Este importe es demasiado grande."
     },
     "leftToAssign": "Por asignar: {{amount}}",
     "overAssigned": "Asignado de más: {{amount}}",

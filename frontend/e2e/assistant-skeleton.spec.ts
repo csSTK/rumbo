@@ -106,7 +106,7 @@ test('assistant: a skeleton proposal is confirmed and the planner shows stays, t
   const card = chat.getByRole('group', { name: 'Proposed changes' })
   await expect(card.getByText('Stay in Lisbon for 2 nights (days 2-3)')).toBeVisible()
   await expect(card.getByText('Stay in Porto for 1 night (day 4)')).toBeVisible()
-  await expect(card.getByText(/^Flight Hamburg to Lisbon, .* 10:00 AM-11:30 AM/)).toBeVisible()
+  await expect(card.getByText(/^Flight Hamburg to Lisbon, .* 10:00-11:30/)).toBeVisible()
   await expect(card.getByText('Estimated times')).toBeVisible()
   await expect(card.getByText(/adds 2 days, the trip then ends 06\/03\/2027/)).toBeVisible()
   await expect(card.getByText(/adds 1 day, the trip then ends 06\/04\/2027/)).toBeVisible()

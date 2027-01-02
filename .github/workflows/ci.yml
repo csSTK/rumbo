@@ -65,6 +65,8 @@ jobs:
               - 'frontend/nginx/app-links.sh'
               # Read as text by backend/tests/sync (client writable columns of the sync warning labels).
               - 'frontend/src/shared/offline/syncLabels.ts'
+              # Read as text by backend/tests/budget (the currencies the expense form can convert).
+              - 'frontend/src/shared/rateCurrencies.ts'
             frontend:
               - 'frontend/**'
               - '.github/workflows/tests.yml'

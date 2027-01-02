@@ -300,7 +300,7 @@ async def update_trip(
         pairs = await legs.invalidate_all(db, trip.id)
     await db.commit()
     if pairs and router is not None:
-        await legs.compute(db, trip, router, pairs)
+        await legs.compute(db, trip, router, pairs, user_id=access.user.id)
     await db.refresh(trip)
     return await _out(db, trip, access.role)
 

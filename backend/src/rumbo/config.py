@@ -196,6 +196,11 @@ class Settings(BaseSettings):
     # HeiGIT ORS directions and matrix); raise them for a paid plan or a self-hosted instance.
     geocoding_daily_limit: int = Field(default=3000, gt=0, validation_alias="GEOCODING_DAILY_LIMIT")
     routing_daily_limit: int = Field(default=2000, gt=0, validation_alias="ROUTING_DAILY_LIMIT")
+    # Routed legs one user's writes may cost per 24 h (sliding, per process); above it the write
+    # still succeeds and the legs stay uncomputed until the window slides.
+    routing_user_daily_limit: int = Field(
+        default=500, gt=0, validation_alias="ROUTING_USER_DAILY_LIMIT"
+    )
     routing_matrix_daily_limit: int = Field(
         default=500, gt=0, validation_alias="ROUTING_MATRIX_DAILY_LIMIT"
     )

@@ -264,3 +264,48 @@ async def test_search_reviving_moved_origin_place_reroutes_origin_legs(  # type:
     assert not old_ids & {leg.id for leg in live}
     assert len(router.calls) == 2
     assert all((-8.0, 39.0) in (c[0], c[1]) for c in router.calls)
+
+
+async def test_search_reviving_origin_place_respects_the_users_routing_limit(  # type: ignore[no-untyped-def]
+    make_actor, db_session, monkeypatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from rumbo.config import get_settings
+    from rumbo.integrations.geocoding import GeocodedPlace, get_geocoder
+
+    a, t, d, place, stops, router, home = await _setup(
+        make_actor, db_session, vehicle_profile="car"
+    )
+    home.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    class _Geocoder:
+        async def search(self, query, near=None, bbox=None, scope=None, lang=None):  # type: ignore[no-untyped-def]
+            return [
+                GeocodedPlace(
+                    name="Home",
+                    longitude=-8.0,
+                    latitude=39.0,
+                    address=None,
+                    country_code="PT",
+                    timezone="Europe/Lisbon",
+                    category="city",
+                    external_ref=home.external_ref,
+                )
+            ]
+
+    a.app.dependency_overrides[get_geocoder] = lambda: _Geocoder()
+    # The setup already routed this user's legs, so a limit of 1 is spent.
+    monkeypatch.setenv("ROUTING_USER_DAILY_LIMIT", "1")
+    get_settings.cache_clear()
+    try:
+        router.calls.clear()
+        r = await a.get("/api/places/search?q=Home")
+        assert r.status_code == 200, r.text
+        assert router.calls == []
+        db_session.expire_all()
+        assert [leg for leg in await _live(db_session, t) if leg.origin_end] == []
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()

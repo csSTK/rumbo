@@ -113,6 +113,9 @@
     "weightInvalid": "Le poids doit être compris entre 0,5 et 40 t.",
     "titleRequired": "Donne un titre à ton voyage.",
     "budgetInvalid": "Saisis un budget quotidien valide.",
+    "budgetDecimals_one": "Cette devise accepte au plus {{count}} décimale.",
+    "budgetDecimals_other": "Cette devise accepte au plus {{count}} décimales.",
+    "budgetDecimals_many": "Cette devise accepte au plus {{count}} de décimales.",
     "currencyInvalid": "Utilise un code de devise à 3 lettres.",
     "pickPlace": "Choisis un lieu dans les résultats, ou efface la destination.",
     "save": "Enregistrer"

@@ -468,10 +468,10 @@ describe('bookings across time zones', () => {
     await places()
     renderAt(`/trips/${TRIP}/bookings`)
     const withText = (re: RegExp) => (_: string, el: Element | null) => !!el && el.children.length > 0 && el.matches('.bookings__meta, dd') && re.test(el.textContent ?? '')
-    expect(await screen.findByText(withText(/07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(await screen.findByText(withText(/07:05 \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
     expect(screen.getByText('next day')).toHaveClass('visually-hidden')
     await userEvent.click(screen.getByRole('link', { name: /Lisbon → Madrid/ }))
-    expect(await screen.findByText(withText(/10:10 PM – 07:05 AM \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(await screen.findByText(withText(/22:10 – 07:05 \+1.*\(Europe\/Madrid\)/), undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   }, 20_000)
 
   it('shows the end date of a 3-night hotel', async () => {
@@ -479,7 +479,7 @@ describe('bookings across time zones', () => {
       booking('hotel', { type: 'accommodation', provider: 'Hotel Sol', details: {}, starts_at: '2026-11-10T14:00:00Z', ends_at: '2026-11-13T10:00:00Z', timezone: 'Europe/Lisbon' }),
     ])
     renderAt(`/trips/${TRIP}/bookings`)
-    expect(await screen.findByText(/02:00 PM – .*13.*, 10:00 AM/, undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
+    expect(await screen.findByText(/14:00 – .*13.*, 10:00/, undefined, { timeout: LAZY_CHUNK_TIMEOUT })).toBeInTheDocument()
   })
 })
 

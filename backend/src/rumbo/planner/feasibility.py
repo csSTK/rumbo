@@ -32,7 +32,9 @@ Choices where the data model leaves room:
   count as travel time, so they never count as walking time.
 - `driving_after_dark` (soft warning, no setting) flags a `drive` leg with an end stop whose arrival
   is at least one minute after sunset at the end stop (sunset from planner/sun.py at the end
-  stop's position, in its zone, on the arrival's local date). Arrival is the end stop's
+  stop's position, in its zone, on the arrival's local date; an arrival before that date's sunrise
+  counts from the previous date's sunset, so night drives past midnight warn). Arrival is the end
+  stop's
   `planned_arrival` (local, on the end stop's day), else the from stop's `planned_departure`
   (local, on its day, in its zone) plus the leg's duration, converted to the end stop's zone;
   instants are compared, never clock strings. No warning without a trip start date, a known day,
@@ -829,8 +831,13 @@ def check_driving_after_dark(
                     params={**base, "polar_night": 1},
                 )
             )
-        elif sun.sunset is not None:
-            late = (arrival - sun.sunset).total_seconds()
+        else:
+            sunset = sun.sunset
+            if sun.sunrise is not None and arrival < sun.sunrise:
+                # after midnight, before sunrise: still the night that began at the previous sunset
+                prev = sun_times(end.lat, end.lon, arrival.date() - timedelta(days=1), str(end_tz))
+                sunset = prev.sunset
+            late = (arrival - sunset).total_seconds() if sunset is not None else 0
             if late >= 60:
                 minutes = int(late // 60)
                 issues.append(

@@ -24,7 +24,9 @@ by DELAY_STEP_MINUTES over the last notified value (`notified_delay_minutes`; dr
 threshold resets it). Cancelled: once (`notified_status`). Platform change: once per new
 departure platform (compared with the stored row). Connection at risk: when the next booking of
 the trip (starting after this one's scheduled arrival) can no longer be reached with
-MIN_TRANSFER_MINUTES of slack and it was reachable on the previous poll. The same holds for the
+MIN_TRANSFER_MINUTES of slack and it was reachable on the previous poll (a first poll counts the
+timetable as the previous state, so an on-time train with a short planned transfer sends nothing).
+Only transport bookings (flight, train, bus, ferry) are connections. The same holds for the
 next stop with a planned arrival on the arrival day of the day plan (label = stop name): its
 dated time is the day's date (trip start + day position) plus the planned time in the stop
 place's timezone.
@@ -41,6 +43,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rumbo.bookings.models import Booking, TransportStatus
+from rumbo.bookings.transport_windows import TRANSPORT_TYPES
 from rumbo.integrations.transport import (
     TrainQuery,
     TransportRateLimited,
@@ -208,6 +211,11 @@ def _query(cand: _Candidate) -> TrainQuery:
         scheduled_departure=start,
         scheduled_arrival=cand.booking.ends_at,
     )
+
+
+def _scheduled_arrival(r: Fetched, row: TransportStatus, booking: Booking) -> datetime | None:
+    """First-poll baseline: the timetable counts as the previous state."""
+    return r.scheduled_arrival or row.scheduled_arrival or booking.ends_at
 
 
 def _expected_arrival(r: Fetched) -> datetime | None:
@@ -415,7 +423,7 @@ async def _events(
         if nxt is not None and nxt.starts_at is not None:
             deadline = nxt.starts_at - timedelta(minutes=MIN_TRANSFER_MINUTES)
             now_expected = _expected_arrival(r)
-            was = prev.expected_arrival if prev else None
+            was = prev.expected_arrival if prev else _scheduled_arrival(r, row, booking)
             at_risk = now_expected is not None and now_expected > deadline
             was_at_risk = was is not None and was > deadline
             if at_risk and not was_at_risk:
@@ -425,7 +433,7 @@ async def _events(
             stop_name, stop_at = stop
             deadline = stop_at - timedelta(minutes=MIN_TRANSFER_MINUTES)
             now_expected = _expected_arrival(r)
-            was = prev.expected_arrival if prev else None
+            was = prev.expected_arrival if prev else _scheduled_arrival(r, row, booking)
             at_risk = now_expected is not None and now_expected > deadline
             was_at_risk = was is not None and was > deadline
             if at_risk and not was_at_risk:
@@ -484,6 +492,7 @@ async def _next_booking(
             Booking.trip_id == booking.trip_id,
             Booking.deleted_at.is_(None),
             Booking.id != booking.id,
+            Booking.type.in_(TRANSPORT_TYPES),
             Booking.starts_at.is_not(None),
             Booking.starts_at > scheduled,
         )

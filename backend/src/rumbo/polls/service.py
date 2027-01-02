@@ -381,7 +381,7 @@ async def close_poll(
         await db.rollback()
         raise
     try:
-        await legs.compute(db, access.trip, routing, new_pairs)
+        await legs.compute(db, access.trip, routing, new_pairs, user_id=access.user.id)
     except Exception as exc:  # derived data; the stop is already saved
         logger.warning("Leg routing after poll close failed: %s", type(exc).__name__)
     await db.refresh(poll)

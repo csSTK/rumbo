@@ -352,3 +352,122 @@ describe('prefill', () => {
     expect(checked('You')).toBe(true)
   })
 })
+
+describe('currency and amount checks before anything is written', () => {
+  async function renderFor(tripCurrency: string) {
+    await db.clearAll()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    await db.trips.put({
+      id: TRIP, version: 1, deleted_at: null, title: 'T', start_date: '2026-11-10', end_date: '2026-11-12',
+      travel_style: 'road_trip', currency: tripCurrency,
+    } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQuery.queryKey, ME)
+    client.setQueryData(membersQuery(TRIP).queryKey, MEMBERS)
+    const onClose = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <AddExpenseSheet tripId={TRIP} tripCurrency={tripCurrency} date="2026-11-10" onClose={onClose} />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('radio', { name: 'Not split' })
+    return onClose
+  }
+
+  async function fill(amount: string, currency?: string, note = 'Pho') {
+    await userEvent.type(screen.getByLabelText('Amount'), amount)
+    if (currency) {
+      await userEvent.clear(screen.getByLabelText('Currency'))
+      await userEvent.type(screen.getByLabelText('Currency'), currency)
+    }
+    await userEvent.type(screen.getByLabelText('Note'), note)
+    await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+  }
+
+  it('refuses a foreign currency without an ECB rate, keeps every input and writes nothing', async () => {
+    const onClose = await renderFor('EUR')
+    await fill('120000', 'VND')
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "There is no exchange rate for VND, so this can't be converted. Enter the amount in the trip currency, EUR.",
+    )
+    expect(onClose).not.toHaveBeenCalled()
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('120000')
+    expect((screen.getByLabelText('Currency') as HTMLInputElement).value).toBe('VND')
+    expect((screen.getByLabelText('Note') as HTMLInputElement).value).toBe('Pho')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('ties a refusal to its input: invalid, described, focused, and cleared when that input is edited', async () => {
+    await renderFor('EUR')
+    await fill('120000', 'VND')
+    const alert = await screen.findByRole('alert')
+    const currency = screen.getByLabelText('Currency')
+    expect(currency).toHaveAttribute('aria-invalid', 'true')
+    expect(currency).toHaveAttribute('aria-describedby', alert.id)
+    expect(currency).toHaveFocus()
+    expect(screen.getByLabelText('Amount')).not.toHaveAttribute('aria-invalid')
+    await userEvent.type(screen.getByLabelText('Amount'), '0')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await userEvent.clear(currency)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(currency).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('marks the amount input for an amount above the limit and focuses it', async () => {
+    await renderFor('EUR')
+    await fill('20000000.01')
+    const alert = await screen.findByRole('alert')
+    const amount = screen.getByLabelText('Amount')
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(amount).toHaveAttribute('aria-describedby', alert.id)
+    expect(amount).toHaveFocus()
+    await userEvent.type(amount, '1')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('refuses a convertible currency on a trip whose own currency has no rate', async () => {
+    await renderFor('VND')
+    await fill('5', 'EUR')
+    expect((await screen.findByRole('alert')).textContent).toContain('no exchange rate for VND')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('saves an expense in the trips own currency although the ECB has no rate for it', async () => {
+    const onClose = await renderFor('VND')
+    await fill('120000')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const [entry] = await db.outbox.toArray()
+    expect(entry.data).toMatchObject({ currency: 'VND', amount_minor: 120000 })
+  })
+
+  it('refuses an unknown currency code like XYZ', async () => {
+    await renderFor('EUR')
+    await fill('5', 'XYZ')
+    expect((await screen.findByRole('alert')).textContent).toContain('no exchange rate for XYZ')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('refuses an amount above the server limit and keeps the input', async () => {
+    const onClose = await renderFor('EUR')
+    await fill('20000000.01')
+    expect((await screen.findByRole('alert')).textContent).toBe('This amount is too large.')
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('20000000.01')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('accepts the largest amount the server takes', async () => {
+    const onClose = await renderFor('EUR')
+    await fill('20000000')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('says how many decimals the currency allows instead of rounding', async () => {
+    await renderFor('JPY')
+    await fill('12.5')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('JPY has no decimals. Enter a whole number.')
+    expect(screen.getByLabelText('Amount')).toHaveAttribute('aria-describedby', alert.id)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})

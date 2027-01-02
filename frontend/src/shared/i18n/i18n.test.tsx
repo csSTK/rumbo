@@ -232,10 +232,10 @@ describe('formatters', () => {
     for (const language of ['en', 'de'] as const) {
       const f = createFormatters(language)
       const clock = (s: string) => s.replace(/\s/g, ' ')
-      expect(clock(f.formatTime(instant, 'Europe/Lisbon'))).toBe(language === 'de' ? '13:30' : '01:30 PM')
-      expect(clock(f.formatTime(instant, 'Asia/Tokyo'))).toBe(language === 'de' ? '21:30' : '09:30 PM')
+      expect(clock(f.formatTime(instant, 'Europe/Lisbon'))).toBe('13:30')
+      expect(clock(f.formatTime(instant, 'Asia/Tokyo'))).toBe('21:30')
       expect(clock(f.formatTime(new Date(instant).toISOString(), 'Asia/Tokyo'))).toBe(
-        language === 'de' ? '21:30' : '09:30 PM',
+        '21:30',
       )
     }
   })

@@ -110,6 +110,8 @@
     "weightInvalid": "Weight must be between 0.5 and 40 t.",
     "titleRequired": "Give your trip a title.",
     "budgetInvalid": "Enter a valid daily budget.",
+    "budgetDecimals_one": "This currency allows at most {{count}} decimal place.",
+    "budgetDecimals_other": "This currency allows at most {{count}} decimal places.",
     "currencyInvalid": "Use a 3-letter currency code.",
     "pickPlace": "Pick a place from the results, or clear the destination.",
     "save": "Save"

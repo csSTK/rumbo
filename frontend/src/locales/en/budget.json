@@ -60,7 +60,11 @@
       "currency": "Currency must be a 3-letter code such as EUR.",
       "amount": "Enter an amount such as 12.50.",
       "date": "Pick the date of the expense.",
-      "payer": "Who paid is still loading. Try again in a moment."
+      "payer": "Who paid is still loading. Try again in a moment.",
+      "noRate": "There is no exchange rate for {{currencies}}, so this can't be converted. Enter the amount in the trip currency, {{trip}}.",
+      "amountDecimals": "{{currency}} allows at most {{digits}} decimals.",
+      "amountWhole": "{{currency}} has no decimals. Enter a whole number.",
+      "amountTooLarge": "This amount is too large."
     },
     "leftToAssign": "Left to assign: {{amount}}",
     "overAssigned": "Over-assigned by {{amount}}",

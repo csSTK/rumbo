@@ -1,5 +1,6 @@
 import { apiErrorFromResponse, apiFetch } from '../../shared/api/apiFetch'
 import { currentFormatters, i18n } from '../../shared/i18n'
+import { appLanguage, decimalSeparator, parseAmountMinor } from '../../shared/i18n/amount'
 
 export const BOOKING_TYPES = [
   'accommodation',
@@ -125,15 +126,18 @@ export function formatPrice(minor: number, currency: string): string {
   }
 }
 
-/** "12.50" -> 1250 minor units; null for anything that is not a non-negative amount. */
+/**
+ * "12.50" -> 1250 minor units; null for anything that is not a non-negative amount, or has more decimals than the
+ * currency. An ambiguous "1,500" / "1.250" is read by the UI language (see `parseAmount`).
+ */
 export function parsePrice(value: string, currency: string): number | null {
-  const normalized = value.trim().replace(',', '.')
-  if (!/^\d+(\.\d+)?$/.test(normalized)) return null
-  return Math.round(Number(normalized) * 10 ** fractionDigits(currency))
+  return parseAmountMinor(value, appLanguage(), fractionDigits(currency))
 }
 
+/** The amount as edit-field text with the UI language's decimal separator, so `parsePrice` reads it back unchanged. */
 export function priceInputValue(minor: number, currency: string): string {
-  return (minor / 10 ** fractionDigits(currency)).toFixed(fractionDigits(currency))
+  const digits = fractionDigits(currency)
+  return (minor / 10 ** digits).toFixed(digits).replace('.', decimalSeparator())
 }
 
 // ---- attachment (online only) ---------------------------------------------------------------
