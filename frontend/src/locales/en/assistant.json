@@ -43,6 +43,7 @@
   "proposal": {
     "label": "Proposed changes",
     "selectOne": "Select at least one change to confirm.",
+    "needsStay": "Unticked because its stay is unticked.",
     "confirm": "Confirm",
     "reject": "Reject",
     "confirmed": "Applied",

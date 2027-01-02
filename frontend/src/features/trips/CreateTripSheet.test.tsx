@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meQuery, type CurrentUser } from "../auth/api";
@@ -563,6 +563,51 @@ describe("CreateTripSheet concurrent edits", () => {
     const data = (await db.outbox.get(`trips:${trip.id}`))?.data;
     expect(data).toMatchObject({ title: "Algarve 2" });
     expect(data).not.toHaveProperty("end_date");
+  });
+});
+
+describe("CreateTripSheet start date", () => {
+  async function openAndSave(edit: Trip, changeStart: string, changeEnd?: string) {
+    await db.clearAll();
+    await db.trips.put({ id: trip.id, version: 1, title: "Algarve loop", start_date: edit.start_date, end_date: edit.end_date, travel_style: "road_trip", deleted_at: null });
+    await db.memberships.put({ trip_id: trip.id, role: "owner" });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({}, { status: 404 }))));
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <CreateTripSheet onClose={onClose} trip={edit} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: changeStart } });
+    if (changeEnd) fireEvent.change(screen.getByLabelText("End date"), { target: { value: changeEnd } });
+    const shown = [
+      (screen.getByLabelText("Start date") as HTMLInputElement).value,
+      (screen.getByLabelText("End date") as HTMLInputElement).value,
+    ];
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const row = await db.trips.get(trip.id);
+    return { shown, stored: [row?.start_date, row?.end_date] };
+  }
+
+  it("moves the end field with the start and stores what the form shows", async () => {
+    const { shown, stored } = await openAndSave(noBudgetTrip, "2027-05-03");
+    expect(shown).toEqual(["2027-05-03", "2027-05-10"]);
+    expect(stored).toEqual(shown);
+  });
+
+  it("moves a whole trip later than its old end", async () => {
+    const { shown, stored } = await openAndSave(noBudgetTrip, "2027-05-20");
+    expect(shown).toEqual(["2027-05-20", "2027-05-27"]);
+    expect(stored).toEqual(shown);
+  });
+
+  it("keeps an end the user typed after changing the start", async () => {
+    const { shown, stored } = await openAndSave(noBudgetTrip, "2027-04-30", "2027-05-08");
+    expect(shown).toEqual(["2027-04-30", "2027-05-08"]);
+    expect(stored).toEqual(shown);
   });
 });
 

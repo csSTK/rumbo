@@ -52,6 +52,12 @@ function shrinkOf(ops: ProposalOp[], op: ProposalOp): number | undefined {
   return typeof i === 'number' && ops[i]?.code === 'set_stay_nights_shrinks' ? i : undefined
 }
 
+/** The add_stay ops a transport op names (`params.stay_ops`) that are on the card. */
+function stayOpsOf(ops: ProposalOp[], op: ProposalOp): number[] {
+  const list = op.params?.stay_ops
+  return Array.isArray(list) ? list.filter((i): i is number => typeof i === 'number' && ops[i]?.code === 'add_stay') : []
+}
+
 /** How much of the removed days' content leaves with the moved stops: the stops and my private notes on them. */
 async function readMoved(tripId: string, dayIds: string[], stopIds: string[]) {
   const gone = new Set(dayIds)
@@ -160,8 +166,10 @@ export function ProposalCard({
   // An unticked stay change takes its moves along: the server refuses a move without its shrink.
   const ticked = (i: number) => {
     const parent = shrinkOf(ops, ops[i])
-    return !off.has(i) && (parent === undefined || !off.has(parent))
+    return !off.has(i) && (parent === undefined || !off.has(parent)) && !staysOff(i)
   }
+  // A transport without one of its stays would be refused: it is unticked with them.
+  const staysOff = (i: number) => stayOpsOf(ops, ops[i]).some((s) => off.has(s))
   const selected = ops.map((_, i) => i).filter(ticked)
   const movesOf = (i: number) => ops.map((_, j) => j).filter((j) => shrinkOf(ops, ops[j]) === i)
   const hintId = useId()
@@ -357,7 +365,7 @@ export function ProposalCard({
   const estimated = (op: ProposalOp) => op.code === 'add_transport' && op.params?.estimated === true
   const item = (op: ProposalOp, i: number): ReactNode => {
     const parent = shrinkOf(ops, op)
-    const locked = parent !== undefined && off.has(parent)
+    const locked = (parent !== undefined && off.has(parent)) || staysOff(i)
     // Unticked under a ticked stay change: the stop goes with its day.
     const dropped = editable && parent !== undefined && !locked && off.has(i)
     const moves = movesOf(i)
@@ -371,13 +379,18 @@ export function ProposalCard({
               className="proposal__check"
               checked={ticked(i)}
               disabled={busy || locked}
-              aria-describedby={dropped ? droppedId : undefined}
+              aria-describedby={dropped || staysOff(i) ? droppedId : undefined}
               onChange={() => toggle(i)}
             />
             <span>{text(op)}</span>
           </label>
         ) : (
           text(op)
+        )}
+        {editable && staysOff(i) && (
+          <span id={droppedId} className="proposal__hint">
+            {t('proposal.needsStay')}
+          </span>
         )}
         {dropped && (
           <span id={droppedId} className="proposal__hint">

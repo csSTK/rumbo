@@ -89,6 +89,11 @@ export function transferRows(days: Day[], transport: ReadonlyMap<string, Transpo
   return rows.filter(({ day, row }) => row.role === 'departs' && (day.position === from || row.booking.start_place_id === last.place_id))
 }
 
+/** The nights of a trip: every day but the last, which is the departure day (one definition for readiness and Quick setup). */
+export function nightDays(days: Day[]): Day[] {
+  return [...days].sort((a, b) => a.position - b.position).slice(0, -1)
+}
+
 /**
  * How ready the itinerary is, from the local store only: nights with a place to sleep (lodging, overnight
  * stop, sleep stop or overnight transport, as the no_overnight warning counts) and transfers with a
@@ -97,12 +102,11 @@ export function transferRows(days: Day[], transport: ReadonlyMap<string, Transpo
 export function computeReadiness({ days, stays, transport, origin, startDate }: ReadinessInput): Readiness {
   const placed = stays.filter((s) => s.days.length > 0).sort((a, b) => firstPos(a) - firstPos(b))
   const ordered = [...days].sort((a, b) => a.position - b.position)
-  const lastPosition = ordered.length > 0 ? ordered[ordered.length - 1].position : -1
   const rowsOf = (d: Day) => transport.get(d.id) ?? []
 
   const covered = (d: Day) => isNightCovered(d, rowsOf(d))
-  const nightDays = ordered.filter((d) => d.position !== lastPosition)
-  const open = nightDays.filter((d) => !covered(d))
+  const nights = nightDays(ordered)
+  const open = nights.filter((d) => !covered(d))
 
   let firstUncoveredNight: Readiness['firstUncoveredNight'] = null
   if (open.length > 0) {
@@ -134,12 +138,12 @@ export function computeReadiness({ days, stays, transport, origin, startDate }: 
 
   const emptyDays = ordered.filter((d) => d.stops.length === 0)
   const hasStays = placed.length > 0
-  const total = nightDays.length + gaps.length
-  const done = nightDays.length - open.length + (gaps.length - openGaps.length)
+  const total = nights.length + gaps.length
+  const done = nights.length - open.length + (gaps.length - openGaps.length)
   return {
     hasStays,
-    nights: nightDays.length,
-    nightsCovered: nightDays.length - open.length,
+    nights: nights.length,
+    nightsCovered: nights.length - open.length,
     nightsOpen: open.length,
     transfers: gaps.length,
     transfersCovered: gaps.length - openGaps.length,

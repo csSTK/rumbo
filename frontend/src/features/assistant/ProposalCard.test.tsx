@@ -9,7 +9,7 @@ import { getSnapshot, setPreview } from './mapChannel'
 import { ProposalCard } from './ProposalCard'
 import { db, type SyncedRow } from '../../shared/offline/db'
 import { syncEngine } from '../../shared/offline/instance'
-import type { ProposalApplied } from './api'
+import type { ProposalApplied, ProposalOp } from './api'
 import { stubApi } from './testUtil'
 
 const card = async (ops: { op: string; label: string }[], onConfirm = vi.fn()) =>
@@ -325,7 +325,7 @@ describe('ProposalCard new end date', () => {
 })
 
 describe('ProposalCard per-op selection and preview', () => {
-  const ops = [
+  const ops: ProposalOp[] = [
     { op: 'add_stop', label: 'Add Porto' },
     { op: 'add_stop', label: 'Add Braga' },
     { op: 'remove_stop', label: 'Remove Cascais' },
@@ -539,7 +539,7 @@ describe('ProposalCard applied ops and Undo', () => {
   const TRIP_ID = 'tu'
   // A fresh message id per render: the 'undone' meta of an earlier test's late write cannot mark a later card.
   let messageSeq = 0
-  const ops = [
+  const ops: ProposalOp[] = [
     { op: 'add_stop', label: 'Add Porto' },
     { op: 'add_stop', label: 'Add Braga' },
   ]
@@ -778,5 +778,57 @@ describe('ProposalCard localized amounts and item counts', () => {
       <ProposalCard summary="x" ops={[{ op: 'x', label: 'f', code: 'add_checklist_items', params: { count: 1, names: 'Hat', items: [{ title: 'Hat' }] } } as never]} state="pending" canConfirm busy={false} error={null} onConfirm={vi.fn()} onReject={vi.fn()} />,
     )
     expect(screen.getByText('Show the item')).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard stays and their transport', () => {
+  const ops: ProposalOp[] = [
+    { op: 'add_stay', label: 'x', code: 'add_stay', params: { name: 'Lisbon', nights: 2, first: 1, last: 2, appended: 0 } },
+    { op: 'add_stay', label: 'x', code: 'add_stay', params: { name: 'Porto', nights: 3, first: 3, last: 5, appended: 0 } },
+    {
+      op: 'add_transport',
+      label: 'x',
+      code: 'add_transport',
+      params: { mode: 'train', from: 'Lisbon', to: 'Porto', departs: '2027-05-02T09:00', arrives: '2027-05-02T12:00', stay_ops: [0, 1], estimated: false },
+    },
+  ]
+  const render = async (onConfirm = vi.fn(), language: 'en' | 'de' = 'en') => {
+    await renderWithI18n(
+      <ProposalCard summary="x" ops={ops} state="pending" canConfirm busy={false} error={null} onConfirm={onConfirm} onReject={vi.fn()} />,
+      { language },
+    )
+    return onConfirm
+  }
+
+  it('unticks the transport of an unticked stay with a note and confirms only the rest', async () => {
+    const onConfirm = await render()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Lisbon for 2 nights/ }))
+    const train = screen.getByRole('checkbox', { name: /Train Lisbon to Porto/ })
+    expect(train).not.toBeChecked()
+    expect(train).toBeDisabled()
+    expect(screen.getByText('Unticked because its stay is unticked.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith([1])
+  })
+
+  it('ticks the transport again when the stay is ticked again', async () => {
+    const onConfirm = await render()
+    const lisbon = screen.getByRole('checkbox', { name: /Lisbon for 2 nights/ })
+    await userEvent.click(lisbon)
+    const train = screen.getByRole('checkbox', { name: /Train Lisbon to Porto/ })
+    expect(train).not.toBeChecked()
+    expect(train).toBeDisabled()
+    expect(screen.getByText('Unticked because its stay is unticked.')).toBeInTheDocument()
+    await userEvent.click(lisbon)
+    expect(screen.getByRole('checkbox', { name: /Train Lisbon to Porto/ })).toBeChecked()
+    expect(screen.queryByText('Unticked because its stay is unticked.')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(onConfirm).toHaveBeenCalledWith(undefined)
+  })
+
+  it('words the note in German', async () => {
+    await render(vi.fn(), 'de')
+    await userEvent.click(screen.getByRole('checkbox', { name: /2 Nächte in Lisbon/ }))
+    expect(screen.getByText('Abgewählt, weil der zugehörige Ort abgewählt ist.')).toBeInTheDocument()
   })
 })

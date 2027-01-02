@@ -43,6 +43,7 @@
   "proposal": {
     "label": "Modifications proposées",
     "selectOne": "Sélectionne au moins une modification à confirmer.",
+    "needsStay": "Décoché, car son séjour est décoché.",
     "confirm": "Confirmer",
     "reject": "Rejeter",
     "confirmed": "Appliqué",

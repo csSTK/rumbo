@@ -43,6 +43,7 @@
   "proposal": {
     "label": "Cambios propuestos",
     "selectOne": "Selecciona al menos un cambio para confirmar.",
+    "needsStay": "Desmarcado porque su estancia está desmarcada.",
     "confirm": "Confirmar",
     "reject": "Rechazar",
     "confirmed": "Aplicado",

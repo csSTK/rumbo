@@ -467,8 +467,54 @@ async def load_ops(
                 "A move off a removed day needs its stay change selected too.",
             )
     known = place_ids_in_tool_results(await service.list_messages(db, session))
+    if ops and len(indexes) < len(stored_ops) and _is_skeleton(ops):
+        return await _load_skeleton_subset(
+            db, access, user, known, proposal, stored_ops, indexes, ops
+        )
     await _validate(db, access.trip.id, ops, known, user.id, access, shown)
     return ops
+
+
+def _is_skeleton(ops: list[Any]) -> bool:
+    return all(isinstance(op, AddStay | AddTransport) for op in ops)
+
+
+async def _load_skeleton_subset(
+    db: AsyncSession,
+    access: TripAccess,
+    user: User,
+    known: set[uuid.UUID],
+    proposal: dict[str, Any],
+    stored_ops: list[Any],
+    indexes: list[int],
+    ops: list[Any],
+) -> list[Any]:
+    """A ticked subset of stays and transport. Day numbers and `op:N` refs belong to the whole
+    list, so staleness is checked on the full proposal (every op, as shown on the card); then a
+    ticked transport must name only ticked stays (422, the proposal stays pending) and its refs
+    are renumbered to the positions in the subset."""
+    full = _OPS.validate_python([{k: v for k, v in o.items() if k != "label"} for o in stored_ops])
+    display = proposal.get("display")
+    shown = list(display) if isinstance(display, list) else []
+    await _validate(db, access.trip.id, full, known, user.id, access, shown)
+    position = {original: new for new, original in enumerate(indexes)}
+    renumbered: list[Any] = []
+    for op in ops:
+        if isinstance(op, AddTransport):
+            refs: dict[str, str] = {}
+            for field in ("from_ref", "to_ref"):
+                ref = getattr(op, field)
+                if ref.startswith("op:"):
+                    original = int(ref[3:])  # digits: the full list was validated above
+                    if original not in position:
+                        raise HTTPException(
+                            status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "A transport needs its stays selected too.",
+                        )
+                    refs[field] = f"op:{position[original]}"
+            op = op.model_copy(update=refs)
+        renumbered.append(op)
+    return renumbered
 
 
 async def confirm(

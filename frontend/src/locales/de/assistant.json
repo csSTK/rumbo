@@ -42,6 +42,7 @@
   },
   "proposal": {
     "selectOne": "Wähle mindestens eine Änderung aus, um zu bestätigen.",
+    "needsStay": "Abgewählt, weil der zugehörige Ort abgewählt ist.",
     "label": "Vorgeschlagene Änderungen",
     "confirm": "Bestätigen",
     "reject": "Ablehnen",

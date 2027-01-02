@@ -337,3 +337,55 @@ async def test_day_create_with_lodging_is_one_transaction(make_actor, db_session
     ).json()["results"][0]
     assert r["status"] == "rejected", r
     assert new_day not in ids((await pull(a))["days"]), "a rejected create left a day behind"
+
+
+async def _five_nights_at_one_lodging(a, db_session):  # type: ignore[no-untyped-def]
+    t, place, days = await _trip_with_days(a, db_session, 5)
+    hotel = _id()
+    r = await push(
+        a,
+        _lodging(hotel, t, place, notes="n"),
+        *(change("days", d, {"lodging_id": hotel}, base=1) for d in days),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 6, r.text
+    return t, place, days, hotel
+
+
+async def test_taking_a_middle_night_replays_as_the_device_queues_it(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """The outbox of `writeAddLodging` for one middle night (features/trips/local.ts): the
+    camp and the fresh row for the later nights first, then the day changes farthest first."""
+    a = await make_actor("a@example.com")
+    t, place, days, hotel = await _five_nights_at_one_lodging(a, db_session)
+    camp, rest = _id(), _id()
+    r = await push(
+        a,
+        _lodging(camp, t, place),
+        _lodging(rest, t, place, notes="n", booking_id=None),
+        change("days", days[4], {"lodging_id": rest}, base=2),
+        change("days", days[3], {"lodging_id": rest}, base=2),
+        change("days", days[2], {"lodging_id": camp}, base=2),
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied"] * 5, r.text
+    body = await pull(a)
+    assert [_day(body, d)["lodging_id"] for d in days] == [hotel, hotel, camp, rest, rest]
+    live = {x["id"] for x in body["lodgings"] if x["deleted_at"] is None}
+    assert {hotel, camp, rest} <= live
+    # No lodging is left without days.
+    used = {_day(body, d)["lodging_id"] for d in days}
+    assert live == used
+
+
+async def test_taking_a_middle_night_nearest_first_is_refused(  # type: ignore[no-untyped-def]
+    make_actor, db_session
+) -> None:
+    """Why the device sends the farthest day first: the nearest-first order leaves the old lodging
+    with nights 1, 2, 4 and 5 at the second step."""
+    a = await make_actor("a@example.com")
+    t, place, days, _ = await _five_nights_at_one_lodging(a, db_session)
+    camp = _id()
+    r = await push(
+        a, _lodging(camp, t, place), change("days", days[2], {"lodging_id": camp}, base=2)
+    )
+    assert [x["status"] for x in r.json()["results"]] == ["applied", "rejected"], r.text

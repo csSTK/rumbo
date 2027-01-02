@@ -142,14 +142,9 @@ async def create_trip_from_snapshot(
             db.add(stay)
             await db.flush()
             stay_ids.append(stay.id)
-        lodging_ids: dict[str, uuid.UUID] = {}
-        for snap_lodging in snapshot.lodgings:
-            lodging = Lodging(
-                trip_id=trip.id, place_id=place_ids[snap_lodging.place], notes=snap_lodging.notes
-            )
-            db.add(lodging)
-            await db.flush()
-            lodging_ids[snap_lodging.key] = lodging.id
+        snap_lodgings = {lodging.key: lodging for lodging in snapshot.lodgings}
+        lodging_ids: dict[str, uuid.UUID] = {}  # the row of the current run of each lodging
+        previous_lodging: str | None = None
         for snap_day in snapshot.days:
             day = await itinerary_service.create_day(
                 db,
@@ -181,6 +176,18 @@ async def create_trip_from_snapshot(
                 )
                 stop_ids.append(created.id)
             if snap_day.lodging is not None:
+                if snap_day.lodging != previous_lodging:
+                    # A lodging whose days have a gap becomes one row per run: each run is
+                    # consecutive, and the day check only tolerates splits that already exist.
+                    snap_lodging = snap_lodgings[snap_day.lodging]
+                    lodging = Lodging(
+                        trip_id=trip.id,
+                        place_id=place_ids[snap_lodging.place],
+                        notes=snap_lodging.notes,
+                    )
+                    db.add(lodging)
+                    await db.flush()
+                    lodging_ids[snap_day.lodging] = lodging.id
                 await itinerary_service.update_day(
                     db,
                     access,
@@ -189,6 +196,7 @@ async def create_trip_from_snapshot(
                     DayUpdate(lodging_id=lodging_ids[snap_day.lodging]),
                     commit=False,
                 )
+            previous_lodging = snap_day.lodging
             if snap_day.overnight_stop is not None:
                 await itinerary_service.update_day(
                     db,

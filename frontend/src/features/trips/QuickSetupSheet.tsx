@@ -8,6 +8,7 @@ import { useDayEdits } from "./day/useDayEdits";
 import { useCanEdit, useDays, useStays, useTrip } from "./hooks";
 import { AddStay, DeleteStayDialog, useFewerNights } from "./itinerary/stayDialogs";
 import { MAX_STAY_NIGHTS } from "./local";
+import { nightDays } from "./plan/readiness";
 import { stayRanges } from "./quickSetup";
 import "./day/day.css";
 import "./quick-setup.css";
@@ -77,8 +78,12 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
   const ranges = stayRanges(stays, days, trip.start_date);
   const anchor = stays.at(-1)?.place ?? trip.destination;
   const near: [number, number] | null = anchor ? [anchor.longitude, anchor.latitude] : null;
-  const placedNights = stays.reduce((n, s) => n + s.days.length, 0);
-  const open = Math.max(days.length - placedNights, 0);
+  // The trip's last day is the departure day without a night, as in the readiness line.
+  const nightList = nightDays(days);
+  const placedIds = new Set(stays.flatMap((s) => s.days.map((d) => d.id)));
+  const totalNights = nightList.length;
+  const placedNights = nightList.filter((d) => placedIds.has(d.id)).length;
+  const open = totalNights - placedNights;
 
   function raise(stay: Stay) {
     if (stay.nights + 1 >= MAX_STAY_NIGHTS) handoff.current = { id: stay.id, from: "more" };
@@ -166,7 +171,7 @@ export function QuickSetupSheet({ tripId, onClose, onDone }: Props) {
 
         <footer className="quick-setup__footer">
           <p className="quick-setup__total" aria-live="polite">
-            {days.length === 0 ? "" : open === 0 ? t("quickSetup.allPlaced", { count: days.length }) : t("quickSetup.status", { count: days.length, placed: placedNights, open })}
+            {totalNights === 0 ? "" : open === 0 ? t("quickSetup.allPlaced", { count: totalNights }) : t("quickSetup.status", { count: totalNights, placed: placedNights, open })}
           </p>
           <button type="button" className="sheet__button" onClick={done}>
             {t("quickSetup.done")}

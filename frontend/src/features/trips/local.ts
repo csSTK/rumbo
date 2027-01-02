@@ -607,9 +607,47 @@ export async function writeDeleteTrip(db: RumboDb, tripId: string): Promise<void
   await enqueueChange(db, "trips", tripId, {}, { deleted: true });
 }
 
-/** Moves a day to `position`; only the moved day is queued, the server renumbers the others. */
+/** Lodging ids whose live days are not a gap-free run in `ordered` (a lodging already split is left alone). */
+function brokenLodgings(ordered: SyncedRow[]): Set<string> {
+  const last = new Map<string, number>();
+  const broken = new Set<string>();
+  ordered.forEach((d, i) => {
+    const id = d.lodging_id;
+    if (typeof id !== "string") return;
+    const at = last.get(id);
+    if (at !== undefined && at !== i - 1) broken.add(id);
+    last.set(id, i);
+  });
+  return broken;
+}
+
+/**
+ * The stay a day moved to `order` belongs to, so every stay keeps one contiguous block: it keeps its own stay when a
+ * neighbour has it (or it is that stay's only day), joins the stay on both sides when it lands inside another stay's
+ * block, else the stay before it (the one after at the start), else no stay. Mirror of `stay_after_move` in `itinerary_service.py`.
+ */
+export function stayAfterMove(order: SyncedRow[], day: SyncedRow): string | null {
+  const i = order.findIndex((d) => d.id === day.id);
+  const stayOf = (d: SyncedRow | undefined) => (typeof d?.stay_id === "string" ? d.stay_id : null);
+  const before = stayOf(order[i - 1]);
+  const after = stayOf(order[i + 1]);
+  const own = stayOf(day);
+  if (before !== null && before === after) return before;
+  if (own !== null && (own === before || own === after)) return own;
+  if (own === null || !order.some((d) => d.id !== day.id && d.stay_id === own)) return own;
+  return before ?? after;
+}
+
+/**
+ * Moves a day to `position`; the other days are renumbered locally and the server renumbers them itself. A move that
+ * breaks a multi-night lodging (the day leaves its run, or lands inside another lodging's run) splits that lodging
+ * into consecutive rows like the server does (`lodgings_service.split_lodging_at_gap`): the later runs get a fresh
+ * lodging, so nothing the device shows is undone by the sync. The moved day's own lodging goes out together with its
+ * position (one step, which keeps every lodging whole); the other days' lodging changes go ahead of it.
+ */
 export async function writeMoveDay(db: RumboDb, dayId: string, position: number): Promise<void> {
-  await requireRole(db, await tripOfDay(db, dayId));
+  const tripId = await tripOfDay(db, dayId);
+  await requireRole(db, tripId);
   const day = await db.days.get(dayId);
   if (!day || !live(day)) return;
   const order = (await liveDays(db, day.trip_id as string))
@@ -618,9 +656,62 @@ export async function writeMoveDay(db: RumboDb, dayId: string, position: number)
   const at = Math.max(0, Math.min(position, order.length));
   order.splice(at, 0, day);
   await db.transaction("rw", [...db.tables], async () => {
-    await enqueueChange(db, "days", dayId, { position: at });
+    const trip = day.trip_id as string;
+    const brokenBefore = brokenLodgings(await orderedDays(db, trip));
+    const own = (day.stay_id as string | null | undefined) ?? null;
+    const joined = stayAfterMove(order, day);
+    await enqueueChange(db, "days", dayId, joined === own ? { position: at } : { position: at, stay_id: joined });
     await numberDays(db, order);
+    if (joined !== own) await followStayChange(db, trip, dayId, own, joined);
+    else await orderStaysByDays(db, trip, order);
+    const moves: { day: SyncedRow; lodgingId: string }[] = [];
+    const lodgingIds = new Set(order.map((d) => d.lodging_id).filter((l): l is string => typeof l === "string"));
+    for (const id of lodgingIds) {
+      if (!brokenBefore.has(id)) moves.push(...(await splitLodgingAround(db, trip, id, new Set())));
+    }
+    for (const m of moves.filter((m) => m.day.id === dayId)) await enqueueChange(db, "days", dayId, { lodging_id: m.lodgingId });
+    await moveDaysInOrder(db, trip, moves.filter((m) => m.day.id !== dayId));
   });
+}
+
+/**
+ * A moved day changed stay: both stays' nights follow their day counts (queued; the server follows the day's `stay_id`
+ * to the same numbers), and a stay left without days is deleted like after deleting its last day. The server soft-deletes
+ * it with the day's change, so a queued delete of a synced stay waits for that day entry (`after`: run first it would
+ * detach the day and conflict with it) and stays held if the day change is refused; a stay never pushed is forgotten.
+ */
+async function followStayChange(db: RumboDb, tripId: string, dayId: string, from: string | null, to: string | null): Promise<void> {
+  const days = await orderedDays(db, tripId);
+  const count = (id: string) => days.filter((d) => d.stay_id === id).length;
+  const stays = await liveStays(db, tripId);
+  if (to) {
+    const stay = stays.find((s) => s.id === to);
+    if (stay && stay.nights !== count(to)) await enqueueChange(db, "stays", to, { nights: count(to) });
+  }
+  if (from) {
+    const stay = stays.find((s) => s.id === from);
+    if (!stay) return;
+    if (count(from) > 0) {
+      if (stay.nights !== count(from)) await enqueueChange(db, "stays", from, { nights: count(from) });
+    } else {
+      await enqueueChange(db, "stays", from, {}, { deleted: true });
+      const queued = await db.outbox.get(outboxKey("stays", from));
+      if (queued) await db.outbox.update(queued.key, { after: [outboxKey("days", dayId)] });
+      for (const [i, s] of stays.filter((s) => s.id !== from).entries()) if (s.position !== i) await db.stays.update(s.id, { position: i });
+    }
+  }
+}
+
+/** A stay moved with its only day: stay order follows the day order again (queued like a stay move; skipped while a stay has no days). */
+async function orderStaysByDays(db: RumboDb, tripId: string, order: SyncedRow[]): Promise<void> {
+  const stays = await liveStays(db, tripId);
+  const first = new Map<string, number>();
+  order.forEach((d, i) => {
+    if (typeof d.stay_id === "string" && !first.has(d.stay_id)) first.set(d.stay_id, i);
+  });
+  if (stays.length < 2 || stays.some((s) => !first.has(s.id))) return;
+  const sorted = [...stays].sort((a, b) => first.get(a.id)! - first.get(b.id)!);
+  if (sorted.some((s, i) => s.id !== stays[i].id)) await numberStays(db, sorted);
 }
 
 /** Sets (or clears, with null/blank) a day's title; the title is trimmed and capped at the server's 200 characters. */
@@ -1159,14 +1250,105 @@ async function tripDays(db: RumboDb, tripId: string, dayIds: string[]): Promise<
   return rows;
 }
 
-/** Hands `dayIds` over to a lodging; a lodging that loses its last day to this is deleted. */
-async function assignDays(db: RumboDb, tripId: string, lodgingId: string, days: SyncedRow[]): Promise<void> {
-  const oldOwners = new Set<string>();
-  for (const d of days) {
-    if (d.lodging_id === lodgingId) continue;
-    if (typeof d.lodging_id === "string") oldOwners.add(d.lodging_id);
-    await enqueueChange(db, "days", d.id, { lodging_id: lodgingId });
+/**
+ * Splits a lodging around nights that leave it: its remaining days (`leaving` excluded) that no longer touch the first
+ * remaining run get a fresh lodging row per run, with the same place and notes and no booking link (the first run keeps
+ * the row and the link, as `lodgings_service.split_lodging_at_gap` does on the server). The fresh rows are queued here;
+ * the day moves are returned, not queued, so the caller can send them in an order the server accepts (see `moveDaysInOrder`).
+ * Reused wherever a day leaves the middle of a multi-night lodging.
+ */
+export async function splitLodgingAround(
+  db: RumboDb,
+  tripId: string,
+  lodgingId: string,
+  leaving: ReadonlySet<string>,
+): Promise<{ day: SyncedRow; lodgingId: string }[]> {
+  const old = await db.lodgings.get(lodgingId)
+  if (!old || !live(old)) return []
+  const ordered = await orderedDays(db, tripId)
+  const runs: SyncedRow[][] = []
+  let previous = -2
+  ordered.forEach((d, i) => {
+    if (d.lodging_id !== lodgingId || leaving.has(d.id)) return
+    if (i === previous + 1 && runs.length > 0) runs[runs.length - 1].push(d)
+    else runs.push([d])
+    previous = i
+  })
+  const moves: { day: SyncedRow; lodgingId: string }[] = []
+  for (const run of runs.slice(1)) {
+    const id = crypto.randomUUID()
+    await enqueueChange(db, "lodgings", id, {
+      trip_id: tripId,
+      place_id: old.place_id,
+      booking_id: null,
+      notes: (old.notes as string | null | undefined) ?? null,
+    })
+    for (const d of run) moves.push({ day: d, lodgingId: id })
   }
+  return moves
+}
+
+/**
+ * Queues day lodging changes (`lodgingId` null = the day sleeps nowhere) in an order the server accepts. It applies day
+ * changes one by one and refuses a step that breaks a lodging's consecutive days, so the order is simulated: from the
+ * current day-to-lodging map, repeatedly take a move that leaves every lodging it touches consecutive (one that was
+ * already broken does not count). If none is left the rest goes farthest day first. Each entry is marked
+ * `releasesLodging` with a descending key in that order, which sync.ts sorts on ahead of queue order (an earlier
+ * queued edit of the day keeps its old queue number).
+ */
+async function moveDaysInOrder(
+  db: RumboDb,
+  tripId: string,
+  moves: { day: SyncedRow; lodgingId: string | null }[],
+): Promise<void> {
+  const ordered = await orderedDays(db, tripId);
+  const index = new Map(ordered.map((d, i) => [d.id, i]));
+  const current = new Map<string, string | null>(ordered.map((d) => [d.id, (d.lodging_id as string | null | undefined) ?? null]));
+  const consecutive = (lodging: string | null | undefined) => {
+    if (!lodging) return true;
+    const at = ordered.filter((d) => current.get(d.id) === lodging).map((d) => index.get(d.id)!);
+    return at.every((i, k) => k === 0 || i === at[k - 1] + 1);
+  };
+  const pending = [...moves].sort((a, b) => (b.day.position as number) - (a.day.position as number));
+  const sequence: typeof pending = [];
+  while (pending.length > 0) {
+    let pick = pending.findIndex((m) => {
+      const from = current.get(m.day.id);
+      const wasFine = consecutive(from) && consecutive(m.lodgingId);
+      current.set(m.day.id, m.lodgingId);
+      const ok = !wasFine || (consecutive(from) && consecutive(m.lodgingId));
+      current.set(m.day.id, from ?? null);
+      return ok;
+    });
+    if (pick < 0) pick = 0;
+    const [m] = pending.splice(pick, 1);
+    current.set(m.day.id, m.lodgingId);
+    sequence.push(m);
+  }
+  for (const [i, m] of sequence.entries()) {
+    await enqueueChange(db, "days", m.day.id, { lodging_id: m.lodgingId });
+    await db.outbox.update(outboxKey("days", m.day.id), { releasesLodging: sequence.length - i });
+  }
+}
+
+/** Hands `dayIds` over to a lodging; a lodging that loses its last day to this is deleted, one that loses a middle day is split. */
+async function assignDays(
+  db: RumboDb,
+  tripId: string,
+  lodgingId: string,
+  days: SyncedRow[],
+  releasing: SyncedRow[] = [],
+): Promise<void> {
+  const oldOwners = new Set<string>();
+  const taking = days.filter((d) => d.lodging_id !== lodgingId)
+  const moves: { day: SyncedRow; lodgingId: string | null }[] = [
+    ...releasing.map((day) => ({ day, lodgingId: null })),
+    ...taking.map((day) => ({ day, lodgingId })),
+  ]
+  const leaving = new Set(taking.map((d) => d.id))
+  for (const d of taking) if (typeof d.lodging_id === "string") oldOwners.add(d.lodging_id)
+  for (const owner of oldOwners) moves.push(...(await splitLodgingAround(db, tripId, owner, leaving)))
+  await moveDaysInOrder(db, tripId, moves)
   for (const owner of oldOwners) {
     const old = await db.lodgings.get(owner);
     if (old && live(old) && (await liveLodgingDays(db, owner, tripId)).length === 0) {
@@ -1226,10 +1408,8 @@ export async function writeUpdateLodging(db: RumboDb, lodgingId: string, edit: L
     if (Object.keys(patch).length > 0) await enqueueChange(db, "lodgings", lodgingId, patch);
     if (wanted) {
       const keep = new Set(wanted.map((d) => d.id));
-      for (const d of await liveLodgingDays(db, lodgingId, tripId)) {
-        if (!keep.has(d.id)) await enqueueChange(db, "days", d.id, { lodging_id: null });
-      }
-      await assignDays(db, tripId, lodgingId, wanted);
+      const releasing = (await liveLodgingDays(db, lodgingId, tripId)).filter((d) => !keep.has(d.id));
+      await assignDays(db, tripId, lodgingId, wanted, releasing);
     }
   });
 }
